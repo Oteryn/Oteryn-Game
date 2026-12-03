@@ -97,7 +97,7 @@ async fn context_row(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
-    let mut client = connect_world(clients, 0xd1).await?;
+    let mut client = connect_world_with_capability(clients, 0xd1, CAPABILITY_BOSS_DIFFICULTY_V1).await?;
     if !client
         .selected_capabilities()
         .contains(&CAPABILITY_BOSS_DIFFICULTY_V1)

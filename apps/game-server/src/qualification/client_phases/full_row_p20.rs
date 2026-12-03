@@ -127,13 +127,13 @@ async fn approach_npc(
         .iter()
         .find(|npc| npc.key == key)
         .ok_or_else(|| format!("step=npc-approach no compiled placement for {key}"))?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
         npc.placements.iter().any(|place| {
             place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
         })
     })
     .ok_or_else(|| format!("step=npc-approach no legitimate walking route to {key}"))?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     client
         .world_entities()
         .and_then(|view| {
@@ -417,7 +417,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             let mut earned_prerequisites = false;
             let (npc, unpromoted, unpaid_gold, quote, confirmation) = loop {
                 let npc = approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
-                if talk(&mut client, npc, "hi").await?.is_empty() {
+                if talk(&mut client, npc, "Hail King!").await?.is_empty() {
                     return Err("step=promotion-greeting observed=empty-conversation".into());
                 }
                 let unpromoted = promotion(clients).await?;

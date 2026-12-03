@@ -88,6 +88,7 @@ impl PlayView {
             link.party_skull_request(oteryn_client_ui::party_skull::Intent::Query);
             self.party_icons_refresh = Some(icon_now);
         }
+        link.party_notice_refresh(icon_now);
         if self
             .entities
             .iter()
@@ -161,6 +162,7 @@ impl PlayView {
                     }
                 }
                 Input::Logout => link.request_logout(),
+                Input::Arrow(_) if link.death_reset_pending() => break,
                 Input::Arrow(_) => match self.send_step().map_err(|_error| UNAVAILABLE)? {
                     Some(direction) => {
                         self.cancel_chase_for_walk(link);

@@ -2,10 +2,12 @@
 //! comments 6542770501 and 6542842489. Damage and life leech have independent
 //! 15%/10% activation draws; retries use the original physical occurrence.
 
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::spell::combat_batch::{OwnerCombatBatch, OwnerCombatChange};
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -25,15 +27,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn bounty_talisman_for_session(
         &self,
         session: GameSessionId,
-    ) -> Result<BountyTalismanSnapshot, ()> {
-        let Some(fence) = self.current_quest_fence(session).await.map_err(|_| ())? else {
+    ) -> Result<BountyTalismanSnapshot, CharacterProgressionError> {
+        let Some(fence) = self.current_quest_fence_durable(session).await? else {
             return Ok(BountyTalismanSnapshot::default());
         };
         let snapshot = self
             .root
             .read_bounty_talisman(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+            .await?;
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         states.set_elite_bounty(&runtime, session, snapshot.elite_race());
@@ -81,14 +82,9 @@ pub(in crate::gameplay_transport) fn hit_bonuses(
     Some(result)
 }
 
-/// Canary on_combat_taskboard.lua:17-20 and Crystal combat.cpp:918-923:
-/// signed damage adds ceil(value * bonus); its positive magnitude adds floor.
+/// Canary on_combat_taskboard.lua:17-20 and Crystal combat.cpp:918-923.
 pub(in crate::gameplay_transport) fn damage(amount: i64, bonus: u16) -> i64 {
-    if amount <= 0 {
-        return amount;
-    }
-    let result = i128::from(amount) * (10_000 + i128::from(bonus)) / 10_000;
-    i64::try_from(result).unwrap_or(i64::MAX)
+    crate::spell::magnitude_owner::boost_creature_damage(amount, 0, bonus)
 }
 
 /// Scale retained leech damage beside its hit, excluding only the separate Prey
@@ -100,36 +96,75 @@ pub(in crate::gameplay_transport) fn apply_spell_bonuses_with_leech(
     root: &GameplayDecisionRoot,
     occurrence: DecisionOccurrenceId,
     leech_inputs: &mut [crate::gameplay_transport::item_spell_augments::leech_projection::Target],
+    (states, mut owner): (
+        &crate::gameplay_transport::actor_spell::ChannelSpellStates,
+        Option<&mut crate::spell::magnitude_owner::PreparedMagnitudeOwner>,
+    ),
 ) -> Option<Vec<SpellLeech>> {
     let mut leech = Vec::new();
+    let mut cursor = 0;
     for effect in &mut batch.effects {
-        let magnitude = match &mut effect.change {
-            OwnerCombatChange::Damage { magnitude, .. } => magnitude,
-            OwnerCombatChange::DamageWithHealing { damage, .. } => damage,
+        let (magnitude, heals) = match &mut effect.change {
+            OwnerCombatChange::Damage { magnitude, .. } => (magnitude, false),
+            OwnerCombatChange::DamageWithHealing { damage, .. } => (damage, true),
             _ => continue,
         };
         let Ok(creature) = runtime.companion_snapshot(effect.target) else {
             continue;
         };
-        let [extra_damage, extra_life] = hit_bonuses(
-            snapshot,
-            &creature.state.policy.definition_key,
-            root,
-            occurrence,
-            effect.sub_ordinal,
-        )?;
-        let elite = snapshot.elite(&creature.state.policy.definition_key);
-        *magnitude = damage(*magnitude, extra_damage);
-        if elite {
-            *magnitude /= 2;
-        }
+        let race = &creature.state.policy.definition_key;
+        let [extra_damage, extra_life] =
+            hit_bonuses(snapshot, race, root, occurrence, effect.sub_ordinal)?;
+        let elite = snapshot.elite(race);
+        let prey = states.prey_percent(
+            runtime,
+            batch.caster,
+            batch.command.game_session_id(),
+            race,
+            1,
+            batch
+                .now_us
+                .map_or_else(|| batch.now_ms.saturating_mul(1_000), |at| at.get()),
+        );
+        let parts = if let Some(owner) = owner.as_deref_mut() {
+            owner
+                .apply_creature_damage_modifiers(
+                    &mut cursor,
+                    effect.target,
+                    effect.sub_ordinal,
+                    *magnitude,
+                    (prey, extra_damage, elite),
+                )
+                .ok()?
+        } else {
+            None
+        };
+        let finish = |amount| {
+            let amount = damage(amount, extra_damage);
+            if elite {
+                elite_bounty::outgoing_component(amount)
+            } else {
+                amount
+            }
+        };
+        *magnitude = parts.map_or_else(
+            || {
+                let base = if heals {
+                    *magnitude
+                } else {
+                    crate::gameplay_transport::prey::damage(*magnitude, prey)
+                };
+                finish(base)
+            },
+            |(amount, _)| amount,
+        );
         if let Some(input) = leech_inputs
             .iter_mut()
             .find(|input| input.target == effect.target && input.ordinal == effect.sub_ordinal)
             && let Some(basis) = input.damage.as_mut()
         {
-            let scaled = damage(i64::from(*basis), extra_damage);
-            *basis = u32::try_from(if elite { scaled / 2 } else { scaled }).unwrap_or(u32::MAX);
+            let scaled = parts.map_or_else(|| finish(i64::from(*basis)), |(_, leech)| leech);
+            *basis = u32::try_from(scaled).unwrap_or(u32::MAX);
         }
         if extra_life > 0 {
             leech.push((effect.target, effect.sub_ordinal, extra_life));
@@ -208,7 +243,7 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
             })
         };
         if elite {
-            amount.saturating_mul(2)
+            elite_bounty::incoming(amount)
         } else {
             amount
         }
@@ -323,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn elite_spell_batch_halves_actual_hp_and_replay() {
+    fn elite_spell_batch_scales_actual_hp_and_replay() {
         timer_batch_case(true);
     }
 
@@ -547,11 +582,12 @@ mod tests {
             &root,
             decision,
             &mut inputs,
+            (&states, None),
         )
         .expect("qualified effects");
         assert!(matches!(
             batch.effects[0].change,
-            OwnerCombatChange::Damage { magnitude, .. } if magnitude == if elite { 18 } else { 37 }
+            OwnerCombatChange::Damage { magnitude, .. } if magnitude == if elite { 27 } else { 37 }
         ));
         assert!(matches!(
             batch.effects[1].change,
@@ -559,7 +595,7 @@ mod tests {
                 damage,
                 healing: 3,
                 ..
-            } if damage == if elite { 2 } else { 5 }
+            } if damage == if elite { 3 } else { 5 }
         ));
         assert_eq!(leech, vec![(first, 0, 5000)]);
         // Completing the bounty cannot alter the already resolved physical hit.
@@ -589,15 +625,15 @@ mod tests {
         let first_health = receipt.effects[0].health.expect("first HP receipt");
         assert_eq!(
             (first_health.health_before, first_health.health_after),
-            (20, if elite { 2 } else { 0 })
+            (20, 0)
         );
         assert_eq!(
             runtime.live_creature_health(second),
-            Some(if elite { 11 } else { 8 })
+            Some(if elite { 10 } else { 8 })
         );
         // The selected Global profile uses pre-overkill source damage and ceilings:
         // non-elite: ceil(37 * 53% * 0.55) + ceil(5 * 3% * 0.55) = 12;
-        // elite: ceil(18 * 53% * 0.55) + ceil(2 * 3% * 0.55) = 7.
+        // elite: ceil(27 * 53% * 0.55) + ceil(3 * 3% * 0.55) = 9.
         // Ordinary Leech remains on the non-proccing target, and DamageWithHealing
         // changes its physical HP without changing the retained damage basis.
         assert_eq!(
@@ -605,7 +641,7 @@ mod tests {
                 .get(&runtime, caster, session)
                 .expect("player")
                 .health,
-            if elite { 17 } else { 22 }
+            if elite { 19 } else { 22 }
         );
         let staged = runtime.stage_spell_batch(&batch).expect("stage replay");
         let before_replay = states
@@ -621,11 +657,11 @@ mod tests {
                 .get(&runtime, caster, session)
                 .expect("player")
                 .health,
-            if elite { 17 } else { 22 }
+            if elite { 19 } else { 22 }
         );
         assert_eq!(
             runtime.live_creature_health(second),
-            Some(if elite { 11 } else { 8 })
+            Some(if elite { 10 } else { 8 })
         );
     }
 }

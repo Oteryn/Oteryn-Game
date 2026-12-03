@@ -201,7 +201,12 @@ pub fn load_embedded_quest_state(
     let lowered = lower_embedded_quest_state(content_revision)?;
     let bindings = super::authored_bindings::embedded::load().map_err(QuestLoadError::Json)?;
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
+    super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
+    super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
+    super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -228,9 +233,20 @@ fn admit_native_bindings(
     if let Some(bindings) = bindings {
         bindings.validate().map_err(QuestLoadError::Json)?;
         if !bindings.quests.is_empty() {
+            let predecessors =
+                super::completion_sets::journey_predecessors(&lowered.catalogue, bindings)
+                    .map_err(QuestLoadError::Json)?;
             lowered.catalogue = bindings
                 .attach(&lowered.catalogue)
                 .map_err(QuestLoadError::Json)?;
+            for (quest, predecessor) in predecessors {
+                lowered
+                    .catalogue
+                    .predecessors
+                    .entry(quest)
+                    .or_default()
+                    .push(predecessor);
+            }
             for quest in &bindings.quests {
                 let source = quest.sources.join(";");
                 for track in &quest.tracks {
@@ -249,6 +265,10 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
+    // An empty binding snapshot keeps the predecessor set from the legacy loader.
+    super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
+    super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -271,6 +291,9 @@ pub(super) fn lower_embedded_quest_state(
         super::elvenbane::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::classic_dialogue::extend_rottin(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    // Zelos's passage advances the donor questline to Jack's report stage.
+    lowered.catalogue =
+        super::grave_danger::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue = super::world_callbacks::extend(
         super::reward_callbacks::declare_tracks(lowered.catalogue).map_err(QuestLoadError::Json)?,
     )
@@ -287,8 +310,6 @@ pub(super) fn lower_embedded_quest_state(
         super::classic_dialogue::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::liquid_black::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
-    lowered.catalogue =
-        super::grave_danger::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::wrath_sleeping_dragon::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
@@ -348,6 +369,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::native_kill_goals::validate_closed(&lowered.catalogue).map_err(QuestLoadError::Json)?;
     // Crystal 201189f, data-global/scripts/lib/register_actions.lua:921-926.
     // This tool-owned auxiliary flag is outside the captured NPC track inventory.
@@ -547,6 +570,7 @@ fn effect_kind(effect: &Tagged) -> Option<QuestEffectKind> {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    mod donor_quest_tests;
     use super::super::{QuestRefusal, valid_quest_key};
     use super::*;
 
@@ -557,6 +581,236 @@ mod tests {
 
     fn embedded() -> LoweredQuestState {
         load_embedded_quest_state("content-1").expect("embedded quest state loads")
+    }
+
+    #[test]
+    fn curos_uses_earned_frontier_and_rebel_progress() -> Result<(), String> {
+        use super::super::reward_callbacks;
+        let state = embedded();
+        let callbacks = reward_callbacks::load()?;
+        let find = |suffix: &str| {
+            let key = format!("oteryn:quest-reward/l2-alliance-{suffix}");
+            callbacks.iter().find(|c| c.key == key).ok_or(key)
+        };
+        let start = find("start")?;
+        assert_eq!(start.npc, "oteryn:npc.curos");
+        assert_eq!(start.keywords, ["mission"]);
+        assert_eq!(
+            start.requires[0].track,
+            "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06"
+        );
+        assert_eq!(start.requires[0].minimum, 5);
+        assert!(
+            !start.requires[0].holds(state.catalogue(), &Default::default()),
+            "PARTIAL: Curos must refuse until New Frontier mission 6 is earned"
+        );
+        let catalogue = state.catalogue();
+        let settlement = catalogue
+            .transition("oteryn:quest-reward/new-frontier/settlement")
+            .ok_or("Ongulf settlement")?;
+        let mut progress = BTreeMap::from([
+            (
+                "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline".into(),
+                14,
+            ),
+            (
+                "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05_1".into(),
+                1,
+            ),
+        ]);
+        assert!(!start.meets_track_requirements(catalogue, &progress));
+        for change in catalogue
+            .evaluate(settlement, &progress, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            progress.insert(change.track, change.after);
+        }
+        assert!(start.meets_track_requirements(catalogue, &progress));
+        assert_eq!(start.storage[0].minimum, 0);
+        assert_eq!(start.storage[0].set, 1);
+        let report = find("report-rebel")?;
+        assert_eq!(
+            report.requires[0].track,
+            "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door"
+        );
+        assert_eq!(report.requires[0].minimum, 1);
+        assert_eq!(report.storage[0].set, 2);
+        let tower = find("tower")?;
+        assert_eq!(tower.storage[0].minimum, 2);
+        assert_eq!(tower.storage[0].set, 3);
+        let finish = find("finish")?;
+        assert_eq!(finish.storage[0].minimum, 4);
+        assert_eq!(
+            finish.give.as_ref().ok_or("Tome reward")?.item,
+            "oteryn:item.tibia.i10217"
+        );
+        assert!(
+            state
+                .catalogue()
+                .transition(&finish.key)
+                .ok_or("finale")?
+                .completes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cael_checks_the_same_delivery_interval_for_progress_and_extra_tomes() -> Result<(), String> {
+        let state = embedded();
+        let catalogue = state.catalogue();
+        for (n, count) in [(2, 1), (13, 12)] {
+            let key = format!("oteryn:quest-reward/l2-cael-tome-{n}");
+            let transition = catalogue.transition(&key).ok_or(key)?;
+            let progress = BTreeMap::from([
+                (
+                    "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge".into(),
+                    count,
+                ),
+                (
+                    "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery".into(),
+                    100,
+                ),
+            ]);
+            assert!(matches!(
+                catalogue.evaluate(transition, &progress, 72_099),
+                Err(QuestRefusal::TomeDeliveryCooldown)
+            ));
+            assert!(catalogue.evaluate(transition, &progress, 72_100).is_ok());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn zalamon_accepts_topic_two_and_requires_an_earned_phantom_army_report() -> Result<(), String>
+    {
+        use super::super::reward_callbacks;
+        let state = embedded();
+        let catalogue = state.catalogue();
+        let callbacks = reward_callbacks::offered_for(catalogue)?;
+        let accept = callbacks
+            .iter()
+            .find(|c| c.key.ends_with("/l2-zalamon-accept"))
+            .ok_or("Zalamon confirmation")?;
+        assert_eq!(accept.topic, 2);
+        assert!(accept.requires.is_empty());
+        let transition = catalogue
+            .transition(&accept.key)
+            .ok_or("confirmation transition")?;
+        assert!(
+            catalogue
+                .evaluate(transition, &Default::default(), 0)
+                .is_ok()
+        );
+
+        let finish = catalogue
+            .transition("oteryn:quest-reward/chosen/children/phantom-army-report")
+            .ok_or("Phantom Army report transition")?;
+        let before_arena_clear = BTreeMap::from([
+            (
+                "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline".into(),
+                19,
+            ),
+            (
+                "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission05".into(),
+                1,
+            ),
+        ]);
+        assert!(
+            matches!(
+                catalogue.evaluate(finish, &before_arena_clear, 0),
+                Err(QuestRefusal::StageMismatch)
+            ),
+            "PARTIAL: the donor Phantom Army arena clear is required"
+        );
+        let mut returned_from_battle = before_arena_clear;
+        for storage in &finish.effects {
+            let value = if storage.track.ends_with("/questline") {
+                20
+            } else {
+                2
+            };
+            returned_from_battle.insert(storage.track.clone(), value);
+        }
+        let eligible: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| {
+                callback.npc == "oteryn:npc.zalamon"
+                    && callback.topic == 0
+                    && callback.keywords.iter().any(|word| word == "mission")
+                    && catalogue
+                        .transition(&callback.key)
+                        .is_some_and(|transition| {
+                            catalogue
+                                .evaluate(transition, &returned_from_battle, 0)
+                                .is_ok()
+                        })
+            })
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert_eq!(eligible, [finish.key.as_str()]);
+        Ok(())
+    }
+
+    #[test]
+    fn cartography_has_no_runtime_assignment_or_map_grant() -> Result<(), String> {
+        use super::super::reward_callbacks;
+        const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
+        const ASSIGNMENT: &str = "oteryn:quest-reward/cartography-101/assign";
+        const TRACK: &str = "oteryn:quest-progress/cartography-101/assignment";
+        let state = embedded();
+        let catalogue = state.catalogue();
+        assert!(
+            reward_callbacks::offered_for(catalogue)?
+                .iter()
+                .all(|row| row.quest != QUEST)
+        );
+        assert!(
+            reward_callbacks::load_for(catalogue)?
+                .iter()
+                .all(|row| row.quest != QUEST)
+        );
+        assert!(catalogue.transition(ASSIGNMENT).is_none());
+        assert!(catalogue.track(TRACK).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn quest_gap_loader_billy_pan_exchange() -> Result<(), String> {
+        let loaded = embedded();
+        let offered = super::super::reward_callbacks::offered_for(loaded.catalogue())?;
+        assert!(offered.iter().any(|row| row.npc == "oteryn:npc.billy"
+            && row.key == "oteryn:quest-reward/billy-pan-first"
+            && row.completes));
+        Ok(())
+    }
+
+    #[test]
+    fn quest_gap_loader_lee_delle_studded_legs_exchange() -> Result<(), String> {
+        let loaded = embedded();
+        let offered = super::super::reward_callbacks::offered_for(loaded.catalogue())?;
+        assert!(offered.iter().any(|row| row.npc == "oteryn:npc.lee_delle"
+            && row.key == "oteryn:quest-reward/lee-delle-flower-first"
+            && row.completes));
+        Ok(())
+    }
+
+    #[test]
+    fn quest_gap_loader_ahmet_oasis_box() -> Result<(), String> {
+        let loaded = embedded();
+        let callbacks = super::super::world_callbacks::load_for(loaded.catalogue())?;
+        let chest = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-callback/qd-steal-from-thieves-oasis-box")
+            .ok_or("oasis box must be in the live callback catalogue")?;
+        assert_eq!(chest.selector.action, Some(19910));
+        assert_eq!(
+            chest
+                .item_reward()
+                .as_ref()
+                .map(|reward| reward.item.as_str()),
+            Some("oteryn:item.tibia.i235")
+        );
+        Ok(())
     }
 
     #[test]
@@ -623,6 +877,389 @@ mod tests {
     }
 
     #[test]
+    fn quest_parity_outlaw_camp_treasure_loads_as_one_terminal_container_reward()
+    -> Result<(), String> {
+        use crate::quest::world_callbacks::{self, Position, Trigger};
+
+        let key = "oteryn:quest-callback/outlaw-camp-treasure";
+        let lowered =
+            load_embedded_quest_state("outlaw-camp").map_err(|error| format!("{error:?}"))?;
+        let transition = lowered
+            .catalogue()
+            .transition(key)
+            .ok_or("missing treasure transition")?;
+        assert!(transition.completes);
+        assert_eq!(transition.quest, "oteryn:quest.the_outlaw_camp_quest");
+        let callbacks = world_callbacks::load_for(lowered.catalogue())?;
+        let callback = callbacks
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or("missing treasure callback")?;
+        assert_eq!(callback.trigger, Trigger::Use);
+        assert_eq!(
+            callback.selector.position,
+            Some(Position {
+                x: 32620,
+                y: 32198,
+                floor: -10
+            })
+        );
+        assert_eq!(callback.selector.appearance, Some(2472));
+        assert_eq!(callback.selector.unique, Some(14091));
+        let reward = callback.item_reward().as_ref().ok_or("missing bag")?;
+        assert_eq!(
+            (reward.item.as_str(), reward.count),
+            ("oteryn:item.tibia.i2853", 1)
+        );
+        assert_eq!(
+            reward
+                .contents
+                .iter()
+                .map(|item| (item.item.as_str(), item.count))
+                .collect::<Vec<_>>(),
+            [
+                ("oteryn:item.tibia.i3295", 1),
+                ("oteryn:item.tibia.i3039", 1)
+            ],
+        );
+        assert_eq!(
+            callback.storage[0].track,
+            "oteryn:quest-progress/quest/u6_4/outlaw_camp_quest"
+        );
+        assert_eq!(
+            (
+                callback.storage[0].minimum,
+                callback.storage[0].maximum,
+                callback.storage[0].set
+            ),
+            (0, 0, 1)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn quest_parity_explorer_society_loads_ordered_enrollment_and_powder_report()
+    -> Result<(), String> {
+        use crate::quest::{reward_callbacks, world_callbacks};
+
+        let lowered =
+            load_embedded_quest_state("explorer-society").map_err(|error| format!("{error:?}"))?;
+        let catalogue = lowered.catalogue();
+        let callbacks = reward_callbacks::offered_for(catalogue)?;
+        let world = world_callbacks::load_for(catalogue)?;
+        let line = "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line";
+        for (name, minimum, maximum, after) in [
+            ("angus/enroll", 0, 0, 1),
+            ("mortimer/enroll", 0, 0, 1),
+            ("uzgod/brooch-errand", 1, 1, 2),
+            ("uzgod/pickaxe", 3, 3, 4),
+            ("angus/pickaxe-report", 1, 4, 5),
+            ("mortimer/pickaxe-report", 1, 4, 5),
+            ("angus/orc-powder-report", 33, 33, 35),
+            ("mortimer/orc-powder-report", 33, 33, 35),
+        ] {
+            let key = format!("oteryn:quest-reward/explorer-society/{name}");
+            let row = callbacks
+                .iter()
+                .find(|row| row.key == key)
+                .ok_or_else(|| key.clone())?;
+            let gate = row
+                .storage
+                .iter()
+                .find(|gate| gate.track == line)
+                .ok_or("missing quest-line guard")?;
+            assert_eq!(
+                (gate.minimum, gate.maximum, gate.set),
+                (minimum, maximum, after),
+                "{name}"
+            );
+            assert!(catalogue.transition(&key).is_some(), "{name}");
+        }
+        for (name, uid, reward, before, after) in [
+            ("family-brooch", 14029, 4834, 2, 3),
+            ("bonelord-parchment", 14030, 173, 30, 31),
+            ("orc-powder", 14031, 13974, 33, 34),
+            ("elven-poetry", 14032, 4844, 36, 37),
+            ("memory-stone", 14033, 4841, 39, 40),
+            ("spectral-dress", 14034, 4836, 48, 49),
+            ("lizard-urn", 40041, 4847, 27, 28),
+            ("frozen-dragon", 40042, 7314, 57, 58),
+        ] {
+            let key = format!("oteryn:quest-callback/explorer-society-{name}");
+            let row = world
+                .iter()
+                .find(|row| row.key == key)
+                .ok_or_else(|| key.clone())?;
+            assert_eq!(row.selector.unique, Some(uid), "{name}");
+            assert!(row.selector.native.is_some(), "{name}");
+            assert_eq!(
+                row.item_reward().as_ref().ok_or("missing pickup")?.item,
+                format!("oteryn:item.tibia.i{reward}")
+            );
+            let gate = row.storage.first().ok_or("missing mission guard")?;
+            assert_eq!(
+                (gate.minimum, gate.maximum, gate.set),
+                (before, before, after),
+                "{name}"
+            );
+            assert!(catalogue.transition(&key).is_some(), "{name}");
+        }
+        let final_report = "oteryn:quest-reward/explorer-society/lurik/ice-music-report";
+        let row = callbacks
+            .iter()
+            .find(|row| row.key == final_report)
+            .ok_or("missing final Explorer Society report")?;
+        assert_eq!(row.take.len(), 1);
+        assert_eq!(
+            (row.take[0].item.as_str(), row.take[0].count),
+            ("oteryn:item.tibia.i7315", 1)
+        );
+        assert!(
+            catalogue
+                .transition(final_report)
+                .is_some_and(|transition| transition.completes)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn explorer_legacy_pickaxe_saves_enter_ice_delivery_and_can_retry() -> Result<(), String> {
+        let loaded =
+            load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let prefix = "oteryn:quest-progress/quest/u7_6/explorer_society/";
+        let line = format!("{prefix}quest_line");
+        let field = format!("{prefix}field_course");
+        let ice = format!("{prefix}the_ice_delivery");
+        let callbacks = crate::quest::world_callbacks::load_for(catalogue)?;
+        let authored = catalogue.authored_bindings().ok_or("authored bindings")?;
+        let explorer = authored
+            .quests
+            .iter()
+            .find(|quest| quest.quest == "oteryn:quest.the_explorer_society_quest")
+            .ok_or("Explorer Society binding")?;
+        for stage in &explorer.stages {
+            let world = matches!(
+                stage.trigger,
+                crate::quest::authored_bindings::Trigger::MapUse { .. }
+                    | crate::quest::authored_bindings::Trigger::StepIn { .. }
+            );
+            for operation in stage.transitions(&explorer.quest)? {
+                let registered = catalogue.transition(&operation.key).ok_or(&operation.key)?;
+                crate::quest::admission_binding::validate_resolved_world(
+                    catalogue, registered, world, &callbacks,
+                )
+                .map_err(|error| format!("{}: {error}", operation.key))?;
+            }
+        }
+        for npc in ["angus", "mortimer"] {
+            let before = BTreeMap::from([(field.clone(), 5), (line.clone(), 1), (ice.clone(), 0)]);
+            let start = format!("oteryn:quest-reward/explorer-society/assign-ice-{npc}");
+            let transition = catalogue.transition(&start).ok_or(start)?;
+            let changes = catalogue
+                .evaluate(transition, &before, 0)
+                .map_err(|e| format!("{e:?}"))?;
+            let after = |track: &str| {
+                changes
+                    .iter()
+                    .find(|change| change.track == track)
+                    .map(|change| change.after)
+            };
+            assert_eq!(after(&line), Some(6));
+            assert_eq!(after(&field), Some(6));
+            assert_eq!(after(&ice), Some(6));
+
+            let before = BTreeMap::from([(field.clone(), 7), (line.clone(), 7), (ice.clone(), 7)]);
+            let retry = format!("oteryn:quest-reward/explorer-society/retry-ice-{npc}");
+            let transition = catalogue.transition(&retry).ok_or(retry)?;
+            let changes = catalogue
+                .evaluate(transition, &before, 0)
+                .map_err(|e| format!("{e:?}"))?;
+            assert_eq!(changes.len(), 3);
+            assert!(changes.iter().all(|change| change.after == 6));
+        }
+
+        for suffix in ["/cut-ice", "-ice-delivery-1", "-ice-delivery-2"] {
+            let key = format!("oteryn:quest-callback/explorer-society{suffix}");
+            let callback = callbacks
+                .iter()
+                .find(|callback| callback.key == key)
+                .ok_or(key)?;
+            let sample = callback
+                .item_reward
+                .as_ref()
+                .ok_or("scheduled icicle source")?;
+            assert_eq!(
+                (sample.item.as_str(), sample.count),
+                ("oteryn:item.tibia.i4837", 1)
+            );
+            assert!(
+                callback
+                    .storage
+                    .iter()
+                    .any(|storage| storage.add == Some(1))
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explorer_poetry_saves_can_start_memory_stone() -> Result<(), String> {
+        let loaded =
+            load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let prefix = "oteryn:quest-progress/quest/u7_6/explorer_society/";
+        let line = format!("{prefix}quest_line");
+        let poetry = format!("{prefix}the_elven_poetry");
+        let memory = format!("{prefix}the_memory_stone");
+        let callbacks = crate::quest::world_callbacks::load_for(catalogue)?;
+
+        for npc in ["angus", "mortimer"] {
+            let start = format!("oteryn:quest-reward/explorer-society/{npc}/memory-stone-start");
+            let transition = catalogue.transition(&start).ok_or(&start)?;
+            crate::quest::admission_binding::validate_resolved_world(
+                catalogue, transition, false, &callbacks,
+            )?;
+            // Completed field-course saves may predate shared quest-line writes.
+            for saved_line in [0, 8, 38] {
+                let saved = BTreeMap::from([(line.clone(), saved_line), (poetry.clone(), 38)]);
+                let changes = catalogue
+                    .evaluate(transition, &saved, 0)
+                    .map_err(|error| format!("{npc}, saved quest line {saved_line}: {error:?}"))?;
+                for track in [&line, &memory] {
+                    assert_eq!(
+                        changes
+                            .iter()
+                            .find(|change| &change.track == track)
+                            .map(|c| c.after),
+                        Some(39)
+                    );
+                }
+            }
+            for (saved_line, poetry_stage) in [(8, 37), (39, 38)] {
+                let saved =
+                    BTreeMap::from([(line.clone(), saved_line), (poetry.clone(), poetry_stage)]);
+                assert!(catalogue.evaluate(transition, &saved, 0).is_err());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quest_parity_explorer_tools_and_portals_bind_exact_assets() -> Result<(), String> {
+        use crate::quest::world_callbacks::{self, Position, Trigger};
+
+        let callbacks = world_callbacks::load()?;
+        for (name, target, tool, replacement) in [
+            ("ice-delivery-1", 4994, 4872, None),
+            ("ice-delivery-2", 4994, 4872, None),
+            ("jungle-bells", 3874, 4867, Some(4868)),
+            ("witches-cauldron", 3885, 4867, Some(4869)),
+            ("giant-jungle-rose", 3878, 4867, Some(4870)),
+            ("rune-tracing", 2199, 4842, Some(4843)),
+            ("ice-music", 6966, 7242, Some(7315)),
+        ] {
+            let key = format!("oteryn:quest-callback/explorer-society-{name}");
+            let row = callbacks
+                .iter()
+                .find(|row| row.key == key)
+                .ok_or_else(|| key.clone())?;
+            let input = row.item_on_target.as_ref().ok_or("missing selected tool")?;
+            assert_eq!(row.trigger, Trigger::Use);
+            assert_eq!(
+                row.selector
+                    .native
+                    .as_ref()
+                    .ok_or("missing target")?
+                    .appearance,
+                target
+            );
+            assert_eq!(input.item, format!("oteryn:item.tibia.i{tool}"));
+            assert_eq!(
+                input.replacement,
+                replacement.map(|id| format!("oteryn:item.tibia.i{id}"))
+            );
+            assert!(input.selected_instance && row.requires_world_admission);
+            if tool == 4872 {
+                assert!(input.reusable);
+                assert_eq!(
+                    row.item_reward().as_ref().ok_or("missing ice")?.item,
+                    "oteryn:item.tibia.i4837"
+                );
+            }
+        }
+        for (uid, landing) in [
+            (25018, (32498, 31622)),
+            (25019, (32665, 32735)),
+            (25020, (32320, 31137)),
+            (25021, (32359, 32807)),
+        ] {
+            let row = callbacks
+                .iter()
+                .find(|row| row.trigger == Trigger::StepIn && row.selector.unique == Some(uid))
+                .ok_or("missing astral portal")?;
+            assert_eq!(
+                row.teleport,
+                Some(Position {
+                    x: landing.0,
+                    y: landing.1,
+                    floor: -6
+                })
+            );
+            assert!(row.return_on_failure);
+            let fee = row.item_on_target.as_ref().ok_or("missing pearl cost")?;
+            assert_eq!(
+                (fee.item.as_str(), fee.count),
+                ("oteryn:item.tibia.i5021", 1)
+            );
+            assert!(fee.on_step && !fee.reusable);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quest_parity_outlaw_oven_reopens_and_restores_the_source_tiles() -> Result<(), String> {
+        use crate::quest::world_callbacks::{self, Position};
+
+        let callbacks = world_callbacks::load()?;
+        let callback = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-callback/outlaw-camp-oven")
+            .ok_or("missing oven callback")?;
+        assert_eq!(callback.selector.unique, Some(30031));
+        assert_eq!(callback.lever, Some([2772, 2773]));
+        assert!(callback.reversible);
+        let scene = callback
+            .effects
+            .scene
+            .as_ref()
+            .ok_or("missing oven movement")?;
+        let origin = Position {
+            x: 32623,
+            y: 32188,
+            floor: -9,
+        };
+        let destination = Position { y: 32189, ..origin };
+        assert_eq!(
+            (scene.open[0].position, scene.open[0].remove),
+            (origin, Some(2535))
+        );
+        assert_eq!(
+            (scene.open[1].position, scene.open[1].create),
+            (destination, Some(2535))
+        );
+        assert_eq!(
+            (scene.close[0].position, scene.close[0].remove),
+            (destination, Some(2535))
+        );
+        assert_eq!(
+            (scene.close[1].position, scene.close[1].create),
+            (origin, Some(2535))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<(), String> {
         let loaded =
             load_embedded_quest_state("owner-scope").map_err(|error| format!("{error:?}"))?;
@@ -647,9 +1284,17 @@ mod tests {
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
+            include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
+            include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
+            include_str!("../../../../../content/quests/world-callbacks/spike-objectives.json"),
+            include_str!("../../../../../content/quests/world-callbacks/great-dragon-hunt.json"),
+            include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-lion-offerings.json"),
@@ -666,11 +1311,16 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
+            include_str!("../../../../../content/quests/world-callbacks/postman.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-chests.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-lizard-sanctuary.json"),
+            include_str!("../../../../../content/quests/world-callbacks/qc-twenty-miles.json"),
             include_str!("../../../../../content/quests/world-callbacks/qm48-mammoth.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
+            include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
             ),
@@ -691,7 +1341,14 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
+            include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
+            include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
+            include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
+            ),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
+            include_str!("../../../../../content/quests/world-callbacks/wrath-city.json"),
         ];
         let mut expected = std::collections::BTreeSet::new();
         for text in registries {
@@ -775,6 +1432,13 @@ mod tests {
             "engitem-ice-seal-2-2",
             "goblin-merchant-elevator-lower",
             "goblin-merchant-elevator-upper",
+            "koshei-amulet",
+            "koshei-statue-33276-32444",
+            "koshei-statue-33278-32450",
+            "koshei-statue-33281-32442",
+            "koshei-statue-33284-32450",
+            "koshei-statue-33286-32444",
+            "koshei-sundial",
             "last-creep-native-blightwalker",
             "last-creep-native-carniphila",
             "last-creep-native-exit",
@@ -834,14 +1498,64 @@ mod tests {
             "worldchg-m31/fury_gates/seal",
             "worldchg-m31/grimvale/island",
             "worldchg-m31/grimvale/survey",
+            "worldchg-m31/hive_born/eastern-inner",
+            "worldchg-m31/hive_born/western-inner",
             "worldchg-m31/hive_outpost/outpost",
             "worldchg-m31/hive_outpost/survey",
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
+            "worldchg-m31/lumberjack/clearing",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 79);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 8);
+        let before_ape_city_and_beginning = expected.len();
+        for suffix in [
+            "ape-city-amphora-40092",
+            "ape-city-amphora-40093",
+            "ape-city-amphora-40094",
+            "ape-city-amphora-40095",
+            "ape-city-cask-32495",
+            "ape-city-cask-32497",
+            "ape-city-cask-32499",
+            "ape-city-cask-32501",
+            "ape-city-cask-32503",
+            "ape-city-cask-32505",
+            "ape-city-cask-32507",
+            "ape-city-catacombs-amphora-gate",
+            "ape-city-catacombs-entry",
+            "ape-city-decipher",
+            "ape-city-destroy-monument",
+            "ape-city-holy-hair",
+            "ape-city-lever-1",
+            "ape-city-lever-2",
+            "ape-city-lever-3",
+            "ape-city-lever-4",
+            "ape-city-lever-5",
+            "ape-city-lever-6",
+            "ape-city-wall-1040",
+            "ape-city-wall-1041",
+            "ape-city-witches-cap",
+            "beginning-santiago-cellar",
+            "beginning-santiago-coat",
+            "beginning-zirella-rope",
+            "beginning-zirella-shovel",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
+        assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        for task in [
+            "blue-djinns",
+            "green-djinns",
+            "minotaurs",
+            "necromancers",
+            "pirates",
+        ] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
+            )));
+        }
         assert_eq!(
             callbacks
                 .into_iter()

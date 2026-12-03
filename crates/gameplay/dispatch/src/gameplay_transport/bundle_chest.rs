@@ -5,10 +5,13 @@ use super::ComposedFreshAdmission;
 use super::connection::{EarnedNotice, UseCommand, UseOutcome};
 use super::item_ref_admission::{NativeItemWeights, generation_item_facts, pinned_index};
 use super::world_map::{MapViewSource, resolve_map_target};
-use crate::content::world_reward_claims::{bind_embedded_reward_claims, bind_reward_claims};
+use crate::content::world_reward_claims::{
+    BindingReport, BoundPlacement, ServedClaim, bind_embedded_reward_claims, bind_reward_claims,
+};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::reward_claim_mint::{
-    RewardClaimAchievement, RewardClaimMintContent, RewardClaimMintError, RewardClaimMintRequest,
+    RewardClaimAchievement, RewardClaimMintContent, RewardClaimMintError, RewardClaimMintOutcome,
+    RewardClaimMintRequest,
 };
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::interaction_chest_use::{ChestUseError, chest_use_disposition, entry_chest};
@@ -19,7 +22,9 @@ pub(super) fn outcome(disposition: UseDisposition) -> UseOutcome {
         disposition,
         committed: None,
         earned: EarnedNotice::NoneEarned,
+        reward_granted: None,
         gate_message_id: None,
+        potion_utterance: None,
         refusal_detail: None,
     }
 }
@@ -30,6 +35,37 @@ pub(super) fn item_ref(item: &crate::content::TypedDefinitionRef) -> TypedDefini
         production_key: item.key().as_str().into(),
         revision_ref: item.revision().as_str().into(),
     }
+}
+
+pub(super) fn reward_item_admitted(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    item: &crate::content::TypedDefinitionRef,
+) -> bool {
+    generation_item_facts(native, &item_ref(item)).is_ok_and(|facts| {
+        facts.container_capacity.is_none_or(|capacity| capacity > 0)
+            && !matches!(
+                facts.stack,
+                crate::durability::item_transfer::ItemStackClass::Unknown
+            )
+    })
+}
+
+pub(super) fn resolve_reward_chest<'a>(
+    source: &MapViewSource<'_, impl crate::map::view::MapFacts>,
+    target: &WorldObjectTarget,
+    report: &'a BindingReport,
+) -> Option<(&'a ServedClaim, &'a BoundPlacement)> {
+    resolve_map_target(source, target, |key| {
+        report.served.iter().find_map(|claim| {
+            claim
+                .placements
+                .iter()
+                .find(|placement| placement.bundle_placement_key == key)
+                .map(|placement| (claim, placement))
+        })
+    })
+    .ok()?
+    .canonical
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -50,17 +86,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // A supplied item fence must remain current even when an unbound
         // source falls through without reserving or minting a reward.
-        if let Some(expected) = command.item_fence
-            && !matches!(
+        // A busy holder proves nothing about the fence: every door USE passes here, so the
+        // read keeps the command's bounded holder retry and still fails closed.
+        if let Some(expected) = command.item_fence {
+            let retry = super::AdmissionRetryBudget::for_command(self.root);
+            if !matches!(
                 tokio::time::timeout(
                     std::time::Duration::from_secs(10),
-                    self.current_quest_fence(command.game_session_id),
+                    retry.retry_command_guard(async || {
+                        self.current_quest_fence_durable(command.game_session_id).await
+                    }),
                 )
                 .await,
                 Ok(Ok(Some(current))) if current.item_fence() == expected
-            )
-        {
-            return Some(outcome(UseDisposition::Rejected));
+            ) {
+                return Some(outcome(UseDisposition::Rejected));
+            }
         }
         #[cfg(test)]
         if let Some(shards) = self.states.quest_callbacks.reward_claims_fixture.get() {
@@ -106,15 +147,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         // This is a bounded, immutable Content pass over the embedded claim catalogue.
         // Unsupported shapes and unadmitted rewards remain closed in the existing binder.
-        let admitted = |item: &crate::content::TypedDefinitionRef| {
-            generation_item_facts(native, &item_ref(item)).is_ok_and(|facts| {
-                facts.container_capacity.is_none_or(|capacity| capacity > 0)
-                    && !matches!(
-                        facts.stack,
-                        crate::durability::item_transfer::ItemStackClass::Unknown
-                    )
-            })
-        };
+        let admitted =
+            |item: &crate::content::TypedDefinitionRef| reward_item_admitted(native, item);
         let report = match shards {
             Some(shards) => bind_reward_claims(map.overlay.base().as_ref(), shards, &admitted),
             None => bind_embedded_reward_claims(map.overlay.base().as_ref(), &admitted),
@@ -126,17 +160,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             content_generation: self.active_generation?.identity().client_artifact_digest(),
             reset_epoch: self.reset_epoch,
         };
-        let resolved = resolve_map_target(&source, target, |key| {
-            report.served.iter().find_map(|claim| {
-                claim
-                    .placements
-                    .iter()
-                    .find(|placement| placement.bundle_placement_key == key)
-                    .map(|placement| (claim, placement))
-            })
-        })
-        .ok()?;
-        let (claim, bound) = resolved.canonical?;
+        let (claim, bound) = resolve_reward_chest(&source, target, &report)?;
+        // The tower's authored final USE owns this same once claim and its progress.
+        if claim.key.as_str()
+            == oteryn_gameplay_quests::quest::world_callbacks::SERPENTINE_PEARL_CLAIM
+        {
+            return Some(outcome(UseDisposition::Rejected));
+        }
         if !super::native_claim_reward::admits_forgemaster_claim(
             map,
             claim,
@@ -351,7 +381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.holder,
                             fence,
                             request,
-                            &NativeItemWeights(native),
+                            &NativeItemWeights(native).with_suspended_imbuements(self, None),
                         )
                         .await?;
                     self.root
@@ -361,7 +391,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             fence,
                             &mut candidate,
                             Some(self.achievements.len()),
-                            &NativeItemWeights(native),
+                            &NativeItemWeights(native).with_suspended_imbuements(self, None),
                         )
                         .await
                 }
@@ -375,7 +405,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await;
                 }
                 match result {
-                    Ok((_, notice)) => {
+                    Ok((mint, notice)) => {
                         super::quest_collections::after_reward(self, actor, command).await;
                         UseOutcome {
                             earned: super::earned_notice(
@@ -383,6 +413,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 notice,
                                 &mut super::operator_event,
                             ),
+                            reward_granted: Some(reward_occurrence(mint)),
                             ..outcome(UseDisposition::Committed)
                         }
                     }
@@ -392,6 +423,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or_else(|_| outcome(UseDisposition::Rejected)),
         )
+    }
+}
+
+pub(super) fn reward_occurrence(mint: RewardClaimMintOutcome) -> [u8; 16] {
+    match mint {
+        RewardClaimMintOutcome::Committed(receipt)
+        | RewardClaimMintOutcome::AlreadyCommitted(receipt) => receipt.event_id,
     }
 }
 

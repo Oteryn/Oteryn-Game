@@ -557,9 +557,13 @@ mod tests {
         // RAIDS-GLOBAL 2026-11-01 replaces the former single-Badger catalogue:
         // 160 Crystal XML definitions + Sugar Mommy + 78 unresolved wiki identities,
         // plus Crystal a_piece_of_cake_config.lua:394-400's seasonal raid.
+        // Train 8 admits Ab'Dendriel Dragons and Warwolves, Ankrahmun Cobras, Gargoyles,
+        // Nomads and Terramites, and Carlin Amazons, Lesser Undeads, Trolls and Undeads (10),
+        // plus Blightfather, Kazordoon Goblins, Liberty Bay Quaras, Port Hope Serpent Spawns,
+        // Svargrond Barbarians, Ghazbaran, Thais Orcs, Venore Hunters and Old Widow (9).
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
         assert_eq!(catalogue.records().len(), 240);
-        assert_eq!(catalogue.active().count(), 137);
+        assert_eq!(catalogue.active().count(), 157);
         for record in catalogue.records() {
             if record.active {
                 record.select([7; 32], [9; 16])?.definition.validate()?;
@@ -568,6 +572,272 @@ mod tests {
                 assert!(record.select([7; 32], [9; 16]).is_err());
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn crystal_xml_raids_preserve_evidence_and_follow_reviewed_admissions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = RaidCatalogue::embedded()?;
+        for (key, admitted) in [
+            ("raid:abdendriel.chayenne", false),
+            ("raid:abdendriel.dragons", true),
+            ("raid:abdendriel.warwolves", true),
+            ("raid:ankrahmun.cobras", true),
+            ("raid:ankrahmun.gargoyles", true),
+            ("raid:ankrahmun.nomads", true),
+            ("raid:ankrahmun.terramites", true),
+            ("raid:carlin.amazons", true),
+            ("raid:carlin.lesserundeads", true),
+            ("raid:carlin.trolls", true),
+            ("raid:carlin.undeads", true),
+            ("raid:farmine.blightfather", true),
+            ("raid:farmine.zulazzathecorruptor", false),
+            ("raid:kazordoon.goblins", true),
+            ("raid:libertybay.quaras", true),
+            ("raid:oramond.ravenger", false),
+            ("raid:porthope.gorga", false),
+            ("raid:porthope.serpentspawns", true),
+            ("raid:svargrond.barbarianssvargrond1", true),
+            ("raid:svargrond.ghazbaran", true),
+            ("raid:thais.orcs", true),
+            ("raid:venore.hunters", true),
+        ] {
+            let raid = catalogue.get(&ProductionKey::new(key)?).ok_or(key)?;
+            assert!(
+                matches!(raid.schedule, CatalogueSchedule::LegacyXml { .. }),
+                "{key}"
+            );
+            assert_eq!(raid.active, admitted, "{key}");
+            assert_eq!(raid.inactive_reasons.is_empty(), admitted, "{key}");
+            let selection = raid.select([1; 32], [2; 16]);
+            if admitted {
+                selection?.definition.validate()?;
+            } else {
+                assert!(selection.is_err(), "{key}");
+            }
+        }
+        let orc_sam = catalogue
+            .get(&ProductionKey::new("raid:venore.orcsambackpack")?)
+            .ok_or("Orc Sam raid")?;
+        assert!(matches!(
+            orc_sam.schedule,
+            CatalogueSchedule::LegacyXml { .. }
+        ));
+        assert!(orc_sam.active);
+        orc_sam.select([1; 32], [2; 16])?.definition.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn halloween_raids_keep_source_cells_and_require_anchored_schedule()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = RaidCatalogue::embedded()?;
+        for (key, last_day, inactive_reason, cells) in [
+            (
+                "kazordoon_raids.the_halloween_hare",
+                (10, 31),
+                "calendar_firing_anchor_unbound:immediate_post_save",
+                &[(32624, 32018)][..],
+            ),
+            (
+                "northern_darama_raids.the_mutated_pumpkin",
+                (11, 2),
+                "calendar_firing_anchor_unbound:server_open",
+                &[(33115, 32398), (33095, 32381), (33092, 32418)][..],
+            ),
+        ] {
+            let key = ProductionKey::new(&format!("oteryn:raid.{key}"))?;
+            let raid = catalogue.get(&key).ok_or("Halloween raid")?;
+            let CatalogueSchedule::Calendar {
+                window: Some(window),
+                interval_ms,
+                repeat,
+            } = raid.schedule
+            else {
+                return Err("Halloween calendar window".into());
+            };
+            assert_eq!((window.start_month, window.start_day), (10, 31));
+            assert_eq!((window.end_month, window.end_day), last_day);
+            assert_eq!(interval_ms, None);
+            assert!(!repeat);
+            assert!(
+                raid.inactive_reasons
+                    .iter()
+                    .any(|reason| reason == inactive_reason)
+            );
+            assert_eq!(raid.variants.len(), cells.len());
+            for (variant, &(x, y)) in raid.variants.iter().zip(cells) {
+                let area = &variant.waves[0].entries[0].area;
+                assert_eq!((area.from.x, area.from.y, area.from.floor), (x, y, 7));
+                assert_eq!((area.to.x, area.to.y, area.to.floor), (x, y, 7));
+            }
+            assert!(raid.select([1; 32], [2; 16]).is_err());
+            for variant in &raid.variants {
+                assert_eq!(variant.announcements.len(), 1);
+                assert_eq!(variant.waves.len(), 1);
+                assert_eq!(variant.waves[0].entries[0].amount.min, 1);
+                assert_eq!(variant.waves[0].entries[0].amount.max, 1);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn old_widow_with_reviewed_canary_clock_allows_selection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = RaidCatalogue::embedded()?;
+        let raid = catalogue
+            .get(&ProductionKey::new("raid:venore.the_old_widow")?)
+            .ok_or("Old Widow raid")?;
+        assert!(matches!(
+            raid.schedule,
+            CatalogueSchedule::Lua {
+                min_active_players: 3,
+                checks_per_day: 1_380,
+                initial_chance_milli_percent: 20,
+                target_chance_per_day_milli_percent: 20,
+                max_chance_per_check_milli_percent: 800,
+                ..
+            }
+        ));
+        assert!(raid.active);
+        assert!(raid.inactive_reasons.is_empty());
+        raid.select([1; 32], [1; 16])?.definition.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn old_widow_refuses_second_successful_roll_while_first_is_alive()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::raid::{RaidAction, RaidRunAction, RaidRunCursor, RaidSchedule};
+        use oteryn_protocol_oteryn::WorldId;
+
+        let catalogue = RaidCatalogue::embedded()?;
+        let key = ProductionKey::new("raid:venore.the_old_widow")?;
+        let raid = catalogue.get(&key).ok_or("Old Widow raid")?;
+        let mut firing_id = [1; 16];
+        firing_id[6] = 0x71;
+        firing_id[8] = 0x81;
+        let world = WorldId::decode(&firing_id).map_err(|error| format!("world: {error:?}"))?;
+        let bundle_digest = [1; 32];
+        let definition = raid.select(bundle_digest, firing_id)?.definition;
+        let first_check_ms = CHECK_INTERVAL_MS;
+        let started = RaidSchedule::initial(1, 0)?.plan_with_advance_warning(
+            world,
+            &key,
+            &definition,
+            RaidAction::ResolvedCheck {
+                now_ms: first_check_ms,
+                selected: true,
+                firing_id,
+                bundle_digest,
+            },
+        )?;
+        let firing = started
+            .after()
+            .latest_firing
+            .as_ref()
+            .ok_or("first firing")?;
+        let boss_at_ms =
+            firing.fired_at_ms + i64::from(definition.waves.last().ok_or("boss wave")?.delay_ms);
+        let next_check_ms = boss_at_ms + CHECK_INTERVAL_MS;
+        let closed = started.after().plan(
+            world,
+            &key,
+            &definition,
+            RaidAction::Close {
+                now_ms: next_check_ms,
+            },
+        )?;
+        firing_id[15] = 2;
+        let retried = closed.after().plan_with_advance_warning(
+            world,
+            &key,
+            &definition,
+            RaidAction::ResolvedCheck {
+                now_ms: next_check_ms,
+                selected: true,
+                firing_id,
+                bundle_digest,
+            },
+        )?;
+        assert_eq!(retried.after().latest_firing.as_ref(), Some(firing));
+        assert_eq!(firing.deadline_ms, boss_at_ms + 86_400_000);
+
+        let mut cursor = RaidRunCursor::default();
+        let mut boss_spawned = false;
+        while let Some(step) = cursor.next_due(&definition, firing.fired_at_ms, next_check_ms)? {
+            assert!(!matches!(step.action, RaidRunAction::Complete));
+            boss_spawned |= matches!(
+                step.action,
+                RaidRunAction::SpawnWave {
+                    boss_step: true,
+                    ..
+                }
+            );
+            cursor = cursor.commit(&step)?;
+        }
+        assert!(boss_spawned);
+        let end = cursor
+            .next_due(&definition, firing.fired_at_ms, firing.deadline_ms)?
+            .ok_or("completion at the donor deadline")?;
+        assert_eq!(end.action, RaidRunAction::Complete);
+
+        let completed = retried.after().plan(
+            world,
+            &key,
+            &definition,
+            RaidAction::Close {
+                now_ms: firing.deadline_ms,
+            },
+        )?;
+        let restarted = completed.after().plan_with_advance_warning(
+            world,
+            &key,
+            &definition,
+            RaidAction::ResolvedCheck {
+                now_ms: firing.deadline_ms,
+                selected: true,
+                firing_id,
+                bundle_digest,
+            },
+        )?;
+        assert_eq!(
+            restarted
+                .after()
+                .latest_firing
+                .as_ref()
+                .map(|firing| firing.firing_id),
+            Some(firing_id)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gorga_raid_is_held_with_its_exact_crystal_spawn_as_evidence()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = RaidCatalogue::embedded()?;
+        let raid = catalogue
+            .get(&ProductionKey::new("raid:porthope.gorga")?)
+            .ok_or("Gorga raid is missing")?;
+        assert!(raid.select([7; 32], [9; 16]).is_err());
+        let [variant] = raid.variants.as_slice() else {
+            return Err("expected one Gorga raid variant".into());
+        };
+        let [source_wave] = variant.waves.as_slice() else {
+            return Err("expected one Gorga donor wave".into());
+        };
+        let [source_entry] = source_wave.entries.as_slice() else {
+            return Err("expected one Gorga donor entry".into());
+        };
+        assert_eq!(source_wave.delay_ms, 1_000);
+        assert_eq!(source_entry.creature.as_str(), "oteryn:creature.gorga");
+        assert_eq!(source_entry.amount.min, 1);
+        assert_eq!(source_entry.amount.max, 1);
+        let at = source_entry.area.from;
+        assert_eq!((at.x, at.y, at.floor), (32867, 32829, 1));
+        assert_eq!(source_entry.area.to.position(), at.position());
         Ok(())
     }
 
@@ -679,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn source_maxima_and_post_spawn_announcement_remain_executable()
+    fn source_maxima_and_admitted_trolls_keep_post_spawn_announcement_order()
     -> Result<(), Box<dyn std::error::Error>> {
         let catalogue = RaidCatalogue::embedded()?;
         let walkers = catalogue
@@ -703,12 +973,7 @@ mod tests {
         let trolls = catalogue
             .get(&ProductionKey::new("raid:carlin.trolls")?)
             .ok_or("trolls")?;
-        // Global count evidence conflicts with this source, so production
-        // admission is blocked. Its donor event ordering still proves the pure
-        // planner must retain broadcasts that follow the final spawn.
-        assert!(!trolls.active);
-        assert!(trolls.select([1; 32], [1; 16]).is_err());
-        let definition = trolls.realize(0, None)?.definition;
+        let definition = trolls.select([1; 32], [1; 16])?.definition;
         let mut cursor = RaidRunCursor::default();
         let mut last_announcement = None;
         let mut complete = None;

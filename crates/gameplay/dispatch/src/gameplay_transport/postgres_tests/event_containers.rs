@@ -15,7 +15,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_items::reward_bag::{reward_bag_conversion, reward_bag_draw};
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+    CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 
 #[test]
@@ -45,11 +45,16 @@ fn w19_event_containers_music_box_soft_boots_mint_equip_and_replay() -> TestResu
 
 #[test]
 fn w19_event_containers_nested_christmas_wire_atomic_replay_and_refusals() -> TestResult {
-    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, true)
+    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, true, false)
+}
+
+#[test]
+fn rune_capable_reward_bag_use_recovers_pending_receipt_after_lost_commit_ack() -> TestResult {
+    run_scenario_source("oteryn:item.tibia.i6506", 1, 7, false, true)
 }
 
 fn run_scenario(bag_key: &'static str, source_quantity: u32, output_count: usize) -> TestResult {
-    run_scenario_source(bag_key, source_quantity, output_count, false)
+    run_scenario_source(bag_key, source_quantity, output_count, false, false)
 }
 
 fn run_scenario_source(
@@ -57,6 +62,7 @@ fn run_scenario_source(
     source_quantity: u32,
     output_count: usize,
     nested: bool,
+    lost_ack: bool,
 ) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         eprintln!(
@@ -67,7 +73,8 @@ fn run_scenario_source(
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
-            scenario(bag_key, source_quantity, output_count, nested).map_err(|e| e.to_string())
+            scenario(bag_key, source_quantity, output_count, nested, lost_ack)
+                .map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| "event container e2e panic")??;
@@ -75,7 +82,13 @@ fn run_scenario_source(
     Ok(())
 }
 
-fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bool) -> TestResult {
+fn scenario(
+    bag_key: &str,
+    source_quantity: u32,
+    output_count: usize,
+    nested: bool,
+    lost_ack: bool,
+) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "w19_event_container", true, false).await?;
@@ -188,6 +201,14 @@ fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bo
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+        let santa = "oteryn:achievement/santa_s_li_l_helper";
+        let christmas = matches!(
+            bag_key,
+            "oteryn:item.tibia.i6506" | "oteryn:item.tibia.i6507" | "oteryn:item.tibia.i6508"
+        );
+        if christmas {
+            super::achievement_granters::seed_progress(&harness, santa, 24).await?;
+        }
         let mut seed_items = vec![(bag_key, i64::from(source_quantity))];
         if nested {
             seed_items.push((bag, 1));
@@ -208,15 +229,22 @@ fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bo
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        let with_rune_use = !nested && bag_key == "oteryn:item.tibia.i6506";
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
             if nested {
                 &[4, 6, 11, 12, 14, 15, 18]
+            } else if with_rune_use {
+                &[4, 6, 11, 15, 18, CAPABILITY_RUNE_USE_V1]
             } else {
                 &[4, 6, 11, 15, 18]
             },
         )
         .ok_or("reward bag offer selectable")?;
+        assert_eq!(
+            admitted.continuity.selected_capabilities.contains(CAPABILITY_RUNE_USE_V1),
+            with_rune_use
+        );
 
         let bag_definition = crate::gameplay_transport::item_look::typed_definition(
             index,
@@ -348,6 +376,11 @@ fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bo
             assert_eq!(same, raw);
             assert_eq!(ground::durable_state(&harness).await?, before);
             assert_eq!(craft_count().await?, 0);
+            if christmas {
+                super::achievement_granters::assert_progress(
+                    &harness, santa, 24, false, "oteryn:item-craft",
+                ).await?;
+            }
             drop(owner);
             drop(authority);
             drop(seal);
@@ -431,6 +464,38 @@ fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bo
                 reference(bag_key).ok_or("nested reward definition")?,
             )
             .await?
+        } else if lost_ack {
+            use super::event_object_uncertainty::exchange_item_uncertain;
+            use crate::durability::item_craft::lose_item_craft_ack;
+
+            assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
+            let mut disconnected = lose_item_craft_ack(exchange_item_uncertain(
+                &owner,
+                admitted,
+                &payload,
+                reference(bag_key).ok_or("reward bag reference")?,
+            ))
+            .await?;
+            // PostgreSQL committed even though the socket closed without a result.
+            assert_eq!(craft_count().await?, 1);
+            let ingress = &owner.states.command_ingress;
+            assert!(!ingress.resumable(&disconnected));
+            let (retained, wire, _) = ingress
+                .pending_use_receipt(disconnected.game_session_id)
+                .flatten()
+                .ok_or("lost reward-bag acknowledgement must retain a pending USE receipt")?;
+            assert_eq!(retained.command_id().get(), command_id);
+            // The unknown COMMIT outcome retires the holder used by the write.
+            assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
+            owner
+                .recover_pending_use_receipt(&disconnected)
+                .await
+                .ok_or("reward bag recovery")?;
+            ingress
+                .recover_trade_continuity(&mut disconnected)
+                .ok_or("recovered continuity")?;
+            assert!(ingress.resumable(&disconnected));
+            exchange(&owner, disconnected, command_id, &wire, None).await?
         } else {
             exchange(&owner, admitted, command_id, &payload, reference(bag_key)).await?
         };
@@ -526,6 +591,23 @@ fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bo
                 .fetch_one(&harness.pool)
                 .await?;
         assert_eq!(replay_outputs, outputs);
+        if christmas {
+            let award = super::achievement_granters::assert_progress(
+                &harness,
+                santa,
+                25,
+                true,
+                "oteryn:item-craft",
+            )
+            .await?;
+            let event: String = sqlx::query_scalar("SELECT event_id::text FROM game_item_craft_records")
+                .fetch_one(&harness.pool)
+                .await?;
+            assert_eq!(
+                award.as_ref().map(|(_, event, _)| event.as_slice()),
+                Some(event.as_bytes())
+            );
+        }
         let minted: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_item_instances i JOIN game_item_craft_records r ON r.transaction_id=i.minted_transaction_id",
         ).fetch_one(&harness.pool).await?;

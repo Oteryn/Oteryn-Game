@@ -4,6 +4,48 @@ use super::*;
 mod questpc2_source_profile_cohort;
 
 #[test]
+fn dread_lord_lever_loads_its_ground_output_policy() -> TestResult {
+    use oteryn_gameplay_content::content::native_gameplay::NativeItemDestination;
+    use oteryn_gameplay_quests::quest::{loader, world_callbacks};
+
+    let quests = loader::load_embedded_quest_state("dread-lord-lever")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = world_callbacks::load_for(quests.catalogue())?;
+    let lever = callbacks
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-callback/dreamer-dread-lord-scroll")
+        .ok_or("Dread Lord lever")?;
+    let [offering] = lever.offerings.as_slice() else {
+        return Err("Dread Lord lever offering".into());
+    };
+    let scene = lever
+        .effects
+        .scene
+        .as_ref()
+        .ok_or("Dread Lord lever scene")?;
+    let [output] = scene.open.as_slice() else {
+        return Err("one Dread Lord lever ground output".into());
+    };
+    assert_eq!(
+        (output.position, output.create),
+        (offering.position, Some(7845))
+    );
+    let item = output.create.ok_or("Dread Lord ground item")?;
+    let content = native(&input()?)?;
+    let policy = content
+        .item_policy_for_source_id(u32::from(item))
+        .ok_or("Dread Lord lever item policy")?;
+    let record = policy.record();
+    assert!(record.admission.materializable);
+    assert_eq!(
+        record.admission.legal_destinations,
+        [NativeItemDestination::Ground]
+    );
+    assert_eq!(record.attributes.blocks_movement, Some(false));
+    Ok(())
+}
+
+#[test]
 fn equipment_effects_owner_regeneration_reads_worn_item_in_own_slot_only() -> TestResult {
     use oteryn_gameplay_progression::regeneration::EquipmentRegeneration;
 
@@ -151,7 +193,8 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // 23 training/exercise weapon profiles (tools/content-migration/loop_training_profiles.py):
     // 28552..=28557, 35279..=35290, 44065..=44067, 50294/50295. All have speed_bonus=0.
     ("LOOP-TRAIN-1", 23),
-    ("M01C-KEY-DOORS", 2),
+    ("M01C-KEY-DOORS", 8),
+    ("CLASSIC-QUEST-DOORS", 4),
     // M06: the five door profiles 1628, 1646, 1647, 2967 and 2968
     // (tools/content-schema/native-gameplay/build_key_door_profiles.py). All have speed_bonus=0.
     ("M06-KEYS", 5),
@@ -398,9 +441,8 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // both pinned appearance banks; no original key is removed or relabeled.
     ("SEASON-W18-HOUSE", 1959),
     // Merged main1ae39c7fb adds53 distinct QENGINE reward identities from
-    // QENGINE2 captures 168 source-qualified Items (qengine_reward_item_profiles.IDS).
-    // The exact packet carries known speed_bonus=0 except the pick i3456,
-    // whose existing UNKNOWN speed is preserved and checked below.
+    // QENGINE2 captures 360 source-qualified Items (qengine_reward_item_profiles.IDS).
+    // Exact nonzero and unknown source speeds are checked below.
     ("QENGINE-REWARDS", 53),
     // W05d:48 canonical seasonal profiles;35 further keys are new after the
     // House cohort above. Source: seasonal-item-profiles.json (Santa, Ruprecht,
@@ -419,16 +461,23 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     ("M35-GOBLIN-TEMPLE", 1),
 ];
 
+fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
+    match key {
+        "oteryn:item.tibia.i3456" | "oteryn:item.tibia.i31266" | "oteryn:item.tibia.i31268" => None,
+        "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
+        "oteryn:item.tibia.i19357" => Some(10),
+        _ => Some(0),
+    }
+}
+
 #[test]
 fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() -> TestResult {
     let input = input()?;
     let profiles: ItemProfilesDocument =
         serde_json::from_slice(&input.item_profiles.as_ref().ok_or("profiles")?.bytes)?;
-    // QENGINE2 adds exactly the 168 independently captured physical quest Items.
+    // Check each independently captured physical quest Item.
     // Rottin Wood adds the hammer (3460), handcrafted ribbon (12171), and rabbit's foot
     // lucky charm (12173). Crystal 201189f items.xml gives none of them a speed attribute.
-    // In particular the pre-existing pick keeps its unknown equipment speed;
-    // custody completion must not replace that owner with a fabricated zero.
     let proof: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
@@ -451,23 +500,27 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             .find(|row| row.production_definition.production_key == key)
             .ok_or_else(|| format!("missing QENGINE2 source profile {key}"))?;
         assert!(profile.admission.materializable, "{key}");
-        let expected = if key == "oteryn:item.tibia.i3456" {
-            None
-        } else {
-            Some(0)
-        };
-        assert_eq!(profile.attributes.speed_bonus, expected, "{key}");
+        assert_eq!(
+            profile.attributes.speed_bonus,
+            expected_qengine_reward_speed(key),
+            "{key}"
+        );
     }
     for id in [3029, 3035, 3205, 3212, 3234, 3607] {
         assert!(added_keys.contains(format!("oteryn:item.tibia.i{id}").as_str()));
     }
     // QENGINE2 identities: generated begin
-    assert_eq!(added_keys.len(), 168);
+    assert_eq!(added_keys.len(), 360);
     assert_eq!(
         added_keys,
         std::collections::BTreeSet::from([
             "oteryn:item.tibia.i10198",
             "oteryn:item.tibia.i10199",
+            "oteryn:item.tibia.i10218",
+            "oteryn:item.tibia.i10247",
+            "oteryn:item.tibia.i11372",
+            "oteryn:item.tibia.i11426",
+            "oteryn:item.tibia.i11541",
             "oteryn:item.tibia.i11544",
             "oteryn:item.tibia.i11545",
             "oteryn:item.tibia.i11546",
@@ -497,15 +550,36 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i12803",
             "oteryn:item.tibia.i131",
             "oteryn:item.tibia.i133",
+            "oteryn:item.tibia.i135",
+            "oteryn:item.tibia.i136",
+            "oteryn:item.tibia.i138",
             "oteryn:item.tibia.i139",
+            "oteryn:item.tibia.i140",
             "oteryn:item.tibia.i14021",
             "oteryn:item.tibia.i14022",
             "oteryn:item.tibia.i14023",
             "oteryn:item.tibia.i14682",
             "oteryn:item.tibia.i15698",
+            "oteryn:item.tibia.i15703",
+            "oteryn:item.tibia.i15801",
+            "oteryn:item.tibia.i15802",
+            "oteryn:item.tibia.i16094",
+            "oteryn:item.tibia.i16099",
+            "oteryn:item.tibia.i16101",
             "oteryn:item.tibia.i16103",
+            "oteryn:item.tibia.i16104",
+            "oteryn:item.tibia.i16105",
+            "oteryn:item.tibia.i16106",
+            "oteryn:item.tibia.i16107",
+            "oteryn:item.tibia.i16109",
+            "oteryn:item.tibia.i16110",
+            "oteryn:item.tibia.i16111",
+            "oteryn:item.tibia.i16112",
+            "oteryn:item.tibia.i16116",
             "oteryn:item.tibia.i16128",
             "oteryn:item.tibia.i16129",
+            "oteryn:item.tibia.i16153",
+            "oteryn:item.tibia.i16154",
             "oteryn:item.tibia.i16165",
             "oteryn:item.tibia.i16167",
             "oteryn:item.tibia.i16242",
@@ -519,10 +593,65 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i17675",
             "oteryn:item.tibia.i17676",
             "oteryn:item.tibia.i17677",
+            "oteryn:item.tibia.i17678",
             "oteryn:item.tibia.i17679",
+            "oteryn:item.tibia.i17680",
             "oteryn:item.tibia.i17681",
+            "oteryn:item.tibia.i18118",
+            "oteryn:item.tibia.i18119",
+            "oteryn:item.tibia.i18120",
+            "oteryn:item.tibia.i18121",
+            "oteryn:item.tibia.i18262",
+            "oteryn:item.tibia.i18263",
+            "oteryn:item.tibia.i18264",
+            "oteryn:item.tibia.i18265",
+            "oteryn:item.tibia.i18935",
+            "oteryn:item.tibia.i18936",
+            "oteryn:item.tibia.i18970",
+            "oteryn:item.tibia.i18971",
+            "oteryn:item.tibia.i18972",
+            "oteryn:item.tibia.i18973",
+            "oteryn:item.tibia.i18974",
+            "oteryn:item.tibia.i18975",
+            "oteryn:item.tibia.i18976",
+            "oteryn:item.tibia.i18977",
+            "oteryn:item.tibia.i18978",
+            "oteryn:item.tibia.i18979",
+            "oteryn:item.tibia.i18980",
+            "oteryn:item.tibia.i18981",
+            "oteryn:item.tibia.i18982",
+            "oteryn:item.tibia.i18983",
+            "oteryn:item.tibia.i18984",
+            "oteryn:item.tibia.i18985",
             "oteryn:item.tibia.i19083",
+            "oteryn:item.tibia.i19150",
             "oteryn:item.tibia.i19151",
+            "oteryn:item.tibia.i19152",
+            "oteryn:item.tibia.i19153",
+            "oteryn:item.tibia.i19154",
+            "oteryn:item.tibia.i19155",
+            "oteryn:item.tibia.i19156",
+            "oteryn:item.tibia.i19203",
+            "oteryn:item.tibia.i19204",
+            "oteryn:item.tibia.i19205",
+            "oteryn:item.tibia.i19206",
+            "oteryn:item.tibia.i19207",
+            "oteryn:item.tibia.i19214",
+            "oteryn:item.tibia.i19216",
+            "oteryn:item.tibia.i19218",
+            "oteryn:item.tibia.i19219",
+            "oteryn:item.tibia.i19356",
+            "oteryn:item.tibia.i19357",
+            "oteryn:item.tibia.i19361",
+            "oteryn:item.tibia.i19362",
+            "oteryn:item.tibia.i19363",
+            "oteryn:item.tibia.i19365",
+            "oteryn:item.tibia.i19366",
+            "oteryn:item.tibia.i19369",
+            "oteryn:item.tibia.i19371",
+            "oteryn:item.tibia.i19373",
+            "oteryn:item.tibia.i19374",
+            "oteryn:item.tibia.i19391",
             "oteryn:item.tibia.i20275",
             "oteryn:item.tibia.i20276",
             "oteryn:item.tibia.i21291",
@@ -541,25 +670,65 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i21905",
             "oteryn:item.tibia.i21906",
             "oteryn:item.tibia.i22008",
+            "oteryn:item.tibia.i22026",
+            "oteryn:item.tibia.i22027",
+            "oteryn:item.tibia.i22028",
             "oteryn:item.tibia.i22074",
             "oteryn:item.tibia.i22082",
+            "oteryn:item.tibia.i22107",
             "oteryn:item.tibia.i22516",
             "oteryn:item.tibia.i22721",
             "oteryn:item.tibia.i22731",
             "oteryn:item.tibia.i22775",
             "oteryn:item.tibia.i23163",
+            "oteryn:item.tibia.i23676",
+            "oteryn:item.tibia.i23677",
+            "oteryn:item.tibia.i23678",
+            "oteryn:item.tibia.i23679",
+            "oteryn:item.tibia.i23680",
+            "oteryn:item.tibia.i23681",
+            "oteryn:item.tibia.i23682",
+            "oteryn:item.tibia.i23683",
+            "oteryn:item.tibia.i23733",
             "oteryn:item.tibia.i23986",
+            "oteryn:item.tibia.i24966",
+            "oteryn:item.tibia.i25979",
+            "oteryn:item.tibia.i25980",
+            "oteryn:item.tibia.i25981",
+            "oteryn:item.tibia.i25982",
+            "oteryn:item.tibia.i27307",
+            "oteryn:item.tibia.i27308",
             "oteryn:item.tibia.i27565",
             "oteryn:item.tibia.i27654",
             "oteryn:item.tibia.i28792",
             "oteryn:item.tibia.i28793",
+            "oteryn:item.tibia.i28894",
+            "oteryn:item.tibia.i28895",
+            "oteryn:item.tibia.i28896",
+            "oteryn:item.tibia.i28897",
+            "oteryn:item.tibia.i29428",
+            "oteryn:item.tibia.i29429",
             "oteryn:item.tibia.i2973",
             "oteryn:item.tibia.i30168",
             "oteryn:item.tibia.i30169",
             "oteryn:item.tibia.i3029",
+            "oteryn:item.tibia.i30342",
+            "oteryn:item.tibia.i30343",
+            "oteryn:item.tibia.i30344",
+            "oteryn:item.tibia.i30345",
             "oteryn:item.tibia.i3035",
+            "oteryn:item.tibia.i30401",
+            "oteryn:item.tibia.i30402",
+            "oteryn:item.tibia.i30403",
             "oteryn:item.tibia.i3114",
             "oteryn:item.tibia.i3120",
+            "oteryn:item.tibia.i31265",
+            "oteryn:item.tibia.i31266",
+            "oteryn:item.tibia.i31267",
+            "oteryn:item.tibia.i31268",
+            "oteryn:item.tibia.i31557",
+            "oteryn:item.tibia.i31616",
+            "oteryn:item.tibia.i31621",
             "oteryn:item.tibia.i3205",
             "oteryn:item.tibia.i3212",
             "oteryn:item.tibia.i3214",
@@ -581,9 +750,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i32584",
             "oteryn:item.tibia.i32585",
             "oteryn:item.tibia.i32602",
+            "oteryn:item.tibia.i32621",
+            "oteryn:item.tibia.i32635",
+            "oteryn:item.tibia.i32636",
             "oteryn:item.tibia.i32757",
             "oteryn:item.tibia.i3348",
             "oteryn:item.tibia.i3403",
+            "oteryn:item.tibia.i34210",
             "oteryn:item.tibia.i3443",
             "oteryn:item.tibia.i3456",
             "oteryn:item.tibia.i3460",
@@ -601,10 +774,50 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i3661",
             "oteryn:item.tibia.i37002",
             "oteryn:item.tibia.i37003",
+            "oteryn:item.tibia.i37058",
+            "oteryn:item.tibia.i37059",
+            "oteryn:item.tibia.i37060",
             "oteryn:item.tibia.i3723",
+            "oteryn:item.tibia.i37397",
+            "oteryn:item.tibia.i3874",
+            "oteryn:item.tibia.i39177",
+            "oteryn:item.tibia.i39178",
+            "oteryn:item.tibia.i39179",
+            "oteryn:item.tibia.i39180",
+            "oteryn:item.tibia.i39181",
+            "oteryn:item.tibia.i39182",
+            "oteryn:item.tibia.i39183",
+            "oteryn:item.tibia.i39184",
+            "oteryn:item.tibia.i39185",
+            "oteryn:item.tibia.i39187",
+            "oteryn:item.tibia.i39188",
+            "oteryn:item.tibia.i39233",
+            "oteryn:item.tibia.i39234",
+            "oteryn:item.tibia.i39235",
+            "oteryn:item.tibia.i4055",
+            "oteryn:item.tibia.i4080",
+            "oteryn:item.tibia.i4081",
+            "oteryn:item.tibia.i4082",
+            "oteryn:item.tibia.i43510",
+            "oteryn:item.tibia.i43511",
+            "oteryn:item.tibia.i43517",
+            "oteryn:item.tibia.i4834",
+            "oteryn:item.tibia.i4844",
+            "oteryn:item.tibia.i4845",
+            "oteryn:item.tibia.i4847",
             "oteryn:item.tibia.i4852",
+            "oteryn:item.tibia.i4863",
             "oteryn:item.tibia.i4867",
+            "oteryn:item.tibia.i4872",
+            "oteryn:item.tibia.i4994",
+            "oteryn:item.tibia.i50147",
+            "oteryn:item.tibia.i50148",
+            "oteryn:item.tibia.i50149",
+            "oteryn:item.tibia.i50154",
+            "oteryn:item.tibia.i50155",
+            "oteryn:item.tibia.i50156",
             "oteryn:item.tibia.i5467",
+            "oteryn:item.tibia.i5858",
             "oteryn:item.tibia.i5886",
             "oteryn:item.tibia.i5903",
             "oteryn:item.tibia.i5921",
@@ -616,24 +829,51 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i5941",
             "oteryn:item.tibia.i5945",
             "oteryn:item.tibia.i5947",
+            "oteryn:item.tibia.i5989",
+            "oteryn:item.tibia.i6087",
+            "oteryn:item.tibia.i6088",
+            "oteryn:item.tibia.i6089",
+            "oteryn:item.tibia.i6090",
             "oteryn:item.tibia.i6099",
             "oteryn:item.tibia.i6100",
             "oteryn:item.tibia.i6101",
             "oteryn:item.tibia.i6102",
             "oteryn:item.tibia.i6107",
             "oteryn:item.tibia.i6126",
+            "oteryn:item.tibia.i6300",
+            "oteryn:item.tibia.i6390",
+            "oteryn:item.tibia.i6432",
+            "oteryn:item.tibia.i646",
+            "oteryn:item.tibia.i7181",
             "oteryn:item.tibia.i7253",
+            "oteryn:item.tibia.i7282",
+            "oteryn:item.tibia.i7283",
+            "oteryn:item.tibia.i7284",
+            "oteryn:item.tibia.i7285",
             "oteryn:item.tibia.i7289",
+            "oteryn:item.tibia.i7320",
+            "oteryn:item.tibia.i7321",
+            "oteryn:item.tibia.i7322",
+            "oteryn:item.tibia.i7323",
+            "oteryn:item.tibia.i7459",
             "oteryn:item.tibia.i768",
             "oteryn:item.tibia.i769",
             "oteryn:item.tibia.i770",
+            "oteryn:item.tibia.i7754",
             "oteryn:item.tibia.i7785",
+            "oteryn:item.tibia.i7845",
+            "oteryn:item.tibia.i8044",
+            "oteryn:item.tibia.i8191",
+            "oteryn:item.tibia.i8192",
+            "oteryn:item.tibia.i8720",
             "oteryn:item.tibia.i875",
             "oteryn:item.tibia.i8995",
             "oteryn:item.tibia.i8996",
             "oteryn:item.tibia.i9041",
+            "oteryn:item.tibia.i9093",
             "oteryn:item.tibia.i9106",
             "oteryn:item.tibia.i9527",
+            "oteryn:item.tibia.i9605",
         ])
     );
     // QENGINE2 identities: generated end
@@ -753,7 +993,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .filter(|(name, _)| {
             matches!(
                 *name,
-                "ELEPHANT-CORPSES"
+                "CLASSIC-QUEST-DOORS"
+                    | "ELEPHANT-CORPSES"
                     | "ENGCLAIM-M34"
                     | "ENGNPC-M04"
                     | "ENGNPC-M05"
@@ -807,9 +1048,9 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         })
         .map(|(_, count)| count)
         .sum::<usize>();
-    assert_eq!(later_main_profiles, 2593);
+    assert_eq!(later_main_profiles, 2603);
     const QENGINE2_BASE_PROFILES: usize = 53;
-    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 115);
+    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 307);
     let baseline = ORIGINAL_PROFILES
         + PROFILE_ADDITIONS.iter().map(|(_, n)| n).sum::<usize>()
         + QENGINE2_BASE_PROFILES
@@ -831,6 +1072,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/spells.manifest.json"
     )))?;
+    // The regenerated W18 rotation census binds the expanded provider and its SRX-1 base pin.
     for (field, pin) in [
         "item_profiles",
         "item_profile_updates",
@@ -863,6 +1105,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "missing custody identity {key}"
         );
     }
+    assert!(custody_keys.contains("oteryn:item.tibia.i23738"));
     // Main's QUESTPC4 floor/callback cohorts add 26 + 23 keys.
     // They join the same exact regenerated post-base census and are counted once.
     assert_eq!(profiles.records.len(), baseline + custody_keys.len());
@@ -870,9 +1113,10 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
     // the unchanged per-row raw-ability and unknown-speed checks below still
     // reject loss, invention or accidental overwrite of any prior owner rule.
     for (path, expected_count) in [
-        ("house-decoration-profiles.json", 2126),
-        ("seasonal-item-profiles.json", 48),
-        ("qengine-reward-item-profiles.json", 168),
+        // W18 rotation adds 27 source rows with a qualified zero speed bonus.
+        ("house-decoration-profiles.json", 2153),
+        ("seasonal-item-profiles.json", 55),
+        ("qengine-reward-item-profiles.json", 360),
     ] {
         let source: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -892,20 +1136,17 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
                 .iter()
                 .find(|row| row.production_definition.production_key == key)
                 .ok_or_else(|| format!("missing source-qualified SEASON profile {key}"))?;
-            if path == "qengine-reward-item-profiles.json" && key == "oteryn:item.tibia.i3456" {
-                assert!(
-                    source["attributes"]["speed_bonus"].is_null(),
-                    "source speed {path}:{key}"
-                );
-                assert_eq!(actual.attributes.speed_bonus, None, "{path}:{key}");
+            let expected = if path == "qengine-reward-item-profiles.json" {
+                expected_qengine_reward_speed(key)
             } else {
-                assert_eq!(
-                    source["attributes"]["speed_bonus"],
-                    serde_json::json!(0),
-                    "source speed {path}:{key}"
-                );
-                assert_eq!(actual.attributes.speed_bonus, Some(0), "{path}:{key}");
-            }
+                Some(0)
+            };
+            assert_eq!(
+                source["attributes"]["speed_bonus"],
+                serde_json::json!(expected),
+                "source speed {path}:{key}"
+            );
+            assert_eq!(actual.attributes.speed_bonus, expected, "{path}:{key}");
             assert!(actual.admission.materializable, "{path}:{key}");
         }
     }
@@ -948,7 +1189,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             .ok_or_else(|| format!("missing source-qualified Newhaven profile {key}"))?;
         assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
     }
-    for id in [2859, 3217, 18931, 19084, 19089, 19129] {
+    for id in [2859, 3217, 6533, 18931, 19084, 19089, 19129] {
         let key = format!("oteryn:item.tibia.i{id}");
         let record = profiles
             .records
@@ -980,11 +1221,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
     }
     // BEGIN GENERATED SOURCE-QUALIFIED ZERO SPEED
-    // Pinned Canary XML/client: parchment and the two arena trophy promotions.
+    // Pinned source qualifies zero speed for these overlapping custody profiles.
     for key in [
+        "oteryn:item.tibia.i173",
         "oteryn:item.tibia.i2833",
         "oteryn:item.tibia.i5805",
         "oteryn:item.tibia.i5806",
+        "oteryn:item.tibia.i646",
     ] {
         let record = profiles
             .records
@@ -994,6 +1237,16 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
     }
     // END GENERATED SOURCE-QUALIFIED ZERO SPEED
+    // These six raid corpse roots also have source profiles with explicit zero speed.
+    for id in [18265, 18953, 18970, 18974, 18978, 18982] {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let record = profiles
+            .records
+            .iter()
+            .find(|record| record.production_definition.production_key == key)
+            .ok_or("missing raid corpse profile")?;
+        assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
+    }
     let content = native(&input)?;
     let mut unknown_speed = std::collections::BTreeSet::new();
     let diary = profiles
@@ -1018,21 +1271,27 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
                 record.production_definition.production_key
             );
         } else {
-            if matches!(
+            if record.production_definition.production_key == "oteryn:item.tibia.i31268" {
+                // Jorge's Jade Amulet keeps its equipment facts and unknown speed.
+                assert!(matches!(
+                    record.semantics.equipment,
+                    ReferenceItemField::Known(_)
+                ));
+                assert!(record.admission.materializable);
+            } else if matches!(
                 record.production_definition.production_key.as_str(),
                 "oteryn:item.tibia.i9215"
                     | "oteryn:item.tibia.i9216"
                     | "oteryn:item.tibia.i9217"
                     | "oteryn:item.tibia.i9221"
-                    | "oteryn:item.tibia.i31268"
             ) {
-                // WRITE-CONTENT-1 preserves these source equipment facts but
-                // grants no mint/equip admission or speed qualification.
+                // The writing admission and Jorge's Jade Amulet retain their equipment
+                // facts and portable custody while speed remains unqualified.
                 assert!(matches!(
                     record.semantics.equipment,
                     ReferenceItemField::Known(_)
                 ));
-                assert!(!record.admission.materializable);
+                assert!(record.admission.materializable);
             } else {
                 assert!(!matches!(
                     record.semantics.equipment,
@@ -1042,18 +1301,9 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             unknown_speed.insert(record.production_definition.production_key.clone());
         }
         let equipment = snapshot(&content, &record.production_definition.production_key, 10);
-        // I05 keeps these three timed rings' equipment effects unhosted. E12
-        // adds their physical Trader custody without granting equip admission;
-        // the raw source attributes are still checked independently above.
-        let expected = match record.production_definition.production_key.as_str() {
-            "oteryn:item.tibia.i3049" | "oteryn:item.tibia.i3052" | "oteryn:item.tibia.i3098" => {
-                None
-            }
-            _ => Some(0),
-        };
         assert_eq!(
             speed_term(&equipment, &content),
-            expected,
+            Some(0),
             "{}",
             record.production_definition.production_key
         );
@@ -1095,13 +1345,66 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             ]
             .map(|id| format!("oteryn:item.tibia.i{id}")),
         )
+        // The fourth-quarter Crystal corpse capture admits these Items with no
+        // equipment speed fact.
+        .chain(
+            [
+                2127, 4388, 5997, 6009, 6018, 6038, 6045, 6051, 6057, 6061, 6062, 6073, 6076,
+                6301, 6347, 8113, 8744, 8961, 8965, 9092, 10393, 10430, 12325, 12658, 12717,
+                12823, 12834, 13801, 13860, 13979, 13983, 15865, 15907, 16186, 16193, 17421,
+                17622, 18225, 18226, 18242, 18246, 18250, 18261, 18273, 18306, 18937,
+                18961, 19049, 19059, 20058, 20144, 21099,
+                21446, 21977, 22023, 22776, 23553, 23561, 24256, 25071, 25827, 25831, 25866,
+                27521, 27536, 27555, 27633, 27637, 27641, 27722, 28617, 28639, 28664, 28667,
+                28786, 28794, 28802, 30069, 30099, 30159, 31386, 31409, 31413, 31551, 32702,
+                32733, 32737, 32741, 32744, 33977, 33981, 34184, 34185, 34245, 35600, 35686,
+                36434, 36612, 36684, 36688, 36692, 36843, 36963, 39212, 39275, 39279, 39295,
+                39307, 39331, 39712, 42247, 43754, 43762, 43771, 44656, 48349, 48353, 48362,
+                48378, 49120, 49124, 49990, 50002, 51546, 51556, 51572, 51595, 52841, 53119, 54647,
+                54667, 54670,
+            ]
+            .map(|id| format!("oteryn:item.tibia.i{id}")),
+        )
+        // The added Crystal distance-reading profiles and new document carriers
+        // retain unknown speed.
+        .chain(
+            (1979..=1982)
+                .chain(5331..=5388)
+                .chain(17725..=17800)
+                .chain(17862..=17867)
+                .chain([54133, 173, 175, 176, 177, 178, 179, 8747, 8748])
+                .map(|id| format!("oteryn:item.tibia.i{id}")),
+        )
         // MAIL-E09: the parcels and the stamped letter carry no speed attribute.
         .chain([3503, 3504, 3506].map(|id| format!("oteryn:item.tibia.i{id}")))
+        // The ordinary Crystal Item packet admits these 133 new non-equipment
+        // identities with physical and use policies and no qualified speed.
+        .chain(
+            [
+                229, 646, 836, 904, 3584, 3591, 3726, 3727, 3729, 3730, 3731, 5678,
+                6125, 6278, 6392, 7373, 7374, 7376, 8012, 8177, 8255, 8256, 8257, 8258,
+                8357, 8358, 8359, 8360, 10219, 11459, 11460, 11461, 11462, 11681, 11683, 11705,
+                11708, 11714, 11716, 12310, 13992, 14084, 14085, 17152, 17457, 17820, 17821, 18025,
+                18026, 21145, 22185, 22187, 22502, 22503, 22504, 22505, 24382, 24383, 24396, 24903,
+                24948, 25692, 28520, 30035, 30036, 30039, 30040, 30049, 30050, 30051, 30052, 30198,
+                30202, 30833, 30834, 30835, 30836, 30837, 30838, 30849, 30850, 30851, 30852, 30853,
+                30854, 30855, 30856, 31494, 31495, 31496, 31497, 32069, 33632, 33633, 33634, 33635,
+                33636, 33637, 39660, 39661, 39666, 39667, 39934, 39935, 39936, 39937, 39938, 39939,
+                48116, 48495, 48498, 48499, 48502, 48520, 48522, 48524, 48526, 48528, 48531, 49678,
+                49679, 49680, 49683, 49684, 49685, 49686, 49689, 49731, 49732, 49733, 49734, 49735,
+                49736,
+            ]
+            .map(|id| format!("oteryn:item.tibia.i{id}")),
+        )
+        // The three jammed Secret Agent forms have a timer but no equipment speed.
+        .chain([9595, 9597, 9599].map(|id| format!("oteryn:item.tibia.i{id}")))
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
+            "oteryn:item.tibia.i173",
             "oteryn:item.tibia.i2833",
             "oteryn:item.tibia.i5805",
-            "oteryn:item.tibia.i5806"
+            "oteryn:item.tibia.i5806",
+            "oteryn:item.tibia.i646"
         ]
         .contains(&key.as_str()))
         // END GENERATED KNOWN SPEED EXCLUSIONS
@@ -1187,7 +1490,7 @@ fn equipment_effects_owner_inactive_skill_rings_take_worn_skill_only_in_ring_slo
 }
 
 #[test]
-fn equipment_effects_owner_staff_native_profile_matches_current_monk_facts() -> TestResult {
+fn equipment_effects_owner_staff_preserves_monk_equipping_and_reads_crystal_stats() -> TestResult {
     let content = native(&input()?)?;
     let policy = content
         .item_policy("oteryn:item.tibia.i3289", "definition-r1")

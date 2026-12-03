@@ -2,25 +2,25 @@
   "meaning": "Numbers are donor-attested (Canary/Crystal pinned revisions) and carry no Global verification; records without a closed donor derivation stay explicitly unavailable.",
   "profile_artifact": {
     "path": "content/creatures/definitions/spell-native-profiles.json",
-    "record_count": 1871,
+    "record_count": 1904,
     "schema": "OTERYN_NATIVE_CREATURE_PROFILES/v1",
-    "sha256": "5b0531550dc98b86ad6767d3622367501019147dc7a6e7275fa7ef25295fa13e",
-    "source_definitions_sha256": "97b6be5d2d4d1de6f263393c696709b1bc00f0f7b41750f369b4b84c3b4afbcf"
+    "sha256": "14e867f4df2498d7812ca3af5e66bd574e97939b197f890cf74eada5636785f9",
+    "source_definitions_sha256": "10637738902701c36434ce6743d903ffce318e158f98c521a53132609c71d155"
   },
   "qualification": "DONOR_ATTESTED_NOT_GLOBAL_VERIFIED",
   "records": {
-    "authored": 5099,
-    "count": 5779,
+    "authored": 4990,
+    "count": 5937,
     "path": "content/abilities/source-imports/monster-attack-authoring.jsonl",
     "schema": "OTERYN_MONSTER_ATTACK_AUTHORING/v1",
-    "sha256": "873014161c27cd6c61813efb81418fde9c1fdd086fe3a129d2648bf400bfdefd",
-    "unavailable": 680,
+    "sha256": "df5774ff4ac8d92b26372b263e8a5202babe5be5b7b2de45c1f156dfba1d6819",
+    "unavailable": 947,
     "unavailable_by_reason": {
-      "attack_count_differs_from_donor": 24,
-      "conflicting_creature_bindings": 33,
+      "attack_count_differs_from_donor": 201,
+      "conflicting_creature_bindings": 30,
       "donor_ability_has_no_effects": 36,
-      "donor_health_conflict": 311,
-      "no_unique_donor_bundle": 272,
+      "donor_health_conflict": 315,
+      "no_unique_donor_bundle": 361,
       "source_provenance_ambiguous": 4
     }
   },

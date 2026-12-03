@@ -100,6 +100,7 @@ impl<S: SessionStream> Session<S> {
         let snapshot_state::SnapshotState {
             world_spatial_observation,
             entities,
+            replay,
             world_object_overlay,
             actor_vitals,
             combat_state,
@@ -114,7 +115,9 @@ impl<S: SessionStream> Session<S> {
             container_views,
             inventory_revision,
             container_revision,
+            admission_snapshots,
             mut gated_snapshots,
+            actor_cooldown_snapshot,
             gated_revisions,
             appearance,
             map_header,
@@ -174,6 +177,14 @@ impl<S: SessionStream> Session<S> {
                     .map_err(|_| FoundationProtocolError::MalformedFrame)?,
             });
         }
+        if selected_capabilities.contains(&actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2) {
+            if events.len() >= MAX_QUEUED_EVENTS {
+                return Err(SessionError::EventQueueOverflow {
+                    limit: MAX_QUEUED_EVENTS,
+                });
+            }
+            events.push(SessionEvent::SpellParametersSelected);
+        }
         Ok(Self {
             bulletin: None,
             stream,
@@ -199,9 +210,12 @@ impl<S: SessionStream> Session<S> {
             duplicates: Vec::new(),
             last_probe_id: 0,
             selected_capabilities,
+            admission_snapshots,
             gated_snapshots,
+            actor_cooldown_snapshot,
             gated_revisions,
             events,
+            replay,
             entities,
             appearance,
             chat_revision,
@@ -209,6 +223,7 @@ impl<S: SessionStream> Session<S> {
             inventory_revision,
             container_revision,
             inventory,
+            inventory_npc_purchase_ids: Vec::new(),
             open_container,
             container_views,
             chat,

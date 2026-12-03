@@ -156,7 +156,7 @@ impl DeferredCallbacks {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     type TestResult<T = ()> = Result<T, String>;

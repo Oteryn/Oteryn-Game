@@ -110,10 +110,23 @@ async fn exchange(
 }
 async fn exchange_kind(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: AdmittedSession,
+    admitted: AdmittedSession,
     kind: u32,
     commands: &[(u64, Vec<u8>)],
 ) -> TestResult<Vec<Vec<u8>>> {
+    Ok(exchange_results(owner, admitted, kind, commands)
+        .await?
+        .into_iter()
+        .map(|(_, payload)| payload)
+        .collect())
+}
+
+async fn exchange_results(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    kind: u32,
+    commands: &[(u64, Vec<u8>)],
+) -> TestResult<Vec<(crate::foundation::CommandStatus, Vec<u8>)>> {
     admitted.continuity.next_command_id = commands.first().map_or(1, |(id, _)| *id);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     for (id, payload) in commands {
@@ -146,7 +159,7 @@ async fn exchange_kind(
         let frame = crate::foundation::decode_wire_envelope(&bytes[cursor + 4..cursor + 4 + len])?;
         if frame.message_type() == MessageType::CommandResult {
             let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
-            results.push(result.payload.to_vec());
+            results.push((result.status, result.payload.to_vec()));
         }
         cursor += 4 + len;
     }
@@ -155,11 +168,20 @@ async fn exchange_kind(
 
 #[test]
 fn timed_item_postgres_wire_charges_replay_repair_and_owner_expiry() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(|| scenario().map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "timed item thread")??;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED timed_item_wire elapsed={:?}",
+        started.elapsed()
+    );
     Ok(())
 }
 fn scenario() -> TestResult {
@@ -214,6 +236,15 @@ fn scenario() -> TestResult {
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let fence = owner
             .current_quest_fence(session)
             .await
@@ -301,6 +332,35 @@ fn scenario() -> TestResult {
             TimedDisposition::Stale
         );
         owner.clock_origin -= std::time::Duration::from_secs(1);
+        let receipts_before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_commands")
+            .fetch_one(&h.pool)
+            .await?;
+        let unknown = exchange_results(
+            &owner,
+            admitted,
+            COMMAND_TYPE_TIMED_ITEM_INTENT,
+            &[(
+                3,
+                intent_bytes(TimedItemIntent {
+                    action: TimedAction::Inspect,
+                    target: ItemHandle::MAX,
+                    ..intent
+                })?,
+            )],
+        )
+        .await?;
+        let [(status, payload)] = unknown.as_slice() else {
+            return Err("expected one result for Inspect of an unknown handle".into());
+        };
+        assert_eq!(
+            *status,
+            crate::foundation::CommandStatus::Accepted,
+            "unknown Inspect target returns a typed result"
+        );
+        assert_eq!(
+            result_value(payload)?,
+            TimedItemResult::refused(TimedDisposition::Stale)
+        );
         let inspected = exchange(
             &owner,
             admitted,
@@ -315,6 +375,10 @@ fn scenario() -> TestResult {
         .await?;
         assert_eq!(result_value(&inspected[0])?.charges, Some(4));
         assert_eq!(result_value(&inspected[0])?.revision, 1);
+        let receipts_after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_commands")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(receipts_after, receipts_before, "Inspect leaves no timed command receipt");
         // Exhaust the remaining charges through command bytes, including the final durable burn.
         let commands = (1..=4)
             .map(|revision| {
@@ -333,12 +397,13 @@ fn scenario() -> TestResult {
         let lifecycle:i16=sqlx::query_scalar("SELECT lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(100).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(lifecycle, 2);
         recovery::exercise(&owner, &h, admitted, &commands[3].1).await?;
-        repair::exercise(&mut owner, &h, &deps, admitted).await?;
-        duration::exercise(&mut owner, &h, &deps, admitted).await?;
+        let aldo = repair::exercise(&mut owner, &h, &deps, admitted).await?;
+        let equipment_admitted = duration::exercise(&mut owner, &h, admitted).await?;
         standard_use::exercise(&owner, &h, admitted).await?;
         authority::concurrency(&owner, &h, admitted)
             .await
             .map_err(|error| format!("timed concurrency: {error}"))?;
+        duration::expired_boots_refusals(&mut owner, &h, equipment_admitted, aldo).await?;
         drop(owner);
         drop(authority);
         let reopened = h

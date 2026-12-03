@@ -3,6 +3,8 @@
 pub(super) mod catalogue;
 #[path = "appearance_change/command_replay.rs"]
 mod command_replay;
+#[path = "appearance_change/familiar.rs"]
+mod familiar;
 #[path = "appearance_change/observation.rs"]
 pub mod observation;
 #[path = "appearance_change/offer.rs"]
@@ -315,31 +317,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(_) => return None,
         }
-        {
-            let runtime = self.runtime.lock().await;
-            if !current_runtime(&runtime, actor, command.game_session_id, &fence, &content) {
-                self.states
-                    .appearance_commands
-                    .settle(command.game_session_id, command.command_id);
-                return Some(wire::ChangeResult::Rejected);
+        use crate::durability::DurabilityError::{CommitOutcomeUnknown, CommitTransactionTimeout};
+        let mut can_recover_commit = true;
+        let outcome = loop {
+            {
+                let runtime = self.runtime.lock().await;
+                if !current_runtime(&runtime, actor, command.game_session_id, &fence, &content) {
+                    if !can_recover_commit {
+                        return None;
+                    }
+                    self.states
+                        .appearance_commands
+                        .settle(command.game_session_id, command.command_id);
+                    return Some(wire::ChangeResult::Rejected);
+                }
             }
-        }
-        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let outcome = slot
-            .commit_appearance(
-                self.root,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                AppearanceValidationContext {
-                    sex,
-                    content: content.clone(),
-                    content_revision: content.content_revision().to_owned(),
-                },
-            )
-            .await;
-        drop(slot);
+            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+            let outcome = slot
+                .commit_appearance(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    AppearanceValidationContext {
+                        sex,
+                        content: content.clone(),
+                        content_revision: content.content_revision().to_owned(),
+                    },
+                )
+                .await;
+            drop(slot);
+            if can_recover_commit
+                && matches!(
+                    outcome,
+                    Err(AppearanceWriteError::Unavailable(
+                        CommitOutcomeUnknown | CommitTransactionTimeout
+                    ))
+                )
+            {
+                // The writer checks the exact occurrence receipt before applying the original
+                // fence, so a retired holder's commit can be replayed without a second write.
+                can_recover_commit = false;
+                self.root.await_ready().await.ok()?;
+            } else {
+                break outcome;
+            }
+        };
         let result = match outcome {
             Ok(
                 AppearanceChangeOutcome::Committed(receipt)
@@ -399,6 +423,7 @@ macro_rules! authority_methods {
         fn appearance_observation(&self, _actor: crate::foundation::ExactActorRef, _session: crate::foundation::GameSessionId, _entities: Vec<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>) -> impl std::future::Future<Output=Option<$crate::gameplay_transport::appearance_change::observation::Observation>> { async { None } }
         fn appearance_observation_projected(&self, actor: crate::foundation::ExactActorRef, session: crate::foundation::GameSessionId, _empty_outfit: bool, entities: Vec<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>) -> impl std::future::Future<Output=Option<$crate::gameplay_transport::appearance_change::observation::Observation>> { self.appearance_observation(actor, session, entities) }
         fn appearance_observation_projected_result(&self, actor: crate::foundation::ExactActorRef, session: crate::foundation::GameSessionId, empty_outfit: bool, entities: Vec<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>) -> impl std::future::Future<Output=Result<$crate::gameplay_transport::appearance_change::observation::Observation, $crate::gameplay_transport::appearance_change::observation::ObservationError>> { async move { self.appearance_observation_projected(actor, session, empty_outfit, entities).await.ok_or($crate::gameplay_transport::appearance_change::observation::ObservationError::Unavailable) } }
+        fn familiar_appearance(&self, _actor: crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _kind: u32, _payload: &[u8]) -> impl std::future::Future<Output=Option<Vec<u8>>> { async { None } }
         fn appearance_change(&self, _actor: crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _change: oteryn_protocol_oteryn::appearance::Change) -> impl std::future::Future<Output=Option<oteryn_protocol_oteryn::appearance::ChangeResult>> { async { Some(oteryn_protocol_oteryn::appearance::ChangeResult::Rejected) } }
     };
 }
@@ -453,13 +478,24 @@ macro_rules! composed_methods {
             )
             .await
         }
+        async fn familiar_appearance(
+            &self,
+            actor: ExactActorRef,
+            command: connection::UseCommand,
+            kind: u32,
+            payload: &[u8],
+        ) -> Option<Vec<u8>> {
+            self.familiar_appearance_command(actor, command, kind, payload)
+                .await
+        }
+
         async fn appearance_change(
             &self,
             actor: ExactActorRef,
             command: connection::UseCommand,
             change: oteryn_protocol_oteryn::appearance::Change,
         ) -> Option<oteryn_protocol_oteryn::appearance::ChangeResult> {
-            self.change_appearance(actor, command, change).await
+            Box::pin(self.change_appearance(actor, command, change)).await
         }
     };
 }

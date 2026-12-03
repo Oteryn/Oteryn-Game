@@ -25,9 +25,42 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    /// Returns only the proof durably bound to this admitted controller.
+    fn reconnect_controller_current(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
+    fn issue_reconnect_proof(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, AdmissionRefusal>> {
+        async { Ok(None) }
+    }
+
     /// Complete only the final spell participant under this connection's admitted fence.
     fn repair_pending_spells(&self, _admitted: AdmittedSession) -> impl Future<Output = bool> {
         async { false }
+    }
+
+    #[doc(hidden)]
+    fn settle_unpublished_join(
+        &self,
+        pending: &mut UnpublishedJoin,
+        ended: AdmittedSession,
+    ) -> impl Future<Output = Result<AdmittedSession, ()>> {
+        let _ = pending;
+        async move { Ok(ended) }
+    }
+
+    fn deferred_appearance(
+        &self,
+        _empty_outfit: bool,
+        _entities: &[WireEntityRef],
+    ) -> Option<super::super::appearance_change::observation::Observation> {
+        None
     }
 
     /// One bounded cadence body; production retains its root's fairness grant across passes.
@@ -37,6 +70,13 @@ pub trait FreshAdmissionAuthority {
 
     /// Informational operator publication, read only after authoritative admission.
     fn client_bulletin(&self) -> impl Future<Output = Option<String>> {
+        async { None }
+    }
+    /// Standalone public World information. This hook never grants admission.
+    fn world_login_info(
+        &self,
+        _world: [u8; 16],
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::daily_boost::login::WorldInfo>> {
         async { None }
     }
     /// NX-1: current durable bans/kicks and session staff flags; independent of presentation capabilities.
@@ -72,6 +112,13 @@ pub trait FreshAdmissionAuthority {
     #[cfg(test)]
     fn test_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         None
+    }
+
+    fn mana_shield_remaining(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<u32>> {
+        async { None }
     }
 
     fn observe_sounds(
@@ -556,6 +603,13 @@ pub trait FreshAdmissionAuthority {
         None
     }
 
+    fn take_party_membership_notices(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Vec<crate::durability::world_party::MembershipNotice>> {
+        async { Vec::new() }
+    }
+
     /// PARITY-EVENT-CALLBACKS-1: the Channel's currently due server-save countdown minute.
     fn server_save_countdown(
         &self,
@@ -577,7 +631,7 @@ pub trait FreshAdmissionAuthority {
     fn take_server_notice(
         &self,
         _admitted: AdmittedSession,
-    ) -> Option<oteryn_protocol_oteryn::zones_nologout::ServerMessage> {
+    ) -> Option<oteryn_protocol_oteryn::zones_nologout::ServerNotification> {
         None
     }
 
@@ -585,7 +639,12 @@ pub trait FreshAdmissionAuthority {
         std::future::pending()
     }
 
-    /// A durable Newhaven kit changed carried items; consume its bounded display notification.
+    /// Channel-local revision for deadline changes that may affect inventory.
+    fn item_deadline_epoch(&self) -> u64 {
+        0
+    }
+
+    /// Consume the bounded display notification for a background inventory change.
     fn take_newhaven_inventory_changed(&self, _session: GameSessionId) -> bool {
         false
     }
@@ -653,6 +712,14 @@ pub trait FreshAdmissionAuthority {
 
     /// A live map handle can reach a specific world owner without being treated as carried.
     /// Unknown map uses retain the ordinary fail-closed container/item path.
+    fn use_multi_training_statue(
+        &self,
+        _admitted: AdmittedSession,
+        _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> impl Future<Output = Option<UseOutcome>> + Send {
+        async { None }
+    }
+
     fn use_map_item(
         &self,
         _actor: ExactActorRef,
@@ -712,6 +779,7 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _target: Option<ItemKey>,
+        _views: Option<&SessionItemView>,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
         async { Ok(None) }
     }
@@ -774,6 +842,11 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    /// Machine USE reaches its receipt before the other carried-item owners.
+    fn is_mount_taming_machine(&self, _intent: &UseIntent) -> bool {
+        false
+    }
+
     /// MOUNTTAME: replay is resolved before current item and creature visibility.
     fn tame_mount(
         &self,
@@ -785,6 +858,16 @@ pub trait FreshAdmissionAuthority {
         _visible: bool,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
         async { Ok(None) }
+    }
+
+    fn destroy_map_bars(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _source: ItemKey,
+        _target: super::super::house_destroy::wooden_bars::Target,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Option<UseOutcome>> + Send + '_>> {
+        Box::pin(async { None })
     }
 
     fn observe_house_destroy(
@@ -830,6 +913,20 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    fn choose_offline_training(
+        &self,
+        _admitted: AdmittedSession,
+        _family: usize,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::loop_training::TrainingResult>> {
+        async { Some(oteryn_protocol_oteryn::loop_training::TrainingResult::REFUSED) }
+    }
+    fn offline_training_skills(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::loop_training::OfflineTrainingSkills>>
+    {
+        async { None }
+    }
     fn offline_training(
         &self,
         _admitted: AdmittedSession,
@@ -1018,6 +1115,17 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    fn stash_row_action(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: oteryn_protocol_oteryn::stash::StashRowIntent,
+        _row_open: bool,
+    ) -> impl Future<Output = Result<Option<std::num::NonZeroU32>, crate::durability::DurabilityError>>
+    {
+        async { Ok(None) }
+    }
+
     /// Depot requests are resolved by the live Channel and fenced native item owner.
     fn depot(
         &self,
@@ -1044,6 +1152,23 @@ pub trait FreshAdmissionAuthority {
                 return None;
             }
             self.depot(actor, command, intent, item).await
+        }
+    }
+
+    /// Selects the regular depot address or a capability-627 town compartment.
+    fn depot_request(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: oteryn_protocol_oteryn::depot::DepotRequest,
+        item: Option<ItemKey>,
+    ) -> impl Future<Output = Option<DepotObservation>> {
+        async move {
+            if request.cross_town {
+                return None;
+            }
+            self.depot_at(actor, command, request.intent, request.slot, item)
+                .await
         }
     }
 
@@ -1141,9 +1266,9 @@ pub trait FreshAdmissionAuthority {
         _command: UseCommand,
         _corpse: ItemKey,
         _entry: ItemKey,
-    ) -> impl Future<Output = Result<ItemTransferOutcome, GroundPickupError>> {
+    ) -> impl Future<Output = Result<ItemTransferOutcome, CorpsePickupError>> {
         async {
-            Err(GroundPickupError::Transfer(
+            Err(CorpsePickupError::Transfer(
                 ItemTransferError::AuthorityRejected,
             ))
         }
@@ -1176,8 +1301,13 @@ pub trait FreshAdmissionAuthority {
     fn observe_party_icons(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Option<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>>> {
-        std::future::ready(None)
+    ) -> impl Future<
+        Output = Result<
+            Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
     }
 
     /// GUILD-EMBLEM-1: every positioned player's guild emblem relative to this session's
@@ -1203,8 +1333,13 @@ pub trait FreshAdmissionAuthority {
     fn observe_pvp_status(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::party_skull::PvpStatus>> {
-        std::future::ready(None)
+    ) -> impl Future<
+        Output = Result<
+            oteryn_protocol_oteryn::party_skull::PvpStatus,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
     }
 
     /// PARTY-1: basic session-fenced membership commands and own-state query.
@@ -1231,6 +1366,10 @@ pub trait FreshAdmissionAuthority {
     /// QUEST-LOG-WIRE-1: the session's quest copy with the quest log content, unless the copy
     /// still has version `since` (`Unchanged`). `Unavailable` while the copy is not loaded: the
     /// domain then shows nothing new and every query is `REJECTED`.
+    fn quest_tracker_is_premium(&self, _session: GameSessionId) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     fn observe_quest_log(
         &self,
         _actor: ExactActorRef,
@@ -1238,6 +1377,14 @@ pub trait FreshAdmissionAuthority {
         _since: Option<u64>,
     ) -> impl Future<Output = QuestLogObservation> {
         async { QuestLogObservation::Unavailable }
+    }
+
+    /// Chat and NPC dialogue share a speaker entry required for the join.
+    fn prepare_chat(
+        &self,
+        _session: GameSessionId,
+    ) -> impl Future<Output = Result<(), AdmissionRefusal>> {
+        async { Ok(()) }
     }
 
     /// CHAT-WIRE-1: a session with capability 7 starts chatting. Returns the rooms it has open
@@ -1248,6 +1395,45 @@ pub trait FreshAdmissionAuthority {
         _session: GameSessionId,
     ) -> impl Future<Output = ChatRoomSet> {
         async { ChatRoomSet::default() }
+    }
+
+    /// Initializes the shared chat and NPC state for a snapshot's transport.
+    fn prepare_snapshot_chat(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        chat: bool,
+        npc: bool,
+    ) -> impl Future<Output = Result<ChatRoomSet, AdmissionRefusal>> {
+        async move {
+            let session = admitted.game_session_id;
+            self.prepare_chat(session).await?;
+            let rooms = if chat {
+                self.chat_admit(actor, session).await
+            } else {
+                ChatRoomSet::default()
+            };
+            if npc {
+                self.npc_session_open(session).await;
+            }
+            Ok(rooms)
+        }
+    }
+
+    fn snapshot_player_trade(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)>>
+    {
+        self.player_trade_observation(admitted.game_session_id)
+    }
+
+    fn snapshot_player_trade_delivered(
+        &self,
+        admitted: AdmittedSession,
+        revision: u64,
+    ) -> impl Future<Output = ()> {
+        async move { self.player_trade_delivered(admitted.game_session_id, revision) }
     }
 
     /// CHAT-WIRE-1: one `CHAT_INTENT` (command 13) of the admitted actor.
@@ -1469,6 +1655,17 @@ pub trait FreshAdmissionAuthority {
         async {}
     }
 
+    fn recovered_npc_reply(&self, _session: GameSessionId) -> Option<(u64, NpcConversation)> {
+        None
+    }
+
+    fn npc_reply_sent(&self, _session: GameSessionId, _command: u64, _sequence: u64) {}
+
+    fn npc_replies_acknowledged(&self, _session: GameSessionId, _applied: u64) {}
+
+    #[cfg(test)]
+    fn recovered_npc_reply_delivered(&self, _session: GameSessionId, _command: u64) {}
+
     /// NPC-CMD-1a: the domain 7 payload when the conversation differs from the NPC `shown` to
     /// the client: one opened from chat, or ended by walking out of range.
     fn npc_follow(
@@ -1484,9 +1681,19 @@ pub trait FreshAdmissionAuthority {
     /// CommandRef: replay first, then one durable NPC trade.
     fn npc_trade(
         &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
+    ) -> impl Future<Output = NpcTradeStep> {
+        self.npc_trade_with_delivery(actor, command, intent, false)
+    }
+
+    fn npc_trade_with_delivery(
+        &self,
         _actor: ExactActorRef,
         _command: UseCommand,
         _intent: oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
+        _packed: bool,
     ) -> impl Future<Output = NpcTradeStep> {
         async {
             NpcTradeStep::Refused(
@@ -1544,6 +1751,45 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Validates the actor and transport after the refresh has collected its vitals.
+    fn vitals_publication_current(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
+    fn observe_join_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        house: bool,
+    ) -> impl Future<Output = super::super::spell_cooldowns::JoinVitals> {
+        async move {
+            let vitals = if house {
+                self.observe_house_vitals(actor, admitted).await
+            } else {
+                self.observe_vitals(actor, admitted.game_session_id).await
+            };
+            (vitals, None)
+        }
+    }
+
+    /// Wait for any recovery decision and confirm the snapshot still belongs
+    /// to this transport. Hold the resulting fence throughout publication.
+    fn join_snapshot_fence(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<super::super::spell_cooldowns::JoinSnapshotFence>> {
+        async { Some(Default::default()) }
+    }
+
+    fn cooldown_clock_us(&self) -> u64 {
+        0
+    }
+
     fn observe_house_vitals(
         &self,
         actor: ExactActorRef,
@@ -1552,13 +1798,19 @@ pub trait FreshAdmissionAuthority {
         self.observe_vitals(actor, admitted.game_session_id)
     }
 
+    fn retry_house_login_awards(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
+        async {}
+    }
+
     fn tick_house_vitals(
         &self,
         actor: ExactActorRef,
         admitted: AdmittedSession,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async move {
-            let changed = self.tick_vitals(actor, admitted.game_session_id).await;
+            let changed = self
+                .tick_vitals(actor, admitted.game_session_id, &admitted.continuity)
+                .await;
             self.observe_house_vitals(actor, admitted).await.or(changed)
         }
     }
@@ -1585,6 +1837,16 @@ pub trait FreshAdmissionAuthority {
         async { SpellCastOutcome::rejected() }
     }
 
+    fn cast_core_spell_completion(
+        &self,
+        actor: ExactActorRef,
+        admitted: &AdmittedSession,
+        command_id: u64,
+        intent: SpellCastIntent,
+    ) -> impl Future<Output = Option<SpellCastOutcome>> {
+        self.cast_spell_completion(actor, admitted.game_session_id, command_id, intent)
+    }
+
     /// None keeps an ambiguously committed original spell outstanding. It is
     /// never encoded as a terminal rejection or advanced to the next CommandId.
     fn cast_spell_completion(
@@ -1595,6 +1857,21 @@ pub trait FreshAdmissionAuthority {
         intent: SpellCastIntent,
     ) -> impl Future<Output = Option<SpellCastOutcome>> {
         async move { Some(self.cast_spell(actor, session, command_id, intent).await) }
+    }
+
+    fn cast_parameter_spell_completion(
+        &self,
+        _actor: ExactActorRef,
+        _session: GameSessionId,
+        _command_id: u64,
+        _intent: oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent,
+    ) -> impl Future<
+        Output = Option<(
+            SpellCastOutcome,
+            Option<oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastResult>,
+        )>,
+    > {
+        async { Some((SpellCastOutcome::rejected(), None)) }
     }
 
     /// One `ACCOUNT_ACHIEVEMENTS_QUERY` page of the request's account's earned facts (display
@@ -1643,6 +1920,7 @@ pub trait FreshAdmissionAuthority {
             HighscoresQuery,
             Option<oteryn_protocol_oteryn::highscores_catalogue::WorldType>,
         )>,
+        _include_battleye: bool,
     ) -> impl Future<Output = HighscoresReply> {
         async { HighscoresReply::Rejected }
     }
@@ -1689,11 +1967,13 @@ pub trait FreshAdmissionAuthority {
 
     /// The periodic Serene evaluation of the admitted actor (SPELL-D8 §8.2), run every
     /// [`SERENE_EVALUATION`] while it has `ACTOR_VITALS`: the new revision and value when Serene
-    /// changed, which the loop publishes as a delta.
+    /// changed, which the loop publishes as a delta. Continuity records the vitals revision
+    /// already sent to this transport.
     fn tick_vitals(
         &self,
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
     }
@@ -1727,8 +2007,9 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
         _command_id: u64,
         _modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    ) -> impl Future<Output = AttackIntentDisposition> {
-        async { AttackIntentDisposition::Rejected }
+    ) -> impl Future<Output = Result<AttackIntentDisposition, crate::durability::DurabilityError>>
+    {
+        async { Ok(AttackIntentDisposition::Rejected) }
     }
 
     fn observe_expert_modes(

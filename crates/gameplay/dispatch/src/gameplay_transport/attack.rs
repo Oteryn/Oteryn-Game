@@ -29,17 +29,22 @@ mod drain;
 mod equipped_offence;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;
+pub(super) mod momentum;
 mod monk_shrines;
+mod perfect_shot;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
+mod transcendence;
 
 use crate::foundation::encode_state_delta;
+#[cfg(test)]
+use oteryn_protocol_oteryn::attack::FightMode as WireFightMode;
 use oteryn_protocol_oteryn::attack::{
     ActorCombatState, AttackIntentDisposition, ChaseMode, DELTA_TYPE_ACTOR_COMBAT_STATE_V1,
-    FightMode as WireFightMode, FightModes, MAX_ATTACK_TARGET_CHANGES_PER_SECOND,
-    MAX_FIGHT_MODE_CHANGES_PER_SECOND, STATE_DOMAIN_ACTOR_COMBAT_STATE, encode_actor_combat_state,
+    FightModes, MAX_ATTACK_TARGET_CHANGES_PER_SECOND, MAX_FIGHT_MODE_CHANGES_PER_SECOND,
+    STATE_DOMAIN_ACTOR_COMBAT_STATE, encode_actor_combat_state,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_simulation_determinism::{
@@ -230,9 +235,30 @@ struct ActorAttack {
     shared_experience_activity: Option<SharedExperienceActivity>,
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
+    momentum_tick_us: Option<u64>,
+    last_offensive_action: Option<SemanticTimeMicros>,
+    transcendence_tick_us: Option<u64>,
+    imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
 }
 
 impl ActorAttack {
+    fn record_fight(&mut self, at: SemanticTimeMicros, constants: &AttackConstants) {
+        self.state.record_hit(at, constants.in_fight_micros());
+        if let Some(live) = &self.imbuement_fight {
+            live.transition(
+                at.get(),
+                super::imbuement_clock::FightSource::Pve,
+                self.state
+                    .in_fight_until()
+                    .map_or(0, SemanticTimeMicros::get),
+            );
+        }
+    }
+
+    fn record_offensive_action(&mut self, now: SemanticTimeMicros) {
+        self.last_offensive_action = self.last_offensive_action.max(Some(now));
+    }
+
     fn clear_target(&mut self) {
         self.state.clear_target();
         self.target_ref = None;
@@ -258,6 +284,8 @@ enum StepClock {
 #[derive(Debug, Default)]
 pub struct ChannelAttackStates {
     entries: Vec<ActorAttack>,
+    /// Drawn player impacts waiting for the spell lane to publish the exact swing.
+    pending_pvp: std::collections::VecDeque<drain::PvpSwing>,
     /// At most one source-qualified Bless selection per pending player death.
     death_charms: Vec<charm_combat::DeathCharmSnapshot>,
     /// The block budget of each live creature a player has hit (ATTACK-0 §5), created at its
@@ -276,6 +304,14 @@ pub struct ChannelAttackStates {
 }
 
 impl ChannelAttackStates {
+    #[cfg(test)]
+    pub(super) fn test_creature_blocks(&self, actor: ExactActorRef) -> Option<u8> {
+        self.blocks
+            .iter()
+            .find(|(target, _)| *target == actor)
+            .map(|(_, budget)| budget.blocks())
+    }
+
     pub const fn kills(&self) -> &super::kill_reward::KillSettlementQueue {
         &self.kills
     }
@@ -382,14 +418,6 @@ fn refusal_disposition(refusal: TargetRefusal) -> AttackIntentDisposition {
         TargetRefusal::ReentryProtected | TargetRefusal::TargetReentryProtected => {
             AttackIntentDisposition::ReentryProtected
         }
-    }
-}
-
-const fn fight_mode(mode: WireFightMode) -> FightMode {
-    match mode {
-        WireFightMode::Offensive => FightMode::Offensive,
-        WireFightMode::Balanced => FightMode::Balanced,
-        WireFightMode::Defensive => FightMode::Defensive,
     }
 }
 
@@ -614,6 +642,10 @@ impl ChannelAttackStates {
                     weapon_epoch: 0,
                     shared_experience_activity: None,
                     defence_blocks: None,
+                    momentum_tick_us: None,
+                    last_offensive_action: None,
+                    transcendence_tick_us: None,
+                    imbuement_fight: None,
                 });
                 self.entries.len() - 1
             }
@@ -716,8 +748,12 @@ impl ChannelAttackStates {
     ) -> bool {
         match self.entry(runtime, actor, session) {
             Some(entry) => {
-                // RANGED0-RL-08: any mode change clears the route and the refused cells.
-                if modes != entry.modes || modes.chase != ChaseMode::Chase {
+                // The legacy stance is echoed for wire compatibility. Chase and secure
+                // mode are the combat settings that can affect the current route.
+                if modes.chase != entry.modes.chase
+                    || modes.secure != entry.modes.secure
+                    || modes.chase != ChaseMode::Chase
+                {
                     entry.chase.reset();
                 }
                 entry.modes = modes;
@@ -884,8 +920,61 @@ impl ChannelAttackStates {
         }
     }
 
+    pub(super) fn bind_imbuement_fight(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+        live: &Arc<super::imbuement_clock::LiveImbuements>,
+    ) {
+        let Some(entry) = self.entry(runtime, actor, session) else {
+            return;
+        };
+        if entry
+            .imbuement_fight
+            .as_ref()
+            .is_some_and(|old| Arc::ptr_eq(old, live))
+        {
+            return;
+        }
+        live.transition(
+            now.get(),
+            super::imbuement_clock::FightSource::Pve,
+            entry
+                .state
+                .in_fight_until()
+                .map_or(0, SemanticTimeMicros::get),
+        );
+        entry.imbuement_fight = Some(live.clone());
+    }
+
     /// A creature hit `actor`: the in-fight deadline runs from `now`.
     pub fn record_hit_taken(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
+        self.record_in_fight(runtime, actor, session, now);
+    }
+
+    pub(super) fn record_aggressive_spell(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
+        self.record_in_fight(runtime, actor, session, now);
+        if let Some(entry) = self.entry(runtime, actor, session) {
+            entry.record_offensive_action(now);
+        }
+    }
+
+    /// Start or extend the existing fight window at the committed action time.
+    pub(super) fn record_in_fight(
         &mut self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
@@ -896,7 +985,7 @@ impl ChannelAttackStates {
             return;
         };
         if let Some(entry) = self.entry(runtime, actor, session) {
-            entry.state.record_hit(now, constants.in_fight_micros());
+            entry.record_fight(now, constants);
         }
     }
 }
@@ -1079,19 +1168,15 @@ fn swing_draw(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn creature_mitigated(
     root: &GameplayDecisionRoot,
     constants: &AttackConstants,
-    attacker: ExactActorRef,
-    lineage: CommandRef,
-    ordinal: u16,
+    (attacker, lineage, ordinal): (ExactActorRef, CommandRef, u16),
     damage: i64,
-    blocked: bool,
-    defense: u32,
+    defence: Option<(u32, u32)>,
     armor: u32,
-) -> Option<i64> {
-    oteryn_gameplay_combat_rules::resolution::creature_mitigated(
+) -> Option<(i64, oteryn_gameplay_progression::hit_training::HitBlock)> {
+    oteryn_gameplay_combat_rules::resolution::swing_mitigated_with_block(
         root,
         constants,
         attacker.placement_identity(),
@@ -1101,8 +1186,7 @@ fn creature_mitigated(
         ),
         ordinal,
         damage,
-        blocked,
-        defense,
+        defence,
         armor,
     )
 }
@@ -1125,6 +1209,26 @@ fn swing_plan(
 ) -> Option<EffectPlan> {
     let issuer = actor_atom(attacker);
     let target_atom = target_identity.to_owned();
+    let occurrence = swing_ability_occurrence(attacker, lineage, ordinal, content_digest, formula)?;
+    let proposal = AbilityIntent::resolve(
+        ProposalSource::Client,
+        &issuer,
+        &[&target_atom],
+        &[&target_atom],
+    )
+    .ok()?;
+    let effect = Effect::damage(&target_atom, magnitude).ok()?;
+    let group = CommitGroup::atomic("channel-owner", occurrence.id().as_str()).ok()?;
+    EffectPlan::immediate(occurrence, proposal, vec![effect], Vec::new(), group).ok()
+}
+
+fn swing_ability_occurrence(
+    attacker: ExactActorRef,
+    lineage: CommandRef,
+    ordinal: u16,
+    content_digest: &[u8; 32],
+    formula: &str,
+) -> Option<AbilityOccurrence> {
     let occurrence_id = format!(
         "auto-attack:{}:{}:{}:{ordinal}",
         hex(&attacker.placement_identity()),
@@ -1139,17 +1243,7 @@ fn swing_plan(
         "simulation:v1",
     )
     .ok()?;
-    let occurrence = AbilityOccurrence::new(&occurrence_id, revisions).ok()?;
-    let proposal = AbilityIntent::resolve(
-        ProposalSource::Client,
-        &issuer,
-        &[&target_atom],
-        &[&target_atom],
-    )
-    .ok()?;
-    let effect = Effect::damage(&target_atom, magnitude).ok()?;
-    let group = CommitGroup::atomic("channel-owner", &occurrence_id).ok()?;
-    EffectPlan::immediate(occurrence, proposal, vec![effect], Vec::new(), group).ok()
+    AbilityOccurrence::new(&occurrence_id, revisions).ok()
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -1316,19 +1410,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return;
         };
-        let now = now.unwrap_or_else(|| self.owner_now());
+        let requested_at = now.unwrap_or_else(|| self.owner_now());
         let digest = self
             .runtime
             .lock()
             .await
             .content_pin()
             .server_artifact_digest();
-        let Some(epoch) = self
-            .states
-            .attack
-            .lock()
-            .await
-            .weapon_read_due(actor, session, &digest, now)
+        let Some(epoch) =
+            self.states
+                .attack
+                .lock()
+                .await
+                .weapon_read_due(actor, session, &digest, requested_at)
         else {
             return;
         };
@@ -1336,6 +1430,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return;
         };
+        let read_at = now.unwrap_or_else(|| self.owner_now());
         if equipment.content_digest != digest || content.source_digest() != digest {
             return;
         }
@@ -1376,7 +1471,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries) else {
+        let level = if quiver_entries.is_empty() {
+            0
+        } else {
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return;
+            };
+            let Some(state) = states.get(&runtime, actor, session) else {
+                return;
+            };
+            state.character_facts().level
+        };
+        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries, level) else {
             return;
         };
         let Some(weapon) = swing_weapon(content, &equipment.items) else {
@@ -1435,24 +1542,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item_key,
                 ranged,
                 content_digest: digest,
-                read_at: now,
+                read_at,
             },
         );
         let _ = self.refresh_cyclopedia_combat(actor, session, None).await;
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "channel_owner_auto_attack_tests.rs"]
 mod tests;
 
 #[cfg(test)]
 #[path = "attack_gate_tests.rs"]
-mod gate_tests;
+pub(super) mod gate_tests;
 
 /// SPELL-TARGET-1: a held target inside the spell range but outside the reference window is
 /// out of sight (`TargetIllegal` in ordinary combat).
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod sees_tests {
     use super::*;
 
@@ -1474,7 +1581,7 @@ mod sees_tests {
 
 /// ATTACK-2: the swing weapon of the production Item policies, and the creature's block,
 /// defence and armor (`player.cpp:405-464`, `creature.cpp:958-990`).
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod weapon_tests {
     use super::*;
@@ -1531,6 +1638,7 @@ mod weapon_tests {
             weapon_of(&[(5, 3264)]),
             Some(SwingWeapon::Melee {
                 attack: 14,
+                elemental: None,
                 skill: MeleeSkill::Sword
             })
         );
@@ -1538,6 +1646,7 @@ mod weapon_tests {
             weapon_of(&[(6, 3286)]),
             Some(SwingWeapon::Melee {
                 attack: 16,
+                elemental: None,
                 skill: MeleeSkill::Club
             })
         );
@@ -1545,6 +1654,7 @@ mod weapon_tests {
             weapon_of(&[(6, 3289)]),
             Some(SwingWeapon::Melee {
                 attack: 22,
+                elemental: None,
                 skill: MeleeSkill::Fist
             })
         );
@@ -1552,6 +1662,7 @@ mod weapon_tests {
             weapon_of(&[(6, 3412), (5, 3264)]),
             Some(SwingWeapon::Melee {
                 attack: 14,
+                elemental: None,
                 skill: MeleeSkill::Sword
             }),
             "a shield is skipped for the other hand"
@@ -1560,6 +1671,7 @@ mod weapon_tests {
             weapon_of(&[(6, 3286), (5, 3264)]),
             Some(SwingWeapon::Melee {
                 attack: 16,
+                elemental: None,
                 skill: MeleeSkill::Club
             }),
             "the left hand is read first"
@@ -1568,9 +1680,15 @@ mod weapon_tests {
         assert_eq!(weapon_of(&[(5, 3277)]), Some(SwingWeapon::Fists));
         assert_eq!(weapon_of(&[(5, 25760)]), Some(SwingWeapon::Fists));
         assert_eq!(
+            weapon_of(&[(6, 3059), (5, 3074)]),
+            Some(SwingWeapon::Fists),
+            "the starter spellbook must let the main-hand wand reach ranged resolution"
+        );
+        assert_eq!(
             weapon_of(&[(6, 3447), (5, 3264)]),
             Some(SwingWeapon::Melee {
                 attack: 14,
+                elemental: None,
                 skill: MeleeSkill::Sword
             }),
             "ammunition is skipped"

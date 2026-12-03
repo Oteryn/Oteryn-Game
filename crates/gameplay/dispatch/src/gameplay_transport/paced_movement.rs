@@ -1,4 +1,5 @@
 //! Tutorial step interception around the existing owner movement path.
+use super::actor_spell::ChannelSpellStates;
 use super::*;
 
 mod autowalk;
@@ -6,7 +7,39 @@ pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
+pub(super) use special_movement::door_east_enterable;
 pub(super) mod underwater_drown;
+
+pub(super) struct PlayerBundleDoors<'a> {
+    facts: &'a crate::map::facts::BundleFacts,
+    level: Option<u32>,
+}
+
+impl crate::map::floor::CellBlocker for PlayerBundleDoors<'_> {
+    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
+        self.facts.doors_block_player(cell, self.level.unwrap_or(0))
+    }
+
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        matches!(requirement, crate::map::door::DoorEntryRequirement::Level(required)
+            if self.level.is_some_and(|level| level >= required))
+    }
+}
+
+pub(super) fn player_bundle_doors<'a>(
+    facts: &'a crate::map::facts::BundleFacts,
+    states: &ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> PlayerBundleDoors<'a> {
+    PlayerBundleDoors {
+        facts,
+        level: states
+            .get(runtime, actor, session)
+            .map(|state| state.character_facts().level),
+    }
+}
 
 fn snowbunny_progress_operation(
     snow_origin: bool,
@@ -42,12 +75,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=step_rejected_dawnport");
             return (StepOutcome::rejected(), None);
         }
-        if !self.ensure_source_map_initialized().await {
-            #[cfg(test)]
-            eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_source_map");
-            return (StepOutcome::rejected(), None);
-        }
+        let source_map_initialized = self.ensure_source_map_initialized().await;
         // DEATH-2 §4.2: a dead player takes no input until its respawn.
         if self.states.spell_states.lock().await.is_dead(actor) {
             #[cfg(test)]
@@ -56,16 +84,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (StepOutcome::rejected(), None);
         }
         use crate::movement::{CardinalStep, MovementError};
-        // Preflight SQL shares the field owner's bounded durability holder.
-        // Take the lane before those reads so a concurrent field turn cannot
-        // exhaust the holder or invalidate their player-state predecessor.
-        let Some(mut permit) = self.spell_lane_permit().await else {
+        let (position, generation) = {
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            (
+                runtime.read_actor_position(actor).ok(),
+                states.cooldown_transport_generation(actor, session),
+            )
+        };
+        if !source_map_initialized
+            || super::loop_move::reconcile_cask_collision(self)
+                .await
+                .is_none()
+        {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_lane");
+            operator_event("event=step_rejected_source_map");
             return (StepOutcome::rejected(), None);
-        };
-        if !self.refresh_pvp_locks(actor, session).await {
+        }
+        if !self
+            .refresh_pvp_locks_for_transport(actor, session, Some(generation))
+            .await
+        {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_pvp_locks");
@@ -73,6 +112,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_cyclopedia_speed(actor, session).await;
         let equipment = self.read_movement_equipment(actor, session).await;
+        let mut permit = loop {
+            let Some(permit) = self.spell_lane_permit().await else {
+                #[cfg(test)]
+                eprintln!("M25 movement preflight rejected at {}", line!());
+                operator_event("event=step_rejected_lane");
+                return (StepOutcome::rejected(), None);
+            };
+            if !self.source_boss_publishing(session) {
+                break permit;
+            }
+            drop(permit);
+            if !self.wait_source_boss_publication(session).await {
+                operator_event("event=step_rejected_source_boss_publication");
+                return (StepOutcome::rejected(), None);
+            }
+        };
         let optional_pvp = self.special_movement_policy(&permit, actor, session).await;
         // Checkout may wait for background durability work. Never wait under
         // the Channel runtime or spell-state guards; SQL work itself runs once.
@@ -124,6 +179,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .any(|player| player.actor == target))
                 || runtime.borrow_movement_position().read(target) != Ok(expected)
         }) || states.is_dead(actor)
+            || !states.current_cooldown_transport(actor, session, generation)
+            || position.is_none()
+            || runtime.read_actor_position(actor).ok() != position
             || expected.is_some_and(|expected| {
                 runtime.borrow_movement_position().read(actor) != Ok(expected)
             })
@@ -204,8 +262,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             StepDirection::SouthWest => CardinalStep::SouthWest,
             StepDirection::NorthWest => CardinalStep::NorthWest,
         };
-        // The closed bundle doors are read live per candidate cell, not collected per step: a
-        // teleport landing never relocates a player onto one (WORLD-INTERACTION-0 §6.6).
+        // Check live doors and the entrant's level per candidate cell, including
+        // floor changes and teleport landings.
         let (none, bundle_doors, legacy);
         let blocking: &dyn crate::map::floor::CellBlocker = if self
             .rooms()
@@ -215,7 +273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             &none
         } else if let Some(map) = self.bundle_map() {
-            bundle_doors = crate::map::floor::BundleDoors(&map.facts);
+            bundle_doors = player_bundle_doors(&map.facts, &states, &runtime, actor, session);
             &bundle_doors
         } else {
             legacy = self.door.lock().await.blocking_cells().clone();
@@ -231,7 +289,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map: self.bundle_map(),
             callbacks: self.callback_content(),
         };
-        let blocking: &dyn crate::map::floor::CellBlocker = &callback_portals;
+        let door_access = PlayerDoorAccess {
+            inner: &callback_portals,
+            level: states
+                .get(&runtime, actor, session)
+                .map(|state| state.character_facts().level),
+            states: &self.states,
+            session,
+        };
+        let blocking: &dyn crate::map::floor::CellBlocker = &door_access;
         let equipped_speed_delta = equipment
             .as_ref()
             .and_then(|read| read.current_delta(&runtime, &states, actor, session));
@@ -249,9 +315,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     super::soul_war_callbacks::qualifies_source(&runtime, native)
                 });
         let origin = runtime.read_actor_position(actor).ok();
+        // Crystal swimming.lua:26-30 sends a ghost back before applying the outfit.
+        if let (Some(map), Some(origin)) = (self.bundle_map(), origin)
+            && runtime
+                .actor_staff_visibility(actor)
+                .is_ok_and(|(ghost, _, _)| ghost)
+            && crate::map::floor::prepare_bundle_step(
+                &runtime,
+                self.movement_cells(),
+                actor,
+                session,
+                origin,
+                cardinal,
+                false,
+                blocking,
+            )
+            .is_ok_and(|step| special_movement::swimming_at(map, step.destination()))
+        {
+            self.states.tutorial_sessions.notice(
+                session,
+                oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
+                    "You cannot enter the water while in ghost mode.".into(),
+                ),
+            );
+            drop((states, runtime));
+            let _ = Self::return_unused_field_step_pass(field_pass).await;
+            return (
+                StepOutcome {
+                    disposition: StepDisposition::Blocked,
+                    moved_to: None,
+                },
+                None,
+            );
+        }
         let snow_origin = self.bundle_map().is_some_and(|map| {
             origin.is_some_and(|at| special_movement::snow_at(map, at.position()))
         });
+        #[cfg(test)]
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            let commit_time = self.states.test_step_commit_time.swap(0, Relaxed);
+            if commit_time != 0 {
+                self.states.test_owner_time.store(commit_time, Relaxed);
+            }
+        }
         let outcome = if self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
@@ -290,6 +397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 equipped_speed_delta,
                 None,
                 None,
+                &|| self.owner_now().get(),
             )
         } else {
             self.step_with_field_ingress(
@@ -324,6 +432,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match outcome {
             Ok((snapshot, duration)) => {
+                self.states.quest_callbacks.retire_koshei_visit(
+                    &runtime,
+                    actor,
+                    session,
+                    Some(snapshot.position()),
+                );
                 // Crystal hazard_primal.lua:23-55: actual accepted STEP consumes
                 // the exact physical pod, with HP owned by this same player turn.
                 super::primal_pods::step(
@@ -483,7 +597,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod snowbunny_operation_tests {
     use super::*;
 
@@ -510,13 +624,16 @@ mod snowbunny_operation_tests {
 fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), &'static str> {
     let source = include_str!("paced_movement.rs");
     let (body, _) = source
-        .split_once("\n#[cfg(test)]\nmod snowbunny_operation_tests")
+        .split_once(
+            "\n#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod snowbunny_operation_tests",
+        )
         .ok_or("production body")?;
     for branch in [
         "dawnport",
         "source_map",
         "dead",
         "lane",
+        "source_boss_publication",
         "pvp_locks",
         "stale_position",
         "pending_spell",
@@ -536,7 +653,58 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             .count(),
         1
     );
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 11);
-    assert_eq!(body.matches("operator_event(").count(), 11);
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 12);
+    assert_eq!(body.matches("operator_event(").count(), 12);
     Ok(())
+}
+
+pub(super) struct PlayerDoorAccess<'a> {
+    pub(super) inner: &'a dyn crate::map::floor::CellBlocker,
+    pub(super) level: Option<u32>,
+    pub(super) states: &'a channel_states::ChannelSessionStates,
+    pub(super) session: GameSessionId,
+}
+
+impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
+    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
+        self.states.quest_callbacks.source_boss_blocks_entry(cell) || self.inner.blocks(cell)
+    }
+
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.states
+            .admits_door_requirement(self.session, self.level, requirement)
+    }
+
+    fn owns_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.owns_native_transition(cell)
+    }
+
+    fn suppresses_native_teleport(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.suppresses_native_teleport(cell)
+    }
+}
+
+impl channel_states::ChannelSessionStates {
+    pub(super) fn door_storage_met(&self, session: GameSessionId, action: u16) -> bool {
+        self.quest_sessions.lock().ok().is_some_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|quest| quest.copy.as_ref())
+                .is_some_and(|copy| copy.meets_door_storage(action))
+        })
+    }
+
+    pub(super) fn admits_door_requirement(
+        &self,
+        session: GameSessionId,
+        level: Option<u32>,
+        requirement: crate::map::door::DoorEntryRequirement,
+    ) -> bool {
+        use crate::map::door::DoorEntryRequirement;
+        match requirement {
+            DoorEntryRequirement::MissingAction => false,
+            DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
+            DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
+        }
+    }
 }

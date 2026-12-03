@@ -61,7 +61,10 @@ impl FreshAdmissionAuthority for HouseNoticeAuthority {
         self.left.set(true);
     }
 
-    fn take_server_notice(&self, admitted: AdmittedSession) -> Option<ServerMessage> {
+    fn take_server_notice(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<oteryn_protocol_oteryn::zones_nologout::ServerNotification> {
         if !admitted
             .continuity
             .selected_capabilities
@@ -69,7 +72,7 @@ impl FreshAdmissionAuthority for HouseNoticeAuthority {
         {
             return None;
         }
-        self.messages.lock().ok()?.pop_front()
+        self.messages.lock().ok()?.pop_front().map(Into::into)
     }
 
     async fn server_messages_changed(&self, admitted: AdmittedSession) {
@@ -152,12 +155,16 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
             &authority,
             &authority,
             &mut server_messages,
-            LivenessPolicy {
-                interval: Duration::from_secs(3_600),
-                missed_limit: 3,
+            Join {
+                policy: LivenessPolicy {
+                    interval: Duration::from_secs(3_600),
+                    missed_limit: 3,
+                },
+                integrity: &mut integrity,
+                require_session_binding: false,
+                deadline: None,
+                repaired_io: None,
             },
-            &mut integrity,
-            false,
         )
         .await;
         drop(server_messages);

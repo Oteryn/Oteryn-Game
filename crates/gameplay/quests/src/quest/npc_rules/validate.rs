@@ -92,6 +92,7 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
         if document.quest == super::questpc2_gnomus_source::QUEST
             && !super::questpc2_gnomus_source::custody(document)
             && !super::questpc2_gnomus_source::legacy_custody(document)
+            && !super::questpc2_gnomus_source::subterranean_custody(document)
         {
             return Err(invalid("Gnomus source custody"));
         }
@@ -245,6 +246,10 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     && (rule.trigger != NpcRuleTrigger::Say
                         || !rule.keywords.is_empty()
                         || rule.any_message))
+                || [&rule.reply_count_track, &rule.reply_remaining_track]
+                    .into_iter()
+                    .flatten()
+                    .any(|track| !tracks.contains_key(track))
                 || rule.reply.len() > 32
                 || rule
                     .reply
@@ -279,6 +284,15 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     NpcRuleGuard::Item {
                         item, count, op, ..
                     } => valid_quest_key(item) && *count > 0 && *op != NpcComparison::Between,
+                    NpcRuleGuard::ItemTotal {
+                        items: [first, second],
+                        minimum,
+                    } => {
+                        first != second
+                            && valid_quest_key(first)
+                            && valid_quest_key(second)
+                            && (1..=100).contains(minimum)
+                    }
                     NpcRuleGuard::Money { amount, .. } => *amount > 0,
                     NpcRuleGuard::Equipped { slot, item } => {
                         valid_quest_key(item)
@@ -313,6 +327,11 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
             }
             for effect in &rule.effects {
                 let valid = match effect {
+                    NpcRuleEffect::GnomallyRenown { action } => {
+                        document.quest == "oteryn:quest.bigfoot_s_burden_quest"
+                          && rule.npc == "oteryn:npc.gnomally"
+                          && rule.key == format!("oteryn:quest-npc/gnomally-renown/{action:?}").to_ascii_lowercase()
+                    }
                     NpcRuleEffect::BigfootMatchmakerTarget => {
                         document.quest == "oteryn:quest.bigfoot_s_burden_quest"
                             && tracks.keys().any(|key| key.as_str() == "oteryn:quest-progress/quest/u9_60/bigfoots_burden/matchmaker_id_needed")
@@ -341,6 +360,9 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     NpcRuleEffect::TakeItem { item, count, .. }
                     | NpcRuleEffect::GiveItem { item, count, .. } => {
                         valid_quest_key(item) && *count > 0
+                    }
+                    NpcRuleEffect::TakeAllItems { items: [first, second] } => {
+                        first != second && valid_quest_key(first) && valid_quest_key(second)
                     }
                     NpcRuleEffect::TakeMoney { amount, .. }
                     | NpcRuleEffect::GiveMoney { amount, .. } => *amount > 0,

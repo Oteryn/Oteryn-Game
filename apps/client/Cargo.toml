@@ -58,7 +58,7 @@ fs2 = "=0.4.3"
 tempfile = "=3.27.0"
 url = "=2.5.9"
 winit = { workspace = true, optional = true }
-zip = { version = "=9.8.0", default-features = false, features = ["deflate"] }
+zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }
@@ -78,6 +78,7 @@ oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets"
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn" }
 oteryn-session = { version = "=0.1.0", path = "../../crates/session", features = ["test-support"] }
 rcgen.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tokio-rustls.workspace = true
 winit = { workspace = true, features = ["x11"] }
 

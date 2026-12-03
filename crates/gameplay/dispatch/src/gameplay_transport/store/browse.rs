@@ -3,10 +3,35 @@ use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
 use std::collections::{BTreeMap, BTreeSet};
 use wire::browse::{Artwork, Category, Page, Product, Query};
+
+// Crystal 201189f8, gamestore.lua:12–15. These are opaque asset identifiers.
+pub(super) fn banners() -> wire::browse::Banners {
+    wire::browse::Banners {
+        delay_seconds: 10,
+        images: vec![
+            "home/banner_armouredarcher.png".into(),
+            "home/banner_podiumoftenacity.png".into(),
+        ],
+    }
+}
+
+// Crystal 201189f8, gamestore.lua:1304–1313 and 1378–1387, marks these
+// active mounts New. The commented Magma Skull row is excluded.
+fn recently_added(preview: Option<&(u8, String)>) -> bool {
+    preview.is_some_and(|(kind, key)| {
+        *kind == 3
+            && matches!(
+                key.as_str(),
+                "oteryn:content.mount.corpsefire_skull" | "oteryn:content.mount.doom_skull"
+            )
+    })
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     q: &Query,
+    recent: bool,
 ) -> Option<Page> {
     super::gameplay_fence(owner, admitted).await?;
     {
@@ -15,14 +40,39 @@ pub(super) async fn execute(
             .player_control_facts(admitted.runtime_actor?, admitted.game_session_id)
             .ok()?;
     }
-    let native = owner.active_generation?.native_gameplay()?;
-    let mut catalogues = vec![CATALOGUE.as_ref()?, COSMETIC_CATALOGUE.as_ref()?];
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay());
+    if !recent && native.is_none() {
+        return None;
+    }
+    let mut catalogues = vec![
+        CATALOGUE.as_ref()?,
+        COSMETIC_CATALOGUE.as_ref()?,
+        BLESSING_CATALOGUE.as_ref()?,
+    ];
     if admitted.continuity.selected_capabilities.contains(250) {
         catalogues.push(HIRELING_CATALOGUE.as_ref()?);
     }
     let mut products = Vec::new();
+    let mut offer_orders = BTreeMap::new();
     for catalogue in catalogues {
         for offer in catalogue.entries() {
+            if !character_services::visible(&offer.key, admitted) {
+                continue;
+            }
+            if let Some(order) = catalogue.offer_order(&offer.key) {
+                offer_orders.insert(offer.key.clone(), order);
+            }
+            if recent && !recently_added(catalogue.preview(&offer.key)) {
+                continue;
+            }
+            let Some(artwork) = native.and_then(|native| artwork(native, catalogue, offer)) else {
+                if recent {
+                    continue;
+                }
+                return None;
+            };
             products.push(Product {
                 category: offer.category.clone(),
                 revision: catalogue.rules.revision().into(),
@@ -32,16 +82,25 @@ pub(super) async fn execute(
                     price: offer.price_coins,
                     currency: currency_text(offer.currency).into(),
                 },
-                artwork: artwork(native, catalogue, offer)?,
+                artwork,
             });
         }
     }
-    let ranks = owner
-        .root
-        .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
-        .await
-        .ok()?;
-    let mut page = project(products, q, &ranks)?;
+    let ranks = if products.is_empty() {
+        BTreeMap::new()
+    } else {
+        owner
+            .root
+            .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
+            .await
+            .ok()?
+    };
+    let cursor_domain = if recent {
+        b"store-recent-v1\0".as_slice()
+    } else {
+        b"store-browse-v1\0"
+    };
+    let mut page = project_in_view(products, q, &ranks, &offer_orders, cursor_domain)?;
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
     let account = uuid_text(&admitted.controller?.account_id);
     let mut client = owner.store.as_ref()?.lock().await;
@@ -138,10 +197,17 @@ fn title(key: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
-pub(super) fn project(
+#[cfg(test)]
+fn project(products: Vec<Product>, q: &Query, ranks: &BTreeMap<String, u64>) -> Option<Page> {
+    project_in_view(products, q, ranks, &BTreeMap::new(), b"store-browse-v1\0")
+}
+
+fn project_in_view(
     mut products: Vec<Product>,
     q: &Query,
     ranks: &BTreeMap<String, u64>,
+    offer_orders: &BTreeMap<String, u16>,
+    cursor_domain: &[u8],
 ) -> Option<Page> {
     q.encode().ok()?;
     let mut categories = vec![Category {
@@ -204,10 +270,17 @@ pub(super) fn project(
             4 => c.offer.price.cmp(&a.offer.price),
             _ => std::cmp::Ordering::Equal,
         };
-        order.then_with(|| a.offer.offer_key.cmp(&c.offer.offer_key))
+        order.then_with(|| {
+            if q.sort == 0 {
+                offer_orders.get(&a.offer.offer_key).copied().unwrap_or(u16::MAX)
+                    .cmp(&offer_orders.get(&c.offer.offer_key).copied().unwrap_or(u16::MAX))
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        }).then_with(|| a.offer.offer_key.cmp(&c.offer.offer_key))
     });
     let mut digest = Sha256::new();
-    digest.update(b"store-browse-v1\0");
+    digest.update(cursor_domain);
     let mut bound = q.clone();
     bound.cursor.clear();
     digest.update(bound.encode().ok()?);
@@ -264,6 +337,6 @@ pub(super) fn project(
     page.encode().ok()?;
     Some(page)
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "browse/tests.rs"]
 mod tests;

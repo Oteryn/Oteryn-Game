@@ -287,7 +287,17 @@ async fn move_essence(
 }
 
 async fn facts(h: &Harness) -> TestResult<(i64, i64, i64)> {
-    let tokens = super::questpc7_outfit_items_fixtures::quantity(h, 22516).await?;
+    // The chest grants carried tokens. Boss loot still in world custody is separate.
+    let tokens: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(i.quantity), 0)::bigint
+         FROM game_quest_callback_carried(encode($1,'hex')::uuid, encode($2,'hex')::uuid) c
+         JOIN game_item_instances i ON i.item_instance_id=c.item
+         WHERE i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i22516'",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .bind(super::fixture::id(42).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
     let appearance:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.rift_warrior/quest-grant/%'").fetch_one(&h.pool).await?;
     let achievement:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/hat_hunter'").fetch_one(&h.pool).await?;
     Ok((tokens, appearance, achievement))
@@ -297,6 +307,7 @@ pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
+    rift_runner: Option<super::s06_rift_runner_fixtures::ScrollUse>,
 ) -> TestResult {
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -345,6 +356,9 @@ pub(super) async fn exercise(
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("capabilities")?;
     assert_eq!(value(owner, a, TRACK).await?, -1, "no quest progress seeds");
+    if rift_runner.is_some() {
+        super::s06_rift_runner_fixtures::before(owner, a, h).await?;
+    }
     step(owner, a, StepDirection::East).await?;
     assert_eq!(value(owner, a, TRACK).await?, 1);
     walk(owner, a, pos((33275, 32389, -8))).await?;
@@ -547,6 +561,9 @@ pub(super) async fn exercise(
     assert_eq!(value(owner, a, TRACK).await?, 3);
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.ferumbras_ascension_quest'").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?;
     assert!(completed);
+    if let Some(route) = rift_runner {
+        super::s06_rift_runner_fixtures::after(owner, a, h, route).await?;
+    }
     assert_eq!(
         use_at(owner, a, chest, 4073).await?,
         UseDisposition::Rejected

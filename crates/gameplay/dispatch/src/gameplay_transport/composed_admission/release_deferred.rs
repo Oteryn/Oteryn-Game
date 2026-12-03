@@ -18,6 +18,7 @@ pub(in crate::gameplay_transport) enum DeferReason {
     ActivityHeld,
     ActivityHandoff,
     ActivityReturn,
+    TimedEquipment,
     ItemEffects,
     FenceWait,
     FenceRefused,
@@ -44,6 +45,7 @@ impl DeferReason {
             Self::ActivityHeld => "activity_held",
             Self::ActivityHandoff => "activity_handoff",
             Self::ActivityReturn => "activity_return",
+            Self::TimedEquipment => "timed_equipment",
             Self::ItemEffects => "item_effects",
             Self::FenceWait => "fence_wait",
             Self::FenceRefused => "fence_refused",
@@ -166,7 +168,7 @@ pub(in crate::gameplay_transport) fn report_release_deferred(
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
@@ -203,6 +205,7 @@ mod tests {
             DeferReason::ActivityHeld,
             DeferReason::ActivityHandoff,
             DeferReason::ActivityReturn,
+            DeferReason::TimedEquipment,
             DeferReason::ItemEffects,
             DeferReason::FenceWait,
             DeferReason::FenceRefused,

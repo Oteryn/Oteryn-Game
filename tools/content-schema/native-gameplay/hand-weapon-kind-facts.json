@@ -5,6 +5,13 @@
   "binding_sha256": "1d19709c28a649d8a9f32bf53e5bf43ad847d7901d6c6254833f456154d2de5a",
   "records": [
     {
+      "key": "oteryn:item.tibia.i3059",
+      "source_id": 3059,
+      "source_line": 6988,
+      "taxonomy": "Spellbooks",
+      "weapon_type": "SPELLBOOK"
+    },
+    {
       "key": "oteryn:item.tibia.i3409",
       "source_id": 3409,
       "source_line": 10226,
@@ -201,6 +208,20 @@
       "weapon_type": "SHIELD"
     },
     {
+      "key": "oteryn:item.tibia.i6390",
+      "source_id": 6390,
+      "source_line": 17665,
+      "taxonomy": "Shields",
+      "weapon_type": "SHIELD"
+    },
+    {
+      "key": "oteryn:item.tibia.i6432",
+      "source_id": 6432,
+      "source_line": 17706,
+      "taxonomy": "Shields",
+      "weapon_type": "SHIELD"
+    },
+    {
       "key": "oteryn:item.tibia.i7460",
       "source_id": 7460,
       "source_line": 20556,
@@ -232,6 +253,27 @@
       "key": "oteryn:item.tibia.i14088",
       "source_id": 14088,
       "source_line": 32375,
+      "taxonomy": "Shields",
+      "weapon_type": "SHIELD"
+    },
+    {
+      "key": "oteryn:item.tibia.i16116",
+      "source_id": 16116,
+      "source_line": 34258,
+      "taxonomy": "Shields",
+      "weapon_type": "SHIELD"
+    },
+    {
+      "key": "oteryn:item.tibia.i19363",
+      "source_id": 19363,
+      "source_line": 39457,
+      "taxonomy": "Shields",
+      "weapon_type": "SHIELD"
+    },
+    {
+      "key": "oteryn:item.tibia.i19373",
+      "source_id": 19373,
+      "source_line": 39511,
       "taxonomy": "Shields",
       "weapon_type": "SHIELD"
     },

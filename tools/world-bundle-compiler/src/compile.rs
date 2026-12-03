@@ -67,10 +67,11 @@ pub trait KeyResolver: Sync {
         false
     }
 }
-fn identity_for_palette(
+fn identity_for_bundle(
     identity: &Identity,
     palette: &[PaletteEntry],
     resolver: &dyn KeyResolver,
+    spawns: &spawn::Table,
 ) -> Identity {
     let mut identity = identity.clone();
     let required = "source-static-surfaces-v1";
@@ -83,8 +84,37 @@ fn identity_for_palette(
             .any(|value| value == required)
     {
         identity.required_capabilities.push(required.into());
-        identity.required_capabilities.sort();
     }
+    if spawns
+        .sources
+        .iter()
+        .flat_map(|source| &source.points)
+        .any(|point| point.weight.is_some())
+    {
+        // Tag 3 does not exist in runtime 4. Preserve explicitly newer versions
+        // and leave malformed versions for manifest validation to reject.
+        if identity
+            .min_runtime_version
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+            && identity
+                .min_runtime_version
+                .parse::<u32>()
+                .is_ok_and(|version| version < 5)
+        {
+            identity.min_runtime_version = "5".into();
+        }
+        if !identity
+            .required_capabilities
+            .iter()
+            .any(|value| value == bundle::WEIGHTED_SPAWN_CAPABILITY)
+        {
+            identity
+                .required_capabilities
+                .push(bundle::WEIGHTED_SPAWN_CAPABILITY.into());
+        }
+    }
+    identity.required_capabilities.sort();
     identity
 }
 
@@ -300,7 +330,7 @@ struct CellFacts {
 }
 
 /// OTBM `TILESTATE_PROTECTIONZONE`.
-const FLAG_PROTECTION_ZONE: u32 = 1;
+pub(crate) const FLAG_PROTECTION_ZONE: u32 = 1;
 
 /// Cell facts by project-frame position.
 type Facts = BTreeMap<LegacyPosition, CellFacts>;
@@ -475,6 +505,17 @@ fn spawns_with(
         }
         let mut points = Vec::with_capacity(source.points.len());
         for point in &source.points {
+            if point.weight.is_some()
+                && families
+                    .creatures
+                    .get(&point.creature)
+                    .is_none_or(|creature| creature.boss || creature.encounter_bound)
+            {
+                return Err(Error::Format(format!(
+                    "weighted spawn {} requires an ordinary creature: {}",
+                    source.key, point.creature
+                )));
+            }
             if let Some(creature) = families.creatures.get(&point.creature)
                 && point.boss_policy.is_some()
                 && (!creature.boss || creature.encounter_bound)
@@ -484,9 +525,19 @@ fn spawns_with(
                 ));
             }
             let (x, y, z) = point.cell;
+            // The pinned Crystal mainland Koshei encounter is a repeating
+            // quest spawn. Its corpse is the target of the amulet action.
+            let koshei_respawn = source.key == "oteryn:spawn.x33271_y32406_z12"
+                && source.centre == (33271, 32406, 12)
+                && source.points.len() == 1
+                && point.creature == "oteryn:creature.koshei_the_deathless"
+                && point.cell == (33271, 32406, 12)
+                && point.respawn_ms == 15_000;
             let reason = match families.creatures.get(&point.creature) {
                 None => Some(SpawnReason::UnboundCreature),
-                Some(creature) if creature.boss && point.boss_policy.is_none() => {
+                Some(creature)
+                    if creature.boss && point.boss_policy.is_none() && !koshei_respawn =>
+                {
                     return Err(Error::Format(
                         "boss spawn requires a scheduling policy".into(),
                     ));
@@ -566,6 +617,7 @@ fn spawns_with(
                 direction: point.direction,
                 respawn_ms: point.respawn_ms,
                 boss_policy: point.boss_policy,
+                weight: point.weight,
             });
         }
         report.realized_points += list.len();
@@ -1179,7 +1231,7 @@ fn assemble(
         projection_class: "server".into(),
         compiler_version: bundle::compiler_version(),
         build_class: input.build_class,
-        identity: identity_for_palette(&input.identity, &palette, state.resolver),
+        identity: identity_for_bundle(&input.identity, &palette, state.resolver, &spawns),
         world: input.world.clone(),
         palette,
         draft_areas: BTreeSet::from_iter(input.draft_areas.iter().cloned())
@@ -1352,7 +1404,7 @@ fn prove(
         projection_class: "server".into(),
         compiler_version: bundle::compiler_version(),
         build_class: input.build_class,
-        identity: identity_for_palette(&input.identity, &palette, resolver),
+        identity: identity_for_bundle(&input.identity, &palette, resolver, &spawns),
         world: input.world.clone(),
         palette,
         draft_areas: BTreeSet::from_iter(input.draft_areas.iter().cloned())
@@ -1497,5 +1549,89 @@ impl<'a> Context<'a, '_> {
             items.push((key, item.depth, attrs));
         }
         Ok(items)
+    }
+}
+
+#[cfg(test)]
+mod weighted_spawn_tests {
+    use super::*;
+
+    #[test]
+    fn weighted_spawn_rows_round_trip_through_compiler() -> Result<(), Error> {
+        let mut families = Families::default();
+        families.add_spawns(br#"{
+            "family":"Spawn.Source",
+            "coordinate_frame":"global-target-2026-09-27",
+            "records":[{"declaration":{
+                "identity":{"key":"test:weighted"},
+                "centre":{"floor":7,"x":1,"y":1},
+                "points":[
+                    {"cell":{"floor":7,"x":1,"y":1},"creature":"rat","direction":"north","respawn_ms":2000,"weight":1},
+                    {"cell":{"floor":7,"x":1,"y":1},"creature":"bat","direction":"east","respawn_ms":5000,"weight":3}
+                ]
+            }}]
+        }"#)?;
+        for (key, period) in [("rat", "All"), ("bat", "Night")] {
+            families.creatures.insert(
+                key.into(),
+                CreatureFacts {
+                    period: period.into(),
+                    boss: false,
+                    encounter_bound: false,
+                },
+            );
+        }
+        let input = Input {
+            regions: &[],
+            palette: &[],
+            identity: Identity {
+                min_runtime_version: "4".into(),
+                ..Identity::default()
+            },
+            world: Extent {
+                min_x: 0,
+                min_y: 0,
+                max_x: 2,
+                max_y: 2,
+                floors: vec![-7],
+            },
+            build_class: BuildClass::NonProduction,
+            draft_areas: Vec::new(),
+            families: &families,
+        };
+        let facts = Facts::from([(
+            (1, 1, 7),
+            CellFacts {
+                tile: true,
+                ground: Some(true),
+                ..CellFacts::default()
+            },
+        )]);
+        let (table, report) =
+            spawns_with(&input, &crate::resolve::Registry::default(), Some(&facts))?;
+        assert!(report.dropped.is_empty());
+        let identity = identity_for_bundle(
+            &input.identity,
+            &[],
+            &crate::resolve::Registry::default(),
+            &table,
+        );
+        assert_eq!(identity.min_runtime_version, "5");
+        assert_eq!(
+            identity.required_capabilities,
+            [bundle::WEIGHTED_SPAWN_CAPABILITY]
+        );
+        let points = &table.sources[0].points;
+        assert_eq!(
+            points
+                .iter()
+                .map(|p| p.weight.map(std::num::NonZeroU32::get))
+                .collect::<Vec<_>>(),
+            [Some(1), Some(3)]
+        );
+        assert_eq!(points[1].direction, spawn::Direction::East);
+        assert_eq!(points[1].respawn_ms, 5000);
+        assert_eq!(spawn::decode(&spawn::encode(&table), &input.world)?, table);
+        Ok(())
     }
 }

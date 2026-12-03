@@ -7,7 +7,7 @@ pub(in crate::play) use boss_capture::BossCapture;
 mod backlog;
 pub(super) use backlog::ScreenshotRuntime;
 #[cfg(bevy_shell)]
-pub(crate) use backlog::{CaptureAction, ScreenshotBatch};
+pub(crate) use backlog::{CaptureAction, ScreenshotBatch, SituationCapture};
 use std::{
     fs::File,
     io::{self, BufWriter, Write},
@@ -100,6 +100,9 @@ impl Pixels {
 pub(crate) struct CaptureObservations {
     tracked_loot: u64,
     pub(in crate::play) tracker: [u64; 3],
+    pub(in crate::play) personal_boss_events: bool,
+    boss_revision: u64,
+    pending_boss_defeats: u64,
     credited_kills: u64,
     kill_feed: bool,
     low_health: u64,
@@ -107,6 +110,7 @@ pub(crate) struct CaptureObservations {
 }
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn observe_capture_event(&mut self, event: &oteryn_session::SessionEvent) {
+        use crate::play::feature_local_death_respawn::protocol::event_actor_vitals;
         use oteryn_session::{SessionEvent, analyser_transport::AnalyserFact};
         let mut observe = |fact: &AnalyserFact| {
             #[cfg(bevy_shell)]
@@ -122,25 +126,51 @@ impl crate::play::mailbox::Mailbox {
             }
         };
         match event {
+            SessionEvent::ServerMessage(delta)
+                if matches!(delta.value, oteryn_session::ServerMessage::BossDefeated(_)) =>
+            {
+                let observed = &mut self.capture_observations;
+                if oteryn_client_ui::boss_defeated::advanced(
+                    delta.new_revision,
+                    observed.boss_revision,
+                ) {
+                    observed.boss_revision = delta.new_revision;
+                    observed.pending_boss_defeats = observed.pending_boss_defeats.saturating_add(1);
+                }
+            }
             SessionEvent::AnalyserFacts(delta) => delta.value.iter().for_each(&mut observe),
             SessionEvent::AnalyserAttributedFacts(delta) => {
                 delta.value.iter().for_each(|row| observe(&row.fact))
             }
-            SessionEvent::ActorVitals(delta) if delta.value.max_health > 0 => {
-                let vitals = &delta.value;
-                let low = vitals.health > 0
-                    && u64::from(vitals.health) * 100 <= u64::from(vitals.max_health) * 4;
-                if self.capture_observations.was_low == Some(false) && low {
-                    self.capture_observations.low_health =
-                        self.capture_observations.low_health.wrapping_add(1);
-                }
-                self.capture_observations.was_low = (vitals.health > 0).then_some(low);
-            }
             _ => {}
+        }
+        if let Some(vitals) = event_actor_vitals(event)
+            && vitals.max_health > 0
+        {
+            let low = vitals.health > 0
+                && u64::from(vitals.health) * 100 <= u64::from(vitals.max_health) * 4;
+            if self.capture_observations.was_low == Some(false) && low {
+                self.capture_observations.low_health =
+                    self.capture_observations.low_health.wrapping_add(1);
+            }
+            self.capture_observations.was_low = (vitals.health > 0).then_some(low);
         }
     }
 }
 impl crate::play::PlayLink {
+    fn take_boss_defeat(&self, enabled: bool, capture_pending: bool) -> bool {
+        let mut mailbox = crate::play::mailbox::lock(&self.mailbox);
+        let count = &mut mailbox.capture_observations.pending_boss_defeats;
+        if !enabled {
+            *count = 0;
+        }
+        if *count == 0 || capture_pending {
+            return false;
+        }
+        *count -= 1;
+        true
+    }
+
     fn capture_observations(&self) -> CaptureObservations {
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
         CaptureObservations {

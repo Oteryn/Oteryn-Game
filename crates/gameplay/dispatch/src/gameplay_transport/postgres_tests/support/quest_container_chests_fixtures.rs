@@ -12,7 +12,9 @@ use crate::durability::reward_claim_mint::RewardClaimMintRequest;
 
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition};
 
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+};
 
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
 
@@ -23,12 +25,92 @@ use std::sync::Arc;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 #[path = "quest_container_chests/forgemaster.rs"]
-mod forgemaster;
+pub(super) mod forgemaster;
 
 pub(super) use forgemaster::AccessPolicy as ForgemasterAccessPolicy;
 
+async fn assert_qa_lantern_uses(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    pool: &sqlx::PgPool,
+    mut admitted: super::AdmittedSession,
+    mut item: [u8; 16],
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+
+    super::track(owner, deps)?;
+    admitted.runtime_actor = Some(deps.actor);
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 15, 18],
+        )
+        .ok_or("lantern capabilities")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let index = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .ok_or("native item index")?;
+    for (from, to) in [
+        ("oteryn:item.tibia.i23738", "oteryn:item.tibia.i23734"),
+        ("oteryn:item.tibia.i23734", "oteryn:item.tibia.i23738"),
+    ] {
+        super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, &admitted).await?;
+        let reference = index
+            .definition_ref("Item", from, "definition-r1")
+            .ok_or("lantern definition")?;
+        let (next, disposition, _) = super::item_craft_fixtures::exchange(
+            owner,
+            admitted,
+            admitted.continuity.next_command_id,
+            &payload,
+            Some(reference),
+        )
+        .await?;
+        assert_eq!(disposition, UseDisposition::Committed, "{from} -> {to}");
+        // A carried lantern USE consumes the selected instance and mints its successor.
+        let rows: Vec<(Vec<u8>, String, i64)> = sqlx::query_as(
+            "SELECT uuid_send(i.item_instance_id), i.definition_production_key, i.quantity
+             FROM game_item_consume_transform_records r
+             JOIN game_item_instances source ON source.item_instance_id = r.source_item_instance_id
+             JOIN game_item_instances i ON i.minted_transaction_id = r.transaction_id
+             JOIN game_item_container_entries e ON e.item_instance_id = i.item_instance_id
+             WHERE r.source_item_instance_id = encode($1,'hex')::uuid
+               AND r.game_session_id = encode($2,'hex')::uuid AND r.command_id = $3::text::numeric
+               AND source.definition_production_key = $4 AND source.quantity = 0 AND source.lifecycle = 2
+               AND i.lifecycle = 1 AND e.character_id = r.character_id
+               AND e.parent_item_instance_id = r.parent_item_instance_id",
+        )
+        .bind(item.as_slice())
+        .bind(admitted.game_session_id.as_bytes().as_slice())
+        .bind(admitted.continuity.next_command_id.to_string())
+        .bind(from)
+        .fetch_all(pool)
+        .await?;
+        let [(successor, key, count)] = rows.as_slice() else {
+            return Err("expected one carried successor of the exact lantern USE".into());
+        };
+        assert_eq!(
+            (key.as_str(), *count),
+            (to, 1),
+            "minted lantern {from} -> {to}"
+        );
+        item = successor.as_slice().try_into()?;
+        admitted = next;
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Case {
+    TreasureOccurrence,
     Authored,
     Bear,
     Key,
@@ -41,9 +123,7 @@ pub(super) enum Case {
     FullCharge,
     Full,
     Forgemaster,
-    ForgemasterChoices {
-        policy: ForgemasterAccessPolicy,
-    },
+    ForgemasterChoices { policy: ForgemasterAccessPolicy },
     Weight,
     DemonBoots,
     DemonHelmet,
@@ -74,12 +154,14 @@ fn definition(key: &str) -> TypedDefinitionRef {
 }
 
 fn scenario(case: Case) -> TestResult {
-    scenario_case(case, None, None, None)
+    scenario_case(case, None, None, None, false, None)
 }
 
 pub(super) struct CatalogueBatch<'a> {
     pub(super) template: &'a super::fixture::MigratedDatabaseTemplate,
     pub(super) quests: Arc<QuestStateCatalogue>,
+    pub(super) pinned_world: Option<&'a crate::map::boot::BundleWorld>,
+    pub(super) use_classic_regions: bool,
 }
 
 pub(super) fn embedded_catalogue() -> TestResult<Arc<QuestStateCatalogue>> {
@@ -92,15 +174,76 @@ pub(super) fn catalogue_scenario(
     chest: &super::quest_catalogue_chests_fixtures::CatalogueChest,
     activation: &super::quest_catalogue_chests_fixtures::CatalogueActivation,
 ) -> TestResult {
-    scenario_case(Case::Catalogue, Some(chest), Some(activation), None)
+    scenario_case(
+        Case::Catalogue,
+        Some(chest),
+        Some(activation),
+        None,
+        false,
+        None,
+    )
+}
+
+pub(super) fn catalogue_scenario_on_retained_map(
+    chest: &super::quest_catalogue_chests_fixtures::CatalogueChest,
+    activation: &super::quest_catalogue_chests_fixtures::CatalogueActivation,
+    world: &crate::map::boot::BundleWorld,
+) -> TestResult {
+    scenario_case(
+        Case::Catalogue,
+        Some(chest),
+        Some(activation),
+        None,
+        false,
+        Some(world),
+    )
 }
 
 pub(super) fn catalogue_scenario_in_batch(
     chest: &super::quest_catalogue_chests_fixtures::CatalogueChest,
     activation: &super::quest_catalogue_chests_fixtures::CatalogueActivation,
     batch: &CatalogueBatch,
+    committed: bool,
 ) -> TestResult {
-    scenario_case(Case::Catalogue, Some(chest), Some(activation), Some(batch))
+    scenario_case(
+        Case::Catalogue,
+        Some(chest),
+        Some(activation),
+        Some(batch),
+        committed,
+        None,
+    )
+}
+
+type NativeRegion = (&'static [u8], (u8, u16, u16));
+
+fn restored_classic_region(unique: u16) -> Option<NativeRegion> {
+    macro_rules! region {
+        ($z:literal, $x:literal, $y:literal, $name:literal) => {
+            Some((
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/",
+                    $name
+                )),
+                ($z, $x, $y),
+            ))
+        };
+    }
+    match unique {
+        6168 => region!(7, 128, 125, "region-z07-x128-y125.b3"),
+        6219 => region!(9, 125, 121, "region-z09-x125-y121.b3"),
+        5014 => region!(9, 125, 125, "region-z09-x125-y125.b3"),
+        6146..=6148 => region!(9, 127, 124, "region-z09-x127-y124.b3"),
+        6183 => region!(10, 129, 126, "region-z10-x129-y126.b3"),
+        6162 | 6163 => region!(11, 125, 125, "region-z11-x125-y125.b3"),
+        6192 => region!(11, 128, 127, "region-z11-x128-y127.b3"),
+        5026 | 6120 | 6121 => region!(12, 125, 125, "region-z12-x125-y125.b3"),
+        6080..=6082 => region!(14, 127, 125, "region-z14-x127-y125.b3"),
+        5009 => region!(15, 126, 125, "region-z15-x126-y125.b3"),
+        5016 => region!(15, 127, 125, "region-z15-x127-y125.b3"),
+        _ => None,
+    }
 }
 
 fn scenario_case(
@@ -108,6 +251,8 @@ fn scenario_case(
     catalogue: Option<&super::quest_catalogue_chests_fixtures::CatalogueChest>,
     activation: Option<&super::quest_catalogue_chests_fixtures::CatalogueActivation>,
     batch: Option<&CatalogueBatch>,
+    committed: bool,
+    retained: Option<&crate::map::boot::BundleWorld>,
 ) -> TestResult {
     let (claim, chest, unique, root_key, expected) = match case {
         Case::Catalogue => {
@@ -126,7 +271,12 @@ fn scenario_case(
         }
         Case::ForgemasterChoices { .. } => (
             forgemaster::CLAIM,
-            if matches!(case, Case::ForgemasterChoices { policy: forgemaster::AccessPolicy::Verified }) {
+            if matches!(
+                case,
+                Case::ForgemasterChoices {
+                    policy: forgemaster::AccessPolicy::Verified
+                }
+            ) {
                 forgemaster::SERVED_CHEST
             } else {
                 forgemaster::CHEST
@@ -276,7 +426,10 @@ fn scenario_case(
         };
         phase("session_prepare");
         let production_forgemaster = matches!(
-            case, Case::ForgemasterChoices { policy: forgemaster::AccessPolicy::Verified }
+            case,
+            Case::ForgemasterChoices {
+                policy: forgemaster::AccessPolicy::Verified
+            }
         );
         let mut deps = Dependencies::new()?;
         phase("dependencies");
@@ -284,10 +437,11 @@ fn scenario_case(
         let (controller, activated_pin) = if let Some(activation) = activation {
             activation
         } else {
-            owned_activation = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-                deps.admitted.world_id,
-                "content-1",
-            )?;
+            owned_activation =
+                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    deps.admitted.world_id,
+                    "content-1",
+                )?;
             &owned_activation
         };
         let generation = controller.active().ok_or("active generation")?;
@@ -295,8 +449,92 @@ fn scenario_case(
         let pinned_completion_chest = catalogue.is_some_and(|chest| {
             super::qc_pinned_world::COMPLETION_CHEST_UIDS.contains(&chest.unique)
         });
-        let world = if pinned_completion_chest {
-            super::qc_pinned_world::world(native)?
+        let classic_region = batch
+            .filter(|batch| batch.use_classic_regions)
+            .and(catalogue)
+            .and_then(|case| restored_classic_region(case.unique));
+        let grease_shelf = unique == 6290;
+        let start = if let Some(world) = retained {
+            (world.start().x, world.start().y)
+        } else if grease_shelf {
+            (chest.0, chest.1 + 1)
+        } else if classic_region.is_some() {
+            match unique {
+                5009 | 5014 | 6146..=6148 | 6080..=6082 | 6219 => (chest.0, chest.1 + 1),
+                5026 | 6120 | 6121 => (chest.0, chest.1 - 1),
+                6183 => (chest.0 + 1, chest.1 - 1),
+                6192 => (chest.0, chest.1),
+                _ => (chest.0 - 1, chest.1),
+            }
+        } else if committed {
+            match unique {
+                6038 | 6113 | 6155 | 6196 => (chest.0, chest.1 + 1),
+                6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
+                _ => (chest.0 - 1, chest.1),
+            }
+        } else {
+            (
+                chest.0 - u16::from(!matches!(case, Case::ChoiceDoor)),
+                chest.1,
+            )
+        };
+        let use_source_start =
+            committed || classic_region.is_some() || grease_shelf || retained.is_some();
+        let pinned_source = pinned_completion_chest || use_source_start;
+        let corrected_reward = committed && matches!(unique, 6196 | 6202 | 6310);
+        let world = if let Some(world) = retained {
+            world.fresh_channel_for_test()?
+        } else if grease_shelf {
+            let source = crate::map::overlay::TilePos {
+                x: chest.0,
+                y: chest.1,
+                floor: chest.2,
+            };
+            let south = crate::map::overlay::TilePos {
+                y: start.1,
+                ..source
+            };
+            super::source_world_crop::world(source, south, south, native)?
+        } else if corrected_reward {
+            super::qc_pinned_world::world_near(native, &[(chest.0, chest.1)])?
+        } else if committed && classic_region.is_none() {
+            use oteryn_gameplay_quests::quest::world_callbacks::Position;
+            let floor = chest.2;
+            super::qc_pinned_world::crop(
+                native,
+                Position {
+                    x: start.0,
+                    y: start.1,
+                    floor,
+                },
+                &[Position {
+                    x: chest.0,
+                    y: chest.1,
+                    floor,
+                }],
+            )?
+        } else if pinned_completion_chest {
+            match batch.and_then(|batch| batch.pinned_world) {
+                Some(pinned_world) => pinned_world.fresh_channel_for_test()?,
+                None => super::qc_pinned_world::world(native)?,
+            }
+        } else if let Some((bytes, region)) = classic_region {
+            use super::l6_world_pickups_fixtures::{NativeCrop, native_crop};
+            native_crop(
+                native,
+                NativeCrop {
+                    bytes,
+                    region,
+                    bounds: (
+                        chest.0.min(start.0),
+                        chest.1.min(start.1),
+                        chest.0.max(start.0) + 1,
+                        chest.1.max(start.1) + 1,
+                    ),
+                    start,
+                    expected: Vec::new(),
+                },
+            )?
         } else if matches!(case, Case::Choice | Case::ChoiceDoor | Case::ChoiceCaptured) {
             super::quest_callbacks_fixtures::source_world_choices_with_door(
                 chest,
@@ -331,12 +569,48 @@ fn scenario_case(
             };
             source_world(chest, unique, appearance, 0)?
         };
+        let start = if corrected_reward && unique == 6196 {
+            // The loose book blocks boot on this approach, but its ground is walkable.
+            assert!(
+                world
+                    .base()
+                    .tile(start.0, start.1, chest.2)
+                    .is_some_and(|tile| tile.walkable())
+            );
+            start
+        } else if corrected_reward {
+            // Boot uses the published entry. Stage USE at an enterable neighbor.
+            let at = [
+                (-1, 0),
+                (0, 1),
+                (1, 0),
+                (0, -1),
+                (-1, 1),
+                (1, 1),
+                (-1, -1),
+                (1, -1),
+            ]
+            .into_iter()
+            .map(|(dx, dy)| crate::map::overlay::TilePos {
+                x: chest.0.saturating_add_signed(dx),
+                y: chest.1.saturating_add_signed(dy),
+                floor: chest.2,
+            })
+            .find(|at| world.enterable(*at))
+            .ok_or("no enterable chest approach")?;
+            (at.x, at.y)
+        } else {
+            start
+        };
         let mut authored_shard = None;
         let report = if production_forgemaster {
             crate::content::world_reward_claims::bind_embedded_reward_claims(
                 world.base().as_ref(),
-                &|item| native.item_policy(item.key().as_str(), item.revision().as_str())
-                    .is_some_and(|policy| policy.record().admission.materializable),
+                &|item| {
+                    native
+                        .item_policy(item.key().as_str(), item.revision().as_str())
+                        .is_some_and(|policy| policy.record().admission.materializable)
+                },
             )?
         } else if matches!(case, Case::ForgemasterChoices { .. }) {
             let shard = forgemaster::claim_shard();
@@ -421,7 +695,10 @@ fn scenario_case(
             .served
             .iter()
             .any(|claim| {
-                claim.placements.iter().any(|bound| bound.placement.quest_transition.is_some())
+                claim
+                    .placements
+                    .iter()
+                    .any(|bound| bound.placement.quest_transition.is_some())
             })
             .then(|| Arc::clone(&embedded_catalogue));
         phase("quest_catalogue");
@@ -432,7 +709,7 @@ fn scenario_case(
                 deps.room.movement_cells()
             })
             .map_err(debug)?;
-        let frame_binding = if pinned_completion_chest {
+        let frame_binding = if pinned_source {
             world.frame_binding_digest(deps.admitted.world_id)
         } else {
             activated_pin.frame_binding().digest()
@@ -445,8 +722,12 @@ fn scenario_case(
             frame_binding,
             world.map_revision_digest(),
             (
-                i32::from(chest.0) - 1,
-                i32::from(chest.1),
+                i32::from(if use_source_start {
+                    start.0
+                } else {
+                    chest.0 - 1
+                }),
+                i32::from(start.1),
                 -i16::from(chest.2),
             ),
         );
@@ -470,8 +751,8 @@ fn scenario_case(
             .initialize_pinned_test_position(
                 deps.actor,
                 MovementLocalPosition {
-                    x: i32::from(chest.0) - i32::from(!matches!(case, Case::ChoiceDoor)),
-                    y: i32::from(chest.1),
+                    x: i32::from(start.0),
+                    y: i32::from(start.1),
                     floor: -i16::from(chest.2),
                 },
             )
@@ -483,6 +764,15 @@ fn scenario_case(
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                deps.admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -517,13 +807,34 @@ fn scenario_case(
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         let target_at = |x| -> TestResult<WorldObjectTarget> {
-            let ordinal = if pinned_completion_chest {
+            let ordinal = if pinned_source {
                 let source = catalogue.ok_or("completion chest")?;
                 let tile = world
                     .base()
                     .tile(x, chest.1, chest.2)
                     .ok_or("live chest tile")?;
-                super::qc_pinned_world::ordinal(tile, source.appearance, Some(unique))?
+                if committed && unique == 6310 {
+                    // This source UID binds through the shipped alias on a wholly untagged tile.
+                    let ordinal = super::qc_pinned_world::ordinal(tile, source.appearance, None)?;
+                    assert!(tile.unique(ordinal).is_none());
+                    let bound = report
+                        .served
+                        .iter()
+                        .find(|row| row.key.as_str() == claim)
+                        .and_then(|row| {
+                            row.placements
+                                .iter()
+                                .find(|p| (p.cell.x, p.cell.y, p.cell.floor) == chest)
+                        })
+                        .ok_or("Ghostsilver source alias")?;
+                    assert_eq!(
+                        oteryn_world_bundle::bundle::placement_key(chest.2, x, chest.1, ordinal),
+                        Some(bound.bundle_placement_key),
+                    );
+                    ordinal
+                } else {
+                    super::qc_pinned_world::ordinal(tile, source.appearance, Some(unique))?
+                }
             } else if production_forgemaster {
                 2
             } else {
@@ -570,8 +881,14 @@ fn scenario_case(
                     ),
                     "the fixture chest must pass with both access requirements and the shared marker"
                 );
-                assert!(owner.states.quest_callbacks.reward_claims_fixture
-                    .set(vec![authored_shard.ok_or("Forgemaster choice shard")?]).is_ok());
+                assert!(
+                    owner
+                        .states
+                        .quest_callbacks
+                        .reward_claims_fixture
+                        .set(vec![authored_shard.ok_or("Forgemaster choice shard")?])
+                        .is_ok()
+                );
                 owner.quest_catalogue = Some(forgemaster::catalogue(digest, policy)?);
             }
             owner.admit_progression_session(&mut admitted).await;
@@ -584,7 +901,8 @@ fn scenario_case(
                 assert_eq!(forgemaster::claim_count(&harness).await?, 0);
             }
             if production_forgemaster {
-                forgemaster::ask_for_key(&harness, &mut owner, &admitted, fence.character_id).await?;
+                forgemaster::ask_for_key(&harness, &mut owner, &admitted, fence.character_id)
+                    .await?;
             } else {
                 forgemaster::allow_access(&owner, &admitted).await?;
             }
@@ -700,8 +1018,15 @@ fn scenario_case(
                 let key =
                     oteryn_world_bundle::bundle::placement_key(chest.2, chest.0 - 1, chest.1, 1)
                         .ok_or("door")?;
-                super::annihilator_door::exercise(&owner, &mut admitted, deps.actor, &target, key)
-                    .await?;
+                super::annihilator_door::exercise(
+                    &owner,
+                    &mut admitted,
+                    deps.actor,
+                    &target,
+                    key,
+                    &harness,
+                )
+                .await?;
                 let bag = harness
                     .root
                     .read_character_backpack(&authority, fence.character_id)
@@ -724,8 +1049,15 @@ fn scenario_case(
             phase("cleanup");
             return cleaned;
         }
+        let paradox_reward = super::source_quest_rewards_fixtures::paradox_reward(claim);
+        let paradox_premium = if paradox_reward {
+            super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
+        } else {
+            None
+        };
         {
             let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = paradox_premium.as_ref();
             if let Some(shard) = &authored_shard {
                 assert!(
                     owner
@@ -742,6 +1074,37 @@ fn scenario_case(
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
+            if paradox_reward {
+                super::source_quest_rewards_fixtures::admit_reward_character(
+                    &owner, &admitted, claim,
+                )
+                .await?;
+                super::l6_paradox_fixtures::raise_level(
+                    &owner, &admitted, &authority, &harness, 30,
+                )
+                .await?;
+                let outcome = owner
+                    .use_object(
+                        deps.actor,
+                        UseCommand {
+                            game_session_id: admitted.game_session_id,
+                            command_id: 9_001,
+                            item_fence: admitted.item_fence,
+                        },
+                        target.clone(),
+                    )
+                    .await;
+                assert_eq!(outcome.disposition, UseDisposition::Rejected);
+                let count: i64 =
+                    sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_mint_receipts")
+                        .fetch_one(&harness.pool)
+                        .await?;
+                assert_eq!(count, 0, "the unlearned character cannot claim a cache");
+                super::source_quest_rewards_fixtures::seed_paradox_reward_progress(
+                    &owner, &admitted, &harness,
+                )
+                .await?;
+            }
             let mut stale = admitted;
             let mut stale_fence = fence;
             stale_fence.character_lease_generation += 1;
@@ -958,6 +1321,11 @@ fn scenario_case(
                 } else {
                     target.clone()
                 };
+            let premium = if paradox_reward {
+                paradox_premium
+            } else {
+                super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
+            };
             let mut first_root = None;
             // One live stream starts at 1. Replay its retained result before
             // command 2 replaces the single terminal-record slot. A new owner
@@ -965,6 +1333,7 @@ fn scenario_case(
             // without an in-memory command-result cache.
             for cold_replay in [false, true] {
                 let mut owner = deps.owner(&harness, &authority);
+                owner.premium_coordinator = premium.as_ref();
                 if let Some(shard) = &authored_shard {
                     assert!(
                         owner
@@ -981,10 +1350,90 @@ fn scenario_case(
                 owner.admit_progression_session(&mut admitted).await;
                 owner.admit_quest_session(&admitted).await;
                 deps.initialize(&owner).await;
+                super::source_quest_rewards_fixtures::admit_reward_character(
+                    &owner, &admitted, claim,
+                )
+                .await?;
                 phase("owner_admission");
+                if matches!(case, Case::TreasureOccurrence) {
+                    use super::cyclopedia_fixtures::support::exchange;
+                    use crate::gameplay_transport::capabilities::{
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+                    };
+                    use oteryn_protocol_oteryn::world_object::{
+                        CAPABILITY_GAMEPLAY_OCCURRENCES_V1, COMMAND_TYPE_USE_INTENT,
+                        decode_use_reward_result, encode_use_intent,
+                    };
+                    let payload = encode_use_intent(&target).map_err(debug)?;
+                    let mut connection = admitted;
+                    connection.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        if cold_replay {
+                            &[]
+                        } else {
+                            &[CAPABILITY_GAMEPLAY_OCCURRENCES_V1]
+                        },
+                    )
+                    .ok_or("treasure capability")?;
+                    let (status, wire) = exchange(
+                        &owner,
+                        &mut connection,
+                        1,
+                        COMMAND_TYPE_USE_INTENT,
+                        &payload,
+                    )
+                    .await?;
+                    assert_eq!(status, CommandStatus::Accepted);
+                    if cold_replay {
+                        assert_eq!(
+                            wire,
+                            [0x08, 0x01],
+                            "legacy USE stays byte-for-byte unchanged"
+                        );
+                    } else {
+                        let event: Vec<u8> = sqlx::query_scalar(
+                            "SELECT uuid_send(event_id) FROM game_reward_claim_mint_receipts WHERE claim_production_key=$1",
+                        ).bind(claim).fetch_one(&harness.pool).await?;
+                        let event: [u8; 16] =
+                            event.try_into().map_err(|_| "reward event ID length")?;
+                        assert_eq!(
+                            decode_use_reward_result(&wire),
+                            Ok((UseDisposition::Committed, None, Some(event)))
+                        );
+                        assert_eq!(
+                            exchange(
+                                &owner,
+                                &mut connection,
+                                1,
+                                COMMAND_TYPE_USE_INTENT,
+                                &payload
+                            )
+                            .await?,
+                            (CommandStatus::DuplicateReplay, wire),
+                        );
+                    }
+                    continue;
+                }
+                let outfox = claim == super::source_quest_rewards_fixtures::OUTFOX_CLAIM;
+                if !cold_replay && outfox {
+                    super::source_quest_rewards_fixtures::accept_outfox_mission(
+                        &mut owner,
+                        &mut admitted,
+                    )
+                    .await?;
+                }
+                let check_lantern = committed
+                    && cold_replay
+                    && claim == "oteryn:reward-claim.kv.ghostsilver_lantern_quest";
+                let mut connection = admitted;
                 if cold_replay {
                     assert_eq!(
-                        wire_use_targets(&owner, admitted, &[(1, &target)]).await?,
+                        super::quest_callbacks_fixtures::wire_use_targets_retained(
+                            &owner,
+                            &mut connection,
+                            &[(1, &target)],
+                        )
+                        .await?,
                         [(CommandStatus::Accepted, UseDisposition::Committed),]
                     );
                 } else {
@@ -1001,7 +1450,9 @@ fn scenario_case(
                             // A World-owned legacy chest refuses a repeated use
                             // with its "it is empty" answer; a RewardClaim chest
                             // reports NothingToUse.
-                            if super::source_quest_rewards_fixtures::legacy_world_owned(claim)? {
+                            if !outfox
+                                && super::source_quest_rewards_fixtures::legacy_world_owned(claim)?
+                            {
                                 (CommandStatus::Rejected, UseDisposition::Rejected)
                             } else {
                                 (CommandStatus::Accepted, UseDisposition::NothingToUse)
@@ -1010,7 +1461,11 @@ fn scenario_case(
                         "{claim} at {chest:?}"
                     );
                 }
-                phase(if cold_replay { "cold_replay" } else { "use_and_repeat" });
+                phase(if cold_replay {
+                    "cold_replay"
+                } else {
+                    "use_and_repeat"
+                });
                 let bag = harness
                     .root
                     .read_character_backpack(&authority, fence.character_id)
@@ -1044,6 +1499,12 @@ fn scenario_case(
                     (SELECT count(DISTINCT created_xact_id::text) FROM game_item_audit_outbox WHERE item_instance_id=encode($2,'hex')::uuid OR item_instance_id IN (SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id=encode($2,'hex')::uuid))")
                     .bind(claim).bind(root.item_instance_id.as_slice()).fetch_one(&harness.pool).await?;
                 assert_eq!(counts, (1, 1, 1 + expected.len() as i64, 1));
+                if paradox_reward {
+                    let completed: bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.the_paradox_tower_quest'")
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .fetch_one(&harness.pool).await?;
+                    assert!(completed);
+                }
                 if let Some(chest) = catalogue {
                     let texts: Vec<(String, String)> = sqlx::query_as("SELECT i.definition_production_key,t.text \
                         FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id) \
@@ -1068,6 +1529,15 @@ fn scenario_case(
                     let number: Option<i32> = sqlx::query_scalar("SELECT key_number FROM game_item_keys WHERE item_instance_id=encode($1,'hex')::uuid")
                         .bind(root.item_instance_id.as_slice()).fetch_optional(&harness.pool).await?;
                     assert_eq!(number, chest.key_number, "source root key number");
+                    if retained.is_some()
+                        && let Some(number) = chest.key_number
+                    {
+                        let keys: Vec<i32> =
+                            sqlx::query_scalar("SELECT key_number FROM game_item_keys")
+                                .fetch_all(&harness.pool)
+                                .await?;
+                        assert_eq!(keys, [number], "exactly one source key minted");
+                    }
                     // Exact donor defaults are independent of the generated
                     // recipe's count: every charged leaf is one full instance.
                     for (key, charges) in [
@@ -1141,9 +1611,9 @@ fn scenario_case(
                     assert_eq!(
                         text,
                         (
-                            "9ea894f92d1b6e4cf60555cd08f5e552b8c5ce59c11c13eb6d35f7ff07abb036"
+                            "82c070d062d19713a8dcb51b748174e179a9570800e07a316e209d641708119f"
                                 .into(),
-                            1505,
+                            1484,
                             1,
                             true,
                             true,
@@ -1191,6 +1661,16 @@ fn scenario_case(
                         writes, 0,
                         "authored text must not forge a player rewrite receipt"
                     );
+                }
+                if check_lantern {
+                    assert_qa_lantern_uses(
+                        &owner,
+                        &deps,
+                        &harness.pool,
+                        connection,
+                        root.item_instance_id,
+                    )
+                    .await?;
                 }
                 phase("receipt_verification");
             }

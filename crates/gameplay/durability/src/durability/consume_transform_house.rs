@@ -13,6 +13,8 @@ mod decorations;
 #[path = "consume_transform_house/timed_decorations.rs"]
 mod timed_decorations;
 
+pub(in crate::durability) use decorations::native_rotation_key;
+
 /// The actual House actor owner constructs this context. Neither wire positions nor
 /// a Channel equipment fence can stand in for the current named-House lease.
 #[derive(Clone, Debug)]
@@ -35,6 +37,10 @@ pub struct HouseDecorationBaseItem {
 }
 
 impl HouseActionContext {
+    pub fn is_bed_kit(key: &str) -> Result<bool, DurabilityError> {
+        decorations::is_bed_kit(key)
+    }
+
     pub fn from_native_owner(
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
@@ -180,7 +186,15 @@ fn fenced(
     node: &NodeIncarnationProof,
     context: &HouseActionContext,
 ) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    let fence = context.fence;
+    house_query(sql, node, context.fence, &context.house)
+}
+
+fn house_query(
+    sql: &'static str,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
     sqlx::query(sql)
         .bind(fence.game_session_id.as_bytes().to_vec())
         .bind(fence.character_id.as_bytes().to_vec())
@@ -189,12 +203,25 @@ fn fenced(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(node.fact().node_id().as_bytes().to_vec())
         .bind(node.fact().registration_revision().to_string())
-        .bind(context.house.world_id().as_bytes().to_vec())
-        .bind(context.house.house_key().to_owned())
+        .bind(house.world_id().as_bytes().to_vec())
+        .bind(house.house_key().to_owned())
 }
 
 const CURRENT: &str = "SELECT game_item_action_house_current(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)";
 const SOURCE: &str = "SELECT * FROM game_item_action_house_source(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,encode($10,'hex')::uuid)";
+
+pub(in crate::durability) async fn house_action_current_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+) -> Result<bool, DurabilityError> {
+    Ok(prove_current_incarnation(tx, node).await?
+        && house_query(CURRENT, node, fence, house)
+            .fetch_one(&mut **tx)
+            .await?
+            .try_get::<bool, _>(0)?)
+}
 
 impl DurabilityRoot {
     /// Probe an immutable House USE receipt before resolving a consumed kit or
@@ -202,10 +229,11 @@ impl DurabilityRoot {
     pub async fn replay_house_item_action(
         &self,
         node: &NodeIncarnationProof,
-        context: &HouseActionContext,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
         request: &ConsumeTransformRequest,
     ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
-        if request.command.game_session_id() != context.fence.game_session_id
+        if request.command.game_session_id() != fence.game_session_id
             || request.intent.is_empty()
             || request.intent.len() > oteryn_protocol_oteryn::world_object::MAX_USE_INTENT_BYTES
         {
@@ -214,23 +242,26 @@ impl DurabilityRoot {
             )));
         }
         let node = node.clone();
-        let context = context.clone();
+        let house = house.clone();
         let request = request.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
             if !prove_current_incarnation(&mut tx, &node).await?
-                || !fenced(CURRENT, &node, &context).fetch_one(&mut *tx).await?.try_get::<bool,_>(0)? {
+                || !house_query(CURRENT, &node, fence, &house).fetch_one(&mut *tx).await?.try_get::<bool,_>(0)? {
                 return Ok(Some(ConsumeTransformResult::refused(UseDisposition::StaleState)));
             }
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
+                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
+                .execute(&mut *tx).await?;
             let previous: Option<(Vec<u8>,Vec<u8>,Value,String)> = sqlx::query_as("SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-                .bind(context.fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
+                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut *tx).await?;
             let result = previous.map(|(intent, character, effects, recipe)| {
-                if intent == request.intent && character == context.fence.character_id.as_bytes() {
+                if intent == request.intent && character == fence.character_id.as_bytes() {
                     ConsumeTransformResult {disposition:UseDisposition::Committed,fresh:false,effects,recipe:Some(recipe)}
                 } else {ConsumeTransformResult::refused(UseDisposition::Rejected)}
             });
-            crate::durability::db::commit_semantic_transaction(tx, deadline).await?;
+            crate::durability::db::commit_semantic_read(tx, deadline).await?;
             Ok(result)
         })).await
     }
@@ -272,7 +303,7 @@ impl DurabilityRoot {
                     } else {
                         false
                     };
-                    crate::durability::db::commit_semantic_transaction(tx, deadline).await?;
+                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(result)
                 })
             })
@@ -320,12 +351,10 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx =
                         crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
-                    let current = prove_current_incarnation(&mut tx, &node).await?
-                        && fenced(CURRENT, &node, &context)
-                            .fetch_one(&mut *tx)
-                            .await?
-                            .try_get::<bool, _>(0)?;
-                    crate::durability::db::commit_semantic_transaction(tx, deadline).await?;
+                    let current =
+                        house_action_current_in_transaction(&mut tx, &node, context.fence, &context.house)
+                            .await?;
+                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(current)
                 })
             })
@@ -365,7 +394,7 @@ impl DurabilityRoot {
                         ) => error,
                         _ => DurabilityError::InvalidStoredState,
                     })?;
-                    crate::durability::db::commit_semantic_transaction(tx, deadline).await?;
+                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(Some(snapshot))
                 })
             })
@@ -446,8 +475,10 @@ impl DurabilityRoot {
             let plan = match decorations::plan(&mut tx, &context, &request, native, &definition, at, placed).await? {
                 Some(Ok(plan)) => plan,
                 Some(Err(disposition)) => return Ok(ConsumeTransformResult::refused(disposition)),
+                None if context.rotation.is_some() => return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse)),
                 None => {
-                if novelty_items::house_transform_for_key(&definition.production_key).is_none() {
+                if novelty_items::house_transform_for_key(&definition.production_key).is_none()
+                    && !novelty_items::is_ghostsilver_lantern(&definition.production_key) {
                     return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse));
                 }
                 let Some(mut selected) = novelty_items::plan_ground(native, &definition,
@@ -463,6 +494,7 @@ impl DurabilityRoot {
                 || policy.container_capacity.is_some() || policy.decay.is_some() || !policy.ground_destination) {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
             }
+            selected.effects["kind"] = json!("house_transform");
             selected.effects["house_after"] = json!({"key": after.production_key, "revision": after.revision_ref});
                 ActionPlan { recipe: selected.recipe, outputs: Vec::new(), consume_source: false,
                     source_count: 0, effects: selected.effects, extra_inputs: Vec::new() }

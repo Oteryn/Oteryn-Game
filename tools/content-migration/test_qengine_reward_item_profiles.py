@@ -3,6 +3,7 @@ import copy
 import json
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,6 +11,59 @@ import qengine_reward_item_profiles as profiles
 
 
 class SharedPhysicalAdmission(unittest.TestCase):
+    def test_rafzan_signs_and_trunks_have_both_static_replacement_profiles(self):
+        document = json.loads(
+            (profiles.ROOT / 'content/quests/questpc7-world-callbacks.json').read_bytes())
+        replacements = Counter(
+            row['effects']['transform']
+            for row in document['callbacks']
+            if row['selector']['appearance'] in (17677, 17679)
+        )
+        self.assertEqual(replacements, {17678: 6, 17680: 3})
+        source = json.loads((profiles.ROOT / profiles.PROFILE).read_bytes())
+        rows = {r['production_definition']['production_key']: r for r in source['records']}
+        for identifier in replacements:
+            with self.subTest(identifier=identifier):
+                key = f'oteryn:item.tibia.i{identifier}'
+                self.assertIn(key, rows)
+                self.assertEqual(rows[key]['admission']['legal_destinations'], ['Ground'])
+
+    def test_vampire_hunter_token_and_doll_are_native_portable_items(self):
+        profiles_by_key = {
+            row["production_definition"]["production_key"]: row["admission"]
+            for row in json.loads((profiles.ROOT / profiles.PROFILE).read_bytes())["records"]
+        }
+        for item, stack in ((8191, "NonStackable"), (8192, "StackCapable")):
+            with self.subTest(item=item):
+                self.assertEqual(
+                    profiles_by_key.get(f"oteryn:item.tibia.i{item}"),
+                    {
+                        "materializable": True,
+                        "stack_class": stack,
+                        "legal_destinations": ["CharacterInventory", "Ground"],
+                    },
+                )
+    def test_adventurers_map_uses_its_canonical_carried_admission(self):
+        (row,) = profiles.capture(ids={22107})["records"]
+        self.assertEqual(
+            row["production_definition"]["production_key"], "oteryn:item.tibia.i22107"
+        )
+        self.assertEqual(
+            row["admission"],
+            {
+                "materializable": True,
+                "stack_class": "NonStackable",
+                "legal_destinations": ["CharacterInventory", "Ground"],
+            },
+        )
+        self.assertEqual(
+            row["semantics"]["physical"]["value"]["weight"],
+            {
+                "state": "KNOWN",
+                "value": 200,
+            },
+        )
+
     def test_capture_keeps_the_mining_owned_pick_speed_unknown(self):
         native=json.loads((profiles.ROOT/profiles.PROFILE).read_bytes())
         key='oteryn:item.tibia.i3456'
@@ -20,10 +74,10 @@ class SharedPhysicalAdmission(unittest.TestCase):
         self.assertEqual(captured['attributes'],existing['attributes'])
         self.assertEqual(captured['semantics'],existing['semantics'])
 
-    def record(self):
+    def record(self, item_id=11701):
         return {
-            'production_definition': {'production_key': 'oteryn:item.tibia.i11701'},
-            'production_binding': {'source': 'exact'},
+            'production_definition': {'production_key': f'oteryn:item.tibia.i{item_id}'},
+            'production_binding': {'source': 'exact', 'external_id': str(item_id)},
             'admission': {'materializable': True, 'stack_class': 'NonStackable',
                           'legal_destinations': ['CharacterInventory', 'Ground']},
             'semantics': {
@@ -37,7 +91,8 @@ class SharedPhysicalAdmission(unittest.TestCase):
     def run_admission(self, record, existing, schema='OTERYN_NATIVE_GAMEPLAY_MANIFEST/v5'):
         generated = {'profiles': json.dumps({'records': [existing]}).encode(),
                      'manifest': json.dumps({'schema': schema, 'item_profiles': {}}).encode()}
-        with tempfile.TemporaryDirectory() as directory, patch.object(profiles, 'capture', return_value={'records': [record]}):
+        packet = {'records': [record], 'custody_promotions': []}
+        with tempfile.TemporaryDirectory() as directory, patch.object(profiles, 'capture', return_value=packet):
             profiles.admit(Path(directory), generated, 'profiles', 'manifest',
                            lambda row: row['production_definition']['production_key'],
                            lambda value: json.dumps(value).encode())
@@ -94,7 +149,7 @@ class SharedPhysicalAdmission(unittest.TestCase):
 
 
     def test_only_exact_existing_purified_soul_weight_is_reconciled(self):
-        target=self.record();target['production_definition']['production_key']='oteryn:item.tibia.i32228'
+        target=self.record(32228)
         target['semantics']['physical']['value']['weight']['value']=20
         for before in [250,20]:
             existing=copy.deepcopy(target);existing['semantics']['physical']['value']['weight']['value']=before
@@ -103,11 +158,7 @@ class SharedPhysicalAdmission(unittest.TestCase):
         existing=copy.deepcopy(target);existing['semantics']['physical']['value']['weight']['value']=249
         with self.assertRaisesRegex(ValueError,'ACTIVE_WEIGHT_DRIFT'):self.run_admission(target,existing)
 
-import copy
-import json
-import unittest
-
-import qengine_reward_item_profiles as q
+q = profiles
 
 
 class NativeFactJoin(unittest.TestCase):
@@ -146,6 +197,22 @@ class NativeFactJoin(unittest.TestCase):
 
 
 class MainNativeFactJoin(unittest.TestCase):
+    def test_gnome_daily_portable_operands_are_admitted_to_the_native_provider(self):
+        native = json.loads((q.ROOT / q.PROFILE).read_bytes())
+        admitted = {row['production_definition']['production_key']: row for row in native['records']}
+        for item_id in (15703, 15801, 15802, 19204, 19207, 19214, 19216, 19218, 27307, 27308):
+            with self.subTest(item_id=item_id):
+                key = f'oteryn:item.tibia.i{item_id}'
+                self.assertTrue(key in admitted, key)
+                record = admitted[key]
+                self.assertEqual(record['admission'], {
+                    'materializable': True,
+                    'stack_class': 'NonStackable',
+                    'legal_destinations': ['CharacterInventory', 'Ground'],
+                })
+                self.assertEqual(record['semantics']['physical']['value']['weight']['state'], 'KNOWN')
+                self.assertEqual(record['semantics']['temporal']['state'], 'NOT_APPLICABLE')
+
     def record(self):
         return dict(production_definition={'production_key': 'item'},
                     production_binding={'exact': True}, admission={'materializable': True},
@@ -277,6 +344,19 @@ class MainNativeFactJoin(unittest.TestCase):
             self.assertTrue(record['admission']['materializable'])
             self.assertEqual(record['admission']['legal_destinations'], ['CharacterInventory', 'Ground'])
             self.assertEqual(record['semantics']['physical']['value']['weight']['value'], 850)
+
+    def test_tower_and_troll_npc_items_have_exact_portable_source_facts(self):
+        records = {r['production_definition']['production_key']: r for r in q.capture()['records']}
+        for item, weight in ((140, 1800), (646, 600), (7754, 630)):
+            key = f'oteryn:item.tibia.i{item}'
+            self.assertIn(key, records)
+            record = records[key]
+            self.assertEqual(record['production_binding']['external_id'], str(item))
+            self.assertEqual(record['admission'], dict(materializable=True,
+                stack_class='NonStackable', legal_destinations=['CharacterInventory', 'Ground']))
+            self.assertEqual(record['semantics']['physical']['value']['weight']['value'], weight)
+        parcel = records['oteryn:item.tibia.i140']['semantics']['container']['value']
+        self.assertEqual(parcel['capacity'], {'state': 'KNOWN', 'value': 10})
 
     def test_fanfare_copper_key_has_native_portable_nonstackable_facts(self):
         records = q.capture()['records']

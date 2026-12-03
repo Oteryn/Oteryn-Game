@@ -66,7 +66,7 @@ impl Rule {
             .any(|quest| completed(quest))
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     fn fixture() -> serde_json::Value {

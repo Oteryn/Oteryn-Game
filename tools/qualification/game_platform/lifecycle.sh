@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced only by node_boot's fixed-path lifecycle hook. No Platform boot copy.
 set +x
-readonly GAME_PLATFORM_SHA=6d04b52a16145723eedb0c56640ad052dbd26e94
+readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_retain_test_logs() {
@@ -23,6 +23,14 @@ game_platform_retain_test_logs() {
 }
 game_platform_fail() {
   game_platform_retain_test_logs || set -- "$1" diagnostic_redaction_failed
+  if [[ "$2" == journey_assertion_failed && -n "${3:-}" ]]; then
+    printf 'GAME_PLATFORM_EVIDENCE flow=%s expected_exit=0 observed_exit=%s\n' "$1" "$3"
+    if [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" && -f "$NODE_BOOT_FAILURE_LOG_DIR/$1.log" ]]; then
+      # The Rust journey emits a bounded reason. Read it from the redacted copy.
+      sed -nE "s/^Error: \"([a-zA-Z0-9_:]{1,128})\"$/GAME_PLATFORM_EVIDENCE flow=$1 driver_reason=\1/p" \
+        "$NODE_BOOT_FAILURE_LOG_DIR/$1.log" || true
+    fi
+  fi
   # The node-boot shard captures stdout in qualification-client.log.
   if [[ "$2" == harness_not_ready && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
     && -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" && -f "$NODE_BOOT_FAILURE_LOG_DIR/portal-harness.log" ]]; then
@@ -145,8 +153,23 @@ game_platform_start() {
   evidence "platform_roles=migrate,serve,worker,gateway platform_pg=18.6 game_pg=18.6 separate_database_roles=1 clients=16"
 }
 game_platform_config() {
-  python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" configure "$WORK" "$1" "$BASE" "$SERVICE_UID"
-
+  local -a mode=()
+  [[ "${NODE_BOOT_UNPRIVILEGED:-0}" != 1 ]] || mode=(--unprivileged)
+  python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" configure \
+    "$WORK" "$1" "$BASE" "$SERVICE_UID" "${mode[@]}"
+}
+game_platform_wait_for_login_window() {
+  local database
+  database="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")" \
+    || return 1
+  # The earlier identity journeys share Platform's 20-per-minute login/OAuth
+  # source budget with device replay. Let that window expire on Platform's clock.
+  timeout --kill-after=1s 65s docker exec -i "$GP_PG_CONTAINER" \
+    psql -X -v ON_ERROR_STOP=1 -qAt -U game_platform_admin -d "$database" >/dev/null <<'SQL'
+SELECT pg_sleep_until(max(window_start) + interval '1 minute')
+FROM web_rate_limits
+WHERE limiter_name = 'identity-login-source';
+SQL
 }
 game_platform_identity() {
   result=NODE_BOOT_IDENTITY_ONLY
@@ -174,12 +197,16 @@ game_platform_identity() {
   for target in native_ticket_and_gateway_fail_closed native_device_rotation_replay; do
     ACTIVE_STAGE="$target"
     budget=60
-    [[ "$target" != native_device_rotation_replay ]] || budget=120
+    if [[ "$target" == native_device_rotation_replay ]]; then
+      game_platform_wait_for_login_window || game_platform_fail "$target" login_rate_window_wait_failed
+      budget=120
+    fi
     GAME_PLATFORM_INPUT="$WORK/identity.json" GAME_PLATFORM_REPORT="$WORK/portal-report.json" \
       GAME_PLATFORM_GAME_DATABASE_URL="$ADMIN_URL" LOCALAPPDATA="$WORK/native-client" \
+      XDG_CONFIG_HOME="$WORK/native-client" \
       timeout --kill-after=1s "${budget}s" cargo test --locked -p oteryn-security-auth-tests --test "$target" \
         "$target" -- --exact --nocapture > "$WORK/$target.log" 2>&1 \
-      || game_platform_fail "$target" journey_assertion_failed
+      || game_platform_fail "$target" journey_assertion_failed "$?"
     kill -0 "$NODE_PID" 2>/dev/null || game_platform_fail game node_exited_during_native
     if [[ "$target" == native_ticket_and_gateway_fail_closed ]]; then
       grep -Fx 'NODE_BOOT_EVIDENCE flow=native_ticket_gateway result=fail_closed game_admissions=0' "$WORK/$target.log" \
@@ -213,7 +240,7 @@ game_platform_identity() {
     GAME_PLATFORM_GAMEPLAY_CERT="$WP5_PKI/gameplay.crt" \
     timeout --kill-after=1s 60s cargo test --locked -p oteryn-security-auth-tests --test native_ticket_and_gateway_fail_closed \
       native_ticket_gateway_admits -- --exact --nocapture > "$WORK/native_ticket_gateway_admits.log" 2>&1 \
-    || game_platform_fail native_ticket_gateway_admits journey_assertion_failed
+    || game_platform_fail native_ticket_gateway_admits journey_assertion_failed "$?"
   kill -0 "$NODE_PID" 2>/dev/null || game_platform_fail game node_exited_during_admission
   grep -Fx 'NODE_BOOT_EVIDENCE flow=native_ticket_gateway result=pass game_admissions=1 identity_character_scope=exact' "$WORK/native_ticket_gateway_admits.log" \
     || game_platform_fail native_ticket_gateway_admits evidence_missing

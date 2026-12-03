@@ -4,6 +4,8 @@ use super::arena_match_fixtures::fixture;
 
 use super::fixture::{Harness, debug, id};
 
+#[path = "reaudit_arena_lifecycle/native_wave.rs"]
+mod native_wave;
 #[path = "reaudit_arena_lifecycle/source.rs"]
 mod source_map;
 
@@ -13,11 +15,14 @@ pub(super) enum Physical {
     Exploding,
     Grace,
     Source,
+    RotationRestart,
     DelayedObservation,
     PendingCorpseEffects,
     ThreeWaveCommandCatchup,
     SharedLowerWave,
     SomersaultFx,
+    NativeWave,
+    PublicNativeWave,
 }
 
 pub(super) fn physical() -> TestResult {
@@ -88,7 +93,10 @@ pub(super) fn physical_context(
     large_hazards: bool,
     case: Physical,
 ) -> TestResult {
-    let exploding = matches!(case, Physical::Exploding | Physical::PendingCorpseEffects);
+    let exploding = matches!(
+        case,
+        Physical::Exploding | Physical::PendingCorpseEffects | Physical::RotationRestart
+    );
     let grace = matches!(case, Physical::Grace);
     use super::fixture::{debug, id, run};
     use super::{Dependencies, prepare_current_session};
@@ -113,13 +121,17 @@ pub(super) fn physical_context(
             .map_err(debug)?;
         let funded = true;
         let mut deps = Dependencies::new()?;
-        let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-            deps.admitted.world_id,
-            "content-1",
-        )?;
+        let (controller, pin) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                deps.admitted.world_id,
+                "content-1",
+            )?;
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
-        let world = if matches!(case, Physical::Source) {
+        let public_native = matches!(case, Physical::PublicNativeWave);
+        let native_wave = public_native || matches!(case, Physical::NativeWave);
+        let source_hall = matches!(case, Physical::Source | Physical::RotationRestart);
+        let world = if source_hall {
             source_map::world(deps.admitted.world_id, deps.admitted.channel_id, native)?
         } else {
             let (bytes, pins) = fixture::bundle(native)?;
@@ -150,8 +162,19 @@ pub(super) fn physical_context(
             )
             .map_err(debug)?
         };
-        if matches!(case, Physical::Source) {
+        if source_hall {
             fixture::runtime_at(&mut deps, active, &pin, &world, source_map::ENTRY)?;
+        } else if native_wave {
+            let (x, y, floor) = crate::durability::arena_match::donor::KICK;
+            fixture::runtime_at_generation_with_policies(
+                &mut deps,
+                active,
+                &pin,
+                &world,
+                crate::foundation::MovementLocalPosition { x, y, floor },
+                1,
+                Some(native_wave::fixture_policies(native.policies())?),
+            )?;
         } else {
             fixture::runtime(&mut deps, active, &pin, &world)?;
         }
@@ -328,17 +351,23 @@ pub(super) fn physical_context(
                 .bind(id(41).as_slice()).bind(serde_json::to_value(seeded)?).execute(&harness.pool).await?;
         }
         let mechanics_test_context = mechanics_test_context && !matches!(case, Physical::Source);
-        owner
-            .states
-            .tibiadrome
-            .mechanics_test_context
-            .store(mechanics_test_context, std::sync::atomic::Ordering::Release);
-        owner
-            .states
-            .tibiadrome
-            .mechanics_test_hazards
-            .store(large_hazards, std::sync::atomic::Ordering::Release);
-        let refusal_before = if !mechanics_test_context {
+        if mechanics_test_context {
+            owner
+                .states
+                .tibiadrome
+                .mechanics_test_context
+                .store(mechanics_test_context, std::sync::atomic::Ordering::Release);
+            owner
+                .states
+                .tibiadrome
+                .mechanics_test_hazards
+                .store(large_hazards, std::sync::atomic::Ordering::Release);
+            owner.states.tibiadrome.mechanics_test_native_pool.store(
+                matches!(case, Physical::NativeWave),
+                std::sync::atomic::Ordering::Release,
+            );
+        }
+        let refusal_before = if !mechanics_test_context && !public_native {
             let physical = {
                 let runtime = deps.runtime.lock().await;
                 (
@@ -449,6 +478,9 @@ pub(super) fn physical_context(
             .await?;
             assert_eq!(updated.rows_affected(), 1);
         }
+        if public_native {
+            return assert_public_native_wave(&owner, &mut admitted, &harness, entered).await;
+        }
         {
             let mut runtime = deps.runtime.lock().await;
             crate::gameplay_transport::tibiadrome::tick_at(
@@ -509,6 +541,10 @@ pub(super) fn physical_context(
                 .collect()
         };
         assert_eq!(targets.len(), 4);
+        if matches!(case, Physical::NativeWave) {
+            let runtime = deps.runtime.lock().await;
+            return native_wave::assert_wave(&runtime, &targets, starting_wave);
+        }
         if matches!(case, Physical::SomersaultFx) {
             // The existing admitted physical fixture has a sealed ModifierOwner.
             // This exercises its real draw and pending-effect consumer, not a raw
@@ -1125,8 +1161,188 @@ pub(super) fn physical_context(
         .await?;
         assert_eq!(next.disposition, 4);
         assert!(next.cooldown > 0);
+        if matches!(case, Physical::RotationRestart) {
+            use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+            use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction, DromeAction};
+
+            assert_eq!(status.rank, 1, "the actual wave clear enters the rankings");
+            {
+                let runtime = deps.runtime.lock().await;
+                assert_eq!(
+                    runtime
+                        .read_actor_position(deps.actor)
+                        .map_err(debug)?
+                        .position(),
+                    source_map::ENTRY,
+                );
+                assert!(!runtime.is_tibiadrome(deps.actor));
+                assert!(
+                    runtime
+                        .visible_entities()
+                        .creatures
+                        .iter()
+                        .all(|creature| { !runtime.is_tibiadrome(creature.actor) }),
+                    "defeat must remove the practice opponents"
+                );
+            }
+            let mut settled = persisted_drome_record(&harness).await?;
+            assert!(!settled.active);
+            assert_eq!((settled.progress.level, settled.progress.waves), (1, 1));
+            let current_rotation = settled.progress.rotation;
+            settled.progress.rotation = current_rotation.checked_sub(1).ok_or("prior rotation")?;
+            // Age the real score and matching progress into the previous rotation
+            // without advancing PostgreSQL's wall clock. No scores or awards are seeded.
+            let mut tx = harness.pool.begin().await?;
+            let moved = sqlx::query(
+                "UPDATE game_tibiadrome_scores SET rotation=$2 WHERE character_id=encode($1,'hex')::uuid AND rotation=$3 AND level=1",
+            )
+            .bind(id(41).as_slice())
+            .bind(i64::from(settled.progress.rotation))
+            .bind(i64::from(current_rotation))
+            .execute(&mut *tx)
+            .await?;
+            assert_eq!(moved.rows_affected(), 1);
+            sqlx::query(
+                "UPDATE game_character_tibiadrome SET body=$2 WHERE character_id=encode($1,'hex')::uuid",
+            )
+            .bind(id(41).as_slice())
+            .bind(serde_json::to_value(&settled)?)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+
+            // Rebuild the Channel runtime and dispatch state against the same durable session.
+            drop(owner);
+            let mut restarted = Dependencies::new()?;
+            fixture::runtime_at(&mut restarted, active, &pin, &world, source_map::ENTRY)?;
+            admitted.runtime_actor = Some(restarted.actor);
+            let mut owner = restarted.owner(&harness, &authority);
+            owner.active_generation = Some(active);
+            owner.movement_cells = (&cells).into();
+            let claim = wire::encode_match_request(ArenaAction::Drome(DromeAction::ClaimPotion))
+                .map_err(debug)?;
+            let claim_id = admitted.continuity.next_command_id;
+            // The fresh Channel has no per-connection ingress queue. Invoke the
+            // arena command owner with the retained durable session and next id.
+            let bytes = owner
+                .arena_match_command(admitted, claim_id, &claim)
+                .await
+                .ok_or("Drome potion claim after restart")?;
+            let reward = wire::DromeResult::decode(&bytes).map_err(debug)?;
+            assert_eq!(
+                (
+                    reward.disposition,
+                    reward.level,
+                    reward.points,
+                    reward.potions
+                ),
+                (1, 0, 10, 2),
+                "the first reward command after rollover must include settled rotation points"
+            );
+            let replay = owner
+                .arena_match_command(admitted, claim_id, &claim)
+                .await
+                .ok_or("persisted Drome reward reply")?;
+            assert_eq!(replay, bytes);
+            let award: (i64, i32, i32) = sqlx::query_as(
+                "SELECT rank,potions,claimed FROM game_tibiadrome_awards WHERE character_id=encode($1,'hex')::uuid AND rotation=$2",
+            )
+            .bind(id(41).as_slice())
+            .bind(i64::from(settled.progress.rotation))
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(award, (1, 3, 1));
+            let minted: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key BETWEEN 'oteryn:item.tibia.i36723' AND 'oteryn:item.tibia.i36742'",
+            )
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(minted, 1);
+            let receipt: Vec<u8> = sqlx::query_scalar(
+                "SELECT d.reply FROM game_tibiadrome_receipts d JOIN game_reward_claim_mint_receipts m USING(game_session_id,command_id) WHERE d.game_session_id=encode($1,'hex')::uuid AND d.command_id=$2::text::numeric",
+            )
+            .bind(session.as_bytes().as_slice())
+            .bind(claim_id.to_string())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(receipt, bytes);
+            assert_eq!(persisted_drome_record(&harness).await?.progress.points, 10);
+        }
         Ok(())
     })
+}
+
+async fn assert_public_native_wave(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    harness: &Harness,
+    entered: oteryn_protocol_oteryn::arena::DromeResult,
+) -> TestResult {
+    use crate::durability::tibiadrome::{PREPARATION_SECONDS, ROTATION_SECONDS, monster_count};
+    use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
+        DromeModifier, drome_rotation_modifiers,
+    };
+    use oteryn_protocol_oteryn::arena as wire;
+
+    let rotation = (entered.rotation_ends / ROTATION_SECONDS)
+        .checked_sub(1)
+        .ok_or("active rotation boundary")?;
+    let selection = drome_rotation_modifiers(rotation);
+    let expected = selection.map(|modifier| match modifier {
+        DromeModifier::Somersault => 1,
+        DromeModifier::GoingDownWithMe => 2,
+        DromeModifier::ExplodingCorpses => 3,
+        DromeModifier::ThatEscalatedQuickly => 4,
+        DromeModifier::TheFloorIsLava => 5,
+        DromeModifier::BeamMeUp => 6,
+        DromeModifier::TankedUp => 7,
+        DromeModifier::SownSorrow => 8,
+        DromeModifier::BadRoots => 9,
+    });
+    let payload = wire::encode_match_request(wire::ArenaAction::Drome(wire::DromeAction::Status))
+        .map_err(debug)?;
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs(u64::from(PREPARATION_SECONDS) + 10);
+    loop {
+        let id = admitted.continuity.next_command_id;
+        let (_, reply) = super::guild_wire_fixtures::exchange(
+            owner,
+            admitted,
+            id,
+            wire::COMMAND_TYPE_ARENA_MATCH,
+            &payload,
+        )
+        .await?;
+        let result = wire::DromeResult::decode(&reply).map_err(debug)?;
+        assert_eq!(result.disposition, 1);
+        assert_eq!(result.wave, entered.wave);
+        assert_eq!(
+            wire::decode_drome_hazards(&reply).map_err(debug)?.selected,
+            expected
+        );
+        if result.phase == 2 {
+            break;
+        }
+        assert_eq!(result.phase, 1);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Drome wave did not start"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let record = persisted_drome_record(harness).await?;
+    assert!(record.active && !record.preparing);
+    assert_eq!(record.progress.rotation, rotation);
+    let runtime = owner.runtime.lock().await;
+    let targets: Vec<_> = runtime
+        .visible_entities()
+        .creatures
+        .iter()
+        .filter(|creature| runtime.is_tibiadrome(creature.actor))
+        .map(|creature| creature.actor)
+        .collect();
+    assert_eq!(Some(targets.len()), monster_count(1));
+    native_wave::assert_wave(&runtime, &targets, entered.wave)
 }
 
 async fn drome_exchange(

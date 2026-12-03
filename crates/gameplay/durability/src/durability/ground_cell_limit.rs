@@ -137,14 +137,24 @@ pub async fn check_ground_cell_root_insert_with_recovery(
     check_ground_cell_root_insert_in_transaction(tx, &authority, ground, item_instance_id).await
 }
 
-/// A genuine Player/Creature physical writer already holds its sealed scope
-/// and native Channel lock. Read the actual post-removal census immediately
-/// before its fresh root. Ground placement and identity are data, not grants.
+/// Admit a new root against the locked census of both map encodings.
 pub async fn check_ground_cell_root_insert_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
     ground: &GroundPlacement,
     item_instance_id: &[u8; 16],
+) -> Result<(), GroundCellAdmissionError> {
+    check_ground_cell_root_insert_or_keep(tx, authority, ground, Some(item_instance_id), false)
+        .await
+}
+
+/// A fenced relocation can retain its verified source root without increasing occupancy.
+pub(super) async fn check_ground_cell_root_insert_or_keep(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    ground: &GroundPlacement,
+    item_instance_id: Option<&[u8; 16]>,
+    keep_existing: bool,
 ) -> Result<(), GroundCellAdmissionError> {
     let target = SpellGroundTarget {
         item_profile_source: None,
@@ -153,17 +163,31 @@ pub async fn check_ground_cell_root_insert_in_transaction(
         content_revision: ground.content_revision.clone(),
         placement_context: ground.native_room_placement_context.clone(),
     };
-    let remaining =
-        check_ground_cell_root_admission_in_transaction(tx, authority, &target, &[]).await?;
+    decode_ground_cell(&ground.spatial_position)
+        .map_err(|_| GroundCellAdmissionError::Limit(GroundCellLimitError::IncompatibleInput))?;
+    let rows = locked_tile_rows_for_scope(tx, authority, &target).await?;
+    let world = WorldId::decode(&authority.world_bytes())
+        .map_err(|_| GroundCellAdmissionError::Limit(GroundCellLimitError::IncompatibleInput))?;
+    let remaining = native_roots(rows, authority, world)?;
+    let mut seen = std::collections::BTreeSet::new();
+    if remaining
+        .iter()
+        .any(|item| !seen.insert(item.item_instance_id))
+    {
+        return Err(GroundCellAdmissionError::Limit(
+            GroundCellLimitError::IncompatibleInput,
+        ));
+    }
+    let present = item_instance_id.is_some_and(|id| seen.contains(id));
+    if keep_existing && present {
+        return Ok(());
+    }
     if remaining.len() >= GROUND_CELL_ROOT_LIMIT {
         return Err(GroundCellAdmissionError::Limit(
             GroundCellLimitError::NotEnoughRoom,
         ));
     }
-    if remaining
-        .iter()
-        .any(|item| &item.item_instance_id == item_instance_id)
-    {
+    if present {
         return Err(GroundCellAdmissionError::Limit(
             GroundCellLimitError::IncompatibleInput,
         ));

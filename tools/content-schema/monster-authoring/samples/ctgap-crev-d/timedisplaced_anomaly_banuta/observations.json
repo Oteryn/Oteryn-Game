@@ -1,0 +1,97 @@
+{
+  "boss": true,
+  "damage_taken_percent": {
+    "physical": 100,
+    "earth": 100,
+    "fire": 100,
+    "death": 100,
+    "energy": 100,
+    "holy": 100,
+    "ice": 100
+  },
+  "infobox": {
+    "implemented": "12.85.11485",
+    "creatureclass": "Special",
+    "primarytype": "Shapeshifters",
+    "spawntype": "Triggered",
+    "status": "unavailable"
+  },
+  "archived_place": "Time Travel Dungeon",
+  "voices": [
+    "Killing is such a splendid diversion from my studies."
+  ],
+  "abilities": [
+    {
+      "name": "Summon",
+      "kind": "spell",
+      "wiki_ability": "{{Summon|Pirat Mate|2}}",
+      "summon": {
+        "creature": {
+          "family": "Creature",
+          "key": "oteryn:creature.pirat_mate",
+          "revision": "definition-r1"
+        },
+        "minimum_count": 1,
+        "maximum_count": 2
+      },
+      "authored": true
+    }
+  ],
+  "loot": [
+    {
+      "name": "50 Theons",
+      "quantity": {
+        "minimum": 1,
+        "maximum": 3
+      },
+      "item_id": 37710,
+      "item_key": "oteryn:item.tibia.i37710",
+      "materializable": false,
+      "distribution": "reward_chest",
+      "sample": {
+        "version_label": "8.6",
+        "kills": 115,
+        "drops": 115,
+        "minimum_count": 2,
+        "maximum_count": 3
+      }
+    }
+  ],
+  "fallbacks": [
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/damage_types",
+    "creature/immunities/conditions",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/can_walk",
+    "behavior/movement/pass_through",
+    "behavior/movement/pushable",
+    "behavior/movement/push_creatures",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/defenses",
+    "behavior/event_bindings",
+    "presentation/appearance/selection",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "timedisplacedanomaly",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

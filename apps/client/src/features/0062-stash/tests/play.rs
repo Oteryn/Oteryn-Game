@@ -10,6 +10,7 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Default)]
 struct Peer {
+    prices: bool,
     reverse_pages: bool,
     emptied_last: bool,
     grow: bool,
@@ -19,6 +20,66 @@ struct Peer {
 impl Stepper for Peer {
     fn stash_selected(&self) -> bool {
         true
+    }
+    fn feature_selected(&self, id: u32) -> bool {
+        use oteryn_session::{analyser_catalogue, market};
+        self.prices
+            && matches!(
+                id,
+                oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1
+                    | market::CAPABILITY_MARKET_V1
+                    | stash::CAPABILITY_STASH_ACTIONS_V1
+                    | analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1
+            )
+    }
+    async fn feature(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        use oteryn_session::{analyser_catalogue as npc, market_details as market};
+        let payload = match command.kind {
+            stash::COMMAND_TYPE_STASH_ROW_ACTION => {
+                let intent = stash::decode_stash_row_intent(&command.payload)
+                    .map_err(|_| SessionError::SessionUnusable)?;
+                assert_eq!(command.capability, stash::CAPABILITY_STASH_ACTIONS_V1);
+                assert_eq!(intent.row, [7; 16]);
+                assert_eq!(intent.action, stash::StashRowAction::Inspect);
+                stash::encode_stash_row_result(
+                    std::num::NonZeroU32::new(42).ok_or(SessionError::SessionUnusable)?,
+                )
+            }
+            npc::COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+                assert_eq!(npc::decode_request(&command.payload), Ok(vec![42]));
+                npc::encode_npc_prices(&[(42, Some(15))])
+                    .map_err(|_| SessionError::SessionUnusable)?
+            }
+            market::COMMAND_TYPE_MARKET_DETAILS => {
+                assert_eq!(
+                    market::decode_query(&command.payload).ok(),
+                    Some(market::Query::Statistics { definition: 42 })
+                );
+                market::encode_reply(&market::Reply::Statistics(market::Statistics {
+                    buy: market::PriceSummary::default(),
+                    sell: market::PriceSummary::default(),
+                    definition: 42,
+                    as_of_us: 2_592_000_000_000,
+                    since_us: 0,
+                    trades: 0,
+                    units: 0,
+                    minimum: None,
+                    maximum: None,
+                    average: None,
+                }))
+                .map_err(|_| SessionError::SessionUnusable)?
+            }
+            _ => return Err(SessionError::SessionUnusable),
+        };
+        Ok(oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        })
     }
     async fn stash(&mut self, command: &StashCommand) -> Result<StashResponse, SessionError> {
         let (intent, filter) = stash::decode_stash_query(&command.payload)
@@ -133,15 +194,28 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
+                let task = tokio::spawn(run_session(Peer { prices: true, ..Default::default() }, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
                         tokio::task::yield_now().await;
                     }
                 })
                 .await?;
-                link.stash_request(Intent::Refresh);
+                link.open_stash();
                 ready(&link).await?;
+                let rows = link.stash_panel();
+                let mut stale = rows.clone();
+                stale.rows[0].handle = [99; 16];
+                assert!(!link.stash_request_prices(&stale, [7; 16]));
+                assert!(link.stash_request_prices(&rows, [7; 16]));
+                assert!(!link.stash_panel().pending, "inspection does not block withdrawals");
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while link.stash_price_feedback([7; 16]).is_none() {
+                        tokio::task::yield_now().await;
+                    }
+                }).await?;
+                assert_eq!(link.stash_price_feedback([7; 16]).as_deref(), Some("item.apple\nNPC buyback average: 15 gold\n30-day market average: no completed trades"));
+                assert_eq!(link.stash_price_feedback([8; 16]), None);
                 assert!(panel_text(&link.stash_panel()).contains("item.apple"));
                 link.stash_filter("apple".into(), "other".into(), "Sam".into());
                 ready(&link).await?;
@@ -179,7 +253,9 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
                     }
                 })
                 .await?;
-                assert!(!link.market_stashback());
+                link.market_set_open(true);
+                link.market_set_open(false);
+                assert!(!link.stash_panel().open);
                 use oteryn_input_actions::{
                     ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
                 };
@@ -194,9 +270,17 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
                 ready(&link).await?;
                 link.stash_sort();
                 ready(&link).await?;
-                link.open_market();
+                link.stash_close();
+                link.open_stash();
+                ready(&link).await?;
+                assert_eq!(link.stash_panel().query, "apple");
+                link.market_set_open(true);
                 assert!(!link.stash_panel().open, "Market must replace Stash");
-                assert!(link.market_stashback());
+                link.market_set_open(false);
+                assert!(
+                    link.stash_panel().open,
+                    "closing Market must return to Stash"
+                );
                 ready(&link).await?;
                 let panel = link.stash_panel();
                 assert_eq!(panel.sort, oteryn_client_ui::stash::Sort::Stock);
@@ -207,7 +291,7 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
                 );
                 {
                     let observed = queries.lock().map_err(|_| "query log poisoned")?;
-                    assert_eq!(observed.len(), 4);
+                    assert_eq!(observed.len(), 5);
                     let returned = observed.last().ok_or("stashback query")?;
                     assert_eq!(
                         (&*returned.search, &*returned.category, &*returned.trader),
@@ -225,18 +309,63 @@ fn stash_market_round_trip_keeps_context() -> Result<(), Error> {
 }
 
 #[test]
-fn stash_session_end_preserves_sort_only() {
+fn stash_session_end_preserves_preferences_and_clears_the_open_panel() {
     let (link, _, _) = play_channel();
     let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
     mailbox.stash.sort = oteryn_client_ui::stash::Sort::Stock;
     mailbox.stash.query = "apple".into();
+    mailbox.stash.reverse = true;
+    mailbox.stash.return_from_market = true;
     mailbox.stash_end();
     assert_eq!(mailbox.stash.sort, oteryn_client_ui::stash::Sort::Stock);
-    assert!(mailbox.stash.query.is_empty());
+    assert_eq!(mailbox.stash.query, "apple");
+    assert!(mailbox.stash.reverse);
+    assert!(!mailbox.stash.open);
+    assert!(!mailbox.stash.return_from_market);
 }
 
 #[test]
-fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
+fn legacy_stash_preferences_keep_the_saved_stock_order() -> Result<(), Error> {
+    use crate::play::ReferencePreferences;
+
+    let mut previous = serde_json::to_value(ReferencePreferences::default())?;
+    let fields = previous.as_object_mut().ok_or("preferences object")?;
+    fields.remove("stash_filters");
+    fields.insert("stash_stock_order".into(), true.into());
+    let restored: ReferencePreferences = serde_json::from_value(previous)?;
+    assert!(restored.stash_stock_order);
+    assert_eq!(
+        restored.stash_filters,
+        crate::play::StashFilterPreferences::default()
+    );
+    Ok(())
+}
+
+#[test]
+fn saved_stash_filters_follow_the_wire_text_limits() {
+    use crate::play::ReferencePreferences;
+
+    let mut preferences = ReferencePreferences::default();
+    for search in ["é".repeat(64), "é".repeat(65), "hello\nworld".into()] {
+        preferences.stash_filters.search.clone_from(&search);
+        let wire_filter = stash::StashFilter {
+            search,
+            ..Default::default()
+        };
+        let wire_accepts = stash::encode_stash_query(
+            stash::StashIntent {
+                page: 0,
+                action: stash::StashAction::Browse,
+            },
+            Some(&wire_filter),
+        )
+        .is_ok();
+        assert_eq!(preferences.validate().is_ok(), wire_accepts);
+    }
+}
+
+#[test]
+fn stash_preferences_are_saved_and_restored_in_a_new_session() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -244,10 +373,10 @@ fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
             runtime.block_on(async {
                 use crate::play::SettingsState;
                 let fixture = tempfile::tempdir()?;
-                let path = fixture.path().join("oteryn-stash-sort.json");
+                let path = fixture.path().join("oteryn-stash.json");
                 let mut settings = SettingsState::new(Some(path.clone()));
                 let (link, incoming, outbox) = play_channel();
-                settings.sync_stash_sort(&link);
+                settings.sync_stash_preferences(&link);
                 let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
@@ -255,21 +384,39 @@ fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
                     }
                 })
                 .await?;
+                link.stash_filter("apple".into(), "other".into(), "Sam".into());
+                ready(&link).await?;
                 link.stash_sort();
                 ready(&link).await?;
-                settings.sync_stash_sort(&link);
+                link.stash_reverse();
+                ready(&link).await?;
+                settings.sync_stash_preferences(&link);
                 assert!(settings.preferences.stash_stock_order);
                 drop(link);
                 task.await?;
 
                 let mut restored = SettingsState::new(Some(path.clone()));
                 let (link, incoming, outbox) = play_channel();
-                restored.sync_stash_sort(&link);
+                restored.sync_stash_preferences(&link);
+                let panel = link.stash_panel();
+                assert_eq!(
+                    (&*panel.query, &*panel.category, &*panel.trader),
+                    ("apple", "other", "Sam")
+                );
+                assert!(panel.reverse);
                 assert_eq!(
                     link.stash_panel().sort,
                     oteryn_client_ui::stash::Sort::Stock
                 );
-                let task = tokio::spawn(run_session(Peer::default(), incoming, outbox));
+                let queries = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        queries: Some(queries.clone()),
+                        ..Default::default()
+                    },
+                    incoming,
+                    outbox,
+                ));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
                         tokio::task::yield_now().await;
@@ -278,13 +425,18 @@ fn stash_sort_is_saved_and_restored_in_a_new_session() -> Result<(), Error> {
                 .await?;
                 link.open_stash();
                 ready(&link).await?;
-                assert_eq!(
-                    link.stash_panel().sort,
-                    oteryn_client_ui::stash::Sort::Stock
-                );
+                {
+                    let observed = queries.lock().map_err(|_| "query log poisoned")?;
+                    let first = observed.first().ok_or("restored stash query")?;
+                    assert_eq!(
+                        (&*first.search, &*first.category, &*first.trader),
+                        ("apple", "other", "Sam")
+                    );
+                    assert!(first.stock_order);
+                }
                 link.stash_sort();
                 ready(&link).await?;
-                restored.sync_stash_sort(&link);
+                restored.sync_stash_preferences(&link);
                 assert!(
                     !SettingsState::new(Some(path.clone()))
                         .preferences
@@ -344,13 +496,13 @@ fn reverse_stash_pages_start_at_last_and_keep_withdraw_handle() -> Result<(), Er
                 assert_eq!(refreshed.rows[0].handle, [3; 16]);
                 // The editor limits characters, while the protocol limits UTF-8 bytes.
                 link.stash_filter("é".repeat(65), String::new(), String::new());
-                link.stash_reverse();
-                link.stash_sort();
                 let rejected = link.stash_panel();
                 assert_eq!(rejected.reverse, refreshed.reverse);
                 assert_eq!(rejected.last_server_page, refreshed.last_server_page);
                 assert_eq!(rejected.sort, refreshed.sort);
-                assert_eq!(rejected.sort_edit, refreshed.sort_edit);
+                assert_eq!(rejected.preferences_edit, refreshed.preferences_edit);
+                assert_eq!(rejected.query, refreshed.query);
+                assert!(rejected.feedback.is_some());
                 assert_eq!(rejected.rows, refreshed.rows);
                 assert!(!rejected.pending);
                 drop(link);

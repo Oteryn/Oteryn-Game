@@ -3,12 +3,6 @@
 use super::*;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-#[derive(Clone, Copy)]
-struct Door {
-    at: TilePos,
-    ordinal: u8,
-}
-
 fn distance(a: TilePos, b: TilePos) -> u16 {
     if a.floor == b.floor {
         a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
@@ -17,28 +11,15 @@ fn distance(a: TilePos, b: TilePos) -> u16 {
     }
 }
 
-fn plain_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
-    let mut doors = Vec::new();
-    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
-        for tile in sector.tiles {
-            let at = TilePos { x: tile.x, y: tile.y, floor: sector.floor };
-            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let appearance = crate::map::palette_appearance(
-                    &manifest.palette[item.palette as usize].key,
-                );
-                if appearance == Some(1638) && world.facts().doors().at(at) {
-                    doors.push(Door {
-                        at,
-                        ordinal: u8::try_from(ordinal).map_err(|_| {
-                            oteryn_world_bundle::Error::Limit("M02 door ordinal".into())
-                        })?,
-                    });
-                }
-            }
-        }
-        Ok(())
-    })?;
-    Ok(doors)
+pub(super) fn plain_doors(world: &BundleWorld) -> impl Iterator<Item = (TilePos, u8)> + '_ {
+    use crate::map::door::AuthoredClosedDoor;
+
+    let doors = world.facts().doors();
+    doors.keys().filter_map(|key| {
+        let (at, ordinal) = crate::map::view::placement_of(key)?;
+        (doors.authored_closed(key) == Some(AuthoredClosedDoor::Plain))
+            .then_some((at, ordinal))
+    })
 }
 
 fn capture(payload: &[u8], expected: ActorPosition) {
@@ -62,23 +43,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
-        bytes.clone(),
+        bytes,
         &pin,
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_world(clients, 0xa2).await?;
     let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = plain_doors(&bytes, world)?
-        .into_iter()
-        .filter_map(|door| {
-            route(world, from, |at| distance(at, door.at) == 3).map(|path| (door, path))
-        })
-        .min_by_key(|(_, path)| path.len())
+    let doors = plain_doors(world).collect();
+    let ((door, ordinal), path) = route_near_placement(world, from, &doors, 3, 3)
         .ok_or("M02 client capture has no reachable plain door")?;
     walk(&mut client, world, &path).await?;
     client.take_events();
-    let key = crate::map::view::placement_key(door.at, door.ordinal)
+    let key = crate::map::view::placement_key(door, ordinal)
         .ok_or("M02 client capture placement")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
@@ -87,7 +64,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("M02 far use did not commit: {result:?}").into());
     }
     let expected = client.world_spatial().actor_position;
-    if distance(tile(expected)?, door.at) > 1 {
+    if distance(tile(expected)?, door) > 1 {
         return Err("M02 far use did not walk into range".into());
     }
     let payload = oteryn_protocol_oteryn::world_spatial::encode_world_spatial(

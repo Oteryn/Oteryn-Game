@@ -33,7 +33,8 @@ from referencing import Registry, Resource
 
 ROOT = Path(__file__).resolve().parent
 ITEM_AUTHORING = ROOT.parent / "item-authoring"
-sys.path.insert(0, str(ITEM_AUTHORING))
+WORLD_AUTHORING = ROOT.parent / "world-authoring"
+sys.path[:0] = [str(ITEM_AUTHORING), str(WORLD_AUTHORING)]
 
 import engine_items
 
@@ -525,9 +526,43 @@ def validate_record(record):
             if record == expected
             else ["static activity geometry differs from its qualified source"]
         )
+    import crystal_traversal_facts
+
+    if (
+        record["provenance"]["source"].get("profile")
+        == crystal_traversal_facts.SOURCE["profile"]
+    ):
+        traversal, _ = activity_static.traversal_records()
+        if record in traversal[family]:
+            return []
+        return ["Crystal traversal fact differs from its source"]
     if "item_pointer" not in record["provenance"]:
+        if family == "Terrain":
+            import scoped_spawn_ground
+            import spawn_ground
+            import spawn_map_ground
+
+            identifier = record["provenance"]["source_item_id"]
+            for identifiers, records in (
+                (spawn_ground.ground_ids(), spawn_ground.records),
+                (scoped_spawn_ground.ground_ids(), scoped_spawn_ground.records),
+                (spawn_map_ground.GROUND_IDS, spawn_map_ground.records),
+            ):
+                if identifier in identifiers:
+                    return (
+                        []
+                        if record == records()[identifier]
+                        else ["spawn ground differs from its qualified source"]
+                    )
+        import alawar_static
         import feroxa_static
 
+        if record["provenance"]["source"].get("profile") == alawar_static.PROFILE:
+            return (
+                []
+                if record in alawar_static.records()
+                else ["Alawar scenery differs from its qualified official source"]
+            )
         if (
             record["provenance"]["source"].get("profile") == feroxa_static.PROFILE
             or record["provenance"]["source_item_id"] == feroxa_static.IDENTIFIER
@@ -573,6 +608,7 @@ def validate_record(record):
                     "Soulpit static Terrain differs from its qualified official source"
                 ]
             )
+        import crystal_delta_ground
         import grizzly_ground
         import sugar_room
         import summer_ground
@@ -583,6 +619,15 @@ def validate_record(record):
                 []
                 if record in expected
                 else ["Sugar room differs from its exact official source"]
+            )
+        if record["provenance"]["source_item_id"] in crystal_delta_ground.GROUND_SPEEDS:
+            expected = json.loads(
+                crystal_delta_ground.outputs()[crystal_delta_ground.SHARD]
+            )["records"]
+            return (
+                []
+                if record in expected
+                else ["Crystal spawn ground differs from its exact official source"]
             )
         ground = (
             grizzly_ground

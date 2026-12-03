@@ -36,11 +36,15 @@ use crate::content::{
     ReferenceRestoreResource,
 };
 use crate::durability::character_authority::SERVER_BUILD_ID;
+use crate::durability::consume_transform::ConsumeTransformFences;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::BackpackEntry;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::fluid::{
     ItemFluidChange, ItemFluidOutcome, ItemFluidRequest, ItemFluidSplash,
+};
+use crate::durability::item_use::promotion_scroll::{
+    self, PromotionScrollOutcome, PromotionScrollReceiptKey,
 };
 use crate::durability::item_use::{
     ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseOutcome, ItemUseRequest,
@@ -65,6 +69,16 @@ const POTION_COOLDOWN_MS: u64 = 1_000;
 /// The `food` cooldown. `PARITY_PENDING`: no official value.
 const FOOD_COOLDOWN_MS: u64 = 200;
 
+#[cfg(test)]
+thread_local! {
+    static LOSE_PROMOTION_SCROLL_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn lose_next_promotion_scroll_ack() {
+    LOSE_PROMOTION_SCROLL_ACK.set(true);
+}
+
 /// The item-use state of one present actor; runtime state only (ITEM-USE-0 §9 item 3).
 #[derive(Debug, Default)]
 struct ItemUseGate {
@@ -82,6 +96,7 @@ struct ItemUseGate {
     unspendable: Vec<[u8; 16]>,
     /// The last decided CommandId and its result: a replay of it returns that result.
     last: Option<(u64, UseDisposition)>,
+    last_utterance: Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
     /// W09: retain a Cube PREPARE across cancellation/unknown COMMIT, never re-plan it.
     cube_pending: Option<Box<drome_cube::PendingCubeUse>>,
     source_pending: Option<Box<soul_war_source::PendingSourceUse>>,
@@ -126,13 +141,8 @@ impl ItemUseGate {
             ItemUseKind::HirelingLamp { .. } | ItemUseKind::HirelingFood { .. } => {
                 return Err(UseDisposition::Rejected);
             }
-            // The concoction cooldown is durable; the writer refuses inside it.
-            ItemUseKind::Concoction => {
-                self.in_flight_since_ms = Some(now_ms);
-                return Ok(());
-            }
-            // WU26-06: the Temple Teleport Scroll has no cooldown of its own.
-            ItemUseKind::TempleScroll => {
+            // The concoction cooldown is durable. Scrolls have no cooldown of their own.
+            ItemUseKind::Concoction | ItemUseKind::PromotionScroll | ItemUseKind::TempleScroll => {
                 self.in_flight_since_ms = Some(now_ms);
                 return Ok(());
             }
@@ -172,6 +182,7 @@ impl ItemUseGate {
         }
         self.unspendable.extend_from_slice(ambiguous);
         self.last = Some((command_id, disposition));
+        self.last_utterance = None;
     }
 }
 
@@ -187,6 +198,17 @@ pub(super) enum CooldownClass {
     Other,
 }
 impl ItemUseGates {
+    pub(super) fn reserved_sources(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> &[[u8; 16]] {
+        self.0
+            .iter()
+            .find(|(present, held, _)| *present == actor && *held == session)
+            .map_or(&[], |(_, _, gate)| gate.unspendable.as_slice())
+    }
+
     pub(super) fn cooldown_remaining(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -241,6 +263,19 @@ impl ItemUseGates {
         gate.settle(1, UseDisposition::Committed, &[]);
         Some(())
     }
+    pub(super) fn settle_recovered_promotion_scroll(
+        &mut self,
+        actor: ExactActorRef,
+        command: crate::foundation::CommandRef,
+        disposition: UseDisposition,
+    ) {
+        if let Some((_, _, gate)) = self.0.iter_mut().find(|(present, session, _)| {
+            *present == actor && *session == command.game_session_id()
+        }) {
+            gate.settle(command.command_id().get(), disposition, &[]);
+        }
+    }
+
     pub(in crate::gameplay_transport) fn house_transfer_ready(
         &self,
         actor: ExactActorRef,
@@ -270,6 +305,7 @@ impl ItemUseGates {
             if *present == actor && *session == source {
                 *session = destination;
                 gate.last = None;
+                gate.last_utterance = None;
                 gate.essence_last = None;
                 gate.source_last = None;
                 gate.arbaziloth_rod_last = None;
@@ -325,6 +361,7 @@ pub(super) fn remember_hireling_result(
         gates.len() - 1
     };
     gates[index].2.last = Some((command, disposition));
+    gates[index].2.last_utterance = None;
 }
 
 pub(super) fn hireling_refusal(
@@ -348,8 +385,6 @@ pub(super) fn hireling_refusal(
 enum Effect {
     Food(u16),
     Potion(Vec<ReferencePotionRestore>),
-    /// W22c: the durable effect row is the whole effect; the kill settle reads it.
-    Concoction,
 }
 
 enum UseSource {
@@ -414,14 +449,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         source: UseSource,
     ) -> UseOutcome {
-        let disposition = match self.item_use(actor, command, source).await {
+        let mut potion_utterance = None;
+        let disposition = match self
+            .item_use(actor, command, source, &mut potion_utterance)
+            .await
+        {
             Ok(disposition) | Err(disposition) => disposition,
         };
         UseOutcome {
             disposition,
             committed: None,
             earned: EarnedNotice::NoneEarned,
+            reward_granted: None,
             gate_message_id: None,
+            potion_utterance,
             refusal_detail: None,
         }
     }
@@ -431,7 +472,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         source: UseSource,
+        utterance: &mut Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
     ) -> Result<UseDisposition, UseDisposition> {
+        use oteryn_protocol_oteryn::world_object::PotionUtterance;
         let fence = command.item_fence.ok_or(UseDisposition::Rejected)?;
         let session = command.game_session_id;
         if !super::hireling::resolve_pending_lamp(self, actor, session).await {
@@ -548,14 +591,74 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(UseDisposition::Rejected);
             }
-            let gate = states.item_uses.gate(&runtime, actor, session);
-            gate.ok_or(UseDisposition::Rejected)?
-                .admit(command.command_id, self.owner_ms())?;
+            let gate = states
+                .item_uses
+                .gate(&runtime, actor, session)
+                .ok_or(UseDisposition::Rejected)?;
+            if gate.last.is_some_and(|(id, _)| id == command.command_id) {
+                *utterance = gate.last_utterance;
+            }
+            gate.admit(command.command_id, self.owner_ms())?;
         }
         let native = self
             .active_generation
             .and_then(ActiveGeneration::native_gameplay)
             .ok_or(UseDisposition::Rejected)?;
+        let crystal_request = if let UseSource::Definition(wanted) = &source
+            && native
+                .item_index()
+                .and_then(|index| index.definition_at(*wanted))
+                .is_some_and(|(key, _)| {
+                    key == crate::durability::consume_transform::CRYSTAL_PACKAGE
+                }) {
+            use oteryn_protocol_oteryn::world_object::{
+                UseIntent, UseTarget, encode_item_use_intent,
+            };
+            let intent = UseIntent {
+                target: UseTarget::ItemByDefinition(*wanted),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            let request = crate::durability::consume_transform::ConsumeTransformRequest {
+                command: crate::foundation::CommandRef::new(
+                    session,
+                    crate::foundation::CommandId::new(command.command_id)
+                        .map_err(|_| UseDisposition::Rejected)?,
+                ),
+                source: [0; 16],
+                target: None,
+                intent: encode_item_use_intent(&intent).map_err(|_| UseDisposition::Rejected)?,
+            };
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let receipt = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request.clone(),
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native),
+                    true,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            if let Some(receipt) = receipt {
+                self.record_crystal_outcome(command, receipt.disposition);
+                return Ok(receipt.disposition);
+            }
+            self.mark_use_receipt(command, None);
+            Some(request)
+        } else {
+            None
+        };
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
@@ -595,6 +698,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.states.player_trades.physical(session, Some(source)) {
             return Err(UseDisposition::Rejected);
         }
+        if let Some(mut request) = crystal_request {
+            request.source = source;
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let result = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request,
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native)
+                        .with_suspended_imbuements(self, None),
+                    false,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            let disposition =
+                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
+            self.record_crystal_outcome(command, disposition);
+            return Ok(disposition);
+        }
+        if let Some(mut request) = crystal_request {
+            request.source = source;
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let result = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request,
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native),
+                    false,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            let disposition =
+                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
+            self.record_crystal_outcome(command, disposition);
+            return Ok(disposition);
+        }
         let backpack = inventory
             .backpack
             .as_ref()
@@ -618,7 +776,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &entry.item.definition.production_key,
             )
         {
-            return self
+            let result = self
                 .use_condition_potion(
                     &mut permit,
                     actor,
@@ -631,6 +789,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     potion,
                 )
                 .await;
+            if result == Ok(UseDisposition::Committed) {
+                *utterance = Some(condition_potions::utterance(potion));
+            }
+            return result;
         }
         if let Some(record) = record
             && let ReferenceItemField::Known(_) = &record.semantics.fluid
@@ -642,26 +804,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let (kind, effect, flask) = match record.map(|record| &record.semantics.consumption) {
+            _ if promotion_scroll::points(
+                &entry.item.definition.family,
+                &entry.item.definition.production_key,
+            )
+            .is_some() =>
+            {
+                (ItemUseKind::PromotionScroll, None, ItemUseFlaskPlan::None)
+            }
             _ if entry.item.definition.production_key
                 == crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY =>
             {
-                (
-                    ItemUseKind::Concoction,
-                    Effect::Concoction,
-                    ItemUseFlaskPlan::None,
-                )
+                (ItemUseKind::Concoction, None, ItemUseFlaskPlan::None)
             }
             None => return Err(UseDisposition::NothingToUse),
             Some(consumption) => match consumption {
                 ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
                     if food.regeneration_seconds > 0 =>
                 {
-                    let effect = Effect::Food(food.regeneration_seconds);
+                    let effect = Some(Effect::Food(food.regeneration_seconds));
                     (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
                 }
                 ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
                     let flask = flask_plan(native, &inventory, entry, &potion.empty_flask)?;
-                    let effect = Effect::Potion(potion.restores.clone());
+                    let effect = Some(Effect::Potion(potion.restores.clone()));
                     (ItemUseKind::Potion, effect, flask)
                 }
                 _ => return Err(UseDisposition::NothingToUse),
@@ -706,13 +872,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then(|| states.get(&runtime, actor, session))
                 .flatten()
                 .ok_or(UseDisposition::Rejected)?;
-            if record.is_some_and(|record| {
-                !requirements_met(&record.semantics.use_requirements, state.character_facts())
-            }) {
+            if kind != ItemUseKind::PromotionScroll
+                && record.is_some_and(|record| {
+                    !requirements_met(&record.semantics.use_requirements, state.character_facts())
+                })
+            {
                 return Err(UseDisposition::RequirementNotMet);
             }
             // FOOD-REGEN-1: eating that would reach the cap is refused; nothing is burned.
-            if let Effect::Food(seconds) = effect
+            if let Some(Effect::Food(seconds)) = effect
                 && eat_food(&mut state.clone(), seconds, self.owner_ms()).is_err()
             {
                 return Err(UseDisposition::Full);
@@ -726,17 +894,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let analyser_supply =
             matches!(kind, ItemUseKind::Potion).then(|| request.source_definition.clone());
-        let commit = self
-            .root
-            .commit_item_use(self.character, self.holder, fence, request);
+        let scroll = kind == ItemUseKind::PromotionScroll;
+        if scroll {
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::PromotionScroll(
+                    PromotionScrollReceiptKey {
+                        transaction_id: request.transaction_id,
+                        source,
+                    },
+                )),
+            );
+        }
+        let commit = async {
+            if scroll {
+                let outcome = self
+                    .root
+                    .redeem_promotion_scroll(self.character, self.holder, fence, request)
+                    .await?;
+                #[cfg(test)]
+                if outcome == PromotionScrollOutcome::Redeemed
+                    && LOSE_PROMOTION_SCROLL_ACK.replace(false)
+                {
+                    return Err(ItemUseError::Unavailable(
+                        crate::durability::DurabilityError::CommitOutcomeUnknown,
+                    ));
+                }
+                return Ok(match outcome {
+                    PromotionScrollOutcome::Redeemed => (UseDisposition::Committed, true),
+                    PromotionScrollOutcome::AlreadyCommitted => (UseDisposition::Committed, false),
+                    PromotionScrollOutcome::LevelRequired => {
+                        (UseDisposition::RequirementNotMet, false)
+                    }
+                    PromotionScrollOutcome::AlreadyUsed => {
+                        self.states.chat.push_quest_feedback(
+                            session,
+                            "You have already used an item of this type",
+                        );
+                        (UseDisposition::NotPossible, false)
+                    }
+                });
+            }
+            self.root
+                .commit_item_use(self.character, self.holder, fence, request)
+                .await
+                .map(|outcome| {
+                    (
+                        UseDisposition::Committed,
+                        matches!(outcome, ItemUseOutcome::Written { .. }),
+                    )
+                })
+        };
         let bound = Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS);
         let (disposition, known_commit, ambiguous) = match tokio::time::timeout(bound, commit).await
         {
-            Ok(Ok(ItemUseOutcome::Written { .. })) => (UseDisposition::Committed, true, false),
-            // A replay committed earlier; its effect, if any, was applied then.
-            Ok(Ok(ItemUseOutcome::AlreadyCommitted { .. })) => {
-                (UseDisposition::Committed, false, false)
-            }
+            Ok(Ok((disposition, written))) => (disposition, written, false),
             Ok(Err(ItemUseError::StaleState)) => (UseDisposition::StaleState, false, false),
             Ok(Err(ItemUseError::Cooldown)) => (UseDisposition::Exhausted, false, false),
             Ok(Err(ItemUseError::Unavailable(_))) | Err(_) => {
@@ -744,21 +956,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Ok(Err(_)) => (UseDisposition::Rejected, false, false),
         };
+        if scroll && ambiguous {
+            // The live routes leave this command outstanding. Resume probes the
+            // original transaction, even after the source handle has retired.
+            return Err(UseDisposition::Rejected);
+        }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if known_commit {
             if let Some(definition) = &analyser_supply {
                 states.analyser.supply(actor, session, definition, 1);
             }
-            apply_effect(
-                &runtime,
-                &mut states,
-                actor,
-                session,
-                command.command_id,
-                &effect,
-                self.owner_ms(),
-            );
+            if let Some(effect) = &effect {
+                apply_effect(
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    command.command_id,
+                    effect,
+                    self.owner_ms(),
+                );
+            }
+            if kind == ItemUseKind::PromotionScroll {
+                self.states.chat.push_quest_feedback(
+                    session,
+                    "You have successfully used the item and received bonus promotion points.",
+                );
+            }
+        }
+        if disposition == UseDisposition::Committed && matches!(kind, ItemUseKind::Potion) {
+            *utterance = Some(PotionUtterance::Restore);
         }
         if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
             gate.settle(
@@ -766,6 +994,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 disposition,
                 if ambiguous { &reserved } else { &[] },
             );
+            gate.last_utterance = *utterance;
+        }
+        if scroll {
+            // Publish the proven result only after releasing the gate. A cancellation
+            // before this point leaves the pending receipt available for resume.
+            if disposition == UseDisposition::Committed {
+                if let Ok(id) = crate::foundation::CommandId::new(command.command_id) {
+                    let reference = crate::foundation::CommandRef::new(session, id);
+                    self.states
+                        .command_ingress
+                        .complete_item_use(reference, disposition);
+                }
+            } else {
+                self.mark_use_receipt(command, None);
+            }
         }
         Ok(disposition)
     }
@@ -829,7 +1072,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             committed: None,
             earned: EarnedNotice::NoneEarned,
+            reward_granted: None,
             gate_message_id: None,
+            potion_utterance: None,
             refusal_detail: None,
         })
     }
@@ -1141,7 +1386,7 @@ fn fluid_map_target_in_range(ax: i32, ay: i32, af: i16, tx: i32, ty: i32, tf: i1
     af == tf && ax.abs_diff(tx) <= 1 && ay.abs_diff(ty) <= 1
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod fluid_map_tests {
     use super::*;
 
@@ -1353,7 +1598,6 @@ fn apply_effect(
                 };
             }
         }
-        Effect::Concoction => {}
     }
 }
 
@@ -1546,11 +1790,11 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_use_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_use_healing_parity_tests.rs"]
 mod healing_parity_tests;
 
@@ -1612,7 +1856,7 @@ impl ItemUseGates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod action_bar_cooldown_tests {
     use super::*;
     #[test]

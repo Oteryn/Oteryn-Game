@@ -5,6 +5,9 @@ mod buffered_step_recovery;
 #[path = "tests/capability_tests.rs"]
 mod capability_tests;
 
+#[path = "tests/forge_world_open.rs"]
+mod forge_world_open;
+
 #[path = "tests/guard_deferral.rs"]
 mod guard_deferral;
 
@@ -23,6 +26,9 @@ mod inventory_capacity_reread;
 #[path = "tests/sidecar_header.rs"]
 mod sidecar_header;
 
+#[path = "tests/stash_container_commit.rs"]
+mod stash_container_commit;
+
 mod bed_sleep_dispatch_tests {
     include!("../bed_sleep_dispatch_tests.rs");
 }
@@ -36,7 +42,9 @@ mod write_text_depot_view;
 
 use super::*;
 use crate::gameplay_transport::world_spatial::encode_step_result;
-use oteryn_protocol_oteryn::world_object::decode_use_result_with_gate;
+use oteryn_protocol_oteryn::world_object::{
+    decode_use_result_with_gate, encode_use_result_with_gate,
+};
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};

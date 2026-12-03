@@ -4,8 +4,9 @@
 //! is never re-executed here: without terminal truth that session cannot resume.
 use super::capabilities::SelectedCapabilities;
 use super::connection::AdmittedSession;
+use super::item_look::LookWindow;
 use crate::foundation::{
-    CommandId, CommandIngress, CommandSemanticIdentity, DuplicateDisposition,
+    CommandId, CommandIngress, CommandSemanticIdentity, DuplicateDisposition, ExactActorRef,
     FoundationProtocolError, GameSessionId, IngressDecision, NormalizedSemanticIntentIdentity,
     RetainedBindingIdentity, TerminalSemanticOutcome,
 };
@@ -13,29 +14,39 @@ use base64::Engine;
 use oteryn_protocol_oteryn::command_replay::{MAX_RETAINED_RESULT_BYTES, encode_duplicate_replay};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex},
 };
 
 #[path = "session_ingress/buffered_step.rs"]
 mod buffered_step;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/buffered_step_tests.rs"]
 mod buffered_step_tests;
 #[path = "session_ingress/native.rs"]
 mod native;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/native_tests.rs"]
 mod native_tests;
+#[path = "session_ingress/pending_use.rs"]
+mod pending_use;
+pub(super) use pending_use::{
+    ItemMutationReceipt, RotationReply, TerrainQuestController, UseReceipt,
+};
 
 #[derive(Default)]
 struct SessionIngress {
     ingress: CommandIngress,
+    market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
     pending_delivery: Option<PendingDelivery>,
+    pending_use: Option<pending_use::PendingUseReceipt>,
+    // The terminal USE can precede restoration of the controller needed by its quest.
+    recovered_terrain_quests: BTreeSet<CommandId>,
+    terrain_quest_controller: Option<pending_use::TerrainQuestController>,
     reconciled_sequence: Option<u64>,
 }
 
@@ -47,12 +58,15 @@ struct PendingDelivery {
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
+    chat: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProvenNativeReply {
     ItemUse(oteryn_protocol_oteryn::world_object::UseDisposition),
     HirelingSummon(bool),
+    NpcDialogue(oteryn_protocol_oteryn::npc_service::NpcIntentDisposition),
+    LocalGreeting(bool),
 }
 
 impl ProvenNativeReply {
@@ -69,6 +83,28 @@ impl ProvenNativeReply {
                 Some((
                     disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
                     payload,
+                ))
+            }
+            Self::NpcDialogue(disposition) => Some((
+                disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+                oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(disposition),
+            )),
+            Self::LocalGreeting(committed) => {
+                use oteryn_protocol_oteryn::chat::{
+                    ChatDisposition, ChatIntentResult, encode_chat_intent_result,
+                };
+                let disposition = if committed {
+                    ChatDisposition::Ok
+                } else {
+                    ChatDisposition::ChatUnavailable
+                };
+                Some((
+                    false,
+                    encode_chat_intent_result(&ChatIntentResult {
+                        disposition,
+                        wait_seconds: 0,
+                    })
+                    .ok()?,
                 ))
             }
             Self::HirelingSummon(active) => Some((false, vec![u8::from(active)])),
@@ -210,8 +246,30 @@ impl SessionCommands {
         if !self.reconcilable(command) {
             return None;
         }
-        self.complete_reconciled(
-            command,
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return None;
+        }
+        if state.pending_delivery?.chat {
+            use oteryn_protocol_oteryn::chat::{
+                ChatDisposition, ChatIntentResult, encode_chat_intent_result,
+            };
+            let disposition =
+                if disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok {
+                    ChatDisposition::Ok
+                } else {
+                    ChatDisposition::ChatUnavailable
+                };
+            let payload = encode_chat_intent_result(&ChatIntentResult {
+                disposition,
+                wait_seconds: 0,
+            })
+            .ok()?;
+            return state.complete_reconciled(command.command_id(), false, &payload);
+        }
+        state.complete_reconciled(
+            command.command_id(),
             disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
             &oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(disposition),
         )
@@ -262,15 +320,14 @@ impl SessionCommands {
         command: crate::foundation::CommandRef,
         disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
     ) -> Option<()> {
-        {
-            let commands = self.0.lock().ok()?;
-            let state = commands.get(&command.game_session_id())?.lock().ok()?;
-            if state.active {
-                return None;
-            }
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return None;
         }
-        let payload = oteryn_protocol_oteryn::world_object::encode_use_result(disposition).ok()?;
-        self.complete_reconciled(command, false, &payload)
+        let (rejected, payload) =
+            ProvenNativeReply::ItemUse(disposition).payload(state.pending_delivery?.selected)?;
+        state.complete_reconciled(command.command_id(), rejected, &payload)
     }
 
     /// A native USE without a gate message has a proven durable outcome. The
@@ -284,6 +341,46 @@ impl SessionCommands {
         self.retain_native_result(command, ProvenNativeReply::ItemUse(disposition))
     }
 
+    pub(super) fn complete_rotation(
+        &self,
+        command: crate::foundation::CommandRef,
+        disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
+        reply: RotationReply,
+    ) -> Option<()> {
+        use oteryn_protocol_oteryn::{house_rotation, world_object};
+        let (rejected, payload) = match reply {
+            RotationReply::WorldUse => return self.complete_item_use(command, disposition),
+            RotationReply::Generic => (
+                disposition == world_object::UseDisposition::Rejected,
+                world_object::encode_use_result(disposition).ok()?,
+            ),
+            RotationReply::House => (false, house_rotation::Reply::Applied(disposition).encode()?),
+        };
+        self.complete_reconciled(command, rejected, &payload)
+    }
+
+    pub(super) fn complete_inbox_withdrawal(
+        &self,
+        command: crate::foundation::CommandRef,
+        outcome: oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+    ) -> Option<()> {
+        use oteryn_protocol_oteryn::{item_view, refusal_detail};
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let selected = state.pending_delivery?.selected;
+        let mut payload = item_view::encode_item_move_result_for(
+            outcome,
+            item_view::ItemMoveSelection::default(),
+        )
+        .ok()?;
+        refusal_detail::append_refusal_detail(
+            &mut payload,
+            selected.as_slice(),
+            refusal_detail::RefusalDetail::of_item_move(outcome),
+        );
+        state.complete_reconciled(command.command_id(), false, &payload)
+    }
+
     /// Legacy command 220 shares the lamp's native effect, but retains its own
     /// historical Accepted/boolean reply, including a known refused summon.
     pub(super) fn complete_hireling_summon(
@@ -292,6 +389,22 @@ impl SessionCommands {
         active: bool,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::HirelingSummon(active))
+    }
+
+    pub(super) fn retain_quest_dialogue(
+        &self,
+        command: crate::foundation::CommandRef,
+        local_chat: bool,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
+        let result = if local_chat {
+            ProvenNativeReply::LocalGreeting(
+                disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
+            )
+        } else {
+            ProvenNativeReply::NpcDialogue(disposition)
+        };
+        self.retain_native_result(command, result)
     }
 
     fn retain_native_result(
@@ -438,8 +551,32 @@ impl SessionCommandStream {
         })
     }
 
+    /// The owner retains this window with the command stream across socket loss.
+    pub(super) fn admit_market_statistics(&self, now: tokio::time::Instant) -> Option<bool> {
+        let mut state = self.state.as_ref()?.lock().ok()?;
+        Some(
+            state
+                .market_statistics
+                .get_or_insert(LookWindow::EMPTY)
+                .admit(now),
+        )
+    }
+
     pub(super) const fn next_command_id(&self) -> u64 {
         self.next
+    }
+
+    /// Quest dialogue started by local speech must replay the original chat result format.
+    pub(super) fn mark_chat(&self, command: u64) -> Option<()> {
+        if let Some(entry) = &self.state {
+            let mut state = entry.lock().ok()?;
+            let pending = state
+                .pending_delivery
+                .as_mut()
+                .filter(|p| p.command == command)?;
+            pending.chat = true;
+        }
+        Some(())
     }
 
     pub(super) fn begin(
@@ -507,6 +644,7 @@ impl SessionCommandStream {
                     selected: self.selected,
                     proven_native: None,
                     buffered_step: false,
+                    chat: false,
                 });
                 state.reconciled_sequence = None;
                 Ok(CommandAction::Execute)
@@ -535,9 +673,9 @@ impl SessionCommandStream {
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_intent_selected,
             encode_step_outcome,
         };
-        let Some(entry) = &self.state else {
+        if self.state.is_none() {
             return Some(());
-        };
+        }
         let envelope = oteryn_protocol_oteryn::decode_wire_envelope(frame).ok()?;
         let command = envelope.client_command(generation).ok()?;
         if command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
@@ -545,18 +683,38 @@ impl SessionCommandStream {
         {
             return None;
         }
-        let id = CommandId::new(command.command_id).ok()?;
+        self.cancel_undispatched(
+            command.command_id,
+            generation,
+            server_sequence,
+            &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
+        )
+    }
+
+    /// Retain a refusal without writing it. The caller must own the original
+    /// reservation and know that it did not enter command dispatch.
+    pub(super) fn cancel_undispatched(
+        &mut self,
+        command_id: u64,
+        generation: u64,
+        server_sequence: u64,
+        payload: &[u8],
+    ) -> Option<()> {
+        let Some(entry) = &self.state else {
+            return Some(());
+        };
+        let id = CommandId::new(command_id).ok()?;
         let result_sequence = server_sequence.checked_add(1)?;
         let mut state = entry.lock().ok()?;
         let pending = state.pending_delivery?;
         if !state.active
             || state.activity_recovery
             || state.ingress.outstanding() != 1
-            || pending.command != command.command_id
+            || pending.command != command_id
             || pending.generation != generation
             || pending.selected != self.selected
             || pending.proven_native.is_some()
-            || command.command_id.checked_add(1) != Some(self.next)
+            || command_id.checked_add(1) != Some(self.next)
             || state.ingress.next_command_id().map(CommandId::get) != Some(self.next)
             || state.result_sequence_floor > server_sequence
             || pending.sequence > result_sequence
@@ -567,14 +725,10 @@ impl SessionCommandStream {
         {
             return None;
         }
-        // Periodic pushes may have advanced the wire while the STEP waited. The
-        // retained cancellation follows the actual final sequence, not its reservation.
+        // Periodic pushes can advance the wire after the original reservation.
+        // Retain the cancellation immediately after the last actual frame.
         state.pending_delivery.as_mut()?.sequence = result_sequence;
-        state.complete_reconciled(
-            id,
-            true,
-            &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
-        )
+        state.complete_reconciled(id, true, payload)
     }
 
     #[cfg(test)]
@@ -611,6 +765,7 @@ impl SessionCommandStream {
                 })
                 .ok()?;
             state.pending_delivery = None;
+            state.pending_use = None;
             state.reconciled_sequence = None;
         } else {
             effect();
@@ -630,7 +785,7 @@ impl Drop for SessionCommandStream {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod player_trade_tests;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

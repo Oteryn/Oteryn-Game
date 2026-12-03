@@ -29,7 +29,7 @@ QUALIFIED = {
     "oteryn:reward-claim.kv.orcshaman": "quest_reward_claims_batch_one_orc_shaman_bag_exact_contents",
     "oteryn:reward-claim.kv.panpipe": "quest_reward_claims_batch_one_panpipe_bag_exact_contents",
     "oteryn:reward-claim.kv.platearmor": "quest_reward_claims_batch_one_plate_armor_coffin_once_and_replay",
-    "oteryn:reward-claim.kv.poisondaggers": "quest_reward_claims_batch_two_poison_daggers_two_instances_once_and_replay",
+    "oteryn:reward-claim.kv.poisondaggers": "quest_reward_claims_batch_two_poison_daggers_numeric_contents_once_and_replay",
     "oteryn:reward-claim.kv.powerbolt1": "quest_reward_claims_batch_two_power_bolts_book_and_ammunition",
     "oteryn:reward-claim.kv.powerbolt2": "quest_reward_claims_batch_two_power_bolts_book_and_ammunition",
     "oteryn:reward-claim.kv.purpletome1": "quest_reward_claims_batch_one_purple_tome_all_three_bookcases",
@@ -379,10 +379,6 @@ QUALIFIED.update({
         "quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal",
     "oteryn:reward-claim.quest.u7_6.explorer_society.giant_smith_hammer.talon":
         "quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal",
-    "oteryn:reward-claim.quest.u7_6.explorer_society.skull_of_ratha.bag1":
-        "quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal",
-    "oteryn:reward-claim.quest.u7_6.explorer_society.skull_of_ratha.bag2":
-        "quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal",
     "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.chest_tible":
         "quest_catalogue_chests_qchk3_pits_of_inferno_use_replay_and_refusal",
     "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.corpse_book":
@@ -407,7 +403,7 @@ QUALIFIED.update({
 QUALIFIED.update({
     claim: test
     for test, claims in (
-        ("quest_catalogue_chests_qchk5_newhaven_legion_helmet_use_replay_and_refusal", (
+        ("quest_catalogue_chests_qchk5_sanctuary_legion_helmet_use_replay_and_refusal", (
             "oteryn:reward-claim.kv.legiondawnport",
         )),
         ("quest_catalogue_chests_qchk5_the_queen_of_the_banshees_use_replay_and_refusal", (
@@ -535,7 +531,6 @@ QUALIFIED.update({
     "oteryn:reward-claim.kv.shamantreasure": "quest_catalogue_chests_qchk7_shaman_treasure_use_replay_and_refusal",
     "oteryn:reward-claim.kv.shortswordbook": "quest_catalogue_chests_qchk7_short_sword_use_replay_and_refusal",
     "oteryn:reward-claim.kv.silverbrooch": "quest_catalogue_chests_qchk7_silver_brooch_use_replay_and_refusal",
-    "oteryn:reward-claim.kv.witch_house_quest": "quest_catalogue_chests_qchk7_unlinked_use_replay_and_refusal",
     "oteryn:reward-claim.quest.u7_3.serpentine_tower.white_pearl": "quest_catalogue_chests_qchk7_serpentine_tower_use_replay_and_refusal",
     "oteryn:reward-claim.quest.u7_8.oriental_outfits.coral_comb": "quest_catalogue_chests_qchk7_oriental_outfits_use_replay_and_refusal",
     "oteryn:reward-claim.quest.u8_1.what_afoolish_quest.bag_book_knife": "quest_catalogue_chests_qchk7_what_a_foolish_use_replay_and_refusal",
@@ -596,7 +591,6 @@ SOURCE_SHA256 = {
 }
 CONTAINER_SOURCE = "b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757"
 ACCEPTED_OVERRIDES = {
-    6068: "Target Wiki2026-11-06 and both donor comments: two quantity1 daggers; retain numeric donor one in source_variant",
     6078: "PR2770 Q5/A: retain accepted Item12510 over donor3208",
     6218: "PR2770 Q4/A: retain accepted two100stacks over donor Container:addItem clamp",
     6226: "PR2770 Q4/A: retain accepted two100stacks over donor Container:addItem clamp",
@@ -744,12 +738,6 @@ def coverage(canary, crystal):
                     captured["native_entry_ordinal"] = authored["source_binding"][
                         "native_entry_ordinal"
                     ]
-            if key == "oteryn:reward-claim.kv.poisondaggers":
-                inventory["target_correction"] = (
-                    "Target Wiki2026-11-06 and both donor comments specify two daggers. "
-                    "The native recipe mints two distinct quantity1 instances; "
-                    "source_variant preserves the donor numeric recipe of one."
-                )
             if native and any(p['reward'].get('written_text') for p in definition['placements']):
                 inventory["qualification_limit"] = (
                     "Reward-grant support includes durable authored book text; "

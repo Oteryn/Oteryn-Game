@@ -23,10 +23,15 @@ pub(in crate::play) fn submit(
     }
     match super::protocol::command(panel, intent) {
         Ok(command) => {
-            if oteryn_client_ui::party_skull::request(panel, command.kind)
-                && commands.send(PlayCommand::Feature(command)).is_err()
-            {
-                panel.failed(tr!("The session has ended"));
+            if oteryn_client_ui::party_skull::request(panel, command.kind) {
+                if commands.send(PlayCommand::Feature(command)).is_err() {
+                    panel.failed(tr!("The session has ended"));
+                } else if panel.situation_attacker
+                    && intent == Intent::PvpStatus
+                    && let Some(reports) = &mut mailbox.capture_pvp_reports
+                {
+                    reports.requested = true;
+                }
             }
         }
         Err(message) => panel.feedback = message,
@@ -79,11 +84,14 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_pvp_initialize(&self) {
         lock(&self.0).properties.party_skull.selected = true;
     }
+    pub(crate) fn bevy_pvp_id_selected(&self) {
+        lock(&self.0).properties.party_skull.situation_identity = true;
+    }
     pub(crate) fn bevy_pvp_result(
         &self,
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
-        super::protocol::apply(&mut lock(&self.0).properties.party_skull, command, result);
+        super::protocol::apply_to_mailbox(&mut lock(&self.0), command, result);
     }
 }

@@ -2,7 +2,7 @@
 //! The old provider bytes remain exact when the optional supplement is absent.
 use super::{
     ContentError, ItemProfilesDocument, MAX_ITEM_PROFILES, MAX_ITEM_RECORDS, PinnedGameplayBytes,
-    hex, invalid, qualify, sha256,
+    invalid, pin_composed_item_profiles, qualify,
 };
 use std::collections::BTreeSet;
 
@@ -40,18 +40,37 @@ pub(super) fn merge(
     }
     drop(keys);
     items.records.extend(extra.records);
-    let bytes =
-        serde_json::to_vec(&items).map_err(|_| invalid("starting loadout Item encoding"))?;
-    super::bounded(&bytes, MAX_ITEM_PROFILES)?;
-    Ok(Some(PinnedGameplayBytes {
-        sha256: hex(sha256(&bytes)),
-        bytes,
-    }))
+    pin_composed_item_profiles(&items).map(Some)
 }
 
 #[cfg(test)]
 mod reaudit_starting_progression {
     use super::*;
+    use crate::content::native_gameplay::{NativeGameplayInput, hex, sha256};
+    use std::path::Path;
+
+    #[test]
+    fn shipped_manifest_fits_the_composed_item_record_budget() -> Result<(), ContentError> {
+        let manifest =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let input = NativeGameplayInput::from_manifest(&manifest)?;
+        let profiles = input
+            .item_profiles
+            .ok_or_else(|| invalid("shipped Item profiles"))?;
+        let items: ItemProfilesDocument = serde_json::from_slice(&profiles.bytes)
+            .map_err(|_| invalid("shipped composed Item profiles"))?;
+        for key in ["oteryn:item.tibia.i10159", "oteryn:item.tibia.i50166"] {
+            assert!(
+                items
+                    .records
+                    .iter()
+                    .any(|record| record.production_definition.production_key == key),
+                "missing shipped Item {key}"
+            );
+        }
+        Ok(())
+    }
+
     fn pin(bytes: &[u8]) -> PinnedGameplayBytes {
         PinnedGameplayBytes {
             bytes: bytes.to_vec(),

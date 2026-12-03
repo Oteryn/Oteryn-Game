@@ -57,6 +57,7 @@ impl FreshAdmissionAuthority for SlowSerene {
         &self,
         _actor: ExactActorRef,
         _session: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.serene_ticks.set(self.serene_ticks.get() + 1);
         // Paused time models an owner read longer than its existing one-second cadence.
@@ -167,7 +168,8 @@ async fn live_clock() -> TestResult {
     let initial_clock_revision = admitted.continuity.world_clock_revision;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let served = async {
-        let end = serve_admitted_actor(&mut server, admitted, &authority, IDLE_LIVENESS).await;
+        let end =
+            serve_admitted_actor(&mut server, admitted, &authority, IDLE_LIVENESS, None).await;
         drop(server);
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(end)
     };

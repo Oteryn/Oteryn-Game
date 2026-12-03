@@ -26,15 +26,15 @@ fn repository_import_preserves_all_data_and_approximation_flags() {
     // The source tree digest is refreshed by regenerate_content.py with the package pins.
     assert_eq!(
         catalogue.project_revision(),
-        "seasonal-cake-creature-20261107-r1"
+        "cyclopedia-creatures-crystal-201189f-r1"
     );
     assert_eq!(
         catalogue.source_tree_digest(),
-        "ced29aa4c3ccda9a03e21ff8621c03cbff65c691d16758677f20dbe62910a959"
+        "16bac800561a0741272b6d68c0ab8fe458e4ccd7f7228c91ca7c6ea3d3ca698b"
     );
-    assert_eq!(catalogue.npc_count(), 1282);
-    assert_eq!(catalogue.dialogue_count(), 836);
-    assert_eq!(catalogue.service_count(), 400);
+    assert_eq!(catalogue.npc_count(), 1292);
+    assert_eq!(catalogue.dialogue_count(), 855);
+    assert_eq!(catalogue.service_count(), 402);
     assert_eq!(catalogue.sources(), sources);
     assert_eq!(catalogue.source_identity_bindings(), bindings);
     let (reference, imported) = catalogue

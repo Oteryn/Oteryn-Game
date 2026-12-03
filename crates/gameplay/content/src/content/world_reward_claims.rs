@@ -922,7 +922,7 @@ fn authored_text_matches(
         ),
         Some(6112) => (
             "oteryn:item.tibia.i2821",
-            "9ea894f92d1b6e4cf60555cd08f5e552b8c5ce59c11c13eb6d35f7ff07abb036",
+            "82c070d062d19713a8dcb51b748174e179a9570800e07a316e209d641708119f",
         ),
         Some(6179) => (
             "oteryn:item.tibia.i2815",
@@ -938,11 +938,11 @@ fn authored_text_matches(
         ),
         Some(6196) => (
             "oteryn:item.tibia.i2821",
-            "50918d1f490444e7ecc11a36c2a48b6e1c6ee9229931abb59c69b1042df50b9f",
+            "feb0cc940641e7a9e502fe1bfe7437958b826ee3938270d5f6217c010e751658",
         ),
         Some(6202) => (
             "oteryn:item.tibia.i2836",
-            "cd5d63f500cf56283e976d96162ed57678dd8544fd2a174d32744747fe607e11",
+            "c80460595bd34757c3d5065a1af387e1a5af38b8d8c54813d153add07bad182b",
         ),
         Some(6203) => (
             "oteryn:item.tibia.i2816",
@@ -1423,6 +1423,33 @@ mod container_tests {
     }
 
     #[test]
+    fn sanctuary_of_the_lizard_god_legion_helmet_uses_the_dawnport_chest() {
+        let source = authored("kv.legiondawnport").expect("Legion Helmet source");
+        let parsed = candidate(source.as_object().expect("definition"), &|_| true)
+            .expect("decoded")
+            .expect("servable Legion Helmet claim");
+        assert_eq!(parsed.placements.len(), 1);
+        let placement = &parsed.placements[0];
+        // Crystal chest.lua UID 6006 uses Global z=8 (native floor -8).
+        assert_eq!(
+            placement.cell,
+            Some(BoundCell {
+                x: 32143,
+                y: 31910,
+                floor: -8,
+            })
+        );
+        assert_eq!(placement.crystal_unique_id, Some(6006));
+        assert_eq!(placement.appearance, 4240);
+        assert_eq!(placement.item.key().as_str(), "oteryn:item.tibia.i3374");
+        assert_eq!(placement.count, 1);
+        assert_eq!(
+            source["quest"]["key"],
+            "canary:quest/sanctuary_of_the_lizard_god"
+        );
+    }
+
+    #[test]
     fn owner_scope_excludes_dawnport_rewards_even_when_items_are_admitted() {
         for suffix in ["quest.key.id0010", "quest.u10_55.dawnport.torn_log_book"] {
             let definition = authored(suffix).expect("Dawnport source claim retained");
@@ -1518,6 +1545,19 @@ mod container_tests {
         );
         assert_eq!(power.placements[0].count, 1);
         assert_eq!(power.placements[0].root_charges_remaining, None);
+    }
+
+    #[test]
+    fn power_ring_quest_first_chest_resolves_to_the_global_ring() -> Result<(), String> {
+        let source = authored("kv.powerring1").ok_or("Power Ring Quest first box")?;
+        let claim = candidate(source.as_object().ok_or("claim definition")?, &|_| true)
+            .map_err(|error| format!("{error:?}"))?
+            .map_err(|reason| format!("{reason:?}"))?;
+        assert_eq!(claim.placements.len(), 1);
+        let placement = &claim.placements[0];
+        assert_eq!(placement.item.key().as_str(), "oteryn:item.tibia.i3050");
+        assert_eq!(placement.count, 1);
+        Ok(())
     }
 
     #[test]
@@ -1665,7 +1705,7 @@ mod container_tests {
             .expect("native written leaf");
         assert_eq!(
             parsed.placements[0].root_text.as_deref().map(str::len),
-            Some(1505)
+            Some(1484)
         );
         assert!(parsed.placements[0].contents.is_empty());
         for mutation in ["missing", "trailing LF", "changed", "carrier", "digest"] {

@@ -17,6 +17,9 @@ use oteryn_protocol_oteryn::npc_service::{
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
 
+// The Global Cyclopedia capture for item 50293 quotes Baltim at 434,028 gold.
+const BALTIM_EXERCISE_WRAPS_PRICE: u32 = 434_028;
+
 #[test]
 fn srv9b_fluids_postgres_buy_sell_subtype_fence_and_replay() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -120,7 +123,7 @@ fn scenario(charged: bool) -> TestResult {
             assert_eq!(offers.len(), 1, "full charge source wrap admitted once");
             assert_eq!(
                 (offers[0].count, offers[0].sub_type, offers[0].unit_price),
-                (Some(1), Some(500), 347222)
+                (Some(1), Some(500), u64::from(BALTIM_EXERCISE_WRAPS_PRICE))
             );
             book = book.with(
                 npc_key,
@@ -151,6 +154,19 @@ fn scenario(charged: bool) -> TestResult {
             .ok_or("production Maria beer offer")?
             .clone();
         assert_eq!((beer.count, beer.unit_price), (Some(1), 2));
+        let buy_water = maria
+            .services
+            .iter()
+            .filter_map(|key| model.services().get(key))
+            .flat_map(|service| &service.offers)
+            .find(|offer| {
+                offer.item == beer.item
+                    && offer.sub_type == Some(1)
+                    && offer.direction == ProjectV2ServiceOfferDirection::SellToPlayer
+            })
+            .ok_or("production Maria water offer")?
+            .clone();
+        assert_eq!((buy_water.count, buy_water.unit_price), (Some(1), 1));
         let mut lemonade = beer.clone();
         lemonade.sub_type = Some(12);
         let mut sell = beer.clone();
@@ -167,7 +183,7 @@ fn scenario(charged: bool) -> TestResult {
             book = book.with(
                 "oteryn:npc.maria",
                 crate::gameplay_transport::npc_talk::NpcTalkEntry::new("Maria", Some("Drinks"))
-                    .with_offers(vec![beer, sell, water, empty, lemonade, buy_empty]),
+                    .with_offers(vec![beer, sell, water, empty, lemonade, buy_empty, buy_water]),
             );
         }
         let revision = book.catalogue_revision();
@@ -257,7 +273,7 @@ fn scenario(charged: bool) -> TestResult {
             expected_unit_price: price,
         };
         if charged {
-            let buy = intent(0, NpcTradeSide::Buy, 347222);
+            let buy = intent(0, NpcTradeSide::Buy, BALTIM_EXERCISE_WRAPS_PRICE);
             assert!(matches!(
                 owner.npc_trade(deps.actor, command(3), buy).await,
                 NpcTradeStep::Traded
@@ -421,6 +437,20 @@ fn scenario(charged: bool) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
         assert_eq!(count, 9);
+        assert!(matches!(
+            owner
+                .npc_trade(deps.actor, command(18), intent(6, NpcTradeSide::Buy, 1))
+                .await,
+            NpcTradeStep::Traded
+        ));
+        let water: Vec<(i16, i64)> = sqlx::query_as(
+            "SELECT f.fluid_subtype, i.quantity::bigint
+             FROM game_item_fluid_states f JOIN game_item_instances i USING(item_instance_id)
+             WHERE i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i2880'",
+        )
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(water, [(1, 1)], "water is one filled mug with subtype 1");
         // Replay precedes window and fence liveness, preserves both outcomes after sale.
         let _ = owner
             .npc_talk(
@@ -464,7 +494,7 @@ fn scenario(charged: bool) -> TestResult {
         let again: i64 = sqlx::query_scalar("SELECT count(*) FROM game_npc_trades")
             .fetch_one(&h.pool)
             .await?;
-        assert_eq!(again, count);
+        assert_eq!(again, count + 1);
         Ok(())
     })
 }

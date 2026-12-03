@@ -1,3 +1,4 @@
+use super::antidup;
 use tokio::io::AsyncWriteExt;
 use super::fixture::{self, Harness, debug, id, run};
 
@@ -58,6 +59,8 @@ const TRADER: &str = "oteryn:npc.alice";
 
 const RASHID: &str = "oteryn:npc.rashid";
 
+const NPC_TRADE_WRITE_LOCK: &str = "LOCK TABLE game_npc_trades IN SHARE MODE";
+
 /// One connection: when `greet` names two CommandIds, the real NPC_TALK "hi" and "trade" open
 /// the conversation and its window first, as every connection starts without one; then the
 /// command 97 under `command_id`. Answers that command's result.
@@ -67,6 +70,17 @@ async fn exchange(
     greet: Option<(u64, u64)>,
     command_id: u64,
     intent: &NpcShopIntent,
+) -> TestResult<(CommandStatus, NpcShopResult)> {
+    exchange_with_scope(owner, admitted, greet, command_id, intent, false).await
+}
+
+async fn exchange_with_scope(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    greet: Option<(u64, u64)>,
+    command_id: u64,
+    intent: &NpcShopIntent,
+    include_equipped: bool,
 ) -> TestResult<(CommandStatus, NpcShopResult)> {
     let mut commands = Vec::new();
     if let Some((hi, trade)) = greet {
@@ -85,7 +99,13 @@ async fn exchange(
     commands.push((
         command_id,
         COMMAND_TYPE_NPC_SHOP,
-        encode_npc_shop_intent(intent).map_err(debug)?,
+        {
+            let mut payload = encode_npc_shop_intent(intent).map_err(debug)?;
+            if include_equipped {
+                payload.extend([56, 1]);
+            }
+            payload
+        },
     ));
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -151,6 +171,14 @@ async fn exchange(
                         ));
                     } else {
                         assert_eq!(result.status, CommandStatus::Accepted, "talk {sent_id}");
+                        if include_equipped {
+                            let disposition =
+                                oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(
+                                    result.payload,
+                                )
+                                .map_err(debug)?;
+                            assert_eq!(disposition, NpcIntentDisposition::Ok, "talk {sent_id}");
+                        }
                     }
                     break;
                 }
@@ -196,6 +224,103 @@ async fn carried(h: &Harness) -> TestResult<Vec<(String, i64)>> {
     .await?)
 }
 
+/// Exercise the durable quest gate independently of the closed shop window.
+async fn assert_rashid_writer_refuses(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    intent: &NpcShopIntent,
+) -> TestResult {
+    use crate::content::npc_catalogue::quest_access;
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::npc_trade::{
+        self, NpcTradeCause, NpcTradeCoins, NpcTradeError, NpcTradeRequest,
+    };
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        item_ref_admission::generation_item_facts,
+        npc_command::bank_coin_definitions,
+        npc_trade_command::{derived, occurrence, unix_ms_now},
+    };
+
+    let book = owner.states.chat.npc_talk().ok_or("talk book")?;
+    let offer_index = usize::try_from(intent.offer_index)?;
+    let offer = book
+        .get(RASHID)
+        .and_then(|entry| entry.offers().get(offer_index))
+        .ok_or("Rashid bandana offer")?;
+    let count = offer.count.unwrap_or(1);
+    quest_access::required(RASHID, &offer.item, offer.direction, offer.unit_price, count)?
+        .ok_or("quest-gated bandana offer")?;
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native gameplay")?;
+    let item = generation_item_facts(
+        native,
+        &TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: offer.item.key.clone(),
+            revision_ref: offer.item.revision.clone(),
+        },
+    )
+    .map_err(debug)?;
+    let backpack = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await?
+        .ok_or("main backpack")?;
+    let backpack = generation_item_facts(native, &backpack.backpack.definition).map_err(debug)?;
+    let (gold, platinum, crystal) = {
+        let runtime = owner.runtime.lock().await;
+        bank_coin_definitions(owner, &runtime).ok_or("coin definitions")?
+    };
+    let command_id = 898;
+    let id = |tag: &[u8]| derived(tag, session, command_id);
+    let request = NpcTradeRequest {
+        shopping_bag: None,
+        include_equipped: false,
+        fluid_subtype: None,
+        full_charges: None,
+        cause: NpcTradeCause {
+            npc_key: RASHID.into(),
+            catalogue_revision: intent.catalogue_revision,
+            offer_index: intent.offer_index,
+            side: npc_trade::NpcTradeSide::Sell,
+            occurrence: occurrence(session, command_id, intent.npc_actor),
+        },
+        command: CommandRef::new(session, CommandId::new(command_id).map_err(debug)?),
+        quantity: 1,
+        unit_price: offer.unit_price,
+        offer_count: count,
+        item,
+        transaction_id: id(b"oteryn:npc-trade-transaction:v1"),
+        event_id: id(b"oteryn:npc-trade-event:v1"),
+        occurred_at_unix_ms: unix_ms_now(),
+        output_item_instance_ids: [
+            id(b"oteryn:npc-trade-output-1:v1"),
+            id(b"oteryn:npc-trade-output-2:v1"),
+            id(b"oteryn:npc-trade-output-3:v1"),
+        ],
+        coins: NpcTradeCoins {
+            gold,
+            platinum,
+            crystal,
+        },
+        backpack,
+    };
+    let outcome = owner
+        .root
+        .commit_npc_sell_all(owner.character, owner.holder, fence, request)
+        .await;
+    assert!(
+        matches!(outcome, Err(NpcTradeError::RequirementNotMet)),
+        "{outcome:?}"
+    );
+    Ok(())
+}
+
 pub(super) fn run_shop_scenario(wandering_rashid: bool) -> TestResult {
     scenario_for(if wandering_rashid {
         ShopScenario::Rashid
@@ -205,20 +330,32 @@ pub(super) fn run_shop_scenario(wandering_rashid: bool) -> TestResult {
 }
 
 pub(super) enum ShopScenario {
+    Seasonal,
     Sell,
     Rashid,
     Bulk,
     WeightLimit,
+    SuspendedCapacity,
     MissingProfile,
+    PackedBuy,
+    EquippedSale,
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
+    scenario_with_cut(case, None)
+}
+
+pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<bool>) -> TestResult {
     let wandering_rashid = matches!(case, ShopScenario::Rashid);
-    let bulk = matches!(case, ShopScenario::Bulk);
-    let weight_limit = matches!(case, ShopScenario::WeightLimit);
+    let packed = matches!(case, ShopScenario::PackedBuy);
+    let equipped = matches!(case, ShopScenario::EquippedSale);
+    let bulk = matches!(case, ShopScenario::Bulk) || packed;
+    let suspended = matches!(case, ShopScenario::SuspendedCapacity);
+    let weight_limit = suspended || matches!(case, ShopScenario::WeightLimit);
     run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "npc_shop_wire", true, false).await?;
+        let contender = antidup::prepare_session_contender(&h, interrupt_commit == Some(false)).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -228,12 +365,13 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) = activated_with_loot_tables(world, None);
+        if equipped {
+            super::tutorial_vitals_fixture::publish_native_activation(&h, &pin).await?;
+        }
         let active = controller.active().ok_or("active content")?;
-        let destination = oteryn_gameplay_entities::rashid_schedule::destination_at(
-            crate::gameplay_transport::npc_trade_command::unix_ms_now(),
-        )
-        .placement;
         let entry = if wandering_rashid {
+            let now = i64::try_from(crate::world_clock::now_utc_ms().ok_or("World clock")?)?;
+            let destination = oteryn_gameplay_entities::rashid_schedule::destination_at(now).placement;
             (
                 i32::from(destination.x),
                 i32::from(destination.y),
@@ -261,6 +399,129 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
+        if matches!(case, ShopScenario::Seasonal) {
+            use oteryn_protocol_oteryn::npc_service::NpcTradeIntent;
+            let admitted = &deps.admitted;
+            let session = admitted.game_session_id;
+            deps.runtime
+                .lock()
+                .await
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
+            seed_main_backpack(&h, &[]).await?;
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+                .execute(&h.pool)
+                .await?;
+            super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), 100_000, 180)
+                .await?;
+            let npcs = super::classic_quests_fixtures::install(
+                &owner,
+                admitted,
+                ["oteryn:npc.stan", "oteryn:npc.valentina"],
+            )
+            .await?;
+            let mut serial = 0;
+            for (npc, count) in npcs.into_iter().zip([5, 8]) {
+                let mut window = None;
+                for word in ["hi", "trade"] {
+                    serial += 1;
+                    let fence = owner
+                        .current_quest_fence(session)
+                        .await
+                        .map_err(|()| "fence")?
+                        .ok_or("fence")?;
+                    let outcome = owner
+                        .npc_talk(
+                            deps.actor,
+                            UseCommand {
+                                game_session_id: session,
+                                command_id: serial,
+                                item_fence: Some(fence.item_fence()),
+                            },
+                            NpcTalkIntent {
+                                npc_actor: npc,
+                                text: word.into(),
+                            },
+                        )
+                        .await;
+                    window = outcome.window;
+                }
+                let window = window.ok_or("seasonal trade window")?;
+                let (_, revision) = window.open.ok_or("open seasonal shop")?;
+                assert_eq!(window.offers.len(), count);
+                for (index, offer) in window.offers.iter().enumerate() {
+                    let fence = owner
+                        .current_quest_fence(session)
+                        .await
+                        .map_err(|()| "fence")?
+                        .ok_or("fence")?;
+                    let command = |serial| UseCommand {
+                        game_session_id: session,
+                        command_id: serial,
+                        item_fence: Some(fence.item_fence()),
+                    };
+                    let look = NpcShopIntent {
+                        npc_actor: npc,
+                        catalogue_revision: revision,
+                        offer_index: u32::try_from(index)?,
+                        side: offer.side,
+                        action: NpcShopAction::Look,
+                        expected_unit_price: offer.unit_price,
+                    };
+                    serial += 1;
+                    let looked = owner
+                        .npc_shop(deps.actor, command(serial), look)
+                        .await
+                        .result();
+                    assert_eq!(looked.disposition, NpcIntentDisposition::Ok);
+                    assert!(looked.look_text.starts_with("You see "));
+                    serial += 1;
+                    let buy = NpcTradeIntent {
+                        npc_actor: npc,
+                        catalogue_revision: revision,
+                        offer_index: u32::try_from(index)?,
+                        side: offer.side,
+                        quantity: 1,
+                        expected_unit_price: offer.unit_price,
+                    };
+                    assert!(matches!(
+                        owner.npc_trade(deps.actor, command(serial), buy).await,
+                        crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
+                    ));
+                    let (item, _) = active
+                        .native_gameplay()
+                        .and_then(|native| native.item_index())
+                        .and_then(|items| {
+                            items.definition_at(std::num::NonZeroU32::new(offer.item_definition_ref)?)
+                        })
+                        .ok_or("seasonal offer item")?;
+                    if matches!(item, "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953") {
+                        serial += 1;
+                        let current = owner
+                            .current_quest_fence(session)
+                            .await
+                            .map_err(|()| "fence")?
+                            .ok_or("fence")?;
+                        let retry = UseCommand {
+                            item_fence: Some(current.item_fence()),
+                            ..command(serial)
+                        };
+                        assert!(matches!(
+                            owner.npc_trade(deps.actor, retry, buy).await,
+                            crate::gameplay_transport::npc_trade_command::NpcTradeStep::Refused(refusal)
+                                if refusal.disposition == NpcIntentDisposition::Rejected
+                        ));
+                    }
+                }
+                serial += 1;
+                super::classic_quests_fixtures::talk(&mut owner, admitted, npc, serial, "bye")
+                    .await?;
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(case, ShopScenario::MissingProfile) {
             use oteryn_protocol_oteryn::npc_service::{NpcOffer, NpcTradeWindow};
             let native = active.native_gameplay().ok_or("native gameplay")?;
@@ -290,10 +551,12 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_for(&quoted, true).map_err(debug)?;
             return Ok(());
         }
-        // Rashid's captured source buys white cloth at 150 gold, after the quest.
+        // Rashid's captured source buys a bandana at 150 gold, after the quest.
         // Alice retains the synthetic four-gold meat offer for the generic case.
         let sold_item = if wandering_rashid {
             "oteryn:item.tibia.i5917"
+        } else if equipped {
+            "oteryn:item.tibia.i3447"
         } else {
             MEAT
         };
@@ -335,15 +598,23 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         } else {
             vec![offer.clone()]
         };
-        let book = NpcTalkBook::from_model(&model)
-            .with(
-                TRADER,
-                NpcTalkEntry::new("Alice", Some("Alice trades.")).with_offers(offers),
-            )
-            .with(
-                RASHID,
-                NpcTalkEntry::new("Rashid", Some("Rashid trades.")).with_offers(vec![offer]),
-            );
+        let book = NpcTalkBook::from_model(&model).with(
+            TRADER,
+            NpcTalkEntry::new("Alice", Some("Alice trades.")).with_offers(offers),
+        );
+        let rashid = if wandering_rashid {
+            let entry = book.get(RASHID).ok_or("authored Rashid dialogue")?;
+            let bandana = entry.offers().iter()
+                .find(|row| row.item == offer.item && row.direction == offer.direction
+                    && row.unit_price == offer.unit_price)
+                .cloned()
+                .ok_or("authored bandana offer")?;
+            // Keep the authored replies and isolate the bandana at wire index zero.
+            entry.clone().with_offers(vec![bandana])
+        } else {
+            NpcTalkEntry::new("Rashid", Some("Rashid trades.")).with_offers(vec![offer])
+        };
+        let book = book.with(RASHID, rashid);
         let revision = book.catalogue_revision();
         owner.states.chat.install_npc_talk(Arc::new(book));
         let session = deps.admitted.game_session_id;
@@ -445,6 +716,17 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         } else {
             seed_main_backpack(&h, &[(sold_item, 5), (FISH, 2), (sold_item, 3)]).await?;
         }
+        if equipped {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT(character_id) DO NOTHING")
+                .bind(id(41).as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',3,1,encode($1,'hex')::uuid)")
+                .bind(id(220).as_slice()).bind(id(42).as_slice()).bind(sold_item).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,10,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(220).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
                 .current_session_at(session)
@@ -463,10 +745,14 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                 6,
                 CAPABILITY_NPC_SHOP_V1,
                 oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
+                589,
             ],
         )
         .ok_or("npc shop selection")?;
         if weight_limit {
+            if suspended {
+                super::suspended_capacity_fixture::suspend(&h.pool, &owner, admitted, false).await?;
+            }
             let before = footprint(&h).await?;
             let inventory = carried(&h).await?;
             let (_, inventory_delta) = bulk_exchange(
@@ -475,7 +761,7 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                 npc,
                 1,
                 NpcTradeSide::Buy,
-                101,
+                (101, false),
                 NpcIntentDisposition::Rejected,
             )
             .await?;
@@ -488,13 +774,19 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                     .await?,
                 1000
             );
+            if suspended {
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let (_, accepted) = bulk_exchange(
                 &owner,
                 &mut admitted,
                 npc,
                 4,
                 NpcTradeSide::Buy,
-                98,
+                (98, false),
                 NpcIntentDisposition::Ok,
             )
             .await?;
@@ -513,17 +805,60 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             return Ok(());
         }
         if bulk {
-            let (window, bought) = bulk_exchange(
+            if interrupt_commit == Some(true) {
+                let before = antidup::totals(&h.pool).await?;
+                antidup::interrupt(
+                    &h.pool,
+                    NPC_TRADE_WRITE_LOCK,
+                    bulk_exchange(&owner, &mut admitted, npc, 1, NpcTradeSide::Buy,
+                        (150, packed), NpcIntentDisposition::Ok),
+                ).await?;
+                relog_with_totals(&h, admitted, &before).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
+            let buy = bulk_exchange(
                 &owner,
                 &mut admitted,
                 npc,
                 1,
                 NpcTradeSide::Buy,
-                150,
+                (150, packed),
                 NpcIntentDisposition::Ok,
-            )
-            .await?;
+            );
+            let (window, bought) = if let Some(request) = &contender {
+                antidup::with_competing_session(&h.pool, request, NPC_TRADE_WRITE_LOCK, buy).await?
+            } else {
+                buy.await?
+            };
             let bought = bought.ok_or("buy inventory")?;
+            if packed {
+                assert_eq!(carried(&h).await?, vec![
+                    ("oteryn:item.tibia.i3031".to_owned(), 30),
+                    ("oteryn:item.tibia.i21411".to_owned(), 1),
+                ]);
+                let children: Vec<i64> = sqlx::query_scalar(
+                    "SELECT i.quantity FROM game_npc_trades t JOIN game_item_nested_entries n
+                      ON n.parent_item_instance_id=t.shopping_bag_item_id
+                      JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id
+                      WHERE i.definition_production_key=$1 ORDER BY i.quantity"
+                ).bind(MEAT).fetch_all(&h.pool).await?;
+                assert_eq!(children, vec![50, 100]);
+                let total: i64 = sqlx::query_scalar("SELECT total_gold_units FROM game_npc_trades")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(total, 170);
+                if interrupt_commit == Some(false) {
+                    let after = antidup::totals(&h.pool).await?;
+                    relog_with_totals(&h, admitted, &after).await?;
+                }
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await?;
+                return Ok(());
+            }
             assert!(window.details.iter().all(|detail| detail.name == "meat"));
             let mut limits: Vec<_> = window
                 .offers
@@ -552,7 +887,7 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                 npc,
                 4,
                 NpcTradeSide::Sell,
-                125,
+                (125, false),
                 NpcIntentDisposition::Ok,
             )
             .await?;
@@ -594,6 +929,108 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         assert_eq!(carried(&h).await?, seeded);
         let empty = footprint(&h).await?;
 
+        if wandering_rashid {
+            use crate::durability::quest_state::{
+                QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
+            };
+            use oteryn_gameplay_quests::quest::{
+                QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack,
+                QuestTransition,
+            };
+            let quest = "oteryn:quest.the_travelling_trader_quest";
+            let track = "oteryn:quest-progress/chosen/travelling-trader/stage";
+            let stages = [
+                ("oteryn:quest-transition/fixture/rashid-shop-pending", -1, 12, false),
+                ("oteryn:quest-transition/fixture/rashid-shop-access", 12, 13, true),
+            ];
+            let catalogue = Arc::new(
+                QuestStateCatalogue::new(
+                    "content-1",
+                    vec![QuestTrack {
+                        key: track.into(),
+                        quest: quest.into(),
+                        initial: -1,
+                        min: -1,
+                        max: 13,
+                    }],
+                    stages.into_iter().map(|(key, from, to, completes)| QuestTransition {
+                        world_change: None,
+                        key: key.into(),
+                        quest: quest.into(),
+                        completes,
+                        experience: None,
+                        effects: vec![QuestEffect {
+                            track: track.into(),
+                            from: QuestComparison::Eq(from),
+                            effect: QuestEffectKind::Set(to),
+                        }],
+                    }).collect(),
+                )
+                .map_err(debug)?,
+            );
+            owner.quest_catalogue = Some(Arc::clone(&catalogue));
+            for (index, (key, _, _, completed)) in stages.into_iter().enumerate() {
+                let command_id = 900 + 3 * u64::try_from(index)?;
+                let quest_fence = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(|()| "quest fence")?
+                    .ok_or("quest fence")?;
+                let committed = owner.revision_sequencer.acquire(fence.character_id).await
+                    .commit_quest_transition(
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        quest_fence,
+                        QuestTransitionRequest {
+                            transition_key: key.into(),
+                            cause: QuestCause::Command(crate::foundation::CommandRef::new(
+                                session,
+                                crate::foundation::CommandId::new(command_id).map_err(debug)?,
+                            )),
+                        },
+                        Arc::clone(&catalogue),
+                    )
+                    .await
+                    .map_err(debug)?;
+                assert!(matches!(committed, QuestTransitionOutcome::Committed(_)), "{committed:?}");
+                owner.refresh_quest_session(session, true).await;
+                for (id, text) in [(command_id + 1, "hi"), (command_id + 2, "trade")] {
+                    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;
+                    let outcome = owner.npc_talk(
+                        deps.actor,
+                        UseCommand { game_session_id: session, command_id: id, item_fence: Some(fence) },
+                        NpcTalkIntent { npc_actor: npc, text: text.into() },
+                    ).await;
+                    assert_eq!(outcome.disposition, NpcIntentDisposition::Ok);
+                    if text == "trade" {
+                        let window = outcome.window.and_then(|window| window.open);
+                        let lines = outcome.conversation.map(|reply| reply.lines).unwrap_or_default();
+                        if completed {
+                            assert_eq!(window, Some((npc, revision)));
+                            assert_eq!(lines, ["Take all the time you need to decide what you want!"]);
+                        } else {
+                            assert_eq!(window, None, "stage 12 must not open Rashid's shop");
+                            assert_eq!(lines, ["Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares."]);
+                            let refused = owner.npc_shop(
+                                deps.actor,
+                                UseCommand { game_session_id: session, command_id: 899, item_fence: Some(fence) },
+                                intent(NpcShopAction::SellAll),
+                            ).await;
+                            assert_eq!(refused.result().disposition, NpcIntentDisposition::Rejected);
+                            assert_eq!(footprint(&h).await?, empty);
+                            assert_eq!(carried(&h).await?, seeded);
+                            assert_rashid_writer_refuses(
+                                &owner, &admitted, &intent(NpcShopAction::SellAll),
+                            ).await?;
+                            assert_eq!(footprint(&h).await?, empty);
+                            assert_eq!(carried(&h).await?, seeded);
+                        }
+                    }
+                }
+            }
+        }
+
         // LOOK answers the server content description and writes nothing.
         let (status, looked) = exchange(
             &owner,
@@ -614,90 +1051,33 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         assert_eq!(footprint(&h).await?, empty);
         assert_eq!(carried(&h).await?, seeded);
 
-        if wandering_rashid {
-            use crate::durability::quest_state::{
-                QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
-            };
-            use oteryn_gameplay_quests::quest::{
-                QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack,
-                QuestTransition,
-            };
-            let quest = "oteryn:quest.the_travelling_trader_quest";
-            let track = "oteryn:quest-progress/chosen/travelling-trader/stage";
-            let key = "oteryn:quest-transition/fixture/rashid-shop-access";
-            let refused = owner
-                .npc_shop(
-                    deps.actor,
-                    UseCommand {
-                        game_session_id: session,
-                        command_id: 899,
-                        item_fence: Some(fence),
-                    },
-                    intent(NpcShopAction::SellAll),
-                )
-                .await;
-            assert_eq!(refused.result().disposition, NpcIntentDisposition::Rejected);
-            assert_eq!(footprint(&h).await?, empty);
-            assert_eq!(carried(&h).await?, seeded);
-            // Only the prior quest is seeded; shop authority, payment and replay
-            // still run through their production dispatch and locked item owner.
-            let catalogue = Arc::new(
-                QuestStateCatalogue::new(
-                    "content-1",
-                    vec![QuestTrack {
-                        key: track.into(),
-                        quest: quest.into(),
-                        initial: -1,
-                        min: -1,
-                        max: 13,
-                    }],
-                    vec![QuestTransition {
-                        world_change: None,
-                        key: key.into(),
-                        quest: quest.into(),
-                        completes: true,
-                        experience: None,
-                        effects: vec![QuestEffect {
-                            track: track.into(),
-                            from: QuestComparison::Eq(-1),
-                            effect: QuestEffectKind::Set(13),
-                        }],
-                    }],
-                )
-                .map_err(debug)?,
-            );
-            let quest_fence = owner
-                .current_quest_fence(session)
-                .await
-                .map_err(|()| "quest fence")?
-                .ok_or("quest fence")?;
-            let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-            let completed = slot
-                .commit_quest_transition(
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    quest_fence,
-                    QuestTransitionRequest {
-                        transition_key: key.into(),
-                        cause: QuestCause::Command(crate::foundation::CommandRef::new(
-                            session,
-                            crate::foundation::CommandId::new(900).map_err(debug)?,
-                        )),
-                    },
-                    catalogue,
-                )
-                .await
-                .map_err(debug)?;
-            assert!(
-                matches!(completed, QuestTransitionOutcome::Committed(_)),
-                "{completed:?}"
-            );
-        }
-
         // SELL_ALL sells both stacks, eight units in one durable trade.
         let sell_all = intent(NpcShopAction::SellAll);
-        let (status, sold) = exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all).await?;
+        if interrupt_commit == Some(true) {
+            let before = antidup::totals(&h.pool).await?;
+            antidup::interrupt(
+                &h.pool,
+                NPC_TRADE_WRITE_LOCK,
+                exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all),
+            ).await?;
+            relog_with_totals(&h, admitted, &before).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        let wall_ms = || -> TestResult<i64> {
+            let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+            Ok(i64::try_from(elapsed.as_millis())?)
+        };
+        let wall_before = wall_ms()?;
+        let sell = exchange(&owner, &mut admitted, Some((4, 5)), 6, &sell_all);
+        let (status, sold) = if let Some(request) = &contender {
+            antidup::with_competing_session(&h.pool, request, NPC_TRADE_WRITE_LOCK, sell).await?
+        } else {
+            sell.await?
+        };
+        let wall_after = wall_ms()?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(
             (sold.disposition, sold.sold_units, sold.total_gold_units),
@@ -727,7 +1107,54 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!((units, gold, flag), (8, total_gold.to_string(), true));
+        if interrupt_commit == Some(false) {
+            let after = antidup::totals(&h.pool).await?;
+            relog_with_totals(&h, admitted, &after).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        if wandering_rashid {
+            let occurred_at: i64 = sqlx::query_scalar("SELECT occurred_at FROM game_npc_trades")
+                .fetch_one(&h.pool)
+                .await?;
+            assert!(
+                (wall_before..=wall_after).contains(&occurred_at),
+                "Rashid's trade receipt timestamp {occurred_at} is outside wall time {wall_before}..={wall_after}",
+            );
+        }
 
+        if equipped {
+            let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id(220).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(before, 1);
+            // The two earlier exchanges used all four talk intents in this session's window.
+            tokio::time::sleep(std::time::Duration::from_micros(
+                oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS,
+            ))
+            .await;
+            let (status, included) = exchange_with_scope(
+                &owner, &mut admitted, Some((7, 8)), 9, &sell_all, true,
+            ).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!((included.disposition, included.sold_units, included.total_gold_units),
+                (NpcIntentDisposition::Ok, 3, 12));
+            let after: (i64, i64) = sqlx::query_as("SELECT i.quantity,s.revision::bigint
+                FROM game_item_instances i CROSS JOIN game_character_equipment_state s
+                WHERE i.item_instance_id=encode($1,'hex')::uuid AND s.character_id=encode($2,'hex')::uuid
+                AND NOT EXISTS (SELECT 1 FROM game_character_equipment_slots e WHERE e.item_instance_id=i.item_instance_id)")
+                .bind(id(220).as_slice()).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(after, (0, 2));
+            let (status, replayed) = exchange_with_scope(&owner, &mut admitted, None, 9, &sell_all, true).await?;
+            assert_eq!(status, CommandStatus::DuplicateReplay);
+            assert_eq!(replayed, included);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return Ok(());
+        }
         // The resend of command 6 replays the retained result; the durable receipt answers the
         // same command again with its first outcome and writes nothing.
         let (status, replayed) = exchange(&owner, &mut admitted, None, 6, &sell_all).await?;
@@ -756,7 +1183,7 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             drop(owner);
             drop(authority);
             drop(seal);
-            return Ok(());
+            return h.cleanup().await;
         }
 
         // A visible Rashid outside today's server-owned Canary destination cannot trade. This
@@ -791,7 +1218,7 @@ async fn bulk_exchange(
     npc: EntityRef,
     first: u64,
     side: NpcTradeSide,
-    quantity: u32,
+    (quantity, packed): (u32, bool),
     expected: NpcIntentDisposition,
 ) -> TestResult<(
     oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
@@ -889,7 +1316,10 @@ async fn bulk_exchange(
             .trade(quote, quantity)
             .ok_or("UI trade within authoritative bound")?;
         assert_eq!(intent.expected_unit_price, offer.unit_price);
-        let payload = wire::encode_npc_trade_intent(&intent).map_err(debug)?;
+        let mut payload = wire::encode_npc_trade_intent(&intent).map_err(debug)?;
+        if packed {
+            payload.extend([56, 1]);
+        }
         write_frame(
             &mut client,
             &encode_client_command(
@@ -943,4 +1373,16 @@ async fn bulk_exchange(
         *admitted = current;
     }
     result
+}
+
+
+async fn relog_with_totals(
+    h: &Harness,
+    admitted: AdmittedSession,
+    expected: &serde_json::Value,
+) -> TestResult {
+    antidup::unchanged_after(&h.pool, expected, async {
+        antidup::relogin(h, admitted).await?;
+        Ok(())
+    }).await
 }

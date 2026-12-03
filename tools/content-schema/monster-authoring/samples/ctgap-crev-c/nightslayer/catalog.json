@@ -1,0 +1,15 @@
+{
+  "definitions": [
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i9615",
+      "revision": "definition-r1"
+    }
+  ],
+  "assets": [
+    "canary.appearance:outfit/152",
+    "canary.appearance:palette/95",
+    "canary.appearance:outfit/152/addon-1",
+    "canary.appearance:outfit/152/addon-2"
+  ]
+}

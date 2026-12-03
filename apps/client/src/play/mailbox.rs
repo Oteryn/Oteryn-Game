@@ -3,16 +3,15 @@
 use super::{ServerMessageInbox, StepDir};
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use oteryn_platform_client::native_login::PublicClass;
-use oteryn_session::{
-    ActorPosition, LogoutResult, SessionEvent, StepOutcome, WorldObjectOverlayEntry,
-    WorldSpatialEntity,
-};
+use oteryn_session::{LogoutResult, SessionEvent, StepOutcome, WorldSpatialEntity};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 mod activity_scope;
 mod diagonal;
+mod events;
+mod logout;
 mod own_identity;
 
 /// What the session task reports to the shell.
@@ -32,104 +31,6 @@ pub enum PlayEvent {
     Ended(PublicClass),
 }
 
-/// Pushed deltas coalesced to latest state, so an undrained shell holds a bounded amount.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Pushed {
-    /// A committed activity switch invalidates the source view's queued actions.
-    pub scope_changed: bool,
-    pub scope_session: Option<[u8; 16]>,
-    pub activity_scope: Option<oteryn_session::activity_scope::ActivityScopeSnapshot>,
-    pub served_channel: Option<Option<oteryn_client_runtime::channel_list::ServedChannel>>,
-    pub world_weather: Option<oteryn_session::world_weather::WorldWeather>,
-    pub personal_map_marks: Option<oteryn_client_ui::personal_map_marks::PersonalMapMarks>,
-    pub world_clock: Option<oteryn_session::world_clock::WorldClock>,
-    pub achievements: Vec<oteryn_client_ui::achievement_notices::AchievementEarned>,
-    pub sounds: Vec<super::SoundCue>,
-    pub visuals: Vec<oteryn_session::PresentationEventKind>,
-    pub notices: Box<oteryn_client_ui::tutorial_notices::NoticePanel>,
-    /// Latest complete live map window, reduced before publication.
-    pub map: Option<Box<oteryn_session::world_map::WorldMapViewSnapshot>>,
-    /// Transient domain-16 updates, reduced before publication to the shell.
-    pub quests: Vec<oteryn_client_runtime::quest_log::QuestUpdate>,
-    /// Transient domain-57 messages retained in order; they are never coalesced to one value.
-    pub server_messages: ServerMessageInbox,
-    /// The latest own-actor position pushed by domain 1.
-    pub own: Option<ActorPosition>,
-    /// The current own actor identity, replaced across activity handoffs.
-    pub own_identity: Option<[u8; 16]>,
-    /// The latest full list of the other visible entities, when it changed.
-    pub entities: Option<Vec<WorldSpatialEntity>>,
-    pub appearances: Option<Vec<oteryn_session::VisibleAppearance>>,
-    /// The latest domain-2 entry per placement, in first-pushed order of placement.
-    pub markers: Vec<WorldObjectOverlayEntry>,
-    pub markers_reset: bool,
-    pub motion_reset: bool,
-    pub chat_reset: bool,
-    pub chat_lines: Vec<oteryn_session::ChatLine>,
-    pub chat_rooms: Option<oteryn_session::ChatRoomSet>,
-    pub vip_presence: Option<oteryn_session::VipPresenceBatch>,
-    /// N006: the own character took a hit from an attacker while attacking a target.
-    pub own_hit_flash: bool,
-    /// The latest guild emblem list under capability 509.
-    pub guild_emblems: Option<Vec<oteryn_session::guild_emblem::GuildEmblem>>,
-}
-
-impl Pushed {
-    /// Folds `newer` over `self`: its position and entries win.
-    fn absorb(&mut self, newer: Self) {
-        if newer.activity_scope.is_some() {
-            *self = Self::default();
-        }
-        if newer.scope_changed {
-            self.personal_map_marks = None;
-        }
-        self.scope_changed |= newer.scope_changed;
-        self.scope_session = newer.scope_session.or(self.scope_session);
-        self.activity_scope = newer.activity_scope.or(self.activity_scope.take());
-        self.motion_reset |= newer.motion_reset;
-        super::feature_0023_presentation::protocol::absorb_visuals(
-            &mut self.visuals,
-            newer.visuals,
-        );
-        super::feature_0023_presentation::protocol::absorb_sounds(&mut self.sounds, newer.sounds);
-        for text in newer.notices.tutorial {
-            self.notices
-                .apply(oteryn_client_runtime::tutorial_notices::Notice::Tutorial(
-                    text,
-                ));
-        }
-        self.notices.save_minutes = newer.notices.save_minutes.or(self.notices.save_minutes);
-        self.served_channel = newer.served_channel.or(self.served_channel);
-        self.world_clock = newer.world_clock.or(self.world_clock);
-        self.world_weather = newer.world_weather.or(self.world_weather);
-        self.personal_map_marks = newer.personal_map_marks.or(self.personal_map_marks.take());
-        self.map = newer.map.or(self.map.take());
-        self.own = newer.own.or(self.own);
-        self.own_identity = newer.own_identity.or(self.own_identity);
-        self.entities = newer.entities.or(self.entities.take());
-        self.appearances = newer.appearances.or(self.appearances.take());
-        self.server_messages.append(newer.server_messages);
-        self.achievements.extend(newer.achievements);
-        if newer.chat_reset {
-            self.chat_lines.clear();
-            self.chat_reset = true;
-        }
-        self.chat_lines.extend(newer.chat_lines);
-        self.chat_rooms = newer.chat_rooms.or(self.chat_rooms);
-        self.vip_presence = newer.vip_presence.or(self.vip_presence.take());
-        self.own_hit_flash |= newer.own_hit_flash;
-        self.guild_emblems = newer.guild_emblems.or(self.guild_emblems.take());
-        if newer.markers_reset {
-            self.markers.clear();
-            self.markers_reset = true;
-        }
-        self.quests.extend(newer.quests);
-        for entry in newer.markers {
-            self.set_marker(entry);
-        }
-    }
-}
-
 /// Most distinct placements held while the shell is not draining; a later new placement is
 /// dropped until the next poll, an update of a held one is still kept.
 pub(super) const MAX_PUSHED_MARKERS: usize = 1024;
@@ -139,6 +40,9 @@ pub(super) const MAX_PUSHED_MARKERS: usize = 1024;
 pub(super) struct ConnectionInputs {
     #[cfg(bevy_shell)]
     session_task: Option<tokio::task::AbortHandle>,
+    #[cfg(bevy_shell)]
+    pub(super) analyser_dismissals:
+        Option<std::sync::Weak<dyn AsRef<std::sync::atomic::AtomicU64> + Send + Sync>>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -148,7 +52,9 @@ pub(super) struct ConnectionInputs {
 
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
-    pub(super) capture_attackers: std::collections::BTreeSet<Option<oteryn_session::EntityRef>>,
+    pub(super) capture_player_hits: crate::screenshots::PlayerHits,
+    /// Armed at enable, with eligibility recorded when a status request is sent.
+    pub(super) capture_pvp_reports: Option<crate::screenshots::PvpCaptureReports>,
     pub(super) capture_boss_tracker:
         Option<oteryn_client_runtime::cyclopedia_tracker::TrackerSnapshot>,
     pub(super) combat_capture: crate::screenshots::CombatCaptureFacts,
@@ -207,16 +113,23 @@ pub(super) struct Mailbox {
     pub(super) discovery: oteryn_client_ui::quick_loot::Discovery,
     pub(super) properties: super::feature_0115_mail::protocol::Panels,
     pub(super) containers: oteryn_client_ui::container_tree::ContainerPanel,
+    #[cfg(any(bevy_shell, test))]
+    pub(super) multi_training_offered: bool,
+    #[cfg(bevy_shell)]
+    training_logout_batch: Vec<crate::character_selection::TrainingSelection>,
     pub(super) world_context: oteryn_client_ui::world_interaction::menu::State,
     pub(super) use_with_pending: bool,
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
     pub(super) inventory_shutdown: bool,
     pub(super) item_movement: oteryn_client_ui::inventory::movement::Movement,
+    pub(super) rune_use_selected: bool,
     pub(super) item_count_selected: bool,
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
     pub(super) equipment_selected: bool,
+    pub(super) actor_live_state: oteryn_client_ui::actor_live_state::state::ActorLiveState,
     pub(super) battle: oteryn_client_ui::battle::BattlePanel,
+    pub(super) player_status: oteryn_client_ui::player_status::state::PlayerStatusState,
     pub(super) death: super::feature_local_death_respawn::protocol::DeathState,
     pub(super) death_reset_commands: bool,
     pub(super) server_modal: super::feature_0450_server_modal::protocol::SharedModal,
@@ -236,6 +149,7 @@ pub(super) struct Mailbox {
     pub(super) browse_field: oteryn_client_ui::browse_field::BrowseFieldPanel,
     pub(super) chat_party_room: oteryn_client_ui::chat_party_room::ChatPartyRoomPanel,
     pub(super) store_inbox_refresh_pending: bool,
+    pub(super) store_inbox_query_queued: bool,
     pub(super) cyclopedia_character:
         oteryn_client_ui::cyclopedia_character::CyclopediaCharacterPanel,
     pub(super) cyclopedia_character_shutdown: bool,
@@ -292,6 +206,11 @@ pub(super) struct Mailbox {
     pub(super) quest_pending: bool,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
+    #[cfg(any(test, bevy_shell))]
+    /// Handle of the inspected row and its confirmed quote, or None while awaiting the server.
+    pub(super) stash_price: Option<([u8; 16], Option<String>)>,
+    #[cfg(any(test, bevy_shell))]
+    pub(super) stash_price_serial: u64,
     pub(super) guild: oteryn_client_ui::guild::GuildPanel,
     /// Last published connection-local presentation, including appearance-only updates.
     pub(super) appearance_state: Vec<oteryn_session::VisibleAppearance>,
@@ -327,6 +246,9 @@ pub(super) struct Mailbox {
         std::collections::BTreeMap<oteryn_session::EntityRef, oteryn_session::EntityRef>,
     >,
     pub(super) party: oteryn_client_ui::party::PartyPanel,
+    pub(super) party_initialized: bool,
+    /// A Party join or leave notice (capability 576) owes a successful Party query.
+    pub(super) party_notice_refresh: oteryn_client_ui::party_membership_notices::Refresh,
     pub(super) hireling: oteryn_client_ui::hireling::HirelingPanel,
     pub(super) hireling_shutdown: bool,
     pub(super) hireling_management: oteryn_client_ui::hireling_management::Panel,
@@ -369,11 +291,24 @@ impl Mailbox {
             connection: std::mem::take(&mut self.connection),
             player_typing_shutdown: self.player_typing_shutdown,
             server_modal: std::mem::take(&mut self.server_modal),
+            party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             ..Default::default()
         };
+        #[cfg(bevy_shell)]
+        self.bind_analyser_dismissals();
+    }
+
+    #[cfg(bevy_shell)]
+    pub(super) fn bind_analyser_dismissals(&mut self) {
+        if let Some(source) = &self.connection.analyser_dismissals {
+            self.analyser
+                .pending_drop_alerts
+                .bind_dismissals(source.clone());
+        }
     }
 
     pub(super) fn reset_server_message_namespace(&mut self) {
+        self.analyser.pending_drop_alerts.clear();
         #[cfg(bevy_shell)]
         self.window_notices.clear();
         self.before.server_messages = ServerMessageInbox::default();
@@ -419,4 +354,5 @@ pub struct Outbox(pub(super) SharedMailbox);
 
 #[path = "mailbox/operations.rs"]
 mod operations;
+pub use events::Pushed;
 pub use operations::{PlayLink, play_channel};

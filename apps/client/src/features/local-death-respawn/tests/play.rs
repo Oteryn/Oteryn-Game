@@ -216,6 +216,35 @@ fn coalesced_respawn_before_reset_drain_cannot_leave_movement_pending() -> Resul
 }
 
 #[test]
+fn arrow_waits_for_death_reset_after_respawn_acknowledgement() -> Result<(), String> {
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    for health in [0, 150] {
+        outbox.vitals(Some(ActorVitals {
+            health,
+            max_health: 150,
+            ..Default::default()
+        }));
+        assert_eq!(view.tick(&link), Ok(()));
+    }
+    assert!(view.acknowledge_death(&link));
+
+    // Input can arrive after acknowledgement but before the next view tick.
+    view.arrow(StepDir::South);
+    assert_eq!(view.tick(&link), Ok(()));
+    assert!(!view.in_flight);
+    assert!(commands.try_recv().is_err());
+    assert!(outbox.death_command(&mut commands).is_err());
+
+    assert_eq!(view.tick(&link), Ok(()));
+    assert_eq!(
+        outbox.death_command(&mut commands),
+        Ok(crate::combat_input::PlayCommand::Step(StepDir::South))
+    );
+    Ok(())
+}
+
+#[test]
 fn death_notice_preserves_logout_feedback_and_server_warning() -> Result<(), String> {
     let (link, _commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
@@ -360,6 +389,98 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
 }
 
 #[test]
+fn paired_rescue_vitals_schedule_a_death_protection_refresh() {
+    let (_, mut commands, outbox) = play_channel();
+    outbox.death_protection_initialize(true);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    outbox.death_protection_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: vec![0],
+    });
+    assert!(outbox.death_command(&mut commands).is_err());
+
+    outbox.push(vec![SessionEvent::GiftOfLife {
+        cooldowns: AppliedDelta {
+            server_sequence: 2,
+            base_revision: 0,
+            new_revision: 1,
+            value: oteryn_session::ActorCooldownUpdate {
+                value: oteryn_protocol_oteryn::presentation::ActorCooldowns {
+                    server_now_ms: 1,
+                    rtt_ms: None,
+                    entries: Vec::new(),
+                },
+                received_at: std::time::Instant::now(),
+                snapshot: false,
+            },
+        },
+        vitals: AppliedDelta {
+            server_sequence: 3,
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorVitals {
+                health: 30,
+                max_health: 1_000,
+                ..Default::default()
+            },
+        },
+    }]);
+    assert!(matches!(
+        outbox.death_command(&mut commands),
+        Ok(crate::combat_input::PlayCommand::Feature(_))
+    ));
+    assert!(outbox.death_command(&mut commands).is_err());
+}
+
+#[test]
+fn paired_gift_of_life_vitals_refresh_death_protection() {
+    use oteryn_session::{ActorCooldownUpdate, ActorCooldowns};
+    let (_link, mut commands, outbox) = play_channel();
+    outbox.death_protection_initialize(true);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    outbox.death_protection_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: vec![0],
+    });
+    assert!(outbox.death_command(&mut commands).is_err());
+    outbox.push(vec![SessionEvent::GiftOfLife {
+        cooldowns: AppliedDelta {
+            server_sequence: 2,
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorCooldownUpdate {
+                value: ActorCooldowns {
+                    server_now_ms: 0,
+                    rtt_ms: None,
+                    entries: vec![],
+                },
+                received_at: std::time::Instant::now(),
+                snapshot: false,
+            },
+        },
+        vitals: AppliedDelta {
+            server_sequence: 3,
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorVitals {
+                health: 20,
+                max_health: 100,
+                ..Default::default()
+            },
+        },
+    }]);
+    assert!(matches!(
+        outbox.death_command(&mut commands),
+        Ok(crate::combat_input::PlayCommand::Feature(command)) if command.capability == 382 && command.kind == 664
+    ));
+    assert!(outbox.death_command(&mut commands).is_err());
+}
+
+#[test]
 fn coalesced_death_keeps_acknowledgement_notice_after_server_respawn() -> Result<(), String> {
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
@@ -429,7 +550,121 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     let notice = view.death_modal_notice().ok_or("notice")?;
     assert!(notice.contains("No blessings or Twist of Fate"));
-    assert!(notice.contains("Exact experience, skill and item losses are unavailable"));
+    assert!(!notice.contains("Experience lost:"));
+    Ok(())
+}
+
+#[test]
+fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult,
+        death_protection::{
+            CAPABILITY_DEATH_AND_BLESSINGS_V1, COMMAND_TYPE_DEATH_REPORT_QUERY, DeathProtection,
+            DeathProtectionReply, DeathReport, DeathReportReply, DeathType,
+        },
+    };
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    outbox.death_protection_initialize(true);
+    outbox.death_report_extensions(true, false, false);
+    assert!(matches!(
+        outbox.death_command(&mut commands),
+        Ok(PlayCommand::Feature(command)) if command.capability == 382 && command.kind == 664
+    ));
+    outbox.death_protection_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: DeathProtectionReply(None).encode().ok_or("empty receipt")?,
+    });
+
+    for (id, death_type, label) in [(2, DeathType::Pvp, "PvP"), (3, DeathType::Pve, "PvE")] {
+        for health in [0, 150] {
+            outbox.vitals(Some(ActorVitals {
+                health,
+                max_health: 150,
+                ..Default::default()
+            }));
+        }
+        assert!(matches!(
+            outbox.death_command(&mut commands),
+            Ok(PlayCommand::Feature(command)) if command.capability == CAPABILITY_DEATH_AND_BLESSINGS_V1
+                && command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+        ));
+        outbox.death_report_result(&GatedCommandResult {
+            command_id: u64::from(id),
+            server_sequence: u64::from(id),
+            status: CommandStatus::Accepted,
+            payload: DeathReportReply(Some(DeathReport {
+                protection: DeathProtection {
+                    occurrence: [id; 16],
+                    consumed: vec!["oteryn:blessing.spiritual_shielding".into()],
+                },
+                death_type,
+                experience_lost: 12_345,
+            }))
+            .encode()
+            .ok_or("report")?,
+        });
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let notice = view.death_modal_notice().ok_or("notice")?;
+        assert!(notice.contains("Experience lost: 12345"));
+        assert!(notice.contains("Spiritual Shielding"));
+        assert!(notice.contains(&format!("Death type: {label}")));
+
+        outbox.push(vec![SessionEvent::ActorVitals(AppliedDelta {
+            server_sequence: u64::from(id),
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorVitals {
+                health: 149,
+                max_health: 150,
+                ..Default::default()
+            },
+        })]);
+        assert!(
+            outbox.death_command(&mut commands).is_err(),
+            "living vitals must not repeat the query for this death"
+        );
+        assert!(view.acknowledge_death(&link));
+    }
+    Ok(())
+}
+
+#[test]
+fn death_report_empty_or_refused_keeps_acknowledgement_without_loss_lines() -> Result<(), String> {
+    use oteryn_session::{CommandStatus, GatedCommandResult, death_protection::DeathReportReply};
+
+    for status in [CommandStatus::Accepted, CommandStatus::Rejected] {
+        let (link, mut commands, outbox) = play_channel();
+        let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+        outbox.death_protection_initialize(true);
+        outbox.death_report_extensions(true, false, false);
+        for health in [0, 150] {
+            outbox.vitals(Some(ActorVitals {
+                health,
+                max_health: 150,
+                ..Default::default()
+            }));
+        }
+        assert!(outbox.death_command(&mut commands).is_ok());
+        outbox.death_report_result(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status,
+            payload: DeathReportReply(None).encode().ok_or("empty reply")?,
+        });
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let notice = view.death_modal_notice().ok_or("notice")?;
+        assert!(notice.contains("Press Enter"));
+        let notice = notice.to_ascii_lowercase();
+        for field in ["experience", "skill", "item", "consumed", "death type"] {
+            assert!(!notice.contains(field), "{notice}");
+        }
+        assert!(view.acknowledge_death(&link));
+    }
     Ok(())
 }
 
@@ -535,4 +770,113 @@ fn death_preserves_queued_public_chat_pending_state() {
     outbox.vitals(Some(ActorVitals { health: 0, max_health: 150, ..Default::default() }));
     assert!(matches!(outbox.death_command(&mut commands), Ok(crate::combat_input::PlayCommand::ChatPublic(_))));
     assert!(crate::play::mailbox::lock(&link.mailbox).chat_public.pending);
+}
+
+#[test]
+fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String> {
+    use crate::{combat_input::PlayCommand, play::mailbox::lock};
+    use oteryn_session::{
+        CLIENT_SUPPORTED_CAPABILITIES, CommandStatus, GatedCommandResult,
+        death_protection::{
+            CAPABILITY_DEATH_AND_BLESSINGS_V1, CAPABILITY_DEATH_OUTCOME_V1,
+            COMMAND_TYPE_DEATH_REPORT_QUERY, DeathItemLoss, DeathOutcome, DeathProtection,
+            DeathReport, DeathReportReply, DeathSkillLoss, DeathType,
+        },
+    };
+
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_DEATH_AND_BLESSINGS_V1));
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_DEATH_OUTCOME_V1));
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    outbox.death_protection_initialize(true);
+    outbox.death_report_extensions(true, false, true);
+    let key = "oteryn:item.tibia.i2854";
+    lock(&link.mailbox)
+        .cyclopedia_character
+        .items
+        .names
+        .insert(key.into(), "Backpack".into());
+
+    let losses = DeathOutcome {
+        skills: vec![
+            DeathSkillLoss {
+                family: 0,
+                levels_lost: 1,
+                progress_bps_lost: Some(-125),
+            },
+            DeathSkillLoss {
+                family: 7,
+                levels_lost: 2,
+                progress_bps_lost: None,
+            },
+        ],
+        items: vec![
+            DeathItemLoss {
+                instance: [1; 16],
+                item_type: key.into(),
+                count: 1,
+                backpack: true,
+            },
+            DeathItemLoss {
+                instance: [2; 16],
+                item_type: "oteryn:item.tibia.i3031".into(),
+                count: 4,
+                backpack: false,
+            },
+        ],
+    };
+    for (id, outcome) in [(1, losses), (2, DeathOutcome::default())] {
+        for health in [0, 150] {
+            outbox.vitals(Some(ActorVitals {
+                health,
+                max_health: 150,
+                ..Default::default()
+            }));
+        }
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let pending = view.death_modal_notice().ok_or("pending notice")?;
+        assert!(!pending.contains("from main backpack"));
+        assert!(!pending.contains("equipped backpack"));
+        assert!(!pending.contains("No items lost"));
+
+        assert!(matches!(
+            outbox.death_command(&mut commands),
+            Ok(PlayCommand::Feature(command))
+                if command.capability == CAPABILITY_DEATH_AND_BLESSINGS_V1
+                    && command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+                    && command.payload.is_empty()
+        ));
+        outbox.death_report_result(&GatedCommandResult {
+            command_id: u64::from(id),
+            server_sequence: u64::from(id),
+            status: CommandStatus::Accepted,
+            payload: DeathReportReply(Some(DeathReport {
+                protection: DeathProtection {
+                    occurrence: [id; 16],
+                    consumed: vec![],
+                },
+                experience_lost: 100,
+                death_type: DeathType::Pve,
+            }))
+            .encode_with_outcome(&outcome)
+            .ok_or("extended report")?,
+        });
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let notice = view.death_modal_notice().ok_or("death outcome notice")?;
+        assert!(notice.contains("Experience lost: 100"));
+        if id == 1 {
+            assert!(notice.contains("1 × Backpack (equipped backpack)"));
+            assert!(notice.contains("4 × oteryn:item.tibia.i3031"));
+            assert!(notice.contains("Magic · Levels lost 1 · Progress lost -1.25%"));
+            assert!(notice.contains("Fishing · Levels lost 2 · Progress lost unknown"));
+            assert!(!notice.contains("No items lost"));
+        } else {
+            assert!(notice.contains("No items lost"));
+            assert!(!notice.contains("Skills lost"));
+            assert!(!notice.contains("from main backpack"));
+            assert!(!notice.contains("equipped backpack"));
+        }
+        assert!(view.acknowledge_death(&link));
+    }
+    Ok(())
 }

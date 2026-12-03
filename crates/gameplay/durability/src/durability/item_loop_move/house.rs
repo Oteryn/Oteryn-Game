@@ -218,7 +218,7 @@ impl DurabilityRoot {
         slot: Option<u32>,
     ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
         self.commit_loop_with_depot(
-            permit,
+            Some(permit),
             recovery,
             node,
             &context.fence(),
@@ -228,6 +228,9 @@ impl DurabilityRoot {
             None,
             Some(HouseLoopContext::new(context.clone(), house_capacity_v2)),
             slot,
+            &[],
+            None,
+            None,
         )
         .await
     }
@@ -284,7 +287,7 @@ impl DurabilityRoot {
                 Err(LoopError::Database(error)) => return Err(error.into()),
                 Err(LoopError::Refused(_)) => None,
             };
-            super::super::db::commit_semantic_transaction(tx,deadline).await?;
+            super::super::db::commit_semantic_read(tx,deadline).await?;
             Ok(result)
         })).await
     }

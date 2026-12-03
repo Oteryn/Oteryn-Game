@@ -6,6 +6,7 @@ use crate::durability::character_build::{
 use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
+use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, ExactI64, GameplayDecisionRoot};
 
 #[test]
@@ -111,8 +112,11 @@ fn scenario() -> TestResult {
             let mut state = crate::spell::cast::PlayerSpellState::new(
                 crate::spell::cast::CharacterCastFacts {
                     vocation: crate::spell::Vocation::Druid,
-                    level: 20,
+                    // Leave the durable XP award pending live installation until death.
+                    level: 8,
                     magic_level: 3,
+                    max_health: 185,
+                    max_mana: 90,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
                 0,
@@ -165,6 +169,15 @@ fn scenario() -> TestResult {
         let pack:Vec<u8>=sqlx::query_scalar("SELECT decode(replace(item_instance_id::text,'-',''),'hex') FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
         let child_before = backpack_contents_snapshot(&h, &pack).await?;
         assert_eq!(child_before.len(), 1);
+        let mut item_view =
+            crate::gameplay_transport::item_view::SessionItemView::resume(Default::default());
+        let initial_inventory =
+            crate::gameplay_transport::item_move::observe_inventory(&owner, actor, session, &item_view)
+                .await
+                .ok_or("initial inventory")?;
+        assert!(initial_inventory.main_backpack.is_some());
+        assert_eq!(initial_inventory.entries.len(), 1);
+        item_view.inventory_committed(initial_inventory).map_err(debug)?;
         step_west(&mut owner, actor, session).await?;
         let temple = owner.home_temple(session).await.ok_or("temple")?;
         assert_ne!(position(&owner, actor).await?, temple);
@@ -238,6 +251,37 @@ fn scenario() -> TestResult {
             .await
             .ok_or("durable death and temple placement")?;
         assert_eq!(vitals.health, vitals.max_health);
+        // Exercise the same background inventory publisher as the connection's
+        // visibility tick. No post-death item command or fresh admission can refresh it.
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let mut inventory_admitted = admitted;
+        let mut sequence = inventory_admitted.continuity.server_sequence;
+        crate::gameplay_transport::connection::refresh_newhaven_inventory(
+            &mut writer,
+            &owner,
+            actor,
+            &mut inventory_admitted,
+            Some(&mut item_view),
+            None,
+            &mut sequence,
+        )
+        .await
+        .ok_or("death inventory publisher")?;
+        drop(writer);
+        let frame = super::super::item_look_fixtures::read_frame(&mut reader)
+            .await
+            .map_err(|error| format!("death must publish the lost backpack: {error}"))?;
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+        assert_eq!(envelope.message_type(), oteryn_protocol_oteryn::MessageType::StateDelta);
+        let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+        assert_eq!(
+            delta.domain_id,
+            oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+        );
+        let published = oteryn_protocol_oteryn::item_view::decode_character_inventory(delta.payload)
+            .map_err(debug)?;
+        assert!(published.main_backpack.is_none());
+        assert!(published.entries.is_empty());
         let receipt = h
             .root
             .reconcile_character_death(&authority, death.occurrence)
@@ -250,6 +294,35 @@ fn scenario() -> TestResult {
             98_800 - receipt.experience_lost.get()
         );
         assert_eq!(receipt.experience_lost.get(), 15_824);
+        assert!(receipt.level_after < receipt.level_before);
+        assert!(receipt.level_after > 8);
+        let CastFactsLoad::Ready { facts, .. } =
+            load_character_cast_facts(&h.root, &authority, fence.character_id).await
+        else {
+            return Err("post-death cast facts unavailable".into());
+        };
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, actor, session)
+                .ok_or("respawned actor")?;
+            assert_eq!(
+                state.character_facts().level,
+                receipt.level_after,
+                "the Channel respawn installs the committed level"
+            );
+            assert_eq!(
+                (vitals.health, vitals.mana, state.owned_base_speed()),
+                (
+                    facts.max_health,
+                    facts.max_mana,
+                    crate::movement::speed::player_base_speed(facts.level).ok_or("speed")?,
+                ),
+                "the Channel respawn refills the committed level's pools and installs its speed"
+            );
+            assert!(state.matches_character_base(facts));
+        }
         assert!(
             receipt.build_loss.is_none(),
             "current rule preserves trained skills on death"

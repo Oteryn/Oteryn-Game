@@ -12,20 +12,51 @@ pub struct SkinningRequest {
     pub corpse: [u8; 16],
     /// Runtime actor coordinates captured under the lane, never wire coordinates.
     pub actor_position: [i32; 3],
+    pub actor_map_revision_digest: [u8; 32],
 }
 
 pub struct SkinningOutcome {
+    pub corpse: Option<[u8; 16]>,
     pub disposition: UseDisposition,
-    /// Present for a newly committed rabbit attempt, including zero feet on failure.
+    /// Present for a committed rabbit attempt, including zero feet on failure and receipt replay.
     pub rabbit_feet: Option<u32>,
 }
 
 impl From<UseDisposition> for SkinningOutcome {
     fn from(disposition: UseDisposition) -> Self {
         Self {
+            corpse: None,
             disposition,
             rabbit_feet: None,
         }
+    }
+}
+
+impl SkinningOutcome {
+    fn committed_from_receipt(
+        corpse: Option<[u8; 16]>,
+        corpse_key: Option<&str>,
+        outputs: &Value,
+    ) -> Result<Self, DurabilityError> {
+        let rabbit_feet = if corpse_key == Some("oteryn:item.tibia.i4301") {
+            let count = match outputs.as_array().map(Vec::as_slice) {
+                Some([]) => 0,
+                Some([output]) => output["count"]
+                    .as_u64()
+                    .and_then(|count| u32::try_from(count).ok())
+                    .filter(|count| (1..=2).contains(count))
+                    .ok_or(DurabilityError::InvalidStoredState)?,
+                _ => return Err(DurabilityError::InvalidStoredState),
+            };
+            Some(count)
+        } else {
+            None
+        };
+        Ok(Self {
+            corpse,
+            disposition: UseDisposition::Committed,
+            rabbit_feet,
+        })
     }
 }
 
@@ -90,21 +121,46 @@ impl DurabilityRoot {
             super::super::character_authority::assert_recovery_fence(&mut tx,&record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:item-craft:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.craft.command.command_id().get().to_string()).execute(&mut **tx).await?;
-            let previous:Option<(Vec<u8>,Vec<u8>)>=sqlx::query_as("SELECT intent,uuid_send(character_id) FROM game_item_craft_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
+            let previous=sqlx::query(
+                "SELECT c.intent,uuid_send(c.character_id) AS character_id,
+                        uuid_send(s.corpse_item_instance_id) AS corpse,s.before_item->>'definition_production_key' AS corpse_key,c.outputs
+                 FROM game_item_craft_records c LEFT JOIN game_corpse_skinning_records s USING(transaction_id)
+                 WHERE c.game_session_id=encode($1,'hex')::uuid AND c.command_id=$2::text::numeric")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.craft.command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
-            if let Some((intent,character))=previous {
-                let result=if intent==request.craft.intent && character==fence.character_id.as_bytes() { UseDisposition::Committed } else { UseDisposition::Rejected };
-                tx.commit(deadline).await?; return Ok(Some(result.into()));
+            if let Some(row)=previous {
+                let intent: Vec<u8> = row.try_get("intent")?;
+                let character: Vec<u8> = row.try_get("character_id")?;
+                let result=if intent==request.craft.intent && character==fence.character_id.as_bytes() {
+                    let corpse_key: Option<String> = row.try_get("corpse_key")?;
+                    let corpse = row.try_get::<Option<Vec<u8>>, _>("corpse")?
+                        .map(|id| id.try_into().map_err(|_| DurabilityError::InvalidStoredState)).transpose()?;
+                    SkinningOutcome::committed_from_receipt(corpse, corpse_key.as_deref(), &row.try_get("outputs")?)?
+                } else {
+                    UseDisposition::Rejected.into()
+                };
+                tx.commit(deadline).await?; return Ok(Some(result));
             }
             if probe { tx.commit(deadline).await?; return Ok(None); }
-            if assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(request.craft.command),context.1.loop_content_digest()).await.is_err() {
+            let digest = context.1.loop_content_digest();
+            let current = if fence.runtime_scope.instance_id().is_some() {
+                crate::durability::db::lock_admission_relations(&mut tx).await?;
+                crate::durability::item_transfer::assert_activity_item_content(
+                    &mut tx, &node, &fence, request.craft.command, digest,
+                ).await?
+            } else {
+                assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(request.craft.command),digest).await.is_ok()
+            };
+            if !current {
                 return Ok(Some(UseDisposition::Rejected.into()));
             }
             let mut attempt = Attempt { request: &request, catalogue: context.2, rabbit_feet: None };
-            let disposition = super::write_with_skinning(&mut tx,context.3,fence,&request.craft,context.0,context.1,Some(&mut attempt)).await?;
+            let disposition = super::write(
+                &mut tx, context.3, fence, &request.craft, context.0, context.1,
+                super::CraftVariant::Skinning(&mut attempt),
+            ).await?;
             if disposition == UseDisposition::Committed {
                 tx.commit(deadline).await?;
-                return Ok(Some(SkinningOutcome { disposition, rabbit_feet: attempt.rabbit_feet }));
+                return Ok(Some(SkinningOutcome { corpse: Some(request.corpse), disposition, rabbit_feet: attempt.rabbit_feet }));
             }
             Ok(Some(disposition.into()))
         })).await
@@ -123,25 +179,25 @@ pub(super) async fn prepare(
     native: &NativeGameplayState,
     catalogue: &oteryn_gameplay_content::content::charm_source::CanonicalCharmCatalogue,
 ) -> Result<Option<Prepared>, DurabilityError> {
-    let (world, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex') || encode($2,'hex'),33))",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(channel.as_bytes().as_slice())
-    .execute(&mut ***tx)
-    .await?;
-    let row=sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_production_key,g.spatial_position,p.race_key,p.race_definition_revision FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id,world_id) JOIN game_corpse_source_races p USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND g.channel_id=encode($3,'hex')::uuid AND g.runtime_scope_ownership_generation=$4::text::numeric AND i.lifecycle=1 AND i.quantity=1 AND p.mint_transaction_id=i.minted_transaction_id AND NOT EXISTS(SELECT 1 FROM game_corpse_skinning_records s WHERE s.corpse_item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) FOR UPDATE OF i,g")
-        .bind(request.corpse.as_slice()).bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(fence.scope_ownership_generation.get().to_string()).fetch_optional(&mut ***tx).await?;
+    let scope = fence.runtime_scope;
+    let (kind, channel, instance) = crate::durability::item_mint::ground_scope_columns(scope);
+    crate::durability::spell_item_transaction::lock_ground_scope(tx, scope).await?;
+    let row=sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_production_key,g.spatial_position,g.map_revision,p.race_key,p.race_definition_revision FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id,world_id) JOIN game_corpse_source_races p USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND g.scope_kind=$5 AND g.channel_id IS NOT DISTINCT FROM encode($3,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($6,'hex')::uuid AND (g.runtime_scope_ownership_generation=$4::text::numeric OR game_skinning_prior_ground(i.item_instance_id,$4::text::numeric)) AND i.lifecycle=1 AND i.quantity=1 AND p.mint_transaction_id=i.minted_transaction_id AND NOT EXISTS(SELECT 1 FROM game_corpse_skinning_records s WHERE s.corpse_item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) FOR UPDATE OF i")
+        .bind(request.corpse.as_slice()).bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_ref().map(|id| id.as_slice())).bind(fence.scope_ownership_generation.get().to_string()).bind(kind).bind(instance.as_ref().map(|id| id.as_slice())).fetch_optional(&mut ***tx).await?;
     let Some(row) = row else {
         return Ok(None);
     };
     let position: Vec<u8> = row.try_get("spatial_position")?;
-    let cell = super::super::spell_items_abi::decode_ground_cell(&position)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let map_revision: String = row.try_get("map_revision")?;
+    let cell = super::super::native_world_items::decode_corpse_action_cell(
+        &position,
+        &map_revision,
+        &request.actor_map_revision_digest,
+    )
+    .map_err(|_| DurabilityError::InvalidStoredState)?;
     if request.actor_position[0].abs_diff(cell.x) > 1
         || request.actor_position[1].abs_diff(cell.y) > 1
-        || request.actor_position[2] != -cell.z
+        || request.actor_position[2] != cell.z
     {
         return Ok(None);
     }
@@ -298,9 +354,10 @@ pub(super) async fn record(
     prepared: &Prepared,
     transaction: &str,
 ) -> Result<(), DurabilityError> {
-    let (_, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
-    sqlx::query("INSERT INTO game_corpse_skinning_records(transaction_id,corpse_item_instance_id,before_item,spent_key,spent_revision,channel_id,scope_ownership_generation) VALUES($1::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($6,'hex')::uuid,$7::text::numeric)")
-        .bind(transaction).bind(prepared.corpse.as_slice()).bind(&prepared.before).bind(&prepared.spent.production_key).bind(&prepared.spent.revision_ref).bind(channel.as_bytes().as_slice()).bind(fence.scope_ownership_generation.get().to_string()).execute(&mut ***tx).await?;
+    let (_, channel, instance) =
+        crate::durability::item_mint::ground_scope_columns(fence.runtime_scope);
+    sqlx::query("INSERT INTO game_corpse_skinning_records(transaction_id,corpse_item_instance_id,before_item,spent_key,spent_revision,channel_id,scope_ownership_generation,instance_id) VALUES($1::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid)")
+        .bind(transaction).bind(prepared.corpse.as_slice()).bind(&prepared.before).bind(&prepared.spent.production_key).bind(&prepared.spent.revision_ref).bind(channel.as_ref().map(|id| id.as_slice())).bind(fence.scope_ownership_generation.get().to_string()).bind(instance.as_ref().map(|id| id.as_slice())).execute(&mut ***tx).await?;
     Ok(())
 }
 
@@ -316,7 +373,9 @@ pub(super) async fn transform(
 
 #[cfg(test)]
 mod tests {
-    use super::chance_numerator;
+    use super::{DurabilityError, SkinningOutcome, UseDisposition, chance_numerator};
+    use serde_json::json;
+
     #[test]
     fn scavenge_stages_increase_relative_probability_exactly_and_cap_at_certainty() {
         assert_eq!(chance_numerator(7_000, 0), 70_000_000);
@@ -325,5 +384,26 @@ mod tests {
         assert_eq!(chance_numerator(7_000, 12_000), 154_000_000);
         assert_eq!(chance_numerator(50_000, 12_000), 1_000_000_000);
         assert_eq!(chance_numerator(1, 6_001), 16_001);
+    }
+
+    #[test]
+    fn rabbit_skinning_replays_the_persisted_foot_count() -> Result<(), DurabilityError> {
+        for (outputs, count) in [
+            (json!([]), 0),
+            (json!([{"count":1}]), 1),
+            (json!([{"count":2}]), 2),
+        ] {
+            let replay = SkinningOutcome::committed_from_receipt(
+                Some([1; 16]),
+                Some("oteryn:item.tibia.i4301"),
+                &outputs,
+            )?;
+            assert_eq!(replay.disposition, UseDisposition::Committed);
+            assert_eq!(replay.corpse, Some([1; 16]));
+            assert_eq!(replay.rabbit_feet, Some(count));
+        }
+        let replay = SkinningOutcome::committed_from_receipt(None, None, &json!([]))?;
+        assert_eq!(replay.rabbit_feet, None);
+        Ok(())
     }
 }

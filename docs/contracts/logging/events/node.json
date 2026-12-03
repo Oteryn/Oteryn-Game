@@ -59,6 +59,50 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "bank_robbery_boot",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Bank Robbery boot repair will retry."
+    },
+    {
+      "event": "bank_robbery_config",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Bank Robbery supervision refused invalid site configuration."
+    },
+    {
+      "event": "bank_robbery_poll",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Bank Robbery occurrence polling will retry."
+    },
+    {
+      "event": "bank_robbery_projection",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Bank Robbery spawn projection will retry."
+    },
+    {
       "event": "boot_failed",
       "level": "info",
       "span": false,
@@ -187,6 +231,32 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "daily_world_change_item",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "appearance",
+        "x",
+        "y",
+        "z"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Daily world change item placement refused at the given position; state is refused."
+    },
+    {
+      "event": "daily_world_change_npc",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "npc_key",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Daily world change NPC placement refused; reason is the closed placement error."
+    },
+    {
       "event": "game_journal_configuration",
       "level": "error",
       "span": false,
@@ -311,6 +381,16 @@
       ],
       "codes": [],
       "note": "Qualification fixture preparation refused; session and profile only past the early refusal."
+    },
+    {
+      "event": "qualification_forge",
+      "level": "debug",
+      "span": false,
+      "fields": [
+        "marked"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Qualification-spawn diagnostic for the forge probe (test or qualification-spawn feature builds only)."
     },
     {
       "event": "qualification_spawn_cleanup_failed",

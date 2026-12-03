@@ -327,7 +327,7 @@ impl ActivityKillSourceOwner {
         }
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod instance_source_tests {
     use super::ActivityKillSourceOwner;
     use std::future::Future;

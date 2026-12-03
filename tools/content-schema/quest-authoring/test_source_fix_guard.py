@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import source_fix_guard as guard
+from quest_tree_authoring import restore_source_holds
 FIXTURE=Path(os.environ.get('SOURCE_FIX_GUARD_FIXTURE',str(Path(__file__).resolve().parents[3])))
 class SourceFixGuardTests(unittest.TestCase):
  @classmethod
@@ -17,7 +18,10 @@ class SourceFixGuardTests(unittest.TestCase):
    for row in guard.read_json(FIXTURE/path)['records']:
     core=copy.deepcopy(row['definition'])
     if core.get('definition_profile')=='oteryn_authored_v1':continue
-    core.pop('oteryn_recipe',None);cls.current[core['identity']['key']]=core
+    core.pop('oteryn_recipe',None)
+    # The receipt validates SOURCE cores before native claim reconciliation.
+    restore_source_holds(core)
+    cls.current[core['identity']['key']]=core
   cls.receipt=guard.read_json(FIXTURE/guard.RECEIPT)
   cls.approval=guard.read_json(FIXTURE/guard.APPROVAL)
  def setUp(self):
@@ -27,7 +31,10 @@ class SourceFixGuardTests(unittest.TestCase):
   descriptors=[self.receipt['approval']]+sum((self.receipt[k] for k in ('immutable_inputs','compiler_inputs','proof_inputs')),[])
   if 'owner_associations' in self.receipt:descriptors.append(self.receipt['owner_associations'])
   for path in {guard.RECEIPT}|{d['path'] for d in descriptors}:
-   dest=self.root/path;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(FIXTURE/path,dest)
+   source = guard.frozen_compiler_path(FIXTURE, path)
+   dest = self.root / path
+   dest.parent.mkdir(parents=True, exist_ok=True)
+   shutil.copyfile(FIXTURE / source, dest)
  def write_receipt(self):
   (self.root/guard.RECEIPT).write_text(json.dumps(self.receipt))
  def reject_effective(self):

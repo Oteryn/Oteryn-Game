@@ -33,7 +33,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let actor = admitted.runtime_actor?;
-        let icons = self.observe_party_skull(admitted).await?;
+        let icons = self.observe_party_skull(admitted).await.ok()?;
         let shield = icons
             .iter()
             .find(|icon| icon.entity.identity == actor.placement_identity())?
@@ -122,7 +122,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

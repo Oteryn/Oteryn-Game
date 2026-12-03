@@ -1,11 +1,14 @@
 //! W18: ordinary USE and map presentation of immutable House decorations.
 use super::connection::{UseCommand, UseOutcome};
+use super::session_ingress::{ItemMutationReceipt, RotationReply};
 use super::world_map::{DecoratedFacts, HouseBaseMapEntry, MapViewSource, resolve_map_target};
 use super::{ComposedFreshAdmission, ExactActorRef};
+use crate::durability::DurabilityError;
 use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::house_base_decorations::{
     HouseBaseDecorationSet, HouseBaseDecorationSource,
 };
+use crate::foundation::{CommandId, CommandRef};
 use crate::map::overlay::TilePos;
 use crate::map::view::{self, MapFacts};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -274,7 +277,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.house_base_decoration_action(actor, command, target, false)
+        self.house_base_decoration_action(actor, command, target, RotationReply::WorldUse)
             .await
     }
 
@@ -283,8 +286,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         target: &WorldObjectTarget,
+        reply: RotationReply,
     ) -> Option<UseOutcome> {
-        self.house_base_decoration_action(actor, command, target, true)
+        self.house_base_decoration_action(actor, command, target, reply)
             .await
     }
 
@@ -293,8 +297,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         target: &WorldObjectTarget,
-        rotate: bool,
+        reply: RotationReply,
     ) -> Option<UseOutcome> {
+        let rotate = !matches!(reply, RotationReply::WorldUse);
         let map = self.bundle_map()?;
         let fence = command.item_fence?;
         let _lane = self.spell_lane_permit().await?;
@@ -492,11 +497,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 -i32::from(house_cell.floor),
             ],
         };
-        outcome(
-            self.root
-                .set_house_base_decoration(self.holder, &context, request)
-                .await
-                .unwrap_or(UseDisposition::NotPossible),
-        )
+        let reference = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).ok()?,
+        );
+        self.mark_item_mutation(
+            reference,
+            ItemMutationReceipt::HouseBaseDecoration {
+                house: context.house().clone(),
+                bundle,
+                intent: request.intent.clone(),
+                reply,
+            },
+        );
+        match self
+            .root
+            .set_house_base_decoration(self.holder, &context, request)
+            .await
+        {
+            Ok(disposition) => outcome(disposition),
+            Err(
+                DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout,
+            ) => {
+                self.states.command_ingress.wait_for_use_receipt(reference);
+                // In ordinary USE this owns the target. Stop fallback handlers;
+                // the connection sees the pending receipt before encoding.
+                outcome(UseDisposition::Rejected)
+            }
+            Err(_) => outcome(UseDisposition::NotPossible),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::source_rule;
+
+    #[test]
+    fn house_rotation_resolves_new_decoration_and_bed_forms() {
+        // Crystal items.xml:4975 (standing mirror) and 60735
+        // (blue headboard) assign each selected form its own rotateTo target.
+        for (source, target) in [(2453, 2454), (32473, 32491)] {
+            assert_eq!(
+                source_rule(source, true).map(|(rule, _)| (rule.target, rule.noop)),
+                Some((target, false))
+            );
+        }
     }
 }

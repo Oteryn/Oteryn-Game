@@ -41,7 +41,7 @@ use std::sync::Arc;
 use oteryn_gameplay_quests::quest::{
     QUESTGATE0_RL_10, QUESTSTATE0_RL_01, QUESTSTATE0_RL_05, QUESTSTATE0_RL_07,
     QUESTSTATE0_RL_08_STATES, QUESTSTATE0_RL_08_TRACKS, QuestRefusal, QuestStateCatalogue,
-    QuestTrackChange, valid_quest_key,
+    QuestTrackChange, valid_quest_key, venore_predecessor,
 };
 use oteryn_simulation_determinism::ExactI64;
 use sha2::{Digest, Sha256};
@@ -229,6 +229,8 @@ impl QuestXpObligation {
 /// One committed transition: its receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommittedQuestTransition {
+    /// Fresh-commit feedback for the primary item selected from a dragon hoard.
+    pub hoard_reward: Option<String>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,
@@ -310,8 +312,11 @@ pub struct SaveEventQuestProgress {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuestStateCopy {
     character_revision: Option<CharacterRevision>,
+    arena_paid_rank: u8,
+    arena_completed_rank: u8,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
+    pirate_repeat_reported: bool,
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,
@@ -323,7 +328,23 @@ pub struct QuestStateCopy {
     save_event_epoch: Option<u64>,
 }
 
+const PIRATE_REPEAT_REPORT: &str = "oteryn:quest-reward/hunting-tasks/pirates/repeat-report";
+
 impl QuestStateCopy {
+    /// Merge committed arena receipts or a root-locked snapshot. Retries and old
+    /// receipts cannot move a tier's journal backward.
+    pub fn observe_arena_journal(&mut self, paid_rank: u8, completed_rank: u8) -> bool {
+        let current = (self.arena_paid_rank, self.arena_completed_rank);
+        self.arena_paid_rank = self.arena_paid_rank.max(paid_rank);
+        self.arena_completed_rank = self.arena_completed_rank.max(completed_rank);
+        current != (self.arena_paid_rank, self.arena_completed_rank)
+    }
+
+    /// An overlapping copy read may have preceded a now-committed arena receipt.
+    pub fn retain_arena_journal(&mut self, previous: &Self) {
+        self.observe_arena_journal(previous.arena_paid_rank, previous.arena_completed_rank);
+    }
+
     /// Whether this copy contains a save-scoped profile or source-cycle quest.
     #[must_use]
     pub fn has_save_event_scope(&self) -> bool {
@@ -366,18 +387,26 @@ impl QuestStateCopy {
     /// Project non-legacy initial values without manufacturing durable storage.
     /// The copy bound is checked before changing the read view.
     fn project_declared_initials(&mut self, catalogue: &QuestStateCatalogue) -> bool {
-        let missing: Vec<_> = catalogue.declared_tracks()
-            .filter(|track| !self.tracks.contains_key(&track.key))
-            .filter_map(|track| {
-                // Read-compatible source activation keeps the predecessor's
-                // absent-row meaning, just as the locked writer does.
-                let initial = self.states.get(&track.quest)
-                    .and_then(|state| oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
-                        catalogue, &track.quest, &state.definition_hash))
-                    .and_then(|defaults| defaults.get(&track.key))
-                    .copied().unwrap_or(track.initial);
-                (initial != -1).then_some((track.key.clone(), initial))
-            }).collect();
+        // Most declarations use absent storage (-1). Resolve each stored quest's
+        // predecessor once, then look up durable tracks only for visible defaults.
+        let legacy: BTreeMap<_, _> = self.states.iter().filter_map(|(quest, state)| {
+            oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+                catalogue, quest, &state.definition_hash,
+            ).filter(|defaults| !defaults.is_empty()).map(|defaults| (quest, defaults))
+        }).collect();
+        let has_venore_stage = self.tracks.contains_key(venore_predecessor::STAGE);
+        let missing: Vec<_> = catalogue.declared_tracks().filter_map(|track| {
+            let declared = legacy.get(&track.quest)
+                .and_then(|defaults| defaults.get(&track.key))
+                .copied().unwrap_or(track.initial);
+            let initial = if has_venore_stage {
+                venore_predecessor::inherited_value(&track.key, &self.tracks).unwrap_or(declared)
+            } else {
+                declared
+            };
+            (initial != -1 && !self.tracks.contains_key(&track.key))
+                .then(|| (track.key.clone(), initial))
+        }).collect();
         if self.tracks.len().saturating_add(missing.len()) > QUESTSTATE0_RL_08_TRACKS {
             return false;
         }
@@ -392,8 +421,8 @@ impl QuestStateCopy {
         if self.projected_initials.contains(key) { None } else { self.tracks.get(key) }
     }
 
-    /// Global quest-door storage semantics: absent storage reads as `-1`; any
-    /// durable value for the source storage action id grants the door.
+    /// Source quest doors accept any durable value except `-1`. Authored doors
+    /// with a minimum require that much progress on their named track.
     #[must_use]
     pub fn meets_door_storage(&self, action: u16) -> bool {
         // Crystal201189f storages.lua:3069 / torkada.lua:63-85; source door outside the historical generated sample.
@@ -402,12 +431,22 @@ impl QuestStateCopy {
                 .durable_track(oteryn_gameplay_quests::quest::rotten_blood::ACCESS_DOOR_TRACK)
                 == Some(&1);
         }
+        use oteryn_gameplay_quests::quest::top_of_the_city as city;
+        if action == city::JIMMY_DOOR_ACTION {
+            // Characters already sent to the cellar can still return to Jimmy.
+            return match self.durable_track(city::STAGE) {
+                Some(1) => self.durable_track(city::PURSUIT) == Some(&city::PURSUIT_COMPLETE),
+                Some(stage) => *stage >= 2,
+                None => false,
+            };
+        }
         // The donor's numeric action names the same storage that quest authoring
         // normalizes to a named track. Resolve that identity before reading the copy.
         #[derive(serde::Deserialize)]
         struct Binding {
             action: u16,
             track: String,
+            minimum: Option<i64>,
         }
         #[derive(serde::Deserialize)]
         struct Bindings {
@@ -422,9 +461,15 @@ impl QuestStateCopy {
             .map(|document| document.bindings)
             .unwrap_or_default()
         });
-        bindings
-            .iter()
-            .find(|binding| binding.action == action)
+        let binding = bindings.iter().find(|binding| binding.action == action);
+        if let Some(binding) = binding
+            && let Some(minimum) = binding.minimum
+        {
+            return self
+                .durable_track(&binding.track)
+                .is_some_and(|value| *value >= minimum);
+        }
+        binding
             .and_then(|binding| self.durable_track(&binding.track))
             .or_else(|| {
                 self.durable_track(&format!("oteryn:quest-progress/storage/{action}"))
@@ -499,6 +544,7 @@ impl QuestStateCopy {
             return false;
         }
         self.xp_obligations.extend(new_xp);
+        self.pirate_repeat_reported |= committed.transition_key == PIRATE_REPEAT_REPORT;
         self.counter_quests.clear();
         self.save_events.clear();
         self.save_event_snapshot_valid = false;
@@ -589,13 +635,14 @@ pub struct QuestAdmission {
 /// The admission step of fresh admission and resume: load the Character's tracks, quest states
 /// and open obligations, then request each `PENDING` obligation again through the Character's
 /// revision slot. Without a catalogue (no quest content loaded) the obligations stay pending.
-pub async fn admit_character_quest_state(
+pub async fn admit_character_quest_state<G: grizzly::GrizzlyPremiumGate>(
     sequencer: &CharacterRevisionSequencer,
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     fence: CurrentCharacterGameplayFence,
     catalogue: Option<&Arc<QuestStateCatalogue>>,
+    premium: &G,
 ) -> QuestAdmission {
     let Ok(mut copy) = root
         .read_character_quest_state(authority, fence.character_id)
@@ -612,7 +659,7 @@ pub async fn admit_character_quest_state(
         return QuestAdmission { copy: None, retry: false };
     }
     match request_pending_obligations(
-        sequencer, root, authority, node, fence, catalogue, &mut copy,
+        sequencer, root, authority, node, fence, catalogue, premium, &mut copy,
     )
     .await
     {
@@ -631,13 +678,18 @@ pub async fn admit_character_quest_state(
 /// and apply each outcome to `copy`. `Some(true)` when an attempt failed without an outcome
 /// (retry after the backoff); `None` when a committed receipt would take `copy` over
 /// `QUESTSTATE0-RL-08` (the copy is then unusable). A refusal is final (§5.4).
-pub async fn request_pending_obligations(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "claim settlement forwards the existing transaction-scoped admission authority"
+)]
+pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
     sequencer: &CharacterRevisionSequencer,
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     fence: CurrentCharacterGameplayFence,
     catalogue: Option<&Arc<QuestStateCatalogue>>,
+    premium: &G,
     copy: &mut QuestStateCopy,
 ) -> Option<bool> {
     let Some(catalogue) = catalogue else {
@@ -648,7 +700,7 @@ pub async fn request_pending_obligations(
     for obligation in pending {
         let mut slot = sequencer.acquire(fence.character_id).await;
         let outcome = slot
-            .commit_quest_transition(
+            .commit_quest_transition_with_admission(
                 root,
                 authority,
                 node,
@@ -658,6 +710,7 @@ pub async fn request_pending_obligations(
                     cause: QuestCause::ClaimObligation(obligation.claim),
                 },
                 Arc::clone(catalogue),
+                premium,
             )
             .await;
         drop(slot);
@@ -727,7 +780,9 @@ pub mod grizzly_boss;
 mod hero_of_bounac;
 pub mod native_doors;
 pub mod kill_objectives;
+pub mod carlos_trade;
 mod persist;
+mod lost_palace_raider;
 mod planegazer_finale;
 pub mod native_kills;
 pub(crate) mod native_observation;
@@ -745,7 +800,7 @@ pub mod source_deaths;
 pub mod soul_war_source;
 mod storage;
 mod task_board_use;
-mod terrain_use;
+pub(super) mod terrain_use;
 pub use terrain_use::TerrainUseObservation;
 mod world_change_journal_rewards;
 #[cfg(test)]
@@ -756,9 +811,90 @@ mod wrath_sleeping_dragon;
 
 mod owned_cosmetics;
 mod owned_items;
+pub(super) mod travora;
 mod world_access;
 mod writer;
 use storage::*;
+
+/// Credit an in-order Postman passage under the paid travel owner's Character root lock.
+pub(super) async fn credit_postman_passage(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    command: CommandRef,
+    passage: (i64, i64),
+    catalogue: &QuestStateCatalogue,
+) -> StoredResult<CharacterRevision> {
+    use oteryn_gameplay_content::content::npc_catalogue::travel::POSTMAN_TOUR_TRACK;
+    use oteryn_gameplay_quests::quest::{
+        QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
+    };
+
+    const QUEST: &str = "oteryn:quest.the_postman_missions_quest";
+    let (stage, next_stage) = passage;
+    let state = sqlx::query(
+        "SELECT q.pinned_content_revision, q.definition_hash
+         FROM game_character_quest_states q
+         JOIN game_character_quest_tracks t USING (character_id, quest_key)
+         WHERE q.character_id = encode($1,'hex')::uuid AND q.quest_key = $2
+           AND t.track_key = $3 AND t.value = $4",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(QUEST)
+    .bind(POSTMAN_TOUR_TRACK)
+    .bind(stage)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(state) = state else {
+        return Ok(fence.expected_character_revision);
+    };
+    let pin: String = state.try_get("pinned_content_revision")?;
+    let hash = state
+        .try_get::<Vec<u8>, _>("definition_hash")?
+        .try_into()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if catalogue.definition_hash(QUEST) != Some(hash)
+        && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(catalogue, QUEST, &hash).is_none()
+    {
+        return Ok(fence.expected_character_revision);
+    }
+    let transition = QuestTransition {
+        key: "oteryn:quest-transition/postman/complete-tour-passage".into(),
+        quest: QUEST.into(),
+        effects: vec![QuestEffect {
+            track: POSTMAN_TOUR_TRACK.into(),
+            from: QuestComparison::Eq(stage),
+            effect: QuestEffectKind::Add(next_stage - stage),
+        }],
+        completes: false,
+        experience: None,
+        world_change: None,
+    };
+    let request = QuestTransitionRequest {
+        transition_key: transition.key.clone(),
+        cause: QuestCause::Command(command),
+    };
+    let binding = request_binding(fence.character_id, &request);
+    let revision = persist::persist(
+        tx,
+        persist::QuestWrite {
+            character: fence.character_id,
+            root_revision: fence.expected_character_revision.get(),
+            request: &request,
+            transition: &transition,
+            pin: &pin,
+            hash: &hash,
+            changes: &[QuestTrackChange {
+                track: POSTMAN_TOUR_TRACK.into(),
+                before: stage,
+                after: next_stage,
+            }],
+            binding: &binding,
+            state_exists: true,
+        },
+    )
+    .await?;
+    CharacterRevision::new(revision).map_err(|_| DurabilityError::InvalidStoredState)
+}
 
 /// The caller holds the Character root lock, as do all QuestState writers.
 pub(super) async fn inquisition_blessing_eligible(

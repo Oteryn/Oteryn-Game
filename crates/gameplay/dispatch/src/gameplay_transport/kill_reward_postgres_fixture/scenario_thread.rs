@@ -5,9 +5,17 @@ pub(crate) fn run(
     name: &str,
     scenario: impl FnOnce() -> TestResult + Send + 'static,
 ) -> TestResult {
+    run_with_stack(name, 64 << 20, scenario)
+}
+
+pub(crate) fn run_with_stack(
+    name: &str,
+    stack_bytes: usize,
+    scenario: impl FnOnce() -> TestResult + Send + 'static,
+) -> TestResult {
     std::thread::Builder::new()
         .name(name.into())
-        .stack_size(64 << 20)
+        .stack_size(stack_bytes)
         .spawn(move || scenario().map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "composed PostgreSQL scenario thread panicked")?

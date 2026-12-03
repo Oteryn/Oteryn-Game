@@ -8,6 +8,7 @@ pub struct StorePurchaseRequest {
     pub catalog_revision: String,
     pub price: u64,
     pub currency: String,
+    pub requested_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,27 @@ pub struct StorePurchaseResult {
     pub operation_id: Option<[u8; 16]>,
 }
 
+pub const CAPABILITY_NAME_INPUT_V1: u32 = 587;
+pub const COMMAND_TYPE_NAME_INPUT: u32 = 6337;
+pub const CHARACTER_NAME_CHANGE_OFFER: &str = "store:character-name-change";
+pub const MAX_NAME_INPUT_BYTES: usize = 128;
+
+/// Syntax validation is owned by Game's CharacterName policy; this checks only framing.
+pub fn decode_name_input(bytes: &[u8]) -> Result<&str, StoreWireError> {
+    if bytes.len() > MAX_NAME_INPUT_BYTES {
+        return Err(StoreWireError::LimitExceeded);
+    }
+    std::str::from_utf8(bytes).map_err(|_| StoreWireError::Malformed)
+}
+
+pub fn decode_name_input_result(bytes: &[u8]) -> Result<bool, StoreWireError> {
+    match bytes {
+        [0] => Ok(false),
+        [1] => Ok(true),
+        _ => Err(StoreWireError::Malformed),
+    }
+}
+
 pub fn encode_purchase_request(value: &StorePurchaseRequest) -> Result<Vec<u8>, StoreWireError> {
     if !valid_uuid_v7(&value.purchase_request_id)
         || !valid_key(&value.offer_key)
@@ -43,6 +65,16 @@ pub fn encode_purchase_request(value: &StorePurchaseRequest) -> Result<Vec<u8>, 
     push_message_field(&mut out, 3, value.catalog_revision.as_bytes());
     push_varint_field(&mut out, 4, value.price);
     push_message_field(&mut out, 5, value.currency.as_bytes());
+    if let Some(name) = &value.requested_name {
+        if value.offer_key != CHARACTER_NAME_CHANGE_OFFER {
+            return Err(StoreWireError::Malformed);
+        }
+        decode_name_input(name.as_bytes())?;
+        push_message_field(&mut out, 7, name.as_bytes());
+    }
+    if out.len() > MAX_STORE_REQUEST_BYTES {
+        return Err(StoreWireError::LimitExceeded);
+    }
     Ok(out)
 }
 
@@ -62,6 +94,7 @@ pub fn decode_purchase_request_with_hireling(
     let mut price = None;
     let mut currency = None;
     let mut hireling = None;
+    let mut requested_name = None;
     let mut at = 0;
     while at < input.len() {
         let tag = read_varint(input, &mut at)?;
@@ -87,6 +120,10 @@ pub fn decode_purchase_request_with_hireling(
                 &mut hireling,
                 StoreHirelingCustomization::decode(crate::charm_wire::read_bytes(input, &mut at)?)?,
             )?,
+            58 => crate::charm_wire::set_once(
+                &mut requested_name,
+                decode_name_input(crate::charm_wire::read_bytes(input, &mut at)?)?,
+            )?,
             _ => return Err(StoreWireError::Malformed),
         }
     }
@@ -103,6 +140,9 @@ pub fn decode_purchase_request_with_hireling(
     if !valid_key(offer) || !valid_key(revision) || !valid_key(currency) || price == 0 {
         return Err(StoreWireError::Malformed);
     }
+    if requested_name.is_some() && (offer != CHARACTER_NAME_CHANGE_OFFER || hireling.is_some()) {
+        return Err(StoreWireError::Malformed);
+    }
     Ok((
         StorePurchaseRequest {
             purchase_request_id: as_uuid(id.ok_or(StoreWireError::Malformed)?)?,
@@ -110,6 +150,7 @@ pub fn decode_purchase_request_with_hireling(
             catalog_revision: revision.into(),
             price,
             currency: currency.into(),
+            requested_name: requested_name.map(str::to_owned),
         },
         hireling,
     ))
@@ -176,4 +217,26 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
     };
     encode_purchase_result(&result)?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod name_input_tests {
+    use super::*;
+
+    #[test]
+    fn store_name_input_leaves_character_policy_to_the_server() {
+        assert_eq!(decode_name_input(b"Al Dric"), Ok("Al Dric"));
+        assert_eq!(decode_name_input(b" Al  Dric "), Ok(" Al  Dric "));
+        assert_eq!(decode_name_input(&[0xff]), Err(StoreWireError::Malformed));
+        assert_eq!(
+            decode_name_input(&[b'a'; MAX_NAME_INPUT_BYTES + 1]),
+            Err(StoreWireError::LimitExceeded)
+        );
+        assert_eq!(decode_name_input_result(&[0]), Ok(false));
+        assert_eq!(decode_name_input_result(&[1]), Ok(true));
+        assert_eq!(
+            decode_name_input_result(&[1, 0]),
+            Err(StoreWireError::Malformed)
+        );
+    }
 }

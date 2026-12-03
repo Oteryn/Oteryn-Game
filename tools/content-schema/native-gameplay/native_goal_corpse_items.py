@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 GOALS = 'tools/content-schema/quest-authoring/samples/native-kill-goals.json'
 CREATURES = 'content/creatures/definitions/spell-native-profiles.json'
 GROUPS = ('physical', 'stack', 'container', 'temporal')
+BONELORD = 'oteryn:creature.bonelord'
 
 
 def module(name, root):
@@ -27,13 +28,26 @@ def module(name, root):
     return result
 
 
-def policies(root=ROOT):
-    creatures = {o['creature'] for g in json.loads((root / GOALS).read_bytes())['goals'] for o in g['origins']}
+def bank_robbery_creatures(root):
+    robbery = json.loads((root / 'content/encounters/mini-world-changes/index.json').read_bytes())['bank_robbery']
+    return {city['robber'] for city in robbery['cities']}
+
+
+def covered_creatures(root):
+    goals = json.loads((root / GOALS).read_bytes())['goals']
+    return {o['creature'] for g in goals for o in g['origins']} | bank_robbery_creatures(root)
+
+
+def policies(root=ROOT, *, creatures=None):
+    # Crystal201189f action_boss.lua:4 requires the fresh Koshei corpse.
+    roots = {7535} if creatures is None else set()
+    if creatures is None:
+        # MP09 settles a real Bonelord kill through the ordinary corpse owner.
+        creatures = covered_creatures(root) | {BONELORD, 'oteryn:creature.magma_bubble'}
     raw = (root / CREATURES).read_bytes()
     manifest = json.loads((root / 'content/spells.manifest.json').read_bytes())
     if hashlib.sha256(raw).hexdigest() != manifest['creature_profiles']['sha256']:
         raise ValueError('NATIVE_GOAL_CREATURE_PROFILE_PIN')
-    roots = set()
     for creature in creatures:
         rows = [r['profile'] for r in json.loads(raw)['records'] if r['profile']['target']['key'] == creature]
         if len(rows) != 1:
@@ -153,6 +167,9 @@ def source_facts(record, world, node):
 
 def admit_native(root, generated, profile_path, manifest_path, order, canonical):
     portable = module('questpc2_portable_corpse_facts', root).profiles(root)
+    from ordinary_corpse_profiles import GROUND_CORPSE_ADMISSION, inherited_portable_stage_ids
+    portable_stages = set(inherited_portable_stage_ids(root))
+    carried = {**GROUND_CORPSE_ADMISSION, 'legal_destinations': ['CharacterInventory', 'Ground']}
     values, _ = policies(root)
     wanted = {f'oteryn:item.tibia.i{i}' for i in values}
     objects = world_objects(root, wanted)
@@ -182,6 +199,8 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
             raise ValueError('NATIVE_GOAL_CORPSE_DUPLICATE_PROFILE')
         if key in portable and not present:
             raise ValueError('NATIVE_GOAL_CORPSE_PORTABLE_PROFILE_REQUIRED')
+        semantics = definition['semantics']
+        admission = GROUND_CORPSE_ADMISSION
         if present:
             record = present[0]
             if record['production_binding'] != exact[0]:
@@ -193,8 +212,18 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
                                for group in GROUPS)):
                     raise ValueError('NATIVE_GOAL_CORPSE_PORTABLE_SOURCE_CONFLICT')
                 continue
+            # A completed Crystal decay stage retains the custody applied by the
+            # later ordinary-corpse producer when this admission is replayed.
+            if int(exact[0]['external_id']) in portable_stages and record['admission'] == carried:
+                semantics = copy.deepcopy(semantics)
+                physical = semantics['physical']['value']
+                if (physical['movable'] != {'state': 'KNOWN', 'value': True}
+                        or physical['pickupable'] != {'state': 'KNOWN', 'value': False}):
+                    raise ValueError('NATIVE_GOAL_CORPSE_NATIVE_FACT_CONFLICT')
+                physical['pickupable'] = {'state': 'KNOWN', 'value': True}
+                admission = carried
             for group in GROUPS:
-                if not compatible(record['semantics'][group], definition['semantics'][group]):
+                if not compatible(record['semantics'][group], semantics[group]):
                     raise ValueError('NATIVE_GOAL_CORPSE_NATIVE_FACT_CONFLICT')
         else:
             record = dict(authoring=dict(item=definition['identity']), semantics=copy.deepcopy(definition['semantics']),
@@ -202,8 +231,8 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
                           production_binding=exact[0], production_binding_qualification=None)
             document['records'].append(record)
         for group in GROUPS:
-            record['semantics'][group] = copy.deepcopy(definition['semantics'][group])
-        record['admission'] = dict(materializable=True, stack_class='NonStackable', legal_destinations=['Ground'])
+            record['semantics'][group] = copy.deepcopy(semantics[group])
+        record['admission'] = copy.deepcopy(admission)
         if key not in objects or objects[key]['provenance']['item_pointer'] != definition['identity']:
             raise ValueError('NATIVE_GOAL_CORPSE_WORLDOBJECT_PROOF')
         classification, collision = source_facts(record, objects[key], nodes[int(key.rsplit('.i', 1)[1])])
@@ -220,3 +249,4 @@ def admit_native(root, generated, profile_path, manifest_path, order, canonical)
     manifest = json.loads(generated[manifest_path])
     manifest['item_profiles']['sha256'] = hashlib.sha256(raw).hexdigest()
     generated[manifest_path] = canonical(manifest)
+    return wanted

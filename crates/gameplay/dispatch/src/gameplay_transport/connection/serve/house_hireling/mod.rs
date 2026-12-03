@@ -9,6 +9,7 @@ pub(super) mod step;
 pub(super) use reply::result;
 
 pub(super) struct State {
+    pub(super) cooldowns: Option<super::cooldowns::CooldownFeed>,
     spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     actor: ExactActorRef,
     enabled: bool,
@@ -39,7 +40,7 @@ impl State {
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     ) -> Option<Dispatch> {
-        use oteryn_protocol_oteryn::{hireling, stash, store, world_object};
+        use oteryn_protocol_oteryn::{hireling, stash, world_object};
         if !admitted
             .continuity
             .selected_capabilities
@@ -54,14 +55,7 @@ impl State {
         ) {
             return Some(routing::server_modal::route(authority, admitted, command).await);
         }
-        if matches!(
-            command.command_type,
-            store::COMMAND_TYPE_STORE_CATALOGUE_PAGE
-                | store::COMMAND_TYPE_STORE_HISTORY_PAGE
-                | store::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE
-                | store::COMMAND_TYPE_STORE_PURCHASE
-                | store::COMMAND_TYPE_STORE_INBOX_CLAIM
-        ) {
+        if routing::store::handles_command(command.command_type) {
             self.stash_rows = None;
             return Some(routing::store::route(authority, admitted, command).await);
         }
@@ -87,7 +81,24 @@ impl State {
             return routing::house_rotation::route(authority, admitted, command).await;
         }
         match command.command_type {
-            oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ => {
+            oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING => {
+                return Some(
+                    routing::mana_shield_remaining::route(authority, *admitted, command.payload)
+                        .await,
+                );
+            }
+            oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE => {
+                let status = if command.payload.is_empty() {
+                    CommandStatus::Accepted
+                } else {
+                    CommandStatus::Rejected
+                };
+                // The House step owner has no FOLLOW route.
+                return Some(Dispatch::Reply(status, Vec::new()));
+            }
+            oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ
+            | oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_ATTRIBUTION =>
+            {
                 return Some(
                     routing::item_inscription::route(authority, admitted, command, &self.items)
                         .await,
@@ -123,7 +134,10 @@ impl State {
         {
             return Some(Dispatch::Unregistered);
         }
-        if command.command_type != stash::COMMAND_TYPE_STASH_INTENT {
+        if !matches!(
+            command.command_type,
+            stash::COMMAND_TYPE_STASH_INTENT | stash::COMMAND_TYPE_STASH_ROW_ACTION
+        ) {
             self.stash_rows = None;
         }
         match command.command_type {
@@ -254,6 +268,16 @@ impl State {
                 )
                 .await
             }
+            stash::COMMAND_TYPE_STASH_ROW_ACTION => {
+                routing::stash::row_action(
+                    authority,
+                    self.actor,
+                    admitted,
+                    command,
+                    self.stash_rows.as_deref(),
+                )
+                .await
+            }
             _ => Some(Dispatch::Unregistered),
         }
     }
@@ -272,6 +296,10 @@ impl State {
         if super::inventory_capacity::changes_carried_weight(&dispatch) {
             self.invalidate_capacity();
         }
+        let moved_to = match &dispatch {
+            Dispatch::Step(outcome, _) => outcome.moved_to,
+            _ => None,
+        };
         match dispatch {
             Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
                 let text = if matches!(dispatch, Dispatch::NoLogout) {
@@ -375,7 +403,8 @@ impl State {
             }
             _ => {}
         }
-        self.spatial(stream, authority, admitted, false).await
+        self.spatial(stream, authority, admitted, false, moved_to)
+            .await
     }
 
     async fn item_delta<S: AsyncWrite + Unpin>(
@@ -402,6 +431,16 @@ impl State {
         authority: &A,
         admitted: &mut AdmittedSession,
     ) -> Result<(), ServeEnd> {
+        self.refresh_inventory(stream, authority, admitted).await?;
+        self.refresh_map(stream, authority, admitted).await
+    }
+
+    pub(super) async fn refresh_inventory<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+        &mut self,
+        stream: &mut S,
+        authority: &A,
+        admitted: &mut AdmittedSession,
+    ) -> Result<(), ServeEnd> {
         if let Some(items) = self.items.as_mut() {
             let mut sequence = admitted.continuity.server_sequence;
             item_use_view_refresh::refresh(
@@ -416,7 +455,7 @@ impl State {
             .await
             .ok_or(ServeEnd::Disconnected)?;
         }
-        self.refresh_map(stream, authority, admitted).await
+        Ok(())
     }
 
     async fn npc<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
@@ -449,21 +488,48 @@ impl State {
         Ok(())
     }
 
-    async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    pub(super) async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         &mut self,
         stream: &mut S,
         authority: &A,
         admitted: &mut AdmittedSession,
         periodic: bool,
+        moved_to: Option<WorldSpatialObservation>,
     ) -> Result<(), ServeEnd> {
         if let Some(view) = self.visibility.as_mut() {
-            let entities = crate::gameplay_transport::entity_names::observe(
-                authority,
-                self.actor,
-                admitted.continuity.selected_capabilities,
-            )
-            .await
-            .ok_or(ServeEnd::Disconnected)?;
+            let selected = admitted.continuity.selected_capabilities;
+            let mut entities = if moved_to.is_some() {
+                // Publish the committed position with known names. The next
+                // visibility refresh can enrich any newly visible actors.
+                let names =
+                    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+                let mut channel = authority
+                    .observe_projected_entities(self.actor, selected.without_projection(names))
+                    .await
+                    .map_err(|_| ServeEnd::Disconnected)?;
+                if selected.contains(names) {
+                    view.defer_unnamed_actors(&mut channel);
+                }
+                channel
+            } else {
+                match crate::gameplay_transport::entity_names::observe_result(
+                    authority, self.actor, selected,
+                )
+                .await
+                {
+                    Ok(entities) => entities,
+                    Err(super::AdmissionRefusal::Unavailable) => return Ok(()),
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
+            };
+            if let Some(observation) = moved_to {
+                let own = entities
+                    .entities
+                    .iter_mut()
+                    .find(|entry| entry.identity == entities.observer)
+                    .ok_or(ServeEnd::Disconnected)?;
+                own.position = observation.actor_position;
+            }
             let sequence = admitted.continuity.server_sequence;
             let projection = self
                 .appearances
@@ -475,15 +541,14 @@ impl State {
                     view,
                     &entities,
                     self.items.as_mut(),
-                    sequence,
-                    self.spatial_revision,
+                    (sequence, self.spatial_revision),
+                    moved_to.is_some(),
                 )
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy | ObservationError::RespawnPending)
-                    if periodic =>
-                {
+                Err(ObservationError::HolderBusy) => return Ok(()),
+                Err(ObservationError::RespawnPending) if periodic => {
                     return Ok(());
                 }
                 Err(_) => return Err(ServeEnd::Disconnected),
@@ -516,6 +581,13 @@ impl State {
         } else {
             authority.observe_house_vitals(self.actor, *admitted).await
         };
+        let frames = super::cooldowns::frames(
+            authority,
+            self.cooldowns.as_ref(),
+            &mut admitted.continuity,
+            None,
+        )?;
+        super::cooldowns::write_batch(stream, &frames, None).await?;
         if let Some((_, vitals)) = &current
             && self
                 .capacity_vitals_max
@@ -579,7 +651,15 @@ impl State {
         {
             self.npc(stream, authority, admitted, &update).await?;
         }
-        self.spatial(stream, authority, admitted, true).await?;
+        if self
+            .items
+            .as_ref()
+            .is_some_and(|view| view.inventory_refresh_pending)
+        {
+            self.refresh_inventory(stream, authority, admitted).await?;
+        }
+        self.spatial(stream, authority, admitted, true, None)
+            .await?;
         let Some(view) = self.visibility.as_ref() else {
             return Ok(());
         };

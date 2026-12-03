@@ -110,13 +110,18 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         panel.feedback = Some(tr!("The server refused the market request"));
         return false;
     };
-    if reply.code != 1 {
+    let settlement_pending = reply.code == 15 && matches!(reply.action, 3 | 4);
+    if reply.code != 1 && !settlement_pending {
         panel.feedback = Some(refusal(reply.code));
         return false;
     }
     if reply.action != pending.0.action {
         panel.feedback = Some(tr!("The market response did not match the request"));
         return false;
+    }
+    if matches!(reply.action, 3 | 4) {
+        // A personal page supersedes feedback from earlier details queries.
+        panel.details.feedback = None;
     }
     panel.view = match reply.action {
         1 | 2 => MarketView::Browse,
@@ -131,11 +136,15 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         panel.rows.clone_from(&reply.rows);
     }
     panel.selected_offer = None;
-    panel.feedback = Some(tr!("The server confirmed the market request"));
+    panel.feedback = Some(if settlement_pending {
+        tr!("Expired offers are still settling. Refresh to check again.")
+    } else {
+        tr!("The server confirmed the market request")
+    });
     true
 }
 
-fn refusal(code: u8) -> &'static str {
+pub(super) fn refusal(code: u8) -> &'static str {
     match code {
         2 => tr!("Market refused: insufficient funds"),
         3 => tr!("Market refused: insufficient items"),

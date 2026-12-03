@@ -29,7 +29,8 @@ use oteryn_protocol_oteryn::browse_field::{
     BROWSE_FIELD_CAPACITY, BrowseFieldIntent, BrowseFieldPage,
 };
 use oteryn_protocol_oteryn::container_tree::{
-    ContainerView, ContainerViewIntent, ContainerViewOutcome, ContainerViews, MAX_CONTAINER_VIEWS,
+    ContainerPage, ContainerSeek, ContainerView, ContainerViewIntent, ContainerViewOutcome,
+    ContainerViews, MAX_CONTAINER_VIEW_ENTRIES, MAX_CONTAINER_VIEWS,
     encode_container_views_with_appearances,
 };
 use oteryn_protocol_oteryn::item_view::ItemEntry;
@@ -80,6 +81,9 @@ struct OpenView {
     entries: Vec<ViewItem>,
     browse: Option<BrowseFieldPage>,
     browse_lease: Option<browse_cache::BrowseLease>,
+    page: Option<(u16, u8)>,
+    // Rows already returned by a contiguous, full-width rack scan.
+    scanned_rows: Vec<ViewItem>,
 }
 
 impl OpenView {
@@ -110,7 +114,14 @@ impl OpenView {
                 let end = (start + usize::from(BROWSE_FIELD_CAPACITY)).min(self.entries.len());
                 &self.entries[start..end]
             }
-            None => &self.entries,
+            None => {
+                let Some((offset, width)) = self.page else {
+                    return &self.entries;
+                };
+                let start = usize::from(offset);
+                let end = (start + usize::from(width)).min(self.entries.len());
+                &self.entries[start..end]
+            }
         }
     }
 }
@@ -237,6 +248,23 @@ impl ContainerViewState {
                 observation.and_then(|o| self.observed_view(view.container, o))
             {
                 refreshed.keep_browse_order(view);
+                refreshed
+                    .scanned_rows
+                    .extend(view.scanned_rows.iter().copied().filter(|seen| {
+                        refreshed
+                            .entries
+                            .iter()
+                            .any(|current| current.key == seen.key)
+                    }));
+                if let Some((offset, width)) = view.page
+                    && refreshed.browse.is_none()
+                    && width <= refreshed.capacity
+                {
+                    let last = refreshed.entries.len().saturating_sub(1) / usize::from(width);
+                    let last = u16::try_from(last).map_err(|_| ItemViewError::Encode)?;
+                    refreshed.page =
+                        Some((offset.min(last.saturating_mul(u16::from(width))), width));
+                }
                 if let (Some(previous), Some(page)) = (view.browse, refreshed.browse.as_mut()) {
                     page.index = browse_rules::refresh_index(previous.index, page.total);
                 }
@@ -267,6 +295,8 @@ impl ContainerViewState {
                 entries: entries.clone(),
                 browse: None,
                 browse_lease: None,
+                page: (container == ItemKey::Inbox).then_some((0, *capacity)),
+                scanned_rows: Vec::new(),
             }),
             ContainerObservation::BrowseField {
                 position,
@@ -283,6 +313,8 @@ impl ContainerViewState {
                     total: u16::try_from(entries.len()).ok()?,
                 }),
                 browse_lease: lease.clone(),
+                page: None,
+                scanned_rows: Vec::new(),
             }),
             _ => None,
         }
@@ -309,6 +341,62 @@ impl ContainerViewState {
             }
         };
         ContainerPlan::Observe(PendingOpen { key, slot })
+    }
+
+    pub(super) fn ordinary_page_container(&self, id: u8) -> Option<ItemKey> {
+        self.views
+            .get(&id)
+            .filter(|view| view.browse.is_none())
+            .map(|view| view.container)
+    }
+
+    pub(super) fn apply_page(
+        &mut self,
+        item_view: &mut SessionItemView,
+        seek: ContainerSeek,
+        observation: ContainerObservation,
+    ) -> Result<Option<(ContainerPage, ItemViewDelta)>, ItemViewError> {
+        let Some(key) = self.ordinary_page_container(seek.view_id) else {
+            return Ok(None);
+        };
+        let Some(mut view) = self
+            .observed_view(key, &observation)
+            .filter(|view| view.browse.is_none() && seek.page_size <= view.capacity)
+        else {
+            return Ok(None);
+        };
+        let total = u16::try_from(view.entries.len()).map_err(|_| ItemViewError::Encode)?;
+        if seek.offset != 0 && seek.offset >= total {
+            return Ok(None);
+        }
+        view.page = Some((seek.offset, seek.page_size));
+        if self.house_capacity_v2
+            && usize::from(seek.page_size) == MAX_CONTAINER_VIEW_ENTRIES
+            && total > u16::from(seek.page_size)
+            && total <= u16::from(view.capacity)
+        {
+            let start = usize::from(seek.offset);
+            let end = (start + usize::from(seek.page_size)).min(view.entries.len());
+            if seek.offset == 0 {
+                view.scanned_rows.extend_from_slice(&view.entries[..end]);
+            } else if let Some(previous) = self.views.get(&seek.view_id)
+                && previous.page == Some((seek.offset - u16::from(seek.page_size), seek.page_size))
+                && !previous.scanned_rows.is_empty()
+            {
+                if previous.scanned_rows != view.entries[..start] {
+                    return Ok(None);
+                }
+                view.scanned_rows.extend_from_slice(&view.entries[..end]);
+            }
+        }
+        let mut next = self.views.clone();
+        next.insert(seek.view_id, view);
+        let page = ContainerPage {
+            offset: seek.offset,
+            total,
+            page_size: seek.page_size,
+        };
+        Ok(self.commit(item_view, next)?.map(|delta| (page, delta)))
     }
 
     /// The first step of one command 21: a close is decided here; an open or up names the
@@ -488,9 +576,10 @@ impl ContainerViewState {
                 iter::once(view.container)
                     .chain(
                         view.parent
-                            .filter(|p| matches!(p, ItemKey::BrowseField { .. })),
+                            .filter(|p| matches!(p, ItemKey::BrowseField { .. } | ItemKey::Inbox)),
                     )
                     .chain(view.page_entries().iter().map(|e| e.key))
+                    .chain(view.scanned_rows.iter().map(|e| e.key))
             })
             .collect();
         let appearances = item_view.appearances();
@@ -545,10 +634,10 @@ fn encode_view(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "container_view_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "container_view/browse_tests.rs"]
 mod browse_tests;

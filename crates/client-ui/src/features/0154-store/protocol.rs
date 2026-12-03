@@ -117,12 +117,14 @@ pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
             }),
         _ => None,
     };
+    let requested_name = super::service_requests::requested_name(panel, &offer.offer_key)?;
     let quote = StorePurchaseRequest {
         purchase_request_id: panel.purchase_request_id,
         offer_key: offer.offer_key,
         catalog_revision: revision,
         price: offer.price,
         currency: offer.currency,
+        requested_name,
     };
     let payload = match customization {
         Some(c) => store::encode_hireling_purchase_request(&quote, &c),
@@ -180,10 +182,20 @@ pub fn request(
     }
     panel.pending = true;
     panel.pending_action = command.command_type;
+    panel.inbox_query_pending = if command.command_type != COMMAND_TYPE_STORE_INBOX_CLAIM {
+        None
+    } else if command.payload == STORE_INBOX_QUERY {
+        Some(None)
+    } else {
+        store::decode_inbox_query(&command.payload)
+    };
     panel.feedback = None;
     Some(command)
 }
 pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
+    if super::extensions::apply(panel, result) {
+        return;
+    }
     if panel.pending_action == store::browse::COMMAND_TYPE {
         super::browser::apply_browse(panel, result);
         return;
@@ -191,6 +203,7 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
 
     panel.pending = false;
     let coin_history = std::mem::take(&mut panel.coin_history.pending);
+    let inbox_query = std::mem::take(&mut panel.inbox_query_pending);
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -217,8 +230,14 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             .map(|balance| panel.cosmetic_tokens = Some(balance)),
         COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             store::decode_catalogue_page(&result.payload).map(|v| {
-                panel.selected_offer = 0;
-                panel.catalogue = Some(v);
+                if panel.catalogue_category == super::browser::BLESSINGS_CATEGORY
+                    && panel.browser.category == super::browser::BLESSINGS_CATEGORY
+                {
+                    super::browser::apply_blessings(panel, v);
+                } else {
+                    panel.selected_offer = 0;
+                    panel.catalogue = Some(v);
+                }
             })
         }
         COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => {
@@ -228,8 +247,25 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         COMMAND_TYPE_STORE_HISTORY_PAGE => {
             store::decode_history_page(&result.payload).map(|v| panel.history = Some(v))
         }
+        COMMAND_TYPE_STORE_INBOX_CLAIM if inbox_query.is_some() => {
+            store::decode_inbox_page(&result.payload).map(|page| {
+                panel.inbox = page;
+                panel.inbox_page_cursor = inbox_query.flatten();
+            })
+        }
         COMMAND_TYPE_STORE_INBOX_CLAIM => {
-            store::decode_claim_receipt(&result.payload).map(|v| panel.claim = Some(v))
+            store::decode_claim_receipt(&result.payload).map(|receipt| {
+                if matches!(
+                    receipt.result,
+                    StoreClaimCode::Committed | StoreClaimCode::Revoked
+                ) {
+                    panel
+                        .inbox
+                        .entries
+                        .retain(|entry| entry.claim_key() != receipt.fulfilment_unit_id);
+                }
+                panel.claim = Some(receipt);
+            })
         }
         _ => store::decode_purchase_result(&result.payload).map(|v| {
             panel.confirmed_purchase = None;

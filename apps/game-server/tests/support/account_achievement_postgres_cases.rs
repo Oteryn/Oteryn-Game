@@ -163,7 +163,10 @@ fn a_fact_is_derived_only_from_a_request_committed_in_a_fenced_grant() -> TestRe
             .map_err(debug)?,
         )?;
         assert_eq!(fact.account_id, id(ACCOUNT));
-        assert_eq!(fact.character_id.as_bytes(), &id(CHARACTER));
+        assert_eq!(
+            fact.character_id.map(|character| *character.as_bytes()),
+            Some(id(CHARACTER))
+        );
         assert_eq!(fact.achievement_revision, "r1");
         assert_eq!(fact.source, source(60));
         assert!(fact.earned_at_unix_ms > 0);
@@ -446,7 +449,10 @@ fn two_characters_of_one_account_share_one_fact() -> TestResult {
             return Err(format!("unexpected outcomes: {outcomes:?}").into());
         };
         assert_eq!(held, &first);
-        assert_eq!(nut.character_id.as_bytes(), &id(SECOND_CHARACTER));
+        assert_eq!(
+            nut.character_id.map(|character| *character.as_bytes()),
+            Some(id(SECOND_CHARACTER))
+        );
         assert_eq!(nut.account_id, id(ACCOUNT));
         assert_eq!(counts(harness).await?, (3, 2));
 
@@ -861,6 +867,8 @@ fn a_fact_under_a_key_absent_from_the_catalogue_is_an_integrity_fault() -> TestR
         let facts = read_facts(root, &authority, ACCOUNT).await?;
         assert_eq!(facts.len(), 2);
         let request = AccountAchievementsRequest {
+            completion:
+                oteryn_protocol_oteryn::account_achievements::AchievementCompletion::Completed,
             account_id: id(ACCOUNT),
             page: 0,
             game_session_id: id(50),

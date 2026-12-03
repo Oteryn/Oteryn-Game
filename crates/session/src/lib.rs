@@ -63,7 +63,7 @@ mod error;
 mod events;
 mod framing;
 mod pvp_expert;
-pub use events::SessionEvent;
+pub use events::{ActorCooldownUpdate, SessionEvent};
 /// Observer-relative guild emblems (capability 509).
 pub use oteryn_protocol_oteryn::guild_emblem;
 mod gated_command;
@@ -84,6 +84,19 @@ mod hotkey_equip_transport;
 #[path = "features/0004-item-view-move/protocol.rs"]
 pub mod item_movement;
 mod join;
+/// Negotiated player and own-actor observation codecs used with `Session::gated_command`.
+pub mod live_status {
+    pub use oteryn_protocol_oteryn::actor_spell::{
+        CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING,
+        decode_mana_shield_remaining,
+    };
+    pub use oteryn_protocol_oteryn::attack::decode_attack_target_intent as decode_follow_state;
+    pub use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE;
+    pub use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PLAYER_STATUS_V1, COMMAND_TYPE_PLAYER_STATUS_QUERY, PlayerPresence,
+        PlayerStatus, decode_player_status_query, encode_player_status_query,
+    };
+}
 mod map_transport;
 mod outcomes;
 mod player_trade_transport;
@@ -106,11 +119,12 @@ pub use oteryn_protocol_oteryn::presentation::{
     PresentationValue, PresentationValueKind,
 };
 mod recovery;
+mod replay_capture;
 use join::JoinAcceptance;
 pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
 pub use oteryn_protocol_oteryn::depot::{
-    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply,
+    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
 };
 /// Guild command and query wire values for the selected client feature.
 pub use oteryn_protocol_oteryn::guild;
@@ -141,6 +155,7 @@ pub use oteryn_protocol_oteryn::{creature_push, target_move};
 /// Player-trade wire values for the selected native-client feature.
 pub use oteryn_protocol_oteryn::{player_trade, player_typing};
 pub use recovery::{Recovery, RecoveryState, check_resume_selection};
+pub use replay_capture::{REPLAY_DELTA_LIMIT, RawReplayDelta};
 mod chat_extended;
 mod guild_chat;
 mod private_channels;
@@ -151,15 +166,14 @@ pub use chat_extended::{
     ChannelListExtension, ChannelNotice, ChannelNoticeKind, ChannelParticipants, LineExtra,
     NoticeEntry,
 };
-use oteryn_protocol_oteryn::actor_spell::{
-    self, AimedSpellCastIntent, SpellAimMode, SpellCastIntent,
-};
+use oteryn_protocol_oteryn::actor_spell::{self, AimedSpellCastIntent, SpellAimMode};
 /// Spell types a client names when it casts and draws vitals: re-exported so the client needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
 pub use oteryn_protocol_oteryn::actor_spell::{
-    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, SpellCastDisposition, SpellTarget,
+    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, SpellCastDisposition, SpellCastIntent, SpellTarget,
     SpellTargetPosition,
 };
+pub use oteryn_protocol_oteryn::actor_spell_v2;
 use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};
 /// The capability-17 attack types a client sends and draws from, re-exported so it needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
@@ -206,6 +220,7 @@ pub use oteryn_protocol_oteryn::battle_instinct_status;
 pub use oteryn_protocol_oteryn::condition_status;
 pub use oteryn_protocol_oteryn::death_protection;
 pub use oteryn_protocol_oteryn::exiva;
+pub use oteryn_protocol_oteryn::forge_world_open;
 /// Imbuement shrine wire values used by the native client adapter.
 pub use oteryn_protocol_oteryn::imbuement;
 /// The capability-21 logout result a client reads, re-exported so it needs no protocol import.
@@ -282,6 +297,7 @@ use std::fmt;
 use std::future::Future;
 use std::io;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub use vip_presence::expire_vip_presence;
@@ -306,7 +322,7 @@ use capability_support::{capability_of_domain, gated_routes};
 pub const STEP_RETRY_ATTEMPTS: u32 = 4;
 pub const STEP_RETRY_INITIAL_BACKOFF: Duration = Duration::from_millis(100);
 
-/// A state domain of a selected capability from the join snapshot, payload undecoded.
+/// A state domain's snapshot metadata and undecoded payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatedSnapshot {
     pub domain_id: u32,
@@ -392,17 +408,21 @@ pub struct Session<S> {
     duplicates: Vec<DuplicateOutcome>,
     last_probe_id: u64,
     selected_capabilities: Vec<u32>,
+    admission_snapshots: Option<Arc<[GatedSnapshot]>>,
     gated_snapshots: Vec<GatedSnapshot>,
+    actor_cooldown_snapshot: Option<ActorCooldownUpdate>,
     gated_revisions: Vec<(u32, u64)>,
     events: Vec<SessionEvent>,
     /// `Some` exactly when capability 6 is selected.
     entities: Option<WorldEntities>,
+    replay: replay_capture::ReplayRetention,
     appearance: Option<appearance_state::AppearanceState>,
     chat_revision: u64,
     map_header: Option<oteryn_protocol_oteryn::world_map::MapViewHeader>,
     inventory_revision: u64,
     container_revision: u64,
     inventory: Option<CharacterInventory>,
+    inventory_npc_purchase_ids: Vec<u64>,
     open_container: Option<OpenContainer>,
     container_views: Option<container_tree::ContainerViews>,
     /// `Some` exactly when capability 7 is selected.

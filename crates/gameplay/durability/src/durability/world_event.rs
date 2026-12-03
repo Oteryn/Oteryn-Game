@@ -1,4 +1,5 @@
 //! Immutable reset decision and session-fenced durable announcement observations.
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
 use super::db::{
@@ -13,6 +14,9 @@ use oteryn_protocol_oteryn::world_event::{
     WorldEventState, decode_world_event_state, encode_world_event_state,
 };
 use sqlx::{Postgres, Row, Transaction};
+
+pub mod bank_robbery;
+mod board;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
@@ -45,6 +49,26 @@ async fn seasonal_for_epoch(
             .map(str::to_owned)
             .collect(),
     )
+}
+
+/// Winterlight is active from the December 22 reset up to the January 10 reset.
+pub(super) async fn winterlight_active(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE(day >= '12-22' OR day < '01-10', FALSE)
+         FROM game_world_reset_active a
+         CROSS JOIN LATERAL (
+             SELECT to_char(game_task_board_reset_day(a.world_id), 'MM-DD') AS day
+         ) reset
+         WHERE a.world_id=encode($1,'hex')::uuid
+         FOR SHARE OF a",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(false))
 }
 
 fn announcement(base: String, seasonal: &[String]) -> String {
@@ -187,6 +211,7 @@ impl DurabilityRoot {
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
+            changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(changes)
@@ -261,7 +286,7 @@ impl DurabilityRoot {
                     events
                 }
             } else if expected_epoch == 0 { Vec::new() } else { return Err(DurabilityError::InvalidStoredState); };
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(events)
         })).await
     }
@@ -280,7 +305,7 @@ impl DurabilityRoot {
                 if !event_bound { return Err(DurabilityError::InvalidStoredState); }
                 epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)
             }).transpose()?;
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(epoch)
         })).await
     }
@@ -306,6 +331,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
+            let world = fence.runtime_scope.world_id();
             if let Err(error) = assert_item_only_fence(&mut tx, &fence, &node).await? {
                 return Ok(Err(error));
             }
@@ -316,7 +342,6 @@ impl DurabilityRoot {
             if !active {
                 return Ok(Err(CharacterProgressionError::AuthorityRejected));
             }
-            let world = fence.runtime_scope.world_id();
             // PK lookup is bounded. Character/session locks serialize duplicate commands.
             let receipt = sqlx::query("SELECT result,character_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid AS matches FROM game_world_event_query_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command_id.to_string())

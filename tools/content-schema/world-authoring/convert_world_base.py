@@ -250,6 +250,14 @@ def bound_keys(bindings: bytes, defined: set[str] | None = None) -> dict[int, st
     return keys
 
 
+def placed_door_keys(root: Path, defined: set[str]) -> dict[int, str]:
+    """Map keys for the ordinary doors admitted by the separate Item binding cohort."""
+    path = root / "imports/crystalserver/bindings/ordinary-doors.json"
+    if not path.is_file():
+        return {}
+    return bound_keys(path.read_bytes(), defined)
+
+
 def catalogue_records(family: str, root: Path = ROOT):
     """Every record of a committed A12 section 4.6 catalogue: ``(Tibia id, record)``."""
     directory, stem, prefix = CATALOGUES[family]
@@ -263,16 +271,23 @@ def catalogue_records(family: str, root: Path = ROOT):
             yield int(key[len(prefix) :]), record
 
 
-def catalogue_keys(family: str, root: Path = ROOT) -> dict[int, str]:
+def catalogue_keys(
+    family: str, root: Path = ROOT, *, scoped: bool = False
+) -> dict[int, str]:
     """``{Tibia id: palette key}`` of a committed catalogue (``terrain`` or
     ``world_object``). A record whose provenance has an ``item_pointer`` is reached
     through that Item, so its palette key is the pointed Item key (Q1b, as
     `tools/world-bundle-compiler/src/resolve.rs` resolves it); otherwise it is the
-    catalogue key."""
+    catalogue key. Scoped spawn grounds are bound by the placement overlay."""
     return {
         i: (r.get("provenance") or {}).get("item_pointer", {}).get("key")
         or r["identity"]["key"]
         for i, r in catalogue_records(family, root)
+        if (
+            ((r.get("provenance") or {}).get("route") or {}).get("reason")
+            == "scoped_spawn_ground"
+        )
+        == scoped
     }
 
 
@@ -328,10 +343,14 @@ def build_palette(
     With one: every committed entry keeps its index (its key is refreshed from the current
     bindings), an id the map no longer uses is kept and flagged ``retired``, and new ids are
     appended in ascending id order, so region files never need renumbering.
+    Scoped spawn-ground entries keep their slots for the placement overlay.
     """
     palette = []
     seen: set[int] = set()
     for row in previous or ():
+        if row.get("scoped_spawn_ground"):
+            palette.append(row)
+            continue
         server_id = row["source_item_id"]
         if server_id in seen:
             raise ConvertError(f"committed palette lists server id {server_id} twice")
@@ -913,6 +932,8 @@ def build(
     if bindings is None:
         bindings = ITEM_BINDINGS.read_bytes()
     bound = bound_keys(bindings, defined)
+    if defined is not None:
+        bound.update(placed_door_keys(ROOT, defined))
     collector = Collector(*teleport_links(blobs[OTBM]), script_links(blobs))
     replace_row = next(
         (r for r in FILL if "replace" in r and fill_key(r) in blobs), None
@@ -1022,11 +1043,19 @@ def build(
     palette = build_palette(
         bound, collector.occurrences, previous, terrain, world_object
     )
-    collector.remap({row["source_item_id"]: i for i, row in enumerate(palette)})
+    collector.remap(
+        {
+            row["source_item_id"]: i
+            for i, row in enumerate(palette)
+            if not row.get("scoped_spawn_ground")
+        }
+    )
     declared = items_xml_ids(blobs[ITEMS_XML])
     provisional = {"appearance_only": [0, 0], "in_items_xml": [0, 0]}
     families = {name: [0, 0] for name in ("terrain", "world_object", "item")}
     for row in palette:
+        if row.get("scoped_spawn_ground"):
+            continue
         family = key_family(row["key"], row["provisional"])
         if family in families:
             families[family][0] += 1
@@ -1202,17 +1231,35 @@ def build(
 
     npcfix2_shared_sources.overlay_outputs(out)
     if quest_access_bindings.CAPTURE not in blobs:
+        import classic_quest_placements
+
+        classic_quest_placements.overlay_outputs(out)
         import last_creep_arena
 
         last_creep_arena.overlay_outputs(out, ROOT)
         import qh_jimmy_stub
 
         qh_jimmy_stub.overlay_outputs(out, ROOT)
+        import spirit_will_pickups
+
+        spirit_will_pickups.overlay_outputs(out, ROOT)
     import m01c_key_doors
 
     m01c_key_doors.overlay_outputs(
         out, capture_bytes=blobs.get(m01c_key_doors.CAPTURE.as_posix())
     )
+    if hashlib.sha256(blobs[OTBM]).hexdigest() == metadata.SOURCE["files"][0]["sha256"]:
+        import crystal_traversal
+
+        crystal_traversal.placement_outputs(ROOT, out)
+    if quest_access_bindings.CAPTURE not in blobs:
+        import scoped_spawn_ground
+
+        scoped_spawn_ground.overlay_outputs(out, declared=declared)
+        # Reuse the scoped palette before appending quest container Item slots.
+        import fathers_burden_containers
+
+        fathers_burden_containers.overlay_outputs(out)
     return out
 
 
@@ -1262,6 +1309,8 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
     rework = summary.get("edron", {})
     drafted = summary.get("draft", {})
     authored = summary.get("source", {}).get("last_creep_native", {})
+    from classic_quest_placements import donor_delta as classic_quest_delta
+    from crystal_traversal import donor_delta as crystal_traversal_delta
     from engclaim_placements import donor_delta as engclaim_delta
     from npcfix2_shared_sources import donor_delta as shared_source_delta
     from qh_jimmy_stub import donor_delta as jimmy_stub_delta
@@ -1269,6 +1318,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
 
     authored_clock_items = donor_delta(summary)
     jimmy_stub = jimmy_stub_delta(summary)
+    fathers_burden = summary.get("source", {}).get("fathers_burden_containers", {})
 
     def count(row: dict, key: str) -> int:
         return row.get(key, 0)
@@ -1276,6 +1326,8 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
     return {
         "items": totals["items"]
         - authored_clock_items
+        - classic_quest_delta(summary)
+        - crystal_traversal_delta(summary)
         - engclaim_delta(summary)
         - shared_source_delta(summary)
         - count(fill, "items_added")
@@ -1285,6 +1337,9 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(drafted, "items_added")
         - count(authored, "items_added")
         - jimmy_stub["items"]
+        - count(summary.get("source", {}).get("spirit_will_pickups", {}), "items_added")
+        - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
+        - count(fathers_burden, "items_added")
         - count(drafted, "replaced_items_added")
         + count(replace, "items_removed")
         + count(rework, "replaced_items_removed")

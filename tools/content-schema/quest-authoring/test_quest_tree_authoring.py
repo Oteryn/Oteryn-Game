@@ -90,6 +90,9 @@ class QuestTreeTests(unittest.TestCase):
         key = 'oteryn:reward-claim.kv.powerring2'
         self.assertEqual(live[key]['readiness'], 'ready')
         self.assertEqual(source[key]['readiness'], 'waiting_item_semantics')
+        key = 'oteryn:reward-claim.kv.legiondawnport'
+        self.assertEqual('canary:quest/sanctuary_of_the_lizard_god', live[key]['quest']['key'])
+        self.assertEqual('canary:quest/newhaven_legion_helmet_quest', source[key]['quest']['key'])
 
     def test_ready_keeps_source_aliases_and_existing_canonical_reference(self):
         record = tool.build_records([source_quest()], [source_claim()])[0]['definition']
@@ -197,6 +200,11 @@ class QuestTreeTests(unittest.TestCase):
             self.assertNotIn('\\', path)
             self.assertFalse(Path(path).is_absolute())
             self.assertEqual(path, Path(path).as_posix())
+
+    def test_committed_quest_index_pins_the_current_reward_shards(self):
+        root = Path(__file__).resolve().parents[3]
+        path = tool.DIRECTORY + 'index.json'
+        self.assertEqual(tool.read(root, path), json.loads(tool.expected_files(root)[path]))
 
     def test_source_packet_false_cardinality_and_kind_counts_are_rejected(self):
         root, packet = self.packet_fixture()

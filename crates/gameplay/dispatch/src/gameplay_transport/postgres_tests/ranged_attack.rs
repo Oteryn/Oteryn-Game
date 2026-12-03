@@ -2,13 +2,21 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
+use crate::content::{ProjectV2RangedElement, ProjectV2RangedWeapon};
 use crate::foundation::{
     ChannelId, ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId, WorldId,
+};
+use crate::spell::Vocation;
+use oteryn_gameplay_combat_rules::resolution::{
+    equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence, FATAL_ROLL_MAX},
+    swing_draw,
 };
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use oteryn_simulation_determinism::GameplayDecisionRoot;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::sync::Mutex;
 const OPEN_RAT: MovementLocalPosition = MovementLocalPosition {
@@ -27,6 +35,18 @@ fn ranged_attack_postgres_bow_kills_at_four_consumes_and_reloads() -> TestResult
 fn ranged_attack_postgres_wand_pays_mana_and_deals_death() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-wand", || {
         scenario(25760, 3, false, 100, false, false)
+    })
+}
+#[test]
+fn ranged_attack_postgres_scorcher_with_novice_spellbook_deals_fire() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-starter", || {
+        scenario(21348, 3, false, 100, false, false)
+    })
+}
+#[test]
+fn ranged_attack_postgres_chiller_with_novice_spellbook_deals_ice() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-chiller", || {
+        scenario(21350, 3, false, 100, false, false)
     })
 }
 #[test]
@@ -74,6 +94,25 @@ fn quick_loot_quiver_empty_postgres_refuses_without_cost() -> TestResult {
     })
 }
 #[test]
+fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-level", || {
+        for at_required_level in [false, true] {
+            ranged_scenario(
+                3350,
+                4,
+                true,
+                100,
+                false,
+                false,
+                Some(10),
+                (15793, false, Some(at_required_level)),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn quick_loot_quiver_replay_postgres_does_not_spend_twice() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-replay", || {
         scenario_with_quiver(3350, 4, true, 100, false, true, Some(10))
@@ -99,6 +138,68 @@ fn scenario_with_quiver(
     reconcile: bool,
     quiver_slot: Option<i16>,
 ) -> TestResult {
+    ranged_scenario(
+        weapon,
+        distance,
+        ammo,
+        mana,
+        blocked,
+        reconcile,
+        quiver_slot,
+        (3447, false, None),
+    )
+}
+
+#[test]
+fn scripted_arrow_postgres_poison_applies_delayed_condition() -> TestResult {
+    scripted_arrow(3448, false)
+}
+
+#[test]
+fn scripted_arrow_postgres_burst_hits_neighbour() -> TestResult {
+    scripted_arrow(3449, false)
+}
+
+#[test]
+fn scripted_arrow_postgres_diamond_hits_second_ring() -> TestResult {
+    scripted_arrow(35901, false)
+}
+
+#[test]
+fn scripted_arrow_postgres_black_skull_burst_spends_without_damage() -> TestResult {
+    scripted_arrow(3449, true)
+}
+
+fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("scripted-arrow", move || {
+        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black, None))
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ranged_scenario(
+    weapon: u32,
+    distance: i32,
+    ammo: bool,
+    mana: u32,
+    blocked: bool,
+    reconcile: bool,
+    quiver_slot: Option<i16>,
+    (projectile, black, at_required_level): (u32, bool, Option<bool>),
+) -> TestResult {
+    let scripted = matches!(projectile, 3448 | 3449 | 35901);
+    let area = matches!(projectile, 3449 | 35901) && !black;
+    let starter_element = match weapon {
+        21348 => Some(("fire", ProjectV2RangedElement::Fire)),
+        21350 => Some(("ice", ProjectV2RangedElement::Ice)),
+        _ => None,
+    };
+    let starter = starter_element.is_some();
+    let (cast_vocation, vocation) = match weapon {
+        21348 => (Vocation::Sorcerer, "sorcerer"),
+        21350 => (Vocation::Druid, "druid"),
+        _ => (Vocation::Paladin, "paladin"),
+    };
     let initial_ammo = if quiver_slot.is_some() && reconcile {
         1
     } else {
@@ -131,6 +232,27 @@ fn scenario_with_quiver(
             );
         let active = controller.active().expect("activated generation");
         let native = active.native_gameplay().expect("native gameplay state");
+        let level = if let Some(at_required_level) = at_required_level {
+            use crate::content::ReferenceItemField::Known;
+            let ammo_policy = native
+                .item_policy_for_source_id(projectile)
+                .ok_or("quiver arrow policy")?;
+            let Known(requirements) = &ammo_policy.record().semantics.use_requirements else {
+                return Err("quiver arrow requirements".into());
+            };
+            let Known(required) = requirements.min_level else {
+                return Err("quiver arrow level requirement".into());
+            };
+            u32::from(
+                required
+                    .checked_sub(u16::from(!at_required_level))
+                    .ok_or("positive arrow level")?,
+            )
+        } else if scripted {
+            150
+        } else {
+            crate::gameplay_transport::actor_spell::tests::FACTS.level
+        };
         let room = pin.qualified_room().clone();
         // The Thalom entry start is a protection-zone cell, where no swing is legal: enter the
         // Channel on the open cell beside it instead (as the owner auto-attack tests do).
@@ -143,6 +265,10 @@ fn scenario_with_quiver(
             room.map_revision_digest(),
             if blocked {
                 (7, 13, -7)
+            } else if matches!(projectile, 3449 | 35901) {
+                // At melee distance even a missed area arrow lands on the aimed cell.
+                // Keep the splash fixture independent of the content pin's scatter draw.
+                (OPEN_RAT.x, OPEN_RAT.y + 1, OPEN_RAT.floor)
             } else {
                 (OPEN_RAT.x + distance, OPEN_RAT.y, OPEN_RAT.floor)
             },
@@ -185,11 +311,16 @@ fn scenario_with_quiver(
                     70,
                     weapon,
                     if weapon == 3287 { 100 } else { 1 },
-                    if quiver_slot.is_some() { 5 } else { 6 },
+                    if quiver_slot.is_some() || starter {
+                        5
+                    } else {
+                        6
+                    },
                 ),
-                (71, 3447, initial_ammo, 10),
+                (71, projectile, initial_ammo, 10),
+                (74, 21400, 1, 6),
             ] {
-                if slot == 10 && !ammo {
+                if (slot == 10 && !ammo) || (item == 21400 && !starter) {
                     continue;
                 }
                 sqlx::raw_sql(sqlx::AssertSqlSafe(
@@ -247,6 +378,16 @@ fn scenario_with_quiver(
             .execute(&harness.pool)
             .await?;
 
+        if projectile == 3449 {
+            sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
+                .bind(id(42).as_slice()).execute(&harness.pool).await?;
+            sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'burst-arrow-fixture')")
+                .bind(id(42).as_slice()).execute(&harness.pool).await?;
+        }
+        if black {
+            sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '1 hour')")
+                .bind(id(41).as_slice()).bind(id(42).as_slice()).execute(&harness.pool).await?;
+        }
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             world,
             channel,
@@ -255,13 +396,11 @@ fn scenario_with_quiver(
             1,
             1,
             "runtime-scope-assignment:1",
-            2,
+            if scripted { 3 } else { 2 },
             channel_pin.clone(),
         )
         .map_err(debug)?;
-        if matches!(weapon, 25760 | 3287) {
-            // An elemental wand must pass physical immunity. This distinguishes its element
-            // from a fist/physical hit through the real dispatch.
+        if scripted || starter || matches!(weapon, 25760 | 3287) {
             let mut rat = native
                 .policies()
                 .policies()
@@ -270,7 +409,24 @@ fn scenario_with_quiver(
                 .ok_or("rat policy")?
                 .as_ref()
                 .clone();
-            rat.damage_immunities.push("physical".into());
+            if scripted {
+                rat.maximum_health = 1000;
+            } else {
+                rat.damage_immunities.push("physical".into());
+            }
+            if area {
+                rat.armor = Some(0);
+                rat.defense = Some(0);
+            }
+            if let Some((element, _)) = starter_element {
+                // The kill must come from the starter's own element.
+                rat.damage_immunities.extend(
+                    ["death", "earth", "energy", "fire", "ice"]
+                        .into_iter()
+                        .filter(|candidate| *candidate != element)
+                        .map(str::to_owned),
+                );
+            }
             let policies =
                 crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
                     native.source_digest(),
@@ -304,20 +460,50 @@ fn scenario_with_quiver(
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
-        runtime
-            .realize_native_qualification_spawn(channel_pin, "oteryn:creature.rat", OPEN_RAT)
-            .map_err(debug)?;
-        let rat = {
+        let (rat, splash) = if scripted {
+            let mut spawn = |position| -> Result<_, Box<dyn std::error::Error>> {
+                let key = "oteryn:creature.rat";
+                let rat = runtime
+                    .admit_source_pinned_lab_creature(position, key, 1000)
+                    .map_err(debug)?;
+                runtime.install_creature_policy(rat, key).map_err(debug)?;
+                Ok(rat)
+            };
+            let primary = spawn(OPEN_RAT)?;
+            let other = spawn(MovementLocalPosition {
+                x: OPEN_RAT.x + if projectile == 35901 { 2 } else { 1 },
+                ..OPEN_RAT
+            })?;
+            (
+                EntityRef {
+                    identity: primary.placement_identity(),
+                    generation: runtime
+                        .visible_entities()
+                        .creatures
+                        .iter()
+                        .find(|row| row.actor == primary)
+                        .ok_or("primary visible")?
+                        .generation,
+                },
+                Some((primary, other)),
+            )
+        } else {
+            runtime
+                .realize_native_qualification_spawn(channel_pin, "oteryn:creature.rat", OPEN_RAT)
+                .map_err(debug)?;
             let creature = runtime
                 .visible_entities()
                 .creatures
                 .first()
                 .copied()
                 .expect("the rat is visible");
-            EntityRef {
-                identity: creature.actor.placement_identity(),
-                generation: creature.generation,
-            }
+            (
+                EntityRef {
+                    identity: creature.actor.placement_identity(),
+                    generation: creature.generation,
+                },
+                None,
+            )
         };
 
         let door_content =
@@ -405,7 +591,8 @@ fn scenario_with_quiver(
                         actor,
                         session,
                         crate::spell::cast::CharacterCastFacts {
-                            vocation: crate::spell::Vocation::Paladin,
+                            vocation: cast_vocation,
+                            level,
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
                         (0, 0),
@@ -415,13 +602,14 @@ fn scenario_with_quiver(
             );
         }
 
+        let mut command = 1;
         {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
             state.restore_saved_vitals(1000, mana);
             let build = crate::durability::character_build::DurableBuildState::new(
-                "paladin",
+                vocation,
                 (0, 0),
                 [(80, 0); 7],
             )
@@ -429,8 +617,52 @@ fn scenario_with_quiver(
             state
                 .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
                 .map_err(debug)?;
+            if area {
+                let offence = EquippedOffence {
+                    weapon_tier: 10,
+                    ..EquippedOffence::default()
+                };
+                let (_, neighbour) = splash.ok_or("area targets")?;
+                let digest = runtime.content_pin().server_artifact_digest();
+                let root = GameplayDecisionRoot::from_bytes(digest);
+                let neighbour_root = GameplayDecisionRoot::from_bytes(
+                    Sha256::new()
+                        .chain_update(digest)
+                        .chain_update(neighbour.placement_identity())
+                        .finalize()
+                        .into(),
+                );
+                // Pick a direct hit that crits and is fatal, with a nonfatal draw
+                // under the neighbour's mitigation root.
+                command = (1..=2_000_000)
+                    .find(|&command| {
+                        let actor = actor.placement_identity();
+                        let lineage = (*session.as_bytes(), command);
+                        let draw = |root, tag: &[u8], key: &str, min, max| {
+                            swing_draw(root, actor, lineage, 0, tag, key, min, max)
+                        };
+                        let fatal = |root| {
+                            draw(root, b"fatal-hit", "attack.fatal-hit", 0, FATAL_ROLL_MAX)
+                                .and_then(|roll| u64::try_from(roll).ok())
+                                .map(|roll| offence.fatal(100, roll))
+                        };
+                        draw(&root, b"hit-chance", "attack.hit-chance", 0, 99) == Some(0)
+                            && draw(
+                                &root,
+                                b"critical-hit",
+                                "attack.critical-hit",
+                                CRITICAL_ROLL_MIN as i64,
+                                CRITICAL_ROLL_MAX as i64,
+                            )
+                            .is_some_and(|roll| roll <= i64::from(offence.player_critical().0))
+                            && fatal(&root) == Some(160)
+                            && fatal(&neighbour_root) == Some(100)
+                    })
+                    .ok_or("shared critical and fatal blast command")?;
+                state.install_equipped_offence(offence);
+            }
         }
-        if quiver_slot.is_some() {
+        if quiver_slot.is_some() || starter {
             use crate::gameplay_transport::connection::{
                 AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
                 SessionContinuity,
@@ -469,7 +701,8 @@ fn scenario_with_quiver(
             let mut input = u32::try_from(frame.len())?.to_be_bytes().to_vec();
             input.extend(frame);
             let (end, output) =
-                super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input).await?;
+                super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input)
+                    .await?;
             let mut cursor = output.as_slice();
             let mut accepted = false;
             while !cursor.is_empty() {
@@ -507,7 +740,7 @@ fn scenario_with_quiver(
                     session,
                     owner.owner_now(),
                     Some(rat),
-                    1
+                    command
                 ),
                 AttackIntentDisposition::Ok
             );
@@ -548,6 +781,132 @@ fn scenario_with_quiver(
                 },
                 "direct quiver entries"
             );
+        }
+        if let Some(at_required_level) = at_required_level {
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.drain_auto_attacks().await;
+            for (seed, consumed) in [(71, at_required_level), (76, !at_required_level)] {
+                let quantity: i64 = sqlx::query_scalar(
+                    "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+                )
+                .bind(id(seed).as_slice())
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(
+                    quantity,
+                    i64::from(initial_ammo) - i64::from(consumed),
+                    "only the first eligible arrow stack pays for the swing at level {level}"
+                );
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if let Some((primary, other)) = splash {
+            use crate::foundation::DotElement;
+            use oteryn_gameplay_domain::domain::condition::ConflictKey;
+            use oteryn_gameplay_foundation::foundation::condition::TickKind;
+            let initial = runtime
+                .lock()
+                .await
+                .companion_snapshot(primary)
+                .map_err(debug)?
+                .health;
+            for _ in 0..8 {
+                owner.refresh_attack_weapon(actor, session).await;
+                owner.drain_auto_attacks().await;
+                if area
+                    || black
+                    || runtime
+                        .lock()
+                        .await
+                        .companion_snapshot(primary)
+                        .map_err(debug)?
+                        .health
+                        < initial
+                {
+                    break;
+                }
+                owner.clock_origin = owner.clock_origin.checked_sub(PASS).ok_or("clock")?;
+            }
+            let mut runtime = runtime.lock().await;
+            if black {
+                let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+                    .bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
+                assert_eq!(
+                    quantity,
+                    i64::from(initial_ammo - 1),
+                    "the refused callback still spends one arrow"
+                );
+                assert_eq!(
+                    runtime.companion_snapshot(primary).map_err(debug)?.health,
+                    initial,
+                    "black-skull burst refused the callback"
+                );
+                assert_eq!(
+                    runtime.companion_snapshot(other).map_err(debug)?.health,
+                    initial
+                );
+            } else {
+                assert!(
+                    runtime.companion_snapshot(primary).map_err(debug)?.health < initial,
+                    "scripted arrow dealt direct damage through the paid attack"
+                );
+                if projectile == 3448 {
+                    let snapshot = runtime.companion_snapshot(primary).map_err(debug)?;
+                    let poison = snapshot
+                        .state
+                        .conditions
+                        .get(ConflictKey::Element(DotElement::Poison))
+                        .expect("poison arrow installed its delayed condition");
+                    assert_eq!(poison.remaining_total(), 4 * 3 + 9 * 2 + 20);
+                    let applied = poison.started_at();
+                    let expected_damage =
+                        oteryn_gameplay_combat_rules::resolution::creature_damage_response_with_reduction(
+                            &snapshot.state.policy, 3, "earth", 0,
+                        ).ok_or("rat poison damage response")?;
+                    assert!(expected_damage > 0);
+                    let states = owner.states.spell_states.lock().await;
+                    for (time, expected, pulse) in [
+                        (applied + 3_999_999, 0, None),
+                        (
+                            applied + 4_000_000,
+                            expected_damage,
+                            Some(TickKind::Damage {
+                                element: DotElement::Poison,
+                                amount: 3,
+                                refused: false,
+                            }),
+                        ),
+                    ] {
+                        let result = states
+                            .tick_source_creature_conditions(
+                                &mut runtime,
+                                primary,
+                                Default::default(),
+                                crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                                    time,
+                                ),
+                            )
+                            .map_err(debug)?;
+                        assert_eq!(result.ticks.len(), usize::from(pulse.is_some()));
+                        assert_eq!(result.ticks.first().map(|tick| &tick.kind), pulse.as_ref());
+                        assert_eq!(result.health_before - result.health_after, expected);
+                    }
+                } else {
+                    assert_eq!(
+                        runtime.companion_snapshot(other).map_err(debug)?.health,
+                        runtime.companion_snapshot(primary).map_err(debug)?.health,
+                        "scripted arrow {projectile} shares critical and fatal damage"
+                    );
+                }
+            }
+            drop(runtime);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
         if reconcile {
             owner.refresh_attack_weapon(actor, session).await;
@@ -671,12 +1030,23 @@ fn scenario_with_quiver(
                 100 - shots,
                 "only broken throwing stars leave the hand"
             );
-        } else if weapon == 25760 && mana > 0 && distance <= 3 {
+        } else if (starter || weapon == 25760) && mana > 0 && distance <= 3 {
             assert!(killed, "wand damage reaches the monster");
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             let caster = states.get(&runtime, actor, session).ok_or("wand caster")?;
             assert!(caster.vitals().mana < mana);
+            if let Some((_, element)) = starter_element {
+                let policy = native
+                    .item_policy(&format!("oteryn:item.tibia.i{weapon}"), "definition-r1")
+                    .ok_or("starter weapon")?;
+                let profile = match (weapon, &policy.record().authoring.ranged) {
+                    (21348, Some(ProjectV2RangedWeapon::Wand(profile)))
+                    | (21350, Some(ProjectV2RangedWeapon::Rod(profile))) => profile,
+                    _ => return Err("wrong Newhaven ranged profile".into()),
+                };
+                assert_eq!(profile.element, element);
+            }
             let checkpoint = caster
                 .prepare_training_checkpoint(
                     owner.owner_now().get(),
@@ -690,7 +1060,7 @@ fn scenario_with_quiver(
             // Crossing a magic level consumes its required mana; compare both level and remainder.
             let expected = oteryn_gameplay_progression::mana_training::advance(
                 native.training_formula().ok_or("formula")?,
-                "paladin",
+                vocation,
                 0,
                 checkpoint.request.before.magic(),
                 u64::from(mana - caster.vitals().mana),
@@ -700,6 +1070,12 @@ fn scenario_with_quiver(
                 expected,
                 "mana spent trains magic"
             );
+            if let Some((element, _)) = starter_element {
+                eprintln!(
+                    "POSTGRES_ASSERTIONS_PASS item={weapon} element={element} mana_paid={}",
+                    mana - caster.vitals().mana
+                );
+            }
         } else {
             assert!(!killed);
             assert_eq!(shots, 0, "a refused shot consumes nothing");

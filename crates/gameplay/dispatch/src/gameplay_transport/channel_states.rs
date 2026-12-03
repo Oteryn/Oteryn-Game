@@ -25,6 +25,8 @@ pub struct ChannelSessionStates {
         std::sync::Mutex<std::collections::BTreeMap<&'static str, usize>>,
     /// Shared activity owner installed by the boss instance composition root.
     pub boss_activity_handoff: super::BossActivityHandoffSlot,
+    /// Pending achievement work from a prior process was drained for this owner.
+    pub(super) boss_achievement_reconciled: std::sync::atomic::AtomicBool,
     /// Shared weak browse containers live only while a connection holds a view.
     pub(super) browse_fields: super::container_view::browse_cache::BrowseFields,
     /// Optional local informational publication; never an admission authority.
@@ -46,6 +48,8 @@ pub struct ChannelSessionStates {
     pub command_ingress: super::session_ingress::SessionCommands,
     /// The releases holding each write fence of the slot (CHARM-DESC-FENCE-LEASE step c).
     pub fence_holders: FenceHolders,
+    pub(super) game_reconnect_key:
+        Option<std::sync::Arc<super::game_reconnect_key::GameReconnectKey>>,
     /// IDLEKICK: operator thresholds, shared by every connection served by this owner.
     pub gameplay_idle_policy: super::connection::GameplayIdlePolicy,
     /// RAIDS-GLOBAL: copies of the idle owner's facts, removed with the session.
@@ -55,6 +59,8 @@ pub struct ChannelSessionStates {
     pub(super) kill_source_owner: super::public_kill_statistics::ActivityKillSourceOwner,
     pub input_gate: std::sync::Arc<input_gate::InputGate>,
     pub(super) inspection_permissions: super::inspection::Permissions,
+    /// Invalidates item views after a source-item deadline pass changes durable items.
+    pub(super) item_deadline_epoch: std::sync::atomic::AtomicU64,
     /// CHAR-POSITION-1: the sessions whose last position this owner writes, and the write
     /// sequence generator (CHAR-POSITION-0 §3.2).
     pub last_positions: last_position::LastPositions,
@@ -97,7 +103,11 @@ pub struct ChannelSessionStates {
     /// The quest copy of each admitted session (QUEST-STATE-0 §7), loaded at fresh admission
     /// and resume. Never held across an await.
     pub quest_sessions: std::sync::Mutex<std::collections::HashMap<GameSessionId, QuestSession>>,
+    pub(super) quest_participant_cleanup: std::sync::Mutex<
+        Vec<crate::durability::reward_claim_mint::quest_creature::QuestParticipantReservation>,
+    >,
     pub(super) quest_callbacks: super::quest_callbacks::PendingCallbacks,
+    pub(super) reconnect_preparing: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
     pub(super) resting_areas: super::resting_area::RestingAreaSessions,
     /// P1-a: only reconnect requires the successful revocation-stream read floor.
     pub(super) security_revocation_stream_enabled: bool,
@@ -116,9 +126,18 @@ pub struct ChannelSessionStates {
     pub spell_states: Mutex<actor_spell::ChannelSpellStates>,
     /// NX-1: current-session staff flags and uncertain world-effect receipts.
     pub(super) staff_world: super::staff_tools::WorldTools,
+    pub(super) task_board_catalogue: std::sync::Mutex<Option<super::task_board::CachedCatalogue>>,
     /// Per-owner simulation clock control for native timer scenarios, never SQL time.
     #[cfg(test)]
-    pub(super) test_owner_time: std::sync::atomic::AtomicU64,
+    pub(super) test_owner_time: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Advance the test clock once STEP has sampled its preflight time.
+    #[cfg(test)]
+    pub(super) test_step_commit_time: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub(super) test_daily_boost_parked_trade: std::sync::atomic::AtomicBool,
+    /// Signals the vitals test just before its other spell writer work.
+    #[cfg(test)]
+    pub(super) test_vitals_momentum_checked: tokio::sync::Notify,
     pub(super) tibiadrome: super::tibiadrome::Drome,
     pub(super) timed_items: super::timed_item::TimedRuntime,
     /// PAR-P12a: Characters whose level, tracked kill or boss kill may have changed a title
@@ -201,6 +220,7 @@ impl ChannelSessionStates {
             casts: self.casts.clone(),
             analyser: std::sync::Arc::clone(&self.analyser),
             boss_activity_handoff: self.boss_activity_handoff.clone(),
+            game_reconnect_key: self.game_reconnect_key.clone(),
             gameplay_idle_policy: self.gameplay_idle_policy,
             input_gate: std::sync::Arc::clone(&self.input_gate),
             server_messages: std::sync::Arc::clone(&self.server_messages),
@@ -218,11 +238,13 @@ impl ChannelSessionStates {
         self.appearance_commands.forget(session);
         self.chat.forget(session);
         self.command_ingress.forget(session);
+        self.quest_callbacks.forget_ground_use(session);
         self.gameplay_idle_presence.forget(session);
         self.player_trades.forget(session);
         self.inspection_permissions.forget(session);
         self.npc_conversations.forget(session);
         self.grizzly_boss.forget(session);
+        self.quest_callbacks.forget(session);
         if let Ok(mut sessions) = self.quest_sessions.lock() {
             sessions.remove(&session);
         }
@@ -245,7 +267,7 @@ impl ChannelSessionStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -301,7 +323,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod revocation_policy_tests {
     use super::ChannelSessionStates;
 
@@ -320,7 +342,7 @@ mod revocation_policy_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod enforcement_policy_tests {
     use super::ChannelSessionStates;
     #[test]

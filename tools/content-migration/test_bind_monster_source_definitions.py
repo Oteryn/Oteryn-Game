@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from bind_monster_source_definitions import bind_attack_definitions, bind_definitions, definition_digest, canonical, CREATURES, MANIFEST
+import nrwicked_profiles
 
 class DefinitionBindingTests(unittest.TestCase):
     def fixture(self, root):
@@ -48,10 +49,17 @@ class DefinitionBindingTests(unittest.TestCase):
         # W01c: the serving provider must carry executable bodies, not only the
         # existing three Summer examples or unattached Ability references.
         root = Path(__file__).resolve().parents[2]
-        original = {CREATURES: (root / CREATURES).read_bytes(),
+        current = json.loads((root / CREATURES).read_bytes())
+        # Registration adds the encounter's independently authored attack bodies
+        # after binding the canonical creatures. Check that full late-owned
+        # inventory and replay the base binder on its own input cohort.
+        nrwicked_profiles.inventory_extension(root, current["records"])
+        late_keys = {f"oteryn:creature.{role}" for role in nrwicked_profiles.ROLES}
+        before = [row for row in current["records"]
+                  if row["profile"]["target"]["key"] not in late_keys]
+        original = {CREATURES: canonical({**current, "records": before}),
                     MANIFEST: (root / MANIFEST).read_bytes()}
         bound = bind_definitions(root, original)
-        before = json.loads(original[CREATURES])["records"]
         after = json.loads(bound[CREATURES])["records"]
         canonical_records = json.loads(
             (root / "content/world/definitions/reference.json").read_bytes())["records"]
@@ -118,6 +126,29 @@ class DefinitionBindingTests(unittest.TestCase):
             before = copy.deepcopy(native)
             with self.assertRaisesRegex(ValueError, "missing canonical monster attack body"):
                 bind_attack_definitions(root, native)
+            self.assertEqual(native, before)
+
+    def test_canonical_display_name_reaches_native_profile_and_closure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            native = self.typed_attack_fixture(root)
+            profile = native["records"][0]["profile"]
+            details = profile["data"]["profile"]["details"]
+            details["display_name"] = "Armenius (Creature)"
+            path = root / "content/world/definitions/declarations.json"
+            declarations = json.loads(path.read_bytes())
+            declarations["authoring_profiles"][0]["data"]["profile"]["details"]["display_name"] = "Armenius"
+            path.write_bytes(canonical(declarations))
+            target = profile["target"].copy()
+
+            bind_attack_definitions(root, native)
+
+            self.assertEqual(details["display_name"], "Armenius")
+            self.assertEqual(native["records"][0]["registration_name"], "Armenius (Creature)")
+            self.assertEqual(profile["target"], target)
+            self.assertIn(profile, native["records"][0]["attack_definitions"]["profiles"])
+            before = copy.deepcopy(native)
+            bind_attack_definitions(root, native)
             self.assertEqual(native, before)
 
     def test_duplicate_and_incomplete_canonical_roots_are_refused(self):

@@ -10,6 +10,7 @@ fn trial() -> Result<Callback, String> {
     c.effects = Default::default();
     c.requires_world_admission = true;
     c.world_requirements = vec![WorldRequirement {
+        hidden: false,
         ground: None,
         position: c.selector.position.ok_or("sample position")?,
         appearance: 2523,
@@ -23,10 +24,12 @@ fn encode(c: &Callback) -> String {
 
 #[test]
 fn m07_native_trial_level_guard_composes_with_exact_world_requirements() -> Result<(), String> {
-    let mut callback = load()?
-        .into_iter()
-        .find(|c| c.key == "oteryn:quest-callback/m07/realm-trial")
-        .ok_or("native trial")?;
+    let mut callback = trial()?;
+    callback.selector.native = Some(NativeSelector {
+        position: callback.selector.position.ok_or("sample position")?,
+        ordinal: 1,
+        appearance: callback.selector.appearance.ok_or("sample appearance")?,
+    });
     callback.minimum_level = Some(50);
     parse(&encode(&callback))?;
     for invalid in 0..4 {
@@ -350,11 +353,85 @@ fn m07_clear_area_extra_floors_are_explicit_bounded_and_bound_to_admission() -> 
         serde_json::json!([-4, -4]),
         serde_json::json!([-16]),
         serde_json::json!([1]),
-        serde_json::json!([-7, -6, -5, -4]),
+        serde_json::json!([-8, -7, -6, -5, -4]),
     ] {
         let mut bad = v.clone();
         bad["effects"]["clear_area"]["additional_floors"] = floors;
         assert!(parse(&document(&bad)).is_err(), "invalid extra-floor scope");
+    }
+    Ok(())
+}
+
+#[test]
+fn too_hot_repair_callbacks_admit_exact_native_sites_and_bound_the_totals() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = super::load()?;
+    for (family, item_id, max, sites) in [
+        (
+            "sarcophagus",
+            36544,
+            5,
+            &[
+                (32594, 31843, 1, 35985),
+                (32594, 31849, 2, 35977),
+                (32594, 31853, 1, 35977),
+                (32612, 31849, 2, 35993),
+                (32612, 31853, 1, 35985),
+                (32612, 31857, 1, 35989),
+            ][..],
+        ),
+        (
+            "marble",
+            36545,
+            4,
+            &[
+                (32596, 31844, 0, 35996),
+                (32601, 31842, 0, 35997),
+                (32605, 31842, 0, 35996),
+                (32609, 31843, 0, 35996),
+                (32613, 31844, 0, 35997),
+            ][..],
+        ),
+    ] {
+        let prefix = format!("oteryn:quest-callback/too-hot/{family}-");
+        let rows: Vec<_> = callbacks
+            .iter()
+            .filter(|row| row.key.starts_with(&prefix))
+            .collect();
+        assert_eq!(rows.len(), sites.len(), "{family}");
+        for (row, &(x, y, ordinal, appearance)) in rows.into_iter().zip(sites) {
+            assert_eq!(
+                row.selector.native,
+                Some(super::NativeSelector {
+                    position: super::Position { x, y, floor: -9 },
+                    ordinal,
+                    appearance,
+                }),
+            );
+            let tool = row.item_on_target.as_ref().ok_or("repair item")?;
+            assert_eq!(tool.item, format!("oteryn:item.tibia.i{item_id}"));
+            assert_eq!(tool.count, 1);
+            assert_eq!(tool.reusable, family == "sarcophagus");
+            assert!(!tool.target_remove);
+            assert_eq!(row.effects.transform, (family == "marble").then_some(36532));
+            assert_eq!(
+                row.effects.reset_after_ms,
+                (family == "marble").then_some(15_000)
+            );
+            assert!(loaded.catalogue().transition(&row.key).is_some());
+            let counter = &row.storage[1];
+            assert!(counter.increment);
+            assert_eq!(
+                (counter.minimum, counter.maximum, counter.set),
+                (0, max - 1, 1)
+            );
+            let total = loaded
+                .catalogue()
+                .track(&counter.track)
+                .ok_or("repair total")?;
+            assert_eq!(total.max, max);
+        }
     }
     Ok(())
 }

@@ -1,13 +1,9 @@
 //! HOUSE-TRANSFER-1 exercises the production composition through framed dispatch.
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{RecoveryIdentifiers, RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, bytes, prepare_owned_session, prepare_transfer_scene, initialize_transfer_source, resume_same_session, scalar};
 
 use super::*;
-use crate::durability::house_scope_handoff::{
-    HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome, HouseScopeAssignmentRequest,
-};
-use crate::durability::runtime_scope_assignment::{ControlActor, OperationKey};
 use crate::foundation::{MessageType, MovementLocalPosition, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -18,7 +14,6 @@ use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
 };
 
-const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 
 #[test]
 fn house_transfer_postgres_real_dispatch_entry_exit_recovery_and_fences() -> TestResult {
@@ -506,43 +501,6 @@ async fn install_reconnect_conditions(
     Ok(snapshot)
 }
 
-async fn resume_same_session(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    source: crate::foundation::GameSessionId,
-    token: &str,
-    transport: u8,
-    supported: &[u32],
-) -> TestResult<AdmittedSession> {
-    let mut body = Vec::new();
-    bytes(&mut body, 1, source.as_bytes());
-    bytes(&mut body, 2, token.as_bytes());
-    body.extend([24, 0]);
-    scalar(&mut body, 4, 1);
-    scalar(&mut body, 5, 1);
-    scalar(&mut body, 6, 1);
-    for id in supported {
-        scalar(&mut body, 7, u64::from(*id));
-    }
-    bytes(&mut body, 8, b"resume-busy-holder-test");
-    let mut frame = vec![8, MessageType::ClientResume as u8];
-    bytes(&mut frame, 4, &body);
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let admitted = crate::gameplay_transport::connection::admit_frame(
-        &mut server,
-        &frame,
-        owner,
-        &RecoveryIdentifiers(transport),
-    )
-    .await
-    .map_err(|e| format!("same-session resume {e:?}"))?;
-    drop(server);
-    let mut output = Vec::new();
-    client.read_to_end(&mut output).await?;
-    let n = u32::from_be_bytes(output.get(..4).ok_or("no reply")?.try_into()?) as usize;
-    let envelope = decode_wire_envelope(&output[4..4 + n]).map_err(debug)?;
-    assert_eq!(envelope.message_type(), MessageType::ServerResumeAccepted);
-    Ok(admitted)
-}
 async fn seed_house_transfer_imbuement(h: &Harness) -> TestResult {
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     let mut tx = h.pool.begin().await?;
@@ -567,117 +525,13 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let base = Dependencies::new()?;
-    let (controller, native_pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-        base.admitted.world_id,
-        "content-1",
-    )?;
+    let (controller, cells, deps) = prepare_transfer_scene(h).await?;
     let generation = controller.active().ok_or("active native generation")?;
-    let room = native_pin.qualified_room().clone();
-    let world = transfer_bundle(base.admitted.world_id, base.admitted.channel_id)?;
-    let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
-    let pin = ChannelContentPin::from_activation(
-        base.admitted.world_id,
-        1,
-        cells.scope().generation_digest,
-        native_pin.identity().client_artifact_digest(),
-        native_pin.frame_binding().digest(),
-        [4; 32],
-        (32309, 32805, 7),
-    );
-    // House recovery reads equipment under the same current Content activation
-    // as the runtime; publishing only an in-memory pin cannot satisfy that read.
-    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
-        .bind(base.admitted.world_id.as_bytes().as_slice())
-        .bind(base.admitted.channel_id.as_bytes().as_slice())
-        .execute(&h.pool)
-        .await?;
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
-        .bind(base.admitted.world_id.as_bytes().as_slice())
-        .bind(base.admitted.channel_id.as_bytes().as_slice())
-        .bind(pin.server_artifact_digest().as_slice())
-        .bind(pin.client_artifact_digest().as_slice())
-        .bind(pin.frame_binding_digest().as_slice())
-        .execute(&h.pool)
-        .await?;
-    let deps = Dependencies::with_content(pin, room, base.spells)?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.evidence = &recovery_source.evidence;
-    deps.initialize(&owner).await;
-    {
-        let mut runtime = owner.runtime.lock().await;
-        runtime
-            .initialize_pinned_test_position(
-                deps.actor,
-                MovementLocalPosition {
-                    x: 32309,
-                    y: 32805,
-                    floor: 7,
-                },
-            )
-            .map_err(debug)?;
-        runtime
-            .bind_attacker_lease(
-                deps.actor,
-                deps.admitted.game_session_id,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
-                    2,
-                )
-                .map_err(debug)?,
-            )
-            .map_err(debug)?;
-    }
-    sqlx::query(include_str!(
-        "../../../../../../apps/game-server/tests/support/owned_house_fixture.sql"
-    ))
-    .bind(id(42).as_slice())
-    .bind(HOUSE)
-    .bind(id(41).as_slice())
-    .execute(&h.pool)
-    .await?;
-    sqlx::query("INSERT INTO game_control_house_scope_grants(control_role,world_id,house_key,operation) SELECT session_user,encode($1,'hex')::uuid,$2,1").bind(id(42).as_slice()).bind(HOUSE).execute(&h.pool).await?;
-    assert!(matches!(
-        h.root
-            .assign_house_scope(HouseScopeAssignmentRequest {
-                operation_key: OperationKey::from_bytes([82; 32]),
-                actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
-                actor_role: "oteryn_test_admin".into(),
-                command: HouseScopeAssignmentCommand::Assign {
-                    house: HouseId::new(deps.admitted.world_id, HOUSE).ok_or("house")?,
-                    target: h.node.fact()
-                }
-            })
-            .await
-            .map_err(debug)?,
-        HouseScopeAssignmentOutcome::Committed(_)
-    ));
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
-    let mut admitted = deps.admitted;
-    admitted.first_entry = FirstEntryOutcome::Positioned;
-    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[86]).ok_or("selection")?;
-    // Recovery reads the selection admitted by the real Channel login owner;
-    // the House reader deliberately cannot initialize missing Character state.
-    assert!(owner.admit_hazard(admitted).await);
-    let admission = super::fresh_fixture::fresh::Source::new(0)?.request()?;
-    let equipment = h
-        .root
-        .initialize_admission_equipment(
-            &authority,
-            &h.node,
-            &admitted.item_fence.ok_or("source equipment fence")?,
-            cells.scope().generation_digest,
-            admission.operation(),
-        )
-        .await
-        .map_err(debug)?;
-    assert!(equipment.items.is_empty());
+    let admitted = initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
     let source = admitted;
     let mut unsupported = source;
     unsupported.continuity.selected_capabilities =
@@ -685,8 +539,11 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     let (_, status, payload) = drive(&owner, unsupported, false)
         .await
         .map_err(|error| format!("House unsupported selection: {error}"))?;
-    assert_ne!(status, CommandStatus::Accepted);
-    assert!(payload.is_empty());
+    assert_eq!(status, CommandStatus::Rejected);
+    assert_eq!(
+        wire::decode_house_transfer_refusal(&payload),
+        Some(wire::HouseTransferRefusal::CapabilityRequired)
+    );
     // Each stale value changes just one expected generation and leaves native facts live.
     for field in 0..3 {
         let mut fresh = deps.owner(h, &authority);
@@ -709,7 +566,10 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
             .await
             .map_err(|error| format!("House stale fence field {field}: {error}"))?;
         assert_eq!(status, CommandStatus::Rejected);
-        assert!(payload.is_empty());
+        assert_eq!(
+            wire::decode_house_transfer_refusal(&payload),
+            Some(wire::HouseTransferRefusal::Unavailable)
+        );
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_transfer_receipts")
             .fetch_one(&h.pool)
             .await?;
@@ -755,7 +615,7 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     let after_entry = if check_imbuements {
     let after_entry = house_transfer_imbuement_remaining(h).await?;
     assert!(after_entry < 72_000_000, "entry must charge a worn imbuement without an ordinary timed item");
-    assert!(owner.states.timed_items.imbuements.lock().await.contains_key(&inside.game_session_id));
+    assert!(owner.states.timed_items.imbuement_clocks().contains_key(&inside.game_session_id));
     owner.clock_origin -= std::time::Duration::from_secs(2);
         Some(after_entry)
     } else {
@@ -775,7 +635,7 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     );
     if let Some(after_entry) = after_entry {
     assert!(house_transfer_imbuement_remaining(h).await? < after_entry, "exit must charge time spent in the House");
-    assert!(owner.states.timed_items.imbuements.lock().await.contains_key(&outside.game_session_id));
+    assert!(owner.states.timed_items.imbuement_clocks().contains_key(&outside.game_session_id));
         return Ok(());
     }
     assert_eq!(outside.channel_id, source.channel_id);
@@ -1007,6 +867,11 @@ async fn drive(
     let mut at = 0;
     let mut result = None;
     let mut destination_snapshot = false;
+    let tracker_selected = !exit && admitted.continuity.selected_capabilities.contains(
+        oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+    );
+    let mut destination_tracker = false;
+    let mut destination_committed = false;
     while at < output.len() {
         let n = u32::from_be_bytes(output[at..at + 4].try_into()?) as usize;
         let envelope = decode_wire_envelope(&output[at + 4..at + 4 + n]).map_err(debug)?;
@@ -1025,6 +890,13 @@ async fn drive(
                 envelope.connection_generation(),
                 next.continuity.connection_generation
             );
+        } else if tracker_selected && destination_snapshot && envelope.message_type() == MessageType::SnapshotChunk {
+            let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+            destination_tracker |= domains.iter().any(|domain| {
+                domain.domain_id == oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER
+            });
+        } else if destination_snapshot && envelope.message_type() == MessageType::SnapshotCommit {
+            destination_committed = true;
         }
     }
     let (status, payload) = result.ok_or_else(|| format!("missing House result: exit={exit}"))?;
@@ -1052,6 +924,9 @@ async fn drive(
             destination_snapshot,
             "scope acknowledgement must precede the destination snapshot"
         );
+        if tracker_selected {
+            assert!(destination_tracker && destination_committed);
+        }
     }
     Ok((next, status, payload))
 }
@@ -1147,15 +1022,6 @@ fn hold_holder(
         })
     })))
 }
-struct RecoveryIdentifiers(u8);
-impl crate::gameplay_transport::connection::ConnectionIdentifiers for RecoveryIdentifiers {
-    fn game_session_id(&self) -> Option<crate::foundation::GameSessionId> {
-        None
-    }
-    fn transport_ref(&self) -> Option<crate::foundation::AuthenticatedTransportRefV1> {
-        crate::foundation::AuthenticatedTransportRefV1::decode(&[self.0; 16]).ok()
-    }
-}
 async fn resume_transfer(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     source: crate::foundation::GameSessionId,
@@ -1222,84 +1088,6 @@ async fn resume_transfer(
     Ok(admitted)
 }
 
-fn scalar(out: &mut Vec<u8>, tag: u8, mut value: u64) {
-    out.push(tag << 3);
-    while value >= 128 {
-        out.push(value as u8 | 128);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-fn bytes(out: &mut Vec<u8>, tag: u8, value: &[u8]) {
-    out.push(tag << 3 | 2);
-    let mut n = value.len();
-    while n >= 128 {
-        out.push(n as u8 | 128);
-        n >>= 7;
-    }
-    out.push(n as u8);
-    out.extend_from_slice(value);
-}
-
-fn transfer_bundle(
-    world: crate::foundation::WorldId,
-    channel: crate::foundation::ChannelId,
-) -> TestResult<crate::map::boot::BundleWorld> {
-    use crate::map::boot::{self, tests as fixture};
-    use oteryn_world_bundle::bundle;
-    let (bytes, mut pins) =
-        fixture::bundle_with_items("oteryn:item.tibia.i1629", "oteryn:item.tibia.i1000");
-    let mut data = bundle::read(&bytes).map_err(debug)?;
-    let sector = data.sectors.first_mut().ok_or("sector")?;
-    let mut entrance = sector
-        .tiles
-        .iter()
-        .find(|t| t.x == 3)
-        .ok_or("grass tile")?
-        .clone();
-    for tile in &mut sector.tiles {
-        if tile.x == 6 {
-            tile.house = 3437;
-            tile.items.last_mut().ok_or("door")?.attrs.door = Some(42);
-        }
-        tile.x += 32303;
-        tile.y += 32804;
-    }
-    entrance.x = 32309;
-    entrance.y = 32805;
-    sector.tiles.push(entrance);
-    sector.sx = 1009;
-    sector.sy = 1025;
-    data.manifest.world.min_x = 32288;
-    data.manifest.world.min_y = 32800;
-    data.manifest.world.max_x = 32320;
-    data.manifest.world.max_y = 32832;
-    let bytes = oteryn_world_bundle_compiler::bundle::write_with_npcs(
-        &data.manifest,
-        &data.sectors,
-        &data.spawns,
-        &data.npcs,
-    )
-    .map_err(debug)?;
-    pins.digest = bundle::read(&bytes).map_err(debug)?.digest;
-    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-    boot::boot(
-        &bytes,
-        &boot::BootPins {
-            bundle: pins,
-            map_revision: crate::map::overlay::map_revision(&base),
-            start: crate::map::overlay::TilePos {
-                x: 32309,
-                y: 32805,
-                floor: -7,
-            },
-        },
-        world,
-        channel,
-        fixture::door_items,
-    )
-    .map_err(debug)
-}
 
 #[test]
 fn c08_conditions_postgres_logout_fresh_login_preserves_poison_haste_regeneration() -> TestResult {
@@ -1662,6 +1450,773 @@ async fn c08_logout_case(h: &Harness) -> TestResult {
             .ok_or("unchanged snapshot")?
             .conditions,
         saved.conditions
+    );
+    Ok(())
+}
+
+#[test]
+fn busy_holder_native_house_bootstrap_expires_after_acceptance_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("busy-holder-native-house", move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async {
+            let h = Harness::create_with_admission_seed(admin, "busy_native_house", true, false)
+                .await?;
+            let result = native_house_deadline(&h).await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
+async fn native_house_deadline(h: &Harness) -> TestResult {
+    use crate::gameplay_transport::connection::{
+        AdmissionRefusal, FreshAdmissionAttempt, serve_admitted_by,
+    };
+    let evidence = RecoverySource::start(h).await?;
+    prepare_owned_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let (controller, cells, deps) = prepare_transfer_scene(h).await?;
+    let mut owner = deps.owner(h, &authority);
+    owner.movement_cells = (&cells).into();
+    owner.evidence = &evidence.evidence;
+    let source =
+        initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
+    let (inside, status, _) = drive(&owner, source, false).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    owner.active_generation = controller.active();
+
+    // Start the real native House bootstrap at its first mandatory read. Other
+    // phases are held constant so an earlier phase cannot decide the result.
+    struct Bootstrap<'a, 'r, 'c, 's>(&'a ComposedFreshAdmission<'r, 'c, 's>);
+    impl FreshAdmissionAuthority for Bootstrap<'_, '_, '_, '_> {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Unavailable)
+        }
+        async fn house_scope_ack(
+            &self,
+            admitted: AdmittedSession,
+        ) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            self.0.house_scope_ack(admitted).await
+        }
+    }
+    let held = h.root.try_acquire_ready()?;
+    let (mut server, mut peer) = tokio::io::duplex(1 << 20);
+    let budget = crate::durability::ROOT_RECOVERY_WINDOW;
+    let deadline = tokio::time::Instant::now() + budget;
+    let end = tokio::time::timeout(
+        budget + std::time::Duration::from_secs(1),
+        serve_admitted_by(
+            &mut server,
+            inside,
+            &Bootstrap(&owner),
+            IDLE_LIVENESS,
+            Some(deadline),
+        ),
+    )
+    .await?;
+    drop(server);
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(session) if session.game_session_id == inside.game_session_id)
+    );
+    let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut peer).await?;
+    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+    assert_eq!(envelope.message_type(), MessageType::ProtocolError);
+    assert_eq!(
+        envelope.connection_generation(),
+        inside.continuity.connection_generation
+    );
+    assert_eq!(
+        oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+            .map_err(debug)?
+            .error_code,
+        1051
+    );
+    assert!(
+        matches!(crate::gameplay_transport::tcp_tls::read_frame(&mut peer).await, Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof)
+    );
+    drop(held);
+    h.root.await_ready().await?;
+    let receipt = h
+        .root
+        .house_transfer_recovery(inside.game_session_id)
+        .await?
+        .ok_or("retained House receipt")?;
+    assert_eq!(receipt.ack.session, *inside.game_session_id.as_bytes());
+    assert_eq!(receipt.source, source.game_session_id);
+    assert_eq!(inside.runtime_actor, source.runtime_actor);
+    Ok(())
+}
+
+#[test]
+fn busy_holder_join_preserves_committed_handoff_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("busy-holder-saved-house", move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async {
+            for after_commit in [false, true] {
+                let tag = if after_commit {
+                    "saved_house_after_commit"
+                } else {
+                    "saved_house_before_issue"
+                };
+                let h =
+                    Harness::create_with_admission_seed(admin.clone(), tag, true, false).await?;
+                let result = saved_house_join_handoff(&h, if after_commit {
+                    SavedHouseJoinCase::AfterCommit
+                } else {
+                    SavedHouseJoinCase::BeforeIssue
+                }).await;
+                h.cleanup().await?;
+                result?;
+            }
+            Ok(())
+        })
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SavedHouseJoinCase {
+    BadgeRetry,
+    BeforeIssue,
+    AfterCommit,
+    OccupiedAfterCommit,
+    AccessLostAfterPlacement,
+    ReadWaiting,
+    ResumeBusy,
+    RecoveryHolderBusy,
+    Tracker,
+}
+
+#[test]
+fn house_join_retires_placed_actor_when_access_is_lost_postgres() -> TestResult {
+    run_saved_house_join_case("house_join_access_loss", SavedHouseJoinCase::AccessLostAfterPlacement)
+}
+
+#[test]
+fn saved_house_recovery_retries_a_refused_holder_checkout_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_recovery_holder", SavedHouseJoinCase::RecoveryHolderBusy)
+}
+
+#[test]
+fn unpublished_saved_house_recovery_refuses_a_new_resident_at_the_saved_cell_postgres() -> TestResult
+{
+    run_saved_house_join_case(
+        "saved_house_cell_occupied",
+        SavedHouseJoinCase::OccupiedAfterCommit,
+    )
+}
+
+#[test]
+fn house_resume_retries_placement_when_the_holder_is_busy_before_prepare_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "house_resume_placement_busy",
+        SavedHouseJoinCase::ResumeBusy,
+    )
+}
+
+#[test]
+fn unpublished_house_collision_read_leaves_runtime_available_while_postgres_waits_postgres()
+-> TestResult {
+    run_saved_house_join_case(
+        "saved_house_collision_read_wait",
+        SavedHouseJoinCase::ReadWaiting,
+    )
+}
+
+#[test]
+fn house_join_publishes_selected_cyclopedia_tracker_postgres() -> TestResult {
+    run_saved_house_join_case("house_join_tracker", SavedHouseJoinCase::Tracker)
+}
+
+#[test]
+fn saved_house_badge_retry_runs_on_cadence_without_hireling_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_badge_retry", SavedHouseJoinCase::BadgeRetry)
+}
+
+fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run(tag, move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async {
+            let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+            let result = saved_house_join_handoff(&h, case).await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
+async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> TestResult {
+    let after_commit = case != SavedHouseJoinCase::BeforeIssue;
+    use crate::gameplay_transport::TerminalRelease;
+    use crate::gameplay_transport::connection::join_recovery::{
+        HouseJoinStage, JOIN_RECOVERY, JoinRecovery,
+    };
+    use crate::gameplay_transport::connection::{
+        ConnectionIdentifiers, GraceExpiryResult, admit_frame_by,
+    };
+    use crate::gameplay_transport::house_transfer::{
+        SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, SavedHouseJoinPause,
+    };
+    use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+    use tokio::sync::Notify;
+
+    let evidence = RecoverySource::start(h).await?;
+    prepare_owned_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let (content, cells, deps) = prepare_transfer_scene(h).await?;
+    let mut owner = deps.owner(h, &authority);
+    owner.movement_cells = (&cells).into();
+    owner.evidence = &evidence.evidence;
+    let guest = case == SavedHouseJoinCase::AccessLostAfterPlacement;
+    let mut source = if guest {
+        use super::house_transfer_fixtures::{
+            create_other_house_owner, initialize_transfer_source_for_owner,
+        };
+        let landlord = create_other_house_owner(h, &authority, &evidence.evidence).await?;
+        let source = initialize_transfer_source_for_owner(
+            h, &owner, &deps, cells.scope().generation_digest, landlord,
+        ).await?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+            .bind(source.world_id.as_bytes().as_slice()).bind(HOUSE).bind(id(41).as_slice())
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        source
+    } else {
+        initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?
+    };
+    if case == SavedHouseJoinCase::BadgeRetry {
+        source.continuity.selected_capabilities =
+            crate::gameplay_transport::connection::fresh_capability_selection(
+                &owner, &[wire::CAPABILITY_HOUSE_TRANSFER_V1],
+            )
+            .await
+            .ok_or("House transfer selection")?;
+    }
+    if case == SavedHouseJoinCase::Tracker {
+        use oteryn_protocol_oteryn::{
+            cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+            world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+            capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
+        };
+        const REQUIRED: &[u32] = &[
+            CAPABILITY_WORLD_INTERACTION_V1,
+            CAPABILITY_WORLD_MAP_VIEW_V1,
+            CAPABILITY_WORLD_SPATIAL_FIELDS,
+        ];
+        owner.active_generation = content.active();
+        owner.required_capabilities =
+            crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+                REQUIRED,
+                crate::foundation::RuntimeScopeRefV1::channel(source.world_id, source.channel_id),
+                source.item_fence.ok_or("source fence")?.scope_ownership_generation.get(),
+                "policy-1",
+                owner.offered_capabilities(),
+            ).map_err(debug)?;
+        let mut supported = owner.required_capabilities.effective().to_vec();
+        supported.extend([wire::CAPABILITY_HOUSE_TRANSFER_V1, CAPABILITY_CYCLOPEDIA_TRACKER_V1]);
+        source.continuity.selected_capabilities =
+            crate::gameplay_transport::connection::fresh_capability_selection(&owner, &supported)
+                .await.ok_or("selection")?;
+        assert!(source.continuity.selected_capabilities.contains(CAPABILITY_CYCLOPEDIA_TRACKER_V1));
+    }
+    let (inside, status, _) = drive(&owner, source, false).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    if case == SavedHouseJoinCase::Tracker {
+        return Ok(());
+    }
+    owner.active_generation = content.active();
+    // The entry handoff stands on the closed threshold. Save a walkable
+    // interior position that the fresh-admission placement guard can restore.
+    let step = owner.house_paced_step(
+        inside.runtime_actor.ok_or("House actor")?,
+        inside.game_session_id,
+        StepDirection::East,
+    );
+    let (step, _) = if case == SavedHouseJoinCase::ReadWaiting {
+        super::house_transfer_fixtures::with_contended_house_step(h, &owner, HOUSE, step)
+            .await?
+    } else {
+        step.await
+    };
+    assert_eq!(step.disposition, StepDisposition::Moved);
+    if case == SavedHouseJoinCase::ResumeBusy {
+        owner.note_house_input(inside).await?;
+        assert!(
+            h.root
+                .house_transfer_recovery(inside.game_session_id)
+                .await?
+                .ok_or("House transfer")?
+                .started
+        );
+        assert_eq!(
+            owner
+                .lose_control_for_cause(inside, Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+        let token = RecoverySource::token(7)?;
+        let barrier = Arc::new(crate::gameplay_transport::resume::PrepareTestBarrier {
+            pause_before_house_placement: true,
+            ..Default::default()
+        });
+        let mut resume = std::pin::pin!(
+            crate::gameplay_transport::resume::PREPARE_TEST_BARRIER.scope(
+                barrier.clone(),
+                resume_same_session(
+                    &owner,
+                    inside.game_session_id,
+                    &token,
+                    10,
+                    inside.continuity.selected_capabilities.as_slice(),
+                )
+            )
+        );
+        wait_for_resume_barrier(resume.as_mut(), &barrier.ready).await?;
+        let mut held = h.root.try_acquire_ready()?;
+        barrier.release.notify_one();
+        let pending = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
+        })
+        .await;
+        assert!(
+            pending,
+            "a busy placement read must keep the resume pending"
+        );
+        assert_eq!(
+            held.return_to_pool_observed_until(
+                Instant::now() + crate::durability::DB_PASS_DEADLINE
+            )
+            .await,
+            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+        );
+        let resumed = resume.await?;
+        assert_eq!(resumed.runtime_actor, inside.runtime_actor);
+        assert_eq!(resumed.game_session_id, inside.game_session_id);
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+            .bind(resumed.world_id.as_bytes().as_slice()).bind(HOUSE)
+            .execute(&mut *blocker).await?;
+        let mut read = std::pin::pin!(owner.read_house_resume(
+            resumed.runtime_actor.ok_or("House actor")?, resumed.game_session_id,
+        ));
+        let waiting = async {
+            loop {
+                let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))")
+                    .bind(pid).fetch_one(&h.pool).await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            result = read.as_mut() => return Err(format!("House resume read ended before the collision wait: {result:?}").into()),
+            result = tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, waiting) => result??,
+        }
+        assert!(owner.runtime.try_lock().is_ok(), "House resume may not hold runtime while waiting for SQL");
+        blocker.rollback().await?;
+        assert!(read.await?);
+
+        return Ok(());
+    }
+    assert_eq!(owner.write_due_last_positions(true).await, 0);
+    let controller = inside.controller.ok_or("House controller")?;
+    assert_eq!(
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            owner.release_terminal(inside, TerminalRelease::StaffKick(controller.transport),)
+        )
+        .await?,
+        GraceExpiryResult::Released,
+    );
+    let token = RecoverySource::fresh_token(93)?;
+    let source_session = GameSessionId::decode(&id(93)).map_err(debug)?;
+    struct Candidate(GameSessionId);
+    impl ConnectionIdentifiers for Candidate {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            Some(self.0)
+        }
+        fn transport_ref(&self) -> Option<crate::foundation::AuthenticatedTransportRefV1> {
+            crate::foundation::AuthenticatedTransportRefV1::decode(&[93; 16]).ok()
+        }
+    }
+    let frame = oteryn_protocol_oteryn::encode_client_bootstrap(
+        &oteryn_protocol_oteryn::ClientBootstrapValue {
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
+            admission_material: token.as_bytes(),
+            client_build_id: "busy-holder-saved-house",
+            supported_capabilities: inside.continuity.selected_capabilities.as_slice(),
+        },
+    )
+    .map_err(debug)?;
+    if case == SavedHouseJoinCase::BadgeRetry {
+        sqlx::query("INSERT INTO game_account_loyalty_projections(account_id,loyalty_points,platform_revision) SELECT account_id,101,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).execute(&h.pool).await?;
+        let mut badges_locked = h.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_account_badges IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *badges_locked).await?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let limit = crate::durability::ROOT_RECOVERY_WINDOW;
+        let admitted = admit_frame_by(
+            &mut server, &frame, &owner, &Candidate(source_session),
+            tokio::time::Instant::now() + limit,
+        ).await.map_err(debug)?;
+        let fence = admitted.item_fence.ok_or("saved House fence")?;
+        assert!(matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }));
+        assert!(owner.states.title_refresh.is_marked(fence.character_id));
+        badges_locked.rollback().await?;
+        let granted = || async {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_account_badges b JOIN game_character_roots r USING(account_id) WHERE r.character_id=encode($1,'hex')::uuid AND b.badge=$2)")
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(i16::from(oteryn_protocol_oteryn::cyclopedia_character::Badge::TibiaLoyalistGrade1.id()))
+                .fetch_one(&h.pool).await
+        };
+        assert!(!granted().await?);
+        let watch = async {
+            loop {
+                let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+                if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            while !granted().await? {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            client.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        tokio::time::timeout(limit * 2, async {
+            tokio::try_join!(
+                async {
+                    let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+                    drop(server);
+                    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+                    Ok(end)
+                },
+                watch,
+            )
+        }).await??;
+        assert!(!owner.states.title_refresh.is_marked(fence.character_id));
+        return Ok(());
+    }
+    let stage = match case {
+        SavedHouseJoinCase::BeforeIssue => SavedHouseJoinPause::BeforeIssue,
+        SavedHouseJoinCase::AccessLostAfterPlacement => SavedHouseJoinPause::AfterPlacement,
+        _ => SavedHouseJoinPause::AfterCommit,
+    };
+    let barrier = Arc::new(SavedHouseJoinBarrier {
+        stage,
+        reached: Notify::new(),
+        release: Notify::new(),
+    });
+    let release_holder = Notify::new();
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let budget = crate::durability::ROOT_RECOVERY_WINDOW;
+    let admit = JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+        let deadline = tokio::time::Instant::now() + budget;
+        let end = SAVED_HOUSE_JOIN_BARRIER
+            .scope(
+                Arc::clone(&barrier),
+                admit_frame_by(
+                    &mut server,
+                    &frame,
+                    &owner,
+                    &Candidate(source_session),
+                    deadline,
+                ),
+            )
+            .await;
+        drop(server);
+        let Err(ConnectionEnd::AdmittedThenDisconnected(ended)) = end else {
+            return Err(format!("expected committed House expiry: {end:?}").into());
+        };
+        let pending = JOIN_RECOVERY
+            .with(|join| join.take_pending())
+            .ok_or("owner handoff")?;
+        let house = pending
+            .house
+            .as_ref()
+            .ok_or("exact pending House attempt")?;
+        assert_eq!(pending.source.game_session_id, source_session);
+        assert_eq!(pending.source.runtime_actor, ended.runtime_actor);
+        assert_eq!(
+            matches!(house.stage, HouseJoinStage::Issuing),
+            stage == SavedHouseJoinPause::AfterCommit,
+        );
+        if stage == SavedHouseJoinPause::AfterPlacement {
+            assert!(matches!(house.stage, HouseJoinStage::Committed(_)));
+        }
+        assert!(
+            h.root.holder_contended(),
+            "handoff does not read or wait for the holder"
+        );
+        release_holder.notify_one();
+        Ok::<_, Box<dyn std::error::Error>>((ended, pending))
+    });
+    let block = async {
+        barrier.reached.notified().await;
+        let mut held = h.root.try_acquire_ready()?;
+        // Cancel the owner at the precise stage without delivering the commit
+        // acknowledgement to its in-memory actor installation.
+        release_holder.notified().await;
+        assert_eq!(
+            held.return_to_pool_observed_until(Instant::now() + budget)
+                .await,
+            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+        );
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let ((ended, mut pending), ()) = tokio::time::timeout(budget + Duration::from_secs(3), async {
+        tokio::try_join!(admit, block)
+    })
+    .await??;
+    let error = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+    let envelope = decode_wire_envelope(&error).map_err(debug)?;
+    assert_eq!(envelope.connection_generation(), 0);
+    assert_eq!(
+        oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+            .map_err(debug)?
+            .error_code,
+        1051
+    );
+    assert!(
+        matches!(crate::gameplay_transport::tcp_tls::read_frame(&mut client).await, Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof)
+    );
+    if case == SavedHouseJoinCase::AccessLostAfterPlacement {
+        let house = pending.house.as_ref().ok_or("pending placement")?;
+        let destination = GameSessionId::decode(&house.request.ack.session).map_err(debug)?;
+        assert!(owner.runtime.lock().await.house_actor_state(
+            ended.runtime_actor.ok_or("placed actor")?, destination,
+        ).is_ok());
+        let source = pending.source.game_session_id;
+        let account = pending.source.controller.ok_or("source controller")?.account_id;
+        assert_eq!(
+            owner.states.premium_sessions.lock().map_err(debug)?.account_of(source),
+            Some(account),
+            "the interrupted source owned the Premium refresh registration",
+        );
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        let world = house.request.house.world_id();
+        let key = house.request.house.house_key();
+        let removed = sqlx::query("DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key='guest' AND character_id=encode($3,'hex')::uuid")
+            .bind(world.as_bytes().as_slice()).bind(key).bind(id(41).as_slice())
+            .execute(&mut *tx).await?;
+        assert_eq!(removed.rows_affected(), 1);
+        sqlx::query("UPDATE game_house_properties SET revision=revision+1,acl_revision=acl_revision+1 WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
+            .bind(world.as_bytes().as_slice()).bind(key)
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        tokio::time::timeout(
+            budget,
+            crate::gameplay_transport::listener::control_loss_lifecycle(
+                &owner,
+                crate::gameplay_transport::listener::LostControl {
+                    pending_join: Some(pending),
+                    session: ended,
+                    wait: Duration::ZERO,
+                    reset: None,
+                },
+                &oteryn_foundation::CancellationToken::new(),
+            ),
+        ).await?;
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        assert_eq!(store.current_session(destination).await?.session_state(),
+            crate::foundation::GameSessionState::Terminal);
+        assert!(owner.runtime.lock().await.prove_player_session_absent(destination).map_err(debug)?.is_some());
+        let registrations = owner.states.premium_sessions.lock().map_err(debug)?;
+        assert_eq!(registrations.account_of(source), None);
+        assert_eq!(registrations.account_of(destination), None);
+        return Ok(());
+    }
+    if case == SavedHouseJoinCase::OccupiedAfterCommit {
+        let house = pending.house.as_ref().ok_or("pending placement")?;
+        let mut placement = house.placement.clone();
+        let destination = GameSessionId::decode(&house.request.ack.session).map_err(debug)?;
+        let receipt = h
+            .root
+            .house_transfer_recovery(destination)
+            .await?
+            .ok_or("receipt")?;
+        placement.generation =
+            crate::foundation::ScopeOwnershipGeneration::new(receipt.ack.scope_generation)
+                .map_err(debug)?;
+        placement.lease = crate::foundation::CharacterLease::new(
+            crate::foundation::CharacterId::decode(&id(94)).map_err(debug)?,
+            1,
+        )
+        .map_err(debug)?;
+        let neighbor = GameSessionId::decode(&id(94)).map_err(debug)?;
+        let neighbor_actor = owner
+            .runtime
+            .lock()
+            .await
+            .restore_transfer_actor(
+                GameSessionId::decode(&id(95)).map_err(debug)?,
+                neighbor,
+                placement.lease,
+                placement.position,
+                Some(placement),
+            )
+            .map_err(debug)?;
+        tokio::time::timeout(
+            budget,
+            crate::gameplay_transport::listener::control_loss_lifecycle(
+                &owner,
+                crate::gameplay_transport::listener::LostControl {
+                    pending_join: Some(pending),
+                    session: ended,
+                    wait: Duration::ZERO,
+                    reset: None,
+                },
+                &oteryn_foundation::CancellationToken::new(),
+            ),
+        ).await?;
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        assert_eq!(store.current_session(destination).await?.session_state(),
+            crate::foundation::GameSessionState::Terminal);
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(runtime.house_actor_state(neighbor_actor, neighbor).map_err(debug)?.position,
+            crate::foundation::LocalPosition {
+                x: receipt.placement.record.cell.x,
+                y: receipt.placement.record.cell.y,
+                floor: receipt.placement.record.cell.floor,
+            });
+        assert!(runtime.prove_player_session_absent(ended.game_session_id).map_err(debug)?.is_some());
+        return Ok(());
+    }
+    let recovered = if case == SavedHouseJoinCase::ReadWaiting {
+        let house = &pending.house.as_ref().ok_or("pending house")?.request.house;
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+            .bind(house.world_id().as_bytes().as_slice()).bind(house.house_key())
+            .execute(&mut *blocker).await?;
+        let mut settle = std::pin::pin!(owner.settle_unpublished_join(&mut pending, ended));
+        let waiting = async {
+            loop {
+                let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))")
+                    .bind(pid).fetch_one(&h.pool).await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            result = settle.as_mut() => return Err(format!("recovery ended before its collision read: {result:?}").into()),
+            result = tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, waiting) => result??,
+        }
+        assert!(owner.runtime.try_lock().is_ok(), "the SQL wait must leave runtime open for movement");
+        let lane = tokio::time::timeout(Duration::from_millis(150), owner.spell_lane_permit())
+            .await?
+            .ok_or("the SQL wait must leave the spell lane open")?;
+        drop(lane);
+        blocker.rollback().await?;
+        settle.await
+    } else {
+        owner.settle_unpublished_join(&mut pending, ended).await
+    }
+    .map_err(|()| "House recovery")?;
+    let house = pending.house.as_ref().ok_or("expected operation")?;
+    assert_eq!(
+        recovered.runtime_actor, ended.runtime_actor,
+        "recovery reuses the original actor"
+    );
+    if after_commit {
+        assert_eq!(
+            recovered.game_session_id.as_bytes(),
+            &house.request.ack.session
+        );
+        let receipt = h
+            .root
+            .house_transfer_recovery(recovered.game_session_id)
+            .await?
+            .ok_or("committed receipt")?;
+        assert_eq!(receipt.ack.transfer, house.request.ack.transfer);
+        if case == SavedHouseJoinCase::RecoveryHolderBusy {
+            assert!(receipt.admission_restore && !receipt.started);
+        }
+    } else {
+        assert_eq!(recovered.game_session_id, source_session);
+        assert!(
+            h.root
+                .house_transfer_recovery(source_session)
+                .await?
+                .is_none()
+        );
+    }
+    if case == SavedHouseJoinCase::RecoveryHolderBusy {
+        use crate::gameplay_transport::house_transfer::{
+            RECOVERED_HOUSE_TEST_BARRIER, RecoveredHouseTestBarrier,
+        };
+        let token = RecoverySource::token(7)?;
+        let barrier = Arc::new(RecoveredHouseTestBarrier::default());
+        let mut resume = std::pin::pin!(RECOVERED_HOUSE_TEST_BARRIER.scope(
+            barrier.clone(),
+            resume_same_session(
+                &owner,
+                recovered.game_session_id,
+                &token,
+                10,
+                recovered.continuity.selected_capabilities.as_slice(),
+            ),
+        ));
+        wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
+        barrier.read_current.notify_one();
+        wait_for_resume_barrier(resume.as_mut(), &barrier.installing).await?;
+        let mut held = h.root.try_acquire_ready()?;
+        barrier.install.notify_one();
+        let pending = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
+        }).await;
+        assert!(pending, "a refused holder checkout must keep committed House installation pending");
+        assert_eq!(
+            held.return_to_pool_observed_until(Instant::now() + budget).await,
+            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+        );
+        let replacement = resume.await?;
+        assert_eq!(replacement.runtime_actor, recovered.runtime_actor);
+        assert_eq!(
+            replacement.continuity.connection_generation,
+            recovered.continuity.connection_generation + 1,
+        );
+    }
+    let active: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_durability_reconnect_sessions WHERE session_state = 2",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        active, 1,
+        "the committed join has exactly one current controller"
     );
     Ok(())
 }

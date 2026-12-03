@@ -26,6 +26,7 @@ mod journal;
 
 use super::door::{self, DoorBook, DoorStates, PaletteDoor};
 use super::floor::palette_mask;
+use super::floor_catalogue::WALKABLE_TRAVERSAL_FIXTURES;
 use super::overlay::{AddedItem, EntryId, TilePos, pickup};
 use super::view::{self, EntryFacts, MapFacts, placement_key};
 use super::{LoadError, palette_appearance};
@@ -53,8 +54,9 @@ mod world_change_phases;
 pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
-    ArenaPillarProjection, ElementalArrivalReservation, QuestCallbackProjection, QuestMapItemMove,
-    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    ArenaPillarProjection, ElementalArrivalReservation, PreparedSceneClose, PreparedTimedScene,
+    QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation, QuestTimedPassage,
+    RafzaneElevator, SourceBossLeverProjection,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -168,6 +170,13 @@ struct Placement {
     pickup: Result<u32, pickup::Ineligible>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct PlacedDoorEntry {
+    key: u64,
+    tracked: bool,
+    requirement: door::DoorEntryRequirement,
+}
+
 /// The production map facts of one bundle World.
 #[derive(Debug, Default)]
 pub struct BundleFacts {
@@ -181,6 +190,7 @@ pub struct BundleFacts {
     ids: Vec<(u32, u32)>,
     /// `(placement key, placement)` ascending by key.
     placements: Vec<(u64, Placement)>,
+    depot_towns: BTreeSet<u16>,
     map_source_items: BTreeMap<u64, CapturedMapItem>,
     map_source_children: BTreeMap<u64, Vec<u64>>,
     unsupported_source_containers: BTreeSet<u64>,
@@ -188,6 +198,7 @@ pub struct BundleFacts {
     houses: Vec<(TilePos, u32)>,
     house_doors: Vec<(TilePos, u32, u8)>,
     doors: DoorBook,
+    door_entry: BTreeMap<TilePos, Vec<PlacedDoorEntry>>,
     /// Scope-ephemeral fact overrides, like doors; never an ItemInstance owner.
     rotations: Mutex<Arc<RotationStates>>,
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
@@ -197,6 +208,26 @@ pub struct BundleFacts {
 const AMBIGUOUS: u32 = u32::MAX;
 
 impl BundleFacts {
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn fresh_for_test(&self) -> Self {
+        Self {
+            palette: self.palette.clone(),
+            movement_definitions: self.movement_definitions.clone(),
+            movement_solidities: self.movement_solidities.clone(),
+            movement_blocks: self.movement_blocks.clone(),
+            ids: self.ids.clone(),
+            placements: self.placements.clone(),
+            depot_towns: self.depot_towns.clone(),
+            map_source_items: self.map_source_items.clone(),
+            map_source_children: self.map_source_children.clone(),
+            unsupported_source_containers: self.unsupported_source_containers.clone(),
+            houses: self.houses.clone(),
+            house_doors: self.house_doors.clone(),
+            doors: self.doors.fresh_for_test(),
+            ..Self::default()
+        }
+    }
+
     /// A qualified Source owner may use the same bounded volatile-item model
     /// without inventing a bundle, base tile, durable Item or map placement.
     /// The caller supplies its already resolved immovable native Item facts.
@@ -274,6 +305,7 @@ impl BundleFacts {
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
             placements,
+            depot_towns: self.depot_towns.clone(),
             map_source_items: self
                 .map_source_items
                 .iter()
@@ -305,6 +337,12 @@ impl BundleFacts {
                 .copied()
                 .collect(),
             doors: self.doors.activity_copy(inside),
+            door_entry: self
+                .door_entry
+                .iter()
+                .filter(|(pos, _)| inside(**pos))
+                .map(|(pos, requirements)| (*pos, requirements.clone()))
+                .collect(),
             rotations: Mutex::new(Arc::new(BTreeMap::new())),
             callbacks: Arc::new(Mutex::new(Arc::new(CallbackStates::default()))),
             monster_steps: Mutex::new(VecDeque::new()),
@@ -333,6 +371,7 @@ impl BundleFacts {
                 .filter(|(key, _)| view::placement_of(*key).is_some_and(|(pos, _)| inside(pos)))
                 .cloned()
                 .collect(),
+            depot_towns: self.depot_towns.clone(),
             houses: self
                 .houses
                 .iter()
@@ -346,6 +385,12 @@ impl BundleFacts {
                 .copied()
                 .collect(),
             doors: self.doors.activity_region(inside),
+            door_entry: self
+                .door_entry
+                .iter()
+                .filter(|(pos, _)| inside(**pos))
+                .map(|(pos, requirements)| (*pos, requirements.clone()))
+                .collect(),
             ..Self::default()
         }
     }
@@ -354,6 +399,19 @@ impl BundleFacts {
         manifest: &Manifest,
         item: impl Fn(&str) -> Option<ItemDefinition>,
     ) -> Result<Self, FactsRefusal> {
+        let item = |key: &str| {
+            let mut definition = item(key)?;
+            if !definition.door
+                && let Some(solid) = palette_appearance(key)
+                    .and_then(super::door_registry::qualified_startup_door_solidity)
+            {
+                definition.door = true;
+                definition.solid = Some(solid);
+                definition.blocks_projectile = solid;
+                definition.pickupable = false;
+            }
+            Some(definition)
+        };
         let palette = manifest
             .palette
             .iter()
@@ -372,16 +430,28 @@ impl BundleFacts {
                 _ => unique.push((id, index)),
             }
         }
+        // 188: spent Botany spider web (Crystal actions_fire_bug.lua:125-129).
+        // 430: occupied Lighthouse pressure plate (Crystal movement-stair.lua:6-16).
+        // 7175/7177: stunned bear and pushed mammoth (Crystal action_horn.lua).
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
+        // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
         // 6473, 6474: the timed Rottin wall repairs.
+        // 167: open Koshei coffin (Crystal 201189f8 action_switch.lua:32).
+        // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
+        // 7845: the lava created by Crystal Brotherhood lever 3047.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
+        // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
+        // 19212: a spent Spike mound (Crystal actions_spirit_shovel.lua:19).
+        // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
-            435, 1025, 1841, 1949, 3682, 5022, 6473, 6474, 7252, 9125, 9126, 9929, 9933, 9934,
-            9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976,
-            14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 17939,
-            21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,
+            167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473,
+            6474, 7175, 7177, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937,
+            9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020,
+            14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680,
+            17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100,
+            49362,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -414,12 +484,14 @@ impl BundleFacts {
             movement_blocks,
             ids: unique,
             placements: Vec::new(),
+            depot_towns: BTreeSet::new(),
             map_source_items: BTreeMap::new(),
             map_source_children: BTreeMap::new(),
             unsupported_source_containers: BTreeSet::new(),
             houses: Vec::new(),
             house_doors: Vec::new(),
             doors: DoorBook::default(),
+            door_entry: BTreeMap::new(),
             rotations: Mutex::default(),
             callbacks: Arc::default(),
             monster_steps: Mutex::default(),
@@ -491,7 +563,8 @@ impl BundleFacts {
             let mut blocks = false;
             for (ordinal, item) in top.enumerate() {
                 let mut item = item.clone();
-                if let Some(entry) = self.palette.get(item.palette as usize)
+                let palette = self.palette.get(item.palette as usize);
+                if let Some(entry) = palette
                     && tile
                         .items
                         .iter()
@@ -506,27 +579,19 @@ impl BundleFacts {
                         &mut item.attrs,
                     );
                 }
-                let door = self
-                    .palette
-                    .get(item.palette as usize)
-                    .map_or(PaletteDoor::No, |entry| entry.door);
-                let required_level = self.palette.get(item.palette as usize).and_then(|entry| {
-                    super::door_registry::level_door_of(
-                        super::door_registry::closed_of(u32::from(entry.facts.appearance_id))
-                            .unwrap_or(u32::from(entry.facts.appearance_id)),
-                    )
-                    .and(item.attrs.action)
-                    .filter(|action| *action > 0)
-                    .map(|action| u32::from(action).saturating_sub(1000))
+                let door = palette.map_or(PaletteDoor::No, |entry| entry.door);
+                let (level, quest, authored_open) = palette.map_or((None, None, false), |entry| {
+                    let appearance = u32::from(entry.facts.appearance_id);
+                    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
+                    let level = super::door_registry::level_door_of(closed);
+                    let quest = super::door_registry::quest_door_of(closed);
+                    (level, quest, level.or(quest) == Some(appearance))
                 });
-                let required_storage = self.palette.get(item.palette as usize).and_then(|entry| {
-                    super::door_registry::quest_door_of(
-                        super::door_registry::closed_of(u32::from(entry.facts.appearance_id))
-                            .unwrap_or(u32::from(entry.facts.appearance_id)),
-                    )
-                    .and(item.attrs.action)
-                    .filter(|action| *action > 0)
-                });
+                let action = item.attrs.action.filter(|action| *action > 0);
+                let required_level = level
+                    .and(action)
+                    .map(|action| u32::from(action).saturating_sub(1000));
+                let required_storage = quest.and(action);
                 // Preserve the source House and door numbers before ordinary Channel door
                 // classification deliberately seals House doors.
                 if tile.house != 0
@@ -552,19 +617,7 @@ impl BundleFacts {
                 let quest_action = required_storage.is_some()
                     && item.attrs.unique.is_none()
                     && item.attrs.door.is_none();
-                let missing_predicate =
-                    self.palette
-                        .get(item.palette as usize)
-                        .is_some_and(|entry| {
-                            let appearance = super::door_registry::closed_of(u32::from(
-                                entry.facts.appearance_id,
-                            ))
-                            .unwrap_or(u32::from(entry.facts.appearance_id));
-                            (super::door_registry::level_door_of(appearance).is_some()
-                                && required_level.is_none())
-                                || (super::door_registry::quest_door_of(appearance).is_some()
-                                    && required_storage.is_none())
-                        });
+                let missing_predicate = (level.is_some() || quest.is_some()) && action.is_none();
                 let door = if dropped
                     || missing_predicate
                     || (bound(&item.attrs) && !key_action && !level_action && !quest_action)
@@ -583,13 +636,33 @@ impl BundleFacts {
                     blocks |= closed_solid;
                     continue;
                 };
+                let tracked = matches!(door, PaletteDoor::Pair { .. });
+                if !dropped && (tracked || authored_open) {
+                    use door::DoorEntryRequirement::{Level, MissingAction, Storage};
+                    let requirement = required_level
+                        .map(Level)
+                        .or_else(|| required_storage.map(Storage))
+                        .or_else(|| missing_predicate.then_some(MissingAction));
+                    if let Some(requirement) = requirement {
+                        self.door_entry
+                            .entry(pos)
+                            .or_default()
+                            .push(PlacedDoorEntry {
+                                key,
+                                tracked,
+                                requirement,
+                            });
+                    }
+                }
                 match door {
                     PaletteDoor::Pair {
                         open,
+                        closed_solid,
                         open_solid,
                         locked,
                         key_forms,
-                        authored_closed,
+                        close_pose,
+                        starts_open,
                         ..
                     } => {
                         self.doors.push(
@@ -603,7 +676,7 @@ impl BundleFacts {
                             required_storage,
                         );
                         self.doors.set_key_forms(key_forms);
-                        self.doors.set_authored_open(authored_closed);
+                        self.doors.set_close_pose(close_pose, starts_open);
                     }
                     PaletteDoor::Sealed => {
                         self.doors.push_sealed();
@@ -660,6 +733,9 @@ impl BundleFacts {
                     .get(item.palette as usize)
                     .is_none_or(|entry| self.unique_index(entry.id) != Some(item.palette));
                 if placement != plain || ambiguous {
+                    if let Some(town) = placement.attrs.depot {
+                        self.depot_towns.insert(town);
+                    }
                     self.placements.push((key, placement));
                 }
             }
@@ -679,6 +755,26 @@ impl BundleFacts {
         self.house_doors.sort_unstable();
         self.house_doors.shrink_to_fit();
         self.doors.finish();
+    }
+
+    pub(super) fn blocks_player_entry(
+        &self,
+        pos: TilePos,
+        admits: impl Fn(door::DoorEntryRequirement) -> bool,
+    ) -> bool {
+        self.door_entry.get(&pos).is_some_and(|doors| {
+            doors.iter().any(
+                |&PlacedDoorEntry {
+                     key,
+                     tracked,
+                     requirement,
+                 }| {
+                    (!tracked || self.doors.open_at(key))
+                        && !self.base_hidden(key)
+                        && !admits(requirement)
+                },
+            )
+        })
     }
 
     /// Source house identities in the checked active map, for public catalogue qualification.
@@ -967,7 +1063,8 @@ impl BundleFacts {
             return None;
         }
         let facts = EntryFacts {
-            bound: placement.bound,
+            bound: placement.bound
+                && (entry.facts.appearance_id != 2969 || self.loose_source_key(key).is_none()),
             count: u32::from(placement.count),
             sub_type: u32::from(placement.sub_type),
             ..entry.facts
@@ -976,6 +1073,11 @@ impl BundleFacts {
             || self.doors.facts(key, facts, doors),
             |(_, rotated)| *rotated,
         ))
+    }
+
+    /// An authored town compartment in the World containing this map.
+    pub fn has_depot_town(&self, town: u16) -> bool {
+        self.depot_towns.contains(&town)
     }
 
     /// Authored town binding of this top-level placement in the admitted bundle.
@@ -1001,6 +1103,27 @@ impl BundleFacts {
             .binary_search_by_key(&key, |(key, _)| *key)
             .ok()?;
         self.placements[found].1.attrs.action
+    }
+
+    /// Exact bound loose keys use the existing immutable map-source mint.
+    pub fn loose_source_key(&self, key: u64) -> Option<u16> {
+        let (pos, _) = view::placement_of(key)?;
+        let found = self
+            .placements
+            .binary_search_by_key(&key, |(key, _)| *key)
+            .ok()?;
+        let placement = &self.placements[found].1;
+        let entry = self.palette.get(placement.palette as usize)?;
+        if entry.facts.appearance_id != 2969
+            || !entry.facts.pickupable
+            || placement.dropped
+            || self.house_tile(pos)
+            || self.map_source_children.contains_key(&key)
+            || self.unsupported_source_containers.contains(&key)
+        {
+            return None;
+        }
+        source_bindings::loose_draconia_key(pos, &placement.attrs)
     }
 
     /// MAP-PICKUP-1: the exact boot-time wrapper decision, before view normalization.
@@ -1071,6 +1194,10 @@ fn bound_without_action(attrs: &Attrs) -> bool {
 /// (ascending Tibia appearance ids; kept equal to the JSON by a test). Every other floor-change
 /// record is walkable or has no collision fact (Terrain).
 const SOLID_FLOOR_CHANGE: &[u16] = &[17230, 24806, 24810, 24812, 28655];
+
+// The WorldObject catalogue marks the Cursed Crystal stair decoration as non-solid.
+// Its floor changes are action callbacks, so the ordinary floor mask has no entry.
+const CURSED_CRYSTAL_STAIR: &str = "oteryn:item.tibia.i19387";
 
 /// Whether the catalogue says the entry `key` names changes floors and can be walked onto: the
 /// compiler routes stairs and holes to Item entries that production definitions leave without a
@@ -1199,10 +1326,15 @@ fn palette_facts(
                         .is_some_and(|terrain| terrain.kind == TerrainKind::Wall),
             );
         facts.pickupable = definition.pickupable;
-        solid = definition
-            .solid
-            .unwrap_or_else(|| !walkable_floor_change(&entry.key) && !terrain_floor(entry));
-        door = palette_door(&entry.key, item);
+        solid = definition.solid.unwrap_or_else(|| {
+            entry.key != CURSED_CRYSTAL_STAIR
+                && !walkable_floor_change(&entry.key)
+                && !terrain_floor(entry)
+                && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
+        });
+        let appearance = u32::from(facts.appearance_id);
+        let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
+        door = palette_door(&entry.key, appearance, closed, item);
     }
     Ok(PaletteFacts {
         static_surface: static_surface.is_some(),
@@ -1217,14 +1349,15 @@ fn palette_facts(
 /// Whether the Item palette key `key` is a qualified closed/locked door, and the facts of its
 /// open counterpart, which `item` must serve. The content profile decides doorhood
 /// (`item_type` Door); the Game-owned registry only pairs a door with its open item.
-fn palette_door(key: &str, item: &impl Fn(&str) -> Option<ItemDefinition>) -> PaletteDoor {
+fn palette_door(
+    key: &str,
+    authored: u32,
+    closed: u32,
+    item: &impl Fn(&str) -> Option<ItemDefinition>,
+) -> PaletteDoor {
     if !item(key).is_some_and(|definition| definition.door) {
         return PaletteDoor::No;
     }
-    let Some(authored) = palette_appearance(key).map(u32::from) else {
-        return PaletteDoor::Sealed;
-    };
-    let closed = super::door_registry::closed_of(authored).unwrap_or(authored);
     let Some(closed_key) = door::open_key(key, authored, closed) else {
         return PaletteDoor::Sealed;
     };
@@ -1241,14 +1374,13 @@ fn palette_door(key: &str, item: &impl Fn(&str) -> Option<ItemDefinition>) -> Pa
     let Some(open_key) = door::open_key(key, closed, open) else {
         return PaletteDoor::Sealed;
     };
-    // Crystal 201189f8 CustomDoorTable includes the barred gates 2177 and 2179.
-    // Their profiles block movement when closed and let projectiles through in both poses.
-    match item(key) {
-        Some(closed_def)
-            if (closed_def.solid != Some(false) && closed_def.blocks_projectile)
-                || (matches!(closed, 2177 | 2179) && closed_def.solid == Some(true)) => {}
-        _ => return PaletteDoor::Sealed,
-    }
+    let (closed_solid, closed_projectile) = super::door_registry::closed_collision(closed);
+    if item(key).is_none_or(|definition| {
+        definition.solid.unwrap_or(true) != closed_solid
+            || definition.blocks_projectile != closed_projectile
+    }) {
+        return PaletteDoor::Sealed;
+    };
     let Some(definition) = item(&open_key) else {
         return PaletteDoor::Sealed;
     };
@@ -1257,42 +1389,48 @@ fn palette_door(key: &str, item: &impl Fn(&str) -> Option<ItemDefinition>) -> Pa
     if definition.solid != Some(false) || definition.blocks_projectile {
         return PaletteDoor::Sealed;
     }
-    let key_forms =
-        super::door_registry::key_closed_forms(closed).and_then(|(unlocked, locked)| {
-            let face = |appearance| {
-                let key = door::open_key(key, closed, appearance)?;
-                let definition = item(&key)?;
-                if definition.solid != Some(true) || !definition.blocks_projectile {
-                    return None;
-                }
-                Some(EntryFacts {
-                    definition: MapDefinition::Item(definition.reference),
-                    appearance_id: u16::try_from(appearance).ok()?,
-                    blocks_projectile: true,
-                    terrain_kind: None,
-                    pickupable: false,
-                    bound: false,
-                    count: 1,
-                    sub_type: 0,
-                })
-            };
-            Some([face(unlocked)?, face(locked)?])
-        });
-    let authored_closed = (authored != closed)
-        .then(|| item(key))
-        .flatten()
-        .map(|definition| EntryFacts {
+    let face = |appearance, default_solid| {
+        let key = door::open_key(key, closed, appearance)?;
+        let definition = item(&key)?;
+        let (solid, projectile) = super::door_registry::closed_collision(appearance);
+        if definition.solid.or(default_solid) != Some(solid)
+            || definition.blocks_projectile != projectile
+        {
+            return None;
+        }
+        Some(EntryFacts {
             definition: MapDefinition::Item(definition.reference),
-            appearance_id: closed as u16,
-            blocks_projectile: definition.blocks_projectile,
+            appearance_id: u16::try_from(appearance).ok()?,
+            blocks_projectile: projectile,
             terrain_kind: None,
             pickupable: false,
             bound: false,
             count: 1,
             sub_type: 0,
-        });
+        })
+    };
+    let key_forms = super::door_registry::key_closed_forms(closed)
+        .and_then(|(unlocked, locked)| Some([face(unlocked, None)?, face(locked, None)?]));
+    let starts_open = authored != closed;
+    // A shared ordinary pose loses the original variant once opened. Preserve
+    // the placed appearance at revision zero and resolve the donor's first pair on close.
+    let closes_to = if key_door.is_none() && door::open_of(closed) == Some(open) {
+        super::door_registry::plain_closed_of(open).unwrap_or(closed)
+    } else {
+        closed
+    };
+    let close_pose = if closes_to != authored {
+        let Some(pose) = face(closes_to, (closes_to == closed).then_some(true)) else {
+            return PaletteDoor::Sealed;
+        };
+        Some(pose)
+    } else {
+        None
+    };
     PaletteDoor::Pair {
-        authored_closed,
+        close_pose,
+        starts_open,
+        closed_solid,
         key_door: key_door.is_some(),
         key_forms,
         locked: key_door.is_some_and(|(_, locked)| locked),
@@ -1517,6 +1655,166 @@ mod tests {
     use super::*;
     use crate::foundation::{ChannelId, WorldId};
     use crate::map::boot::{boot, tests as fixture};
+
+    #[test]
+    fn ape_city_monument_replacement_is_qualified_outside_the_palette() {
+        let (bytes, _) = fixture::bundle();
+        let bundle = oteryn_world_bundle::bundle::read(&bytes).expect("source bundle");
+        let reference = NonZeroU32::new(3).expect("monument item");
+        let definitions = |key: &str| match key {
+            "oteryn:item.tibia.i4851" => Some(ItemDefinition {
+                reference,
+                solid: Some(true),
+                blocks_projectile: true,
+                pickupable: false,
+                door: false,
+            }),
+            _ => fixture::items(key),
+        };
+        let facts = BundleFacts::palette(&bundle.manifest, definitions).expect("palette");
+        assert_eq!(
+            facts.override_blocks(EntryFacts {
+                definition: MapDefinition::Item(reference),
+                terrain_kind: None,
+                appearance_id: 4851,
+                blocks_projectile: true,
+                pickupable: false,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            }),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn quest_routes_load_locked_doors_and_pick_action() {
+        use crate::map::door::DoorUse;
+        use oteryn_world_bundle::sector::{Item, Tile};
+
+        let (bytes, _) = fixture::bundle();
+        let bundle = oteryn_world_bundle::bundle::read(&bytes).expect("source bundle");
+        let mut facts = BundleFacts::palette(&bundle.manifest, fixture::items).expect("palette");
+        let mut push = |x, y, floor, appearance, door| {
+            facts.palette[3].facts.appearance_id = appearance;
+            facts.palette[3].door = door;
+            facts.push(
+                &bundle.manifest,
+                &Sector {
+                    floor,
+                    sx: x / 32,
+                    sy: y / 32,
+                    tiles: vec![Tile {
+                        x,
+                        y,
+                        flags: 0,
+                        house: 0,
+                        zones: Vec::new(),
+                        items: vec![
+                            Item {
+                                palette: 0,
+                                depth: 0,
+                                attrs: Attrs::default(),
+                            },
+                            Item {
+                                palette: 3,
+                                depth: 0,
+                                attrs: Attrs::default(),
+                            },
+                        ],
+                    }],
+                },
+                &mut BTreeSet::new(),
+            );
+            placement_key(TilePos { x, y, floor }, 1).expect("placement")
+        };
+        let door_item = |key: &str| {
+            let id = key
+                .strip_prefix("oteryn:item.tibia.i")?
+                .parse::<u32>()
+                .ok()?;
+            let open = matches!(id, 5099 | 5108 | 5112 | 7713 | 7716);
+            Some(ItemDefinition {
+                reference: NonZeroU32::new(id)?,
+                solid: Some(!open),
+                blocks_projectile: !open,
+                pickupable: false,
+                door: true,
+            })
+        };
+        let doors = [
+            (32645, 31906, -3, 7714, 3800),
+            (32600, 31926, -6, 7711, 3801),
+            (32450, 31967, -10, 5106, 3802),
+            (32452, 31972, -10, 5097, 3802),
+            (32456, 31972, -10, 5097, 3802),
+            (32457, 31966, -10, 5106, 3802),
+            (32602, 31975, -14, 7714, 3802),
+            (32603, 31975, -14, 7714, 3802),
+            (32624, 31929, -3, 7714, 3802),
+        ]
+        .map(|(x, y, z, id, action)| {
+            let closed = u32::from(id);
+            let door = palette_door(
+                &format!("oteryn:item.tibia.i{id}"),
+                closed,
+                closed,
+                &door_item,
+            );
+            (push(x, y, z, id, door), action)
+        });
+        let level_door = push(
+            33085,
+            31650,
+            -10,
+            5111,
+            palette_door("oteryn:item.tibia.i5111", 5111, 5111, &door_item),
+        );
+        let pick_tile = push(33081, 31651, -11, 355, PaletteDoor::No);
+        facts.finish();
+
+        for (key, action) in doors {
+            assert_eq!(
+                facts.doors().toggle(key, 0, false, 100, false),
+                Some(DoorUse::Locked)
+            );
+            assert_eq!(
+                facts.doors().use_key(key, 0, action + 1),
+                Some(DoorUse::Locked)
+            );
+            assert_eq!(
+                facts.doors().use_key(key, 0, action),
+                Some(DoorUse::Toggled {
+                    revision: 1,
+                    open: true
+                })
+            );
+        }
+        assert_eq!(
+            facts.doors().toggle(level_door, 0, false, 59, false),
+            Some(DoorUse::Locked)
+        );
+        assert_eq!(
+            facts.doors().toggle(level_door, 0, false, 60, false),
+            Some(DoorUse::Toggled {
+                revision: 1,
+                open: true
+            })
+        );
+        let action = facts.terrain_tool_action(pick_tile).expect("pick target");
+        assert_eq!(action, Some(101));
+        let catalogue = crate::terrain_tools::crystal_core_bindings();
+        let plan = crate::terrain_tools::dispatch(
+            &catalogue,
+            "oteryn:item.tibia.i3456",
+            355,
+            action,
+            1_000,
+        )
+        .expect("source pick route");
+        assert_eq!(plan.binding.transformed, 394);
+        assert_eq!(plan.first_deadline_unix_ms, Some(301_000));
+    }
 
     #[test]
     fn source_house_membership_keeps_adjacent_identities_and_refuses_ambiguity() {
@@ -1789,6 +2087,42 @@ mod tests {
     }
 
     #[test]
+    fn gnome_daily_callback_replacements_resolve_without_a_base_placement()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (bytes, _) = fixture::bundle();
+        let bundle = oteryn_world_bundle::bundle::read(&bytes)?;
+        let items = |key: &str| match key {
+            "oteryn:item.tibia.i15800"
+            | "oteryn:item.tibia.i19213"
+            | "oteryn:item.tibia.i19379" => {
+                let mut definition = fixture::items("item:coin")?;
+                definition.pickupable = false;
+                Some(definition)
+            }
+            _ => fixture::items(key),
+        };
+        let facts =
+            BundleFacts::palette(&bundle.manifest, items).map_err(|error| format!("{error:?}"))?;
+        let key = placement_key(
+            TilePos {
+                x: 7,
+                y: 0,
+                floor: -7,
+            },
+            1,
+        )
+        .ok_or("placement")?;
+        for appearance in [15800, 19213, 19379] {
+            let replacement = facts
+                .quest_callback_replacement(key, appearance)
+                .ok_or_else(|| format!("unplaced quest callback replacement {appearance}"))?;
+            assert_eq!(replacement.appearance_id, appearance);
+            assert!(!replacement.pickupable);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn terrain_tool_action_never_admits_a_dropped_teleport_or_unique_binding() {
         let key = placement_key(
             TilePos {
@@ -1907,6 +2241,24 @@ mod tests {
             })
         };
         palette_facts(&entry, &definition).expect("facts").solid
+    }
+
+    #[test]
+    fn cursed_crystal_stair_inherits_the_source_collision_fact() {
+        let source: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/world/objects/objects-06000-06499.json"
+        ))
+        .expect("WorldObject catalogue");
+        let stair = source["records"]
+            .as_array()
+            .expect("WorldObject records")
+            .iter()
+            .find(|record| record["identity"]["key"] == "oteryn:world-object.tibia.i19387")
+            .expect("Cursed Crystal stair");
+        let blocks = &stair["collision"]["blocks_movement"];
+        assert_eq!(blocks["state"], "KNOWN");
+        assert_eq!(blocks["value"], false);
+        assert!(!item_solid(CURSED_CRYSTAL_STAIR));
     }
 
     #[test]

@@ -452,6 +452,7 @@ pub(super) async fn prepare_direct(
         .stage_spell_batch(&batch)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -665,13 +666,8 @@ pub(super) async fn prepare_with_current_restrictions(
     if !spawn.consume_rune_charge() {
         return reject();
     }
-    let mut operations = corpse
-        .contents
-        .iter()
-        .cloned()
-        .map(SpellItemOperation::RetireContained)
-        .collect::<Vec<_>>();
-    operations.push(SpellItemOperation::ConsumeCorpse(corpse));
+    // The durable writer expands the reserved contents before retiring the root.
+    let operations = vec![SpellItemOperation::ConsumeCorpse(corpse)];
     let mut batch=OwnerCombatBatch{caster:b.actor,attacker:CharacterId::decode(&b.character).map_err(|_|SpellCastDisposition::Rejected)?,current_lease_generation:b.lease_generation,command,occurrence:occurrence.clone().into(),anchor:Some(paid.anchor.clone()),now_us:Some(now),now_ms:now.get()/1000,effects:Vec::new(),deferred:None,binding:serde_json::to_vec(&json!({"intent":source_cast_intent(intent,rune),"source_definition":format!("{profile:?}"),"source_corpse_operations":format!("{operations:?}"),"source_prepared_spawn":format!("{spawn:?}"),"source_current_acquisition_restrictions":format!("{current:?}"),"source_current_group_revision":group.revision()})).map_err(|_|SpellCastDisposition::Rejected)?};
     let mut cues = Vec::new();
     if let Some(p) = spell
@@ -717,6 +713,7 @@ pub(super) async fn prepare_with_current_restrictions(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     let cast = PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -900,7 +897,7 @@ fn qualify_current_black_skull(
         .ok_or(SpellCastDisposition::NotAvailable)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod restriction_authority_tests {
     #![allow(clippy::expect_used)]
     use super::*;

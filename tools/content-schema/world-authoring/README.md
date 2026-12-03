@@ -140,9 +140,11 @@ map or the wiki changes.
   33839,31223), Ingol (Hawkhurst Ingol 33710,32602), Oskayaat (Tonar Oskayaat 33068,32917),
   Isle of the Mists (destination of the committed teleport at 32831,32294,
   32858,32336), Robson's Isle (Lunch 32527,32029 on floor 14, `underground`, the enclosed
-  2,080 tile water-bounded floor-14 component). Not imported: Dwacatra (its floor-13/14
-  pockets are void-bounded, no enclosure), Travora (no map tile),
-  Redbone Castle (inside Draconia), Isle of Merriment (test server only). Temple of Light is an
+  2,080 tile water-bounded floor-14 component), Dwacatra (Cyclops at 32588,31917,14,
+  2,696 tiles enclosed by lava and water), Redbone Castle (Demon Skeleton at 32666,31675,15,
+  491 tiles enclosed by lava), and Travora (committed subregion position at 32057,32368,7,
+  66 tiles enclosed by water). Isle of Merriment is excluded. The anchor is shallow water
+  on B3 and the documented access is a staff-operated test-server raid. Temple of Light is an
   event-only island record (5,821 tiles, floor 7) because the wiki marks it an event place (`wiki_status` event); the flag comes from the wiki, not from the map, and is correct.
 - **Newhaven** is one island of two components. The wiki coordinate (city temple) lies on a
   50 tile temple islet; the island itself is the 9,189 tile component west of it. Ground
@@ -152,9 +154,9 @@ map or the wiki changes.
   `additional_components[0]` (anchor at the temple) and `tile_count` in the capture is the
   sum (9,239). No connection is recorded because none is committed; add a
   `connected_by` link when the teleport enters the map.
-- Result: 60 records (56 island, 3 archipelago, 1 continent; 3 event-only; 1 underground;
-  8 evidence-anchored; 1 with an additional component) and 6 excluded pages (3 without
-  coordinates, 2 part of the landmass, 1 event-only not on the map), all listed with their
+- Result: 63 records (59 island, 3 archipelago, 1 continent; 3 event-only; 3 underground;
+  11 evidence-anchored; 1 with an additional component) and 3 excluded pages (2 part of the
+  landmass and 1 event-only not on the map), all listed with their
   reasons in `samples/islands-capture-v1.json`. Tiny footprints such as Laguna Islands (97)
   are confirmed and kept.
 - `validate_islands.py` checks the pins (snapshot, ground classes, evidence anchors, base
@@ -242,10 +244,11 @@ repository test's directory-scan budget grows by exactly the one added entry
 
 There is no floor-change family. The WO-2 catalogues carry the `items.xml` `floorchange` value as the
 `floor_change` fact of each Terrain and WorldObject record (`north`, `south`, `east`, `west`,
-`southalt`, `eastalt`, `down`): 444 of the 447 item types that declare it are in the catalogues
-(158 Terrain, 286 WorldObject). The other three (166 and 167 `wooden coffin`, 53431 `stone stairs`)
-stay Items; `edron_rework.ITEM_FLOOR_CHANGES` lists them. `edron_rework.floor_change_kinds()` maps the
-catalogue values to the kinds below and adds the two rope spots (386, 21965).
+`southalt`, `eastalt`, `down`). The original capture qualified 444 catalogue types and used
+`edron_rework.ITEM_FLOOR_CHANGES` for 166, 167 and 53431. The Crystal 201189f8 overlay supplies
+facts for the fixed coffins and newer stairs. `build_floor_catalogue.py` projects the native masks
+from the catalogue and the fixed-Item facts. `edron_rework.floor_change_kinds()` also counts the two rope spots (386, 21965)
+when capturing the source map.
 
 | catalogue value | kind | Engine meaning (`Tile::queryDestination`, `src/items/tile.cpp`) |
 |---|---|---|
@@ -286,8 +289,10 @@ Quest-door startup bindings are restored by `quest_door_bindings.py` from the pi
 Crystal 201189f and Canary 47dfd51f tables and storage definitions. The six accepted
 Kilmaresh decisions in `quest-authoring/conflict_decisions.json` select Global's
 per-mask gates. The capture records each value's file/line witness; numeric actions
-resolve to the same named tracks used by quest content. No id is invented for an
-unbound placement. `convert_world_base.py` applies this overlay in fresh builds.
+resolve to the same named tracks used by quest content. Jimmy's passage has an
+authored action tied to stage 1 of Top of the City, with TibiaWiki evidence in
+the capture.
+`convert_world_base.py` applies this overlay in fresh builds.
 
 ```sh
 python quest_door_bindings.py --crystal-root PATH --canary-root PATH
@@ -541,12 +546,44 @@ data is 3.25 GB as JSON sectors and about 22 MB in the format below.
     Nargor and Upper Roshamuul keep every base and fill tile; only the missing ones are drafted.
     Totals and counts per floor are validated (`validate_world_base.py`,
     `test_minimap_draft.py`).
-- **Not imported / deferred:** `access.otbm`, `asura_resp.otbm`, `boss_rooms_-_part_2.otbm`
-  and `final.otbm` of `data-global/world/15.30/` are unreferenced local-coordinate drafts (x
-  about 945-1173, y about 999-1096, floors 5-7, 17,801 tiles, absent from the base). No
-  script, XML or C++ file at the pin loads them and no boss uses their coordinates. They
-  overlap the Movement Trainer area of `custom/global-custom.otbm`, which is off by default
-  (`toggleMapCustom=false`). Owner decision: not imported, deferred. The other six files of
+- **Make Believe room placements (Crystal 15.30).** Four stand-alone files use a
+  local coordinate frame that overlaps the optional Movement Trainer. The converter
+  leaves the stand-alone files out. Three have identifiable room geometry already
+  present at global coordinates in the published Oteryn B3 regions.
+  The offsets below add to Crystal `(x, y, z)`. The comparison used the ordered
+  source item IDs on each tile, including the ground. It did not use item attributes.
+
+  | Crystal file under `data-global/world/15.30/` | Global offset (x, y, z) | Tiles with identical stacks |
+  | --- | --- | --- |
+  | `access.otbm` | +32948, +31592, +1 | 1,769 of 1,769 |
+  | `boss_rooms_-_part_2.otbm` | +32722, +31672, +8 | 11,147 of 11,246 |
+  | `final.otbm` | +32665, +31723, +8 | 1,818 of 1,818 |
+
+  The two rooms in `final.otbm` coincide with two of the rooms in
+  `boss_rooms_-_part_2.otbm`. The table leaves `asura_resp.otbm` unclassified.
+  The source hashes are in the [pinned map inventory](../quest-authoring/donor_sources/maps/inputs.normalized.json).
+
+  The access room contains lever 8911 at (34000,32649,8) and six richly ornamented
+  floors (51636) at x33995/34001, y32623/32627/32631 on floor 8. Two return
+  portals lead to (33990,32623,1), and another leads to (33990,32617,1).
+  In the final rooms, lever 8911 is at (33679,32749,15), and five 2×2 vocation
+  pedestals stand between (33732,32748,15) and (33753,32760,15).
+  The castle west portal tiles at (33973,32635/32636,1) lead to the Maior Domus
+  lobby at (33681,32685,15). The lobby matches the [lever still](https://media.itemlevel.net/wp-content/uploads/2026/07/14183918/firefox_L7RMq2M7s7.jpg),
+  with lever 8911 at (33679,32686,15), a return portal two tiles north, and five
+  contiguous floor tiles (18013) immediately south through y32691.
+  The separate combat island has three decorative plate footprints centered at
+  (33735,32690,15), (33751,32690,15), and (33743,32696,15). Each spans five by
+  five tiles, with items 32984–32987 along the four edges. The [combat still](https://media.itemlevel.net/wp-content/uploads/2026/07/14183955/firefox_WpAspZuv4Z.jpg)
+  links this layout to Maior Domus. The [placement regression](test_make_believe_map.py)
+  reads the lobby and footprint landmarks from B3.
+
+  For encounter authoring, the castle portal pair at (33990/33991,32621,1)
+  has no destination in B3. The global access and final-room levers have no
+  action or unique ID. Active plate tiles, actor spawns, party destinations and
+  quest gates still require native bindings ([Maior Domus](https://github.com/Oteryn/Oteryn-Game/issues/3621),
+  [Phosphorus](https://github.com/Oteryn/Oteryn-Game/issues/3622)).
+- The other six files of
   `15.30/` (Thalassara,
   castle, asura_sanctuary, asura_sanctuary_boss, mimar_haffar, werepanther_boss_map) are
   already contained in `world.otbm` (0 missing tiles); only water ground and decoration

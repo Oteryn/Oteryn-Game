@@ -8,6 +8,8 @@ mod activity_transfer;
 mod novelty_item_owner;
 #[path = "actor_spell/rotten_blood.rs"]
 mod rotten_blood;
+#[path = "actor_spell/shield_slam.rs"]
+mod shield_slam;
 #[path = "actor_spell/soul_war_attacks.rs"]
 mod soul_war_attacks;
 #[path = "actor_spell/soul_war_torment.rs"]
@@ -15,6 +17,7 @@ mod soul_war_torment;
 pub(in crate::gameplay_transport) use activity_transfer::PreparedActivitySpellStates;
 pub(in crate::gameplay_transport) use novelty_item_owner::NoveltyEffectRequest;
 pub use oteryn_protocol_oteryn::actor_spell::*;
+use shield_slam::ShieldSlamDebuff;
 #[path = "actor_conditions.rs"]
 #[allow(
     dead_code,
@@ -37,6 +40,7 @@ pub use crate::monster_combat_lane::native_invisibility::{
     CreatureVision, InvisibleTileCombatPolicy,
 };
 pub use crate::monster_combat_lane::native_invisibility::{SelfInvisibleSource, SelfSpeedSource};
+use oteryn_gameplay_combat_rules::elite_bounty;
 
 #[path = "actor_movement.rs"]
 pub(super) mod actor_movement;
@@ -61,6 +65,9 @@ mod field_step_ingress;
 pub(in crate::gameplay_transport) mod native_combat_cast;
 #[path = "parameter_cast.rs"]
 mod parameter_cast;
+#[cfg(test)]
+pub(super) use parameter_cast::FIND_FIEND_RETRY_BARRIER;
+pub(super) use parameter_cast::is_find_fiend;
 #[path = "player_field.rs"]
 pub(in crate::gameplay_transport) mod player_field;
 #[path = "spell_timer_callbacks.rs"]
@@ -70,7 +77,10 @@ mod world_item_cast;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::due_chain_presentations as prepare_ordinary_due_presentations;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::prepare_due as prepare_ordinary_due_from_owners;
 pub(in crate::gameplay_transport) use native_combat_cast::{
-    NativeCastDispatch, replay_with_rune, rune_item_cast::current_revision as current_rune_revision,
+    NativeCastDispatch, replay_with_rune,
+    rune_item_cast::{
+        current_revision as current_rune_revision, source_context as rune_source_context,
+    },
 };
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
@@ -83,6 +93,7 @@ pub(in crate::gameplay_transport) use training_save::TrainingSave;
 mod owner_commit;
 #[path = "stance_cast.rs"]
 mod stance_cast;
+pub(in crate::gameplay_transport) use owner_commit::DamageSplit;
 pub use owner_commit::{
     CheckedOwnerBatch, PlayerBatchPreflight, check_owner_batch, commit_owner_batch,
     install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
@@ -128,6 +139,7 @@ pub struct ChannelSpellStates {
         oteryn_gameplay_domain::domain::hireling::food::GourmetConditions,
         u64,
     )>,
+    pub(super) pending_house_clues: Vec<super::house_item_use::PendingHouseClue>,
     pub(in crate::gameplay_transport) pending_item_effects:
         Vec<super::novelty_item_use::PendingItemEffect>,
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
@@ -136,6 +148,14 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
+    pub(super) cooldown_generations: std::collections::BTreeMap<
+        [u8; 16], (ExactActorRef, GameSessionId, u64),
+    >,
+    pub(super) recovering_transports: std::collections::BTreeMap<
+        GameSessionId,
+        (ExactActorRef, std::sync::Arc<super::spell_cooldowns::RecoveringTransportViews>),
+    >,
+    pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
@@ -218,6 +238,7 @@ pub struct ChannelSpellStates {
         Vec<(ExactActorRef, crate::combat::CapturedRewardPrincipal, u64)>,
     mint_death: fn() -> Option<PlayerDeathOccurrence>,
     source_secondary_memos: Vec<actor_conditions::NativeSecondaryMemo>,
+    shield_slam: Vec<(ExactActorRef, ShieldSlamDebuff)>,
     source_damage: Vec<NativeSourceMemo<crate::player_lethal::PlayerDamageReceipt>>,
     source_mana: Vec<NativeSourceMemo<crate::player_lethal::PlayerManaDrainReceipt>>,
     source_heal: Vec<NativeSourceMemo<crate::player_lethal::PlayerHealReceipt>>,
@@ -336,6 +357,7 @@ impl Default for ChannelSpellStates {
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
             gourmet_checkpoints: Vec::new(),
+            pending_house_clues: Vec::new(),
             pending_item_effects: Vec::new(),
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
@@ -345,6 +367,9 @@ impl Default for ChannelSpellStates {
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
+            cooldown_generations: Default::default(),
+            recovering_transports: Default::default(),
+            cooldown_subscribers: Default::default(),
             charm_states: Vec::new(),
             spell_timers: Default::default(),
             pending_familiars: Default::default(),
@@ -388,6 +413,7 @@ impl Default for ChannelSpellStates {
             equipment_reflection_kills: Vec::new(),
             mint_death: mint_player_death_occurrence,
             source_secondary_memos: Vec::new(),
+            shield_slam: Vec::new(),
             source_damage: Vec::new(),
             source_mana: Vec::new(),
             source_heal: Vec::new(),
@@ -689,6 +715,19 @@ impl ChannelSpellStates {
                     .house_player_control_facts(*present, *session)
                     .is_ok()
         });
+        self.cooldown_generations.retain(|_, (actor, session, _)| {
+            runtime.player_control_facts(*actor, *session).is_ok()
+                || runtime.house_player_control_facts(*actor, *session).is_ok()
+        });
+        self.recovering_transports
+            .retain(|session, (actor, recovery)| {
+                let retained = runtime.player_control_facts(*actor, *session).is_ok()
+                    || runtime.house_player_control_facts(*actor, *session).is_ok();
+                if !retained {
+                    recovery.retire();
+                }
+                retained
+            });
         self.gourmet_checkpoints.retain(|(present, session, _, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
                 || runtime
@@ -702,6 +741,11 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(pending.actor, pending.session)
                     .is_ok()
+        });
+        self.pending_house_clues.retain(|pending| {
+            runtime
+                .house_player_control_facts(pending.actor, pending.command.game_session_id())
+                .is_ok()
         });
         self.pending_item_effects.retain(|pending| {
             let session = pending.request.command.game_session_id();
@@ -1180,6 +1224,20 @@ impl ChannelSpellStates {
         self.get(runtime, actor, game_session_id)
     }
 
+    #[cfg(test)]
+    pub(crate) fn open_analyser_for_test(&self, actor: ExactActorRef, session: GameSessionId) {
+        assert!(self.analyser.snapshot(actor, session, 1, None).is_some());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn analyser_update_for_test(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<u8>> {
+        self.analyser.next(actor, session, 1)
+    }
+
     /// Test-only numerical fixture replacement through the existing current actor/session
     /// lookup. This cannot add an actor or bypass the production mutation visibility.
     #[cfg(test)]
@@ -1215,11 +1273,17 @@ impl ChannelSpellStates {
         let Some(index) = self.index(actor, game_session_id) else {
             return false;
         };
-        let current = &mut self.actors[index].2;
-        if current.revision().checked_add(1) != Some(next.revision()) {
+        if self.actors[index].2.revision().checked_add(1) != Some(next.revision()) {
             return false;
         }
-        *current = next;
+        let before = std::mem::replace(&mut self.actors[index].2, next);
+        self.committed_cooldowns(
+            runtime,
+            actor,
+            game_session_id,
+            &before,
+            &self.actors[index].2,
+        );
         true
     }
 
@@ -1235,6 +1299,27 @@ pub(super) fn qualified_protection_zone(
     cells: &crate::content::NativeEntryMovementCells,
     actor: ExactActorRef,
 ) -> Option<bool> {
+    let position = runtime.borrow_movement_position().read(actor).ok()?;
+    if position.context() != runtime.pinned_movement_context() {
+        return None;
+    }
+    let position = position.position();
+    qualified_protection_zone_at(
+        runtime,
+        cells,
+        crate::content::LogicalCell {
+            x: position.x,
+            y: position.y,
+            z: i32::from(position.floor),
+        },
+    )
+}
+
+fn qualified_protection_zone_at(
+    runtime: &ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    cell: crate::content::LogicalCell,
+) -> Option<bool> {
     let scope = cells.scope();
     if scope.world_id != runtime.binding().world_id()
         || scope.world_id != runtime.content_pin().world_id()
@@ -1242,16 +1327,6 @@ pub(super) fn qualified_protection_zone(
     {
         return None;
     }
-    let position = runtime.borrow_movement_position().read(actor).ok()?;
-    if position.context() != runtime.pinned_movement_context() {
-        return None;
-    }
-    let position = position.position();
-    let cell = crate::content::LogicalCell {
-        x: position.x,
-        y: position.y,
-        z: i32::from(position.floor),
-    };
     if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         cells.index()
     {
@@ -1282,6 +1357,13 @@ pub(super) fn qualified_protection_zone(
 /// compare-committed vitals revision. DEATH-2 (§4.1, §4.2): a hit to 0 is lethal; the death
 /// occurrence is minted and the death recorded with the cell in the same write, and a dead
 /// player is no target. A failed mint or position read refuses the hit with nothing written.
+enum PlayerHitOrigin<'a> {
+    Combat,
+    Source(&'a str),
+    ResolvedBite,
+    DirectHealth,
+}
+
 impl ChannelSpellStates {
     pub(in crate::gameplay_transport) fn apply_creature_damage_native(
         &mut self,
@@ -1316,7 +1398,7 @@ impl ChannelSpellStates {
         now: crate::foundation::owner_timer::SemanticTimeMicros,
         analyser_source: impl Into<super::analyser::HitSource>,
     ) -> Option<CreatureHit> {
-        self.apply_creature_damage_kind_from(
+        self.apply_creature_damage_kind_inner(
             runtime,
             target,
             target_session,
@@ -1324,15 +1406,17 @@ impl ChannelSpellStates {
             kind,
             now,
             analyser_source,
+            PlayerHitOrigin::Combat,
             None,
         )
     }
 
+    /// Incoming bites reach HP after the occurrence-scoped dodge and equipment block.
     #[allow(
         clippy::too_many_arguments,
         reason = "existing lethal owner inputs plus native historical cause"
     )]
-    pub(in crate::gameplay_transport) fn apply_creature_damage_kind_from(
+    pub(in crate::gameplay_transport) fn apply_resolved_creature_bite(
         &mut self,
         runtime: &ChannelRuntimeV1,
         target: ExactActorRef,
@@ -1351,7 +1435,7 @@ impl ChannelSpellStates {
             kind,
             now,
             analyser_source,
-            false,
+            PlayerHitOrigin::ResolvedBite,
             public_cause,
         )
     }
@@ -1402,7 +1486,7 @@ impl ChannelSpellStates {
             crate::player_lethal::PlayerHitKind::Energy,
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            PlayerHitOrigin::DirectHealth,
             None,
         )
     }
@@ -1455,7 +1539,7 @@ impl ChannelSpellStates {
             },
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            PlayerHitOrigin::DirectHealth,
             None,
         )
     }
@@ -1484,7 +1568,7 @@ impl ChannelSpellStates {
             crate::player_lethal::PlayerHitKind::Death,
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            PlayerHitOrigin::DirectHealth,
             None,
         )
     }
@@ -1499,10 +1583,10 @@ impl ChannelSpellStates {
         kind: crate::player_lethal::PlayerHitKind,
         now: crate::foundation::owner_timer::SemanticTimeMicros,
         analyser_source: impl Into<super::analyser::HitSource>,
-        direct_lua_health: bool,
+        origin: PlayerHitOrigin<'_>,
         public_cause: Option<crate::durability::character_death::PublicDeathCause>,
     ) -> Option<CreatureHit> {
-        let magnitude = if direct_lua_health {
+        let magnitude = if matches!(origin, PlayerHitOrigin::DirectHealth) {
             magnitude
         } else {
             runtime
@@ -1517,21 +1601,39 @@ impl ChannelSpellStates {
             analyser_source,
             public_cause,
             |state| {
-                if direct_lua_health {
-                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
-                        state,
-                        magnitude,
-                        now.get(),
-                    )
-                } else {
-                    crate::spell::actor_conditions::stage_typed_hit_in_world(
+                use crate::spell::actor_conditions;
+                match origin {
+                    PlayerHitOrigin::DirectHealth => {
+                        actor_conditions::stage_soul_war_lua_health_loss(
+                            state,
+                            magnitude,
+                            now.get(),
+                        )
+                    }
+                    PlayerHitOrigin::Combat => actor_conditions::stage_typed_hit_in_world(
                         runtime,
                         target,
                         state,
                         magnitude,
                         kind,
                         now.get(),
-                    )
+                    ),
+                    PlayerHitOrigin::Source(_) | PlayerHitOrigin::ResolvedBite => {
+                        let dodged = matches!(origin, PlayerHitOrigin::Source(occurrence)
+                        if magnitude > 0 && actor_conditions::ruse_dodges(
+                            runtime, target, state, occurrence.as_bytes(), 0,
+                        ));
+                        actor_conditions::stage_typed_hit_after_ruse(
+                            runtime,
+                            target,
+                            state,
+                            magnitude,
+                            kind,
+                            now.get(),
+                            dodged,
+                        )
+                        .map(|(next, damage, _)| (next, damage))
+                    }
                 }
                 .ok()
             },
@@ -1748,6 +1850,17 @@ pub fn condition_gated_cast(
 ) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
     let (spell, _) = book.source_indexed(intent.spell)?;
     let state = states.get(runtime, actor, game_session_id)?;
+    cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
+}
+
+pub(super) fn cast_condition_gate(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    game_session_id: GameSessionId,
+    state: &PlayerSpellState,
+    spell: &crate::spell::SpellDefinition,
+    now: SemanticTimeMicros,
+) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
     let slot = runtime
         .actor_conditions(actor, Some(game_session_id))
         .ok()
@@ -1932,7 +2045,7 @@ impl ChannelSpellStates {
                     session,
                     &snapshot.state.policy.definition_key,
                 ) {
-                    magnitude.saturating_mul(2)
+                    elite_bounty::incoming(magnitude)
                 } else {
                     magnitude
                 }
@@ -1966,6 +2079,7 @@ impl ChannelSpellStates {
         immunities: &[crate::foundation::ConditionType],
         fence: Option<&crate::foundation::ScopeRuntimeFence>,
         stamp: crate::foundation::RuntimeWorkStamp,
+        shield_slam: Option<ShieldSlamDebuff>,
     ) -> Option<crate::player_lethal::PlayerDamageReceipt> {
         let current = fence.or_else(|| runtime.owner_fence().ok())?;
         let binding = runtime.binding();
@@ -1977,6 +2091,7 @@ impl ChannelSpellStates {
 
         let magnitude =
             self.source_incoming_magnitude(runtime, source, target, session, magnitude, facts.now);
+        let magnitude = shield_slam.map_or(magnitude, |effect| effect.reduce(magnitude));
         let replayed = self.source_secondary_memos.iter().any(|memo| {
             memo.actor == target && memo.session == session && memo.occurrence == occurrence
         }) || self.source_damage.iter().any(|memo| {
@@ -2203,6 +2318,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             Some(fence),
             stamp,
+            None,
         )
     }
     fn apply_composite_attack_damage_current(
@@ -2231,6 +2347,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             None,
             stamp,
+            None,
         )
     }
     fn apply_typed_composite_attack_damage(
@@ -2261,6 +2378,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             Some(fence),
             stamp,
+            None,
         )
     }
     fn apply_typed_composite_attack_damage_current(
@@ -2290,6 +2408,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
             immunities,
             None,
             stamp,
+            None,
         )
     }
     fn remove_attack_invisibility(
@@ -2594,7 +2713,7 @@ impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_source_native_vitals_tests.rs"]
 mod source_native_vitals_tests;
 pub use crate::monster_combat_lane::native_ticks::{NativeOwnedPlayerTickReceipt, PlayerDeath};
@@ -2902,8 +3021,8 @@ impl ChannelSpellStates {
                 }
             }
             if next.vitals().health == 0 {
-                public_cause = tick.provenance.historical_source.as_ref().map(
-                    crate::durability::character_death::PublicDeathCause::from_historical_source,
+                public_cause = crate::durability::character_death::PublicDeathCause::from_condition(
+                    &tick.provenance,
                 );
             }
         }
@@ -3029,7 +3148,7 @@ impl ChannelSpellStates {
         })
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_owned_source_tick_tests.rs"]
 mod owned_source_tick_tests;
 
@@ -3169,7 +3288,11 @@ impl ChannelSpellStates {
             let elite = r.companion_snapshot(target).is_ok_and(|victim| {
                 self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
             });
-            Ok(Some(if elite { percent / 2 } else { percent }))
+            Ok(Some(if elite {
+                elite_bounty::outgoing(percent)
+            } else {
+                percent
+            }))
         };
         let receipt = runtime.apply_creature_periodic_turn_with_sources_and_health_observations(
             target,
@@ -3202,7 +3325,7 @@ impl ChannelSpellStates {
         Ok(receipt)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_source_creature_dot_owner_tests.rs"]
 mod source_creature_dot_owner_tests;
 
@@ -3238,6 +3361,7 @@ impl ChannelSpellStates {
         equipment_delta: Option<i32>,
         proof: Option<crate::movement::source_floor_change::SourceStepProof<'_>>,
         contact: Option<NonPlayerFieldContact>,
+        commit_now: &dyn Fn() -> u64,
     ) -> actor_movement::StepInChannel {
         if self.has_pending_spell_commit(actor, session) || self.is_dead(actor) {
             return Err(crate::movement::MovementError::NotQualified);
@@ -3254,6 +3378,7 @@ impl ChannelSpellStates {
                 blocking,
                 equipment_delta,
                 proof,
+                commit_now,
             );
         };
         if contact.content != runtime.content_pin().server_artifact_digest()
@@ -3337,7 +3462,7 @@ impl ChannelSpellStates {
             None
         };
         // Existing movement computes speed/ground/duration/current proof before
-        // committing its one physical position. It does not mutate Player state.
+        // committing its one physical position and any movement exhaust.
         let result = actor_movement::step_in_channel_with_source_step(
             runtime,
             self,
@@ -3349,21 +3474,29 @@ impl ChannelSpellStates {
             blocking,
             equipment_delta,
             proof,
+            commit_now,
         )?;
         if changed {
-            // The committed step may have started stair-hop exhaustion in the same cooldown
+            // The committed step may have started movement exhaust in the same cooldown
             // owner. Preserve it when publishing the staged field contact.
             if death.is_none() {
-                next.cooldowns = self.actors[index].2.cooldowns.clone();
+                let key = oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+                if let Some(deadline) = self.actors[index].2.cooldowns.group_ready_at(key) {
+                    next.cooldowns.groups.insert(key.into(), deadline);
+                }
             }
-            self.actors[index].2 = next;
+            let before = std::mem::replace(&mut self.actors[index].2, next);
+            self.committed_cooldowns(runtime, actor, session, &before, &self.actors[index].2);
         }
         if let Some(occurrence) = death {
             self.deaths.push((
                 actor,
                 session,
                 PlayerDeath {
-                    public_cause: None,
+                    public_cause: matches!(contact.origin, NonPlayerFieldOrigin::Creature)
+                        .then_some(
+                        crate::durability::character_death::PublicDeathCause::UnidentifiedCreature,
+                    ),
                     occurrence,
                     cell: result.0.position(),
                 },
@@ -3442,7 +3575,7 @@ impl ChannelSpellStates {
         if old.is_none() {
             self.source_damage.try_reserve(1).ok()?;
         }
-        let hit = self.apply_creature_damage_kind(
+        let hit = self.apply_creature_damage_kind_inner(
             runtime,
             target,
             session,
@@ -3450,6 +3583,8 @@ impl ChannelSpellStates {
             kind,
             now,
             analyser_source,
+            PlayerHitOrigin::Source(occurrence),
+            None,
         )?;
         // PREY-DIFF: the composite source boundary records the race-qualified activity;
         // this lower-level method also serves source-less condition damage.

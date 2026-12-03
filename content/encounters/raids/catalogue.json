@@ -670,14 +670,10 @@
       "boss_names": [],
       "end": {
         "despawn_after_ms": null,
-        "kind": "unknown"
+        "kind": "until_reset"
       },
       "inactive_reasons": [
-        "calendar_firing_rule_unresolved",
-        "message_kind_or_timing_unresolved",
-        "native_wave_area_unknown",
-        "waves_unknown",
-        "wiki_donor_identity_unresolved"
+        "calendar_firing_anchor_unbound:immediate_post_save"
       ],
       "key": "oteryn:raid.kazordoon_raids.the_halloween_hare",
       "kind": "calendar",
@@ -689,6 +685,7 @@
           "date": "October 31",
           "frequency": "annual"
         },
+        "repeat": false,
         "window": {
           "end_day": 31,
           "end_month": 10,
@@ -698,7 +695,68 @@
       },
       "sources": [],
       "variant_group": null,
-      "variants": [],
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "source": {
+                "evidence": "TIBIAWIKI_STRUCTURED",
+                "selector": "The Halloween Hare / Raid Message",
+                "source": "wiki:20165:1135570"
+              },
+              "text": "Beware, beware the halloween hare."
+            }
+          ],
+          "key": "raid-anchor:32624_32018_7-32624_32018_7",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32624,
+                      "y": 32018
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y125.b3",
+                        "sha256": "790ff25f2c686362115bc59cd66ea14aa99f0599ed565c9aa5745aca91901659"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32624,
+                      "y": 32018
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32624_32018_7-32624_32018_7",
+                  "boss": false,
+                  "creature": "oteryn:creature.the_halloween_hare",
+                  "source": {
+                    "evidence": "TIBIAWIKI_STRUCTURED",
+                    "selector": "Mapper Coords",
+                    "source": "wiki:20165:1135570"
+                  },
+                  "source_name": "The Halloween Hare",
+                  "spawn_mode": "single"
+                }
+              ]
+            }
+          ]
+        }
+      ],
       "wiki_area": "Kazordoon",
       "wiki_records": [
         "oteryn:raid.kazordoon_raids.the_halloween_hare"
@@ -1015,20 +1073,16 @@
       ],
       "end": {
         "despawn_after_ms": null,
-        "kind": "unknown"
+        "kind": "until_reset"
       },
       "inactive_reasons": [
-        "calendar_firing_rule_unresolved",
-        "message_kind_or_timing_unresolved",
-        "native_wave_area_unknown",
-        "waves_unknown",
-        "wiki_donor_identity_unresolved"
+        "calendar_firing_anchor_unbound:server_open"
       ],
       "key": "oteryn:raid.northern_darama_raids.the_mutated_pumpkin",
       "kind": "calendar",
       "name": "The Mutated Pumpkin",
       "schedule": {
-        "interval_ms": 14400000,
+        "interval_ms": null,
         "kind": "calendar",
         "observations": {
           "end": "November 3 server save",
@@ -1036,6 +1090,7 @@
           "interval_hours": 4,
           "start": "October 31 server save"
         },
+        "repeat": false,
         "window": {
           "end_day": 2,
           "end_month": 11,
@@ -1045,7 +1100,188 @@
       },
       "sources": [],
       "variant_group": null,
-      "variants": [],
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "source": {
+                "evidence": "TIBIAWIKI_STRUCTURED",
+                "selector": "The Mutated Pumpkin / Raid Message",
+                "source": "wiki:20158:1135815"
+              },
+              "text": "Oh noes! It's a mutated pumpkin!"
+            }
+          ],
+          "key": "raid-anchor:33115_32398_7-33115_32398_7",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33115,
+                      "y": 32398
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y126.b3",
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33115,
+                      "y": 32398
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:33115_32398_7-33115_32398_7",
+                  "boss": true,
+                  "creature": "oteryn:creature.the_mutated_pumpkin",
+                  "source": {
+                    "evidence": "TIBIAWIKI_STRUCTURED",
+                    "selector": "Mapper Coords",
+                    "source": "wiki:29889:1139122"
+                  },
+                  "source_name": "The Mutated Pumpkin",
+                  "spawn_mode": "single"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "source": {
+                "evidence": "TIBIAWIKI_STRUCTURED",
+                "selector": "The Mutated Pumpkin / Raid Message",
+                "source": "wiki:20158:1135815"
+              },
+              "text": "Oh noes! It's a mutated pumpkin!"
+            }
+          ],
+          "key": "raid-anchor:33095_32381_7-33095_32381_7",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33095,
+                      "y": 32381
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y126.b3",
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33095,
+                      "y": 32381
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:33095_32381_7-33095_32381_7",
+                  "boss": true,
+                  "creature": "oteryn:creature.the_mutated_pumpkin",
+                  "source": {
+                    "evidence": "TIBIAWIKI_STRUCTURED",
+                    "selector": "Mapper Coords",
+                    "source": "wiki:29889:1139122"
+                  },
+                  "source_name": "The Mutated Pumpkin",
+                  "spawn_mode": "single"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "source": {
+                "evidence": "TIBIAWIKI_STRUCTURED",
+                "selector": "The Mutated Pumpkin / Raid Message",
+                "source": "wiki:20158:1135815"
+              },
+              "text": "Oh noes! It's a mutated pumpkin!"
+            }
+          ],
+          "key": "raid-anchor:33092_32418_7-33092_32418_7",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33092,
+                      "y": 32418
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y126.b3",
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33092,
+                      "y": 32418
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:33092_32418_7-33092_32418_7",
+                  "boss": true,
+                  "creature": "oteryn:creature.the_mutated_pumpkin",
+                  "source": {
+                    "evidence": "TIBIAWIKI_STRUCTURED",
+                    "selector": "Mapper Coords",
+                    "source": "wiki:29889:1139122"
+                  },
+                  "source_name": "The Mutated Pumpkin",
+                  "spawn_mode": "single"
+                }
+              ]
+            }
+          ]
+        }
+      ],
       "wiki_area": "Northern Darama",
       "wiki_records": [
         "oteryn:raid.northern_darama_raids.the_mutated_pumpkin"
@@ -1295,7 +1531,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1318,7 +1554,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1339,7 +1575,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1379,7 +1615,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1402,7 +1638,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1423,7 +1659,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1463,7 +1699,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1486,7 +1722,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1507,7 +1743,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1547,7 +1783,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1570,7 +1806,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1591,7 +1827,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1631,7 +1867,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1654,7 +1890,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1675,7 +1911,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1715,7 +1951,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1738,7 +1974,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1759,7 +1995,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1799,7 +2035,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1822,7 +2058,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1843,7 +2079,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1883,7 +2119,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1906,7 +2142,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1927,7 +2163,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -1967,7 +2203,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -1990,7 +2226,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2011,7 +2247,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2051,7 +2287,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2074,7 +2310,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2095,7 +2331,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2135,7 +2371,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2158,7 +2394,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2179,7 +2415,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2219,7 +2455,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2242,7 +2478,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2263,7 +2499,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2303,7 +2539,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2326,7 +2562,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2347,7 +2583,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2387,7 +2623,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2410,7 +2646,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2431,7 +2667,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2471,7 +2707,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2494,7 +2730,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2515,7 +2751,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2555,7 +2791,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2578,7 +2814,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2599,7 +2835,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2639,7 +2875,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2662,7 +2898,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2683,7 +2919,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2723,7 +2959,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2746,7 +2982,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2767,7 +3003,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2807,7 +3043,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2830,7 +3066,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2851,7 +3087,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2891,7 +3127,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -2914,7 +3150,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -2935,7 +3171,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x126-y124.b3",
-                          "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                          "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                         }
                       ],
                       "to": {
@@ -6335,7 +6571,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6358,7 +6594,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6379,7 +6615,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6419,7 +6655,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6442,7 +6678,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6463,7 +6699,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6503,7 +6739,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6526,7 +6762,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6547,7 +6783,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6587,7 +6823,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6610,7 +6846,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6631,7 +6867,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6671,7 +6907,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6694,7 +6930,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6715,7 +6951,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6755,7 +6991,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6778,7 +7014,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6799,7 +7035,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6839,7 +7075,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6862,7 +7098,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6883,7 +7119,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6923,7 +7159,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -6946,7 +7182,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -6967,7 +7203,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7007,7 +7243,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7030,7 +7266,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7051,7 +7287,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7091,7 +7327,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7114,7 +7350,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7135,7 +7371,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7175,7 +7411,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7198,7 +7434,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7219,7 +7455,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7259,7 +7495,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7282,7 +7518,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7303,7 +7539,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7343,7 +7579,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7366,7 +7602,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7387,7 +7623,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7427,7 +7663,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7450,7 +7686,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7471,7 +7707,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7511,7 +7747,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7534,7 +7770,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7555,7 +7791,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7595,7 +7831,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7618,7 +7854,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7639,7 +7875,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7679,7 +7915,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7702,7 +7938,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7723,7 +7959,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7763,7 +7999,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7786,7 +8022,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7807,7 +8043,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7847,7 +8083,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7870,7 +8106,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7891,7 +8127,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7931,7 +8167,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -7954,7 +8190,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -7975,7 +8211,7 @@
                       "regions": [
                         {
                           "path": "content/world/placements/region-z07-x129-y126.b3",
-                          "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                          "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                         }
                       ],
                       "to": {
@@ -9706,7 +9942,7 @@
               "regions": [
                 {
                   "path": "content/world/placements/region-z07-x129-y123.b3",
-                  "sha256": "09d1f548322ea9c618d2fadff59fac78aaa7666b09bfbccd5dd4ac4bccec9b44"
+                  "sha256": "94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3"
                 }
               ],
               "to": {
@@ -9780,11 +10016,11 @@
                 },
                 {
                   "path": "content/world/placements/region-z07-x128-y127.b3",
-                  "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                  "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                 },
                 {
                   "path": "content/world/placements/region-z07-x128-y128.b3",
-                  "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                  "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                 }
               ],
               "to": {
@@ -9817,11 +10053,11 @@
               "regions": [
                 {
                   "path": "content/world/placements/region-z11-x129-y124.b3",
-                  "sha256": "3f67a3ad1905796c40c7b08e04a6293309105a569604212e50e751cc6d05c21f"
+                  "sha256": "8953e7ddf00ae2d33eea54d28c5b9b52811105532c45a5e406fef4942327f1d3"
                 },
                 {
                   "path": "content/world/placements/region-z11-x129-y125.b3",
-                  "sha256": "31109003eb20c9cd454d2e305d40b216b67f2a2778a82e5520d08b8f79f347ff"
+                  "sha256": "50ea0cc0ef4689de87312cc9fd375ea219784dfe9b3474cb06135d2bde1af9ed"
                 },
                 {
                   "path": "content/world/placements/region-z11-x130-y124.b3",
@@ -9996,7 +10232,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y123.b3",
-                        "sha256": "09d1f548322ea9c618d2fadff59fac78aaa7666b09bfbccd5dd4ac4bccec9b44"
+                        "sha256": "94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3"
                       }
                     ],
                     "to": {
@@ -10094,11 +10330,11 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -10143,11 +10379,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x129-y124.b3",
-                        "sha256": "3f67a3ad1905796c40c7b08e04a6293309105a569604212e50e751cc6d05c21f"
+                        "sha256": "8953e7ddf00ae2d33eea54d28c5b9b52811105532c45a5e406fef4942327f1d3"
                       },
                       {
                         "path": "content/world/placements/region-z11-x129-y125.b3",
-                        "sha256": "31109003eb20c9cd454d2e305d40b216b67f2a2778a82e5520d08b8f79f347ff"
+                        "sha256": "50ea0cc0ef4689de87312cc9fd375ea219784dfe9b3474cb06135d2bde1af9ed"
                       },
                       {
                         "path": "content/world/placements/region-z11-x130-y124.b3",
@@ -11804,7 +12040,7 @@
         "kind": "until_reset"
       },
       "inactive_reasons": [
-        "global_raid_membership_unproven:donor_chayenne_has_no_archived_global_identity"
+        "global_raid_membership_unproven:historical_unavailable"
       ],
       "key": "raid:abdendriel.chayenne",
       "kind": "boss",
@@ -11913,7 +12149,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -11949,8 +12185,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -12064,9 +12301,7 @@
           "key": "oteryn:raid.ab_dendriel_raids.dragon_raid_on_draconia"
         }
       ],
-      "inactive_reasons": [
-        "global_counts_conflict:two_dragon_lords_per_floor_vs_donor_one"
-      ],
+      "inactive_reasons": [],
       "key": "raid:abdendriel.dragons",
       "kind": "area",
       "name": "Dragon raid on Draconia",
@@ -12146,7 +12381,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12187,7 +12422,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12234,7 +12469,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12275,7 +12510,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12322,7 +12557,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12363,7 +12598,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12410,7 +12645,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12451,7 +12686,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       }
                     ],
                     "to": {
@@ -12498,7 +12733,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z06-x128-y123.b3",
-                        "sha256": "61e411ea20fbe4ad2dc7776d3660269691311d1d16fda7ad352570a07e0d3270"
+                        "sha256": "8d5668701ca0e2497c7383247900b075372d7366847b3655e7bab1352a849f52"
                       }
                     ],
                     "to": {
@@ -12545,7 +12780,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z05-x128-y123.b3",
-                        "sha256": "bffd22fa63bda99acec4e01f745cc889f5921beb89b1697a4e6c9dec1dcef903"
+                        "sha256": "2775a52a6015b8ab99a7ddd051c965086be98cb32469609862a013d62c055a39"
                       }
                     ],
                     "to": {
@@ -12592,7 +12827,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z04-x128-y123.b3",
-                        "sha256": "bc3fe240c9b0a376d3305112b5d3fbb87b1551d26de755653555e96914a04c77"
+                        "sha256": "b9dc881a8a815874f1421210894148226fd48a03b347c981ca469b6622e78454"
                       }
                     ],
                     "to": {
@@ -12896,8 +13131,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -13023,9 +13259,7 @@
           "key": "oteryn:raid.ab_dendriel_raids.war_wolf_raid_on_ab_dendriel"
         }
       ],
-      "inactive_reasons": [
-        "global_counts_conflict:about_70_wolves_35_warwolves_vs_donor_55_70"
-      ],
+      "inactive_reasons": [],
       "key": "raid:abdendriel.warwolves",
       "kind": "area",
       "name": "War Wolf Raid on Ab'Dendriel",
@@ -14919,7 +15153,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       }
                     ],
                     "to": {
@@ -15555,7 +15789,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -15603,8 +15837,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -15711,9 +15946,7 @@
           "key": "oteryn:raid.southern_darama_raids.cobra_raid_in_mountain_tomb"
         }
       ],
-      "inactive_reasons": [
-        "global_timeline_conflict_unanchored_source_waves:oteryn:raid.southern_darama_raids.cobra_raid_in_mountain_tomb"
-      ],
+      "inactive_reasons": [],
       "key": "raid:ankrahmun.cobras",
       "kind": "area",
       "name": "Cobra Raid in Mountain Tomb",
@@ -15821,7 +16054,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -15862,8 +16095,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -15981,9 +16215,7 @@
           "key": "oteryn:raid.southern_darama_raids.gargoyle_raid_in_oasis_tomb"
         }
       ],
-      "inactive_reasons": [
-        "global_counts_conflict:about_70_gargoyles_vs_donor_15"
-      ],
+      "inactive_reasons": [],
       "key": "raid:ankrahmun.gargoyles",
       "kind": "area",
       "name": "Gargoyle Raid in Oasis Tomb",
@@ -16017,13 +16249,7 @@
         {
           "announcements": [
             {
-              "delay_ms": 0,
-              "global_sources": [
-                {
-                  "selector": "Gargoyle Raid in Oasis Tomb / Raid Message",
-                  "source": "wiki:20159:1107855"
-                }
-              ],
+              "delay_ms": 1000,
               "kind": "advance",
               "raw_delay_ms": 1000,
               "source": {
@@ -16037,13 +16263,7 @@
               "text": "There is something stony moving down in the Ankrahmun Rahemos tombs."
             },
             {
-              "delay_ms": 150000,
-              "global_sources": [
-                {
-                  "selector": "Gargoyle Raid in Oasis Tomb / Raid Message",
-                  "source": "wiki:20159:1107855"
-                }
-              ],
+              "delay_ms": 20000,
               "kind": "advance",
               "raw_delay_ms": 20000,
               "source": {
@@ -16068,11 +16288,10 @@
               "sha256": "c8323876cdca6e54942e9d3fb9316ecbb04063dc026345d59dfe5acc6f66e3e3"
             }
           ],
-          "timeline_basis": "global_exact_announcements_and_direct_source_wave_anchors",
           "unresolved": [],
           "waves": [
             {
-              "delay_ms": 150000,
+              "delay_ms": 21000,
               "entries": [
                 {
                   "amount": {
@@ -16116,14 +16335,7 @@
                   "spawn_mode": "area"
                 }
               ],
-              "global_sources": [
-                {
-                  "selector": "Gargoyle Raid in Oasis Tomb / Raid Message",
-                  "source": "wiki:20159:1107855"
-                }
-              ],
-              "raw_delay_ms": 20000,
-              "timing_basis": "source_same_timestamp_as_global_announcement"
+              "raw_delay_ms": 20000
             }
           ]
         }
@@ -16138,8 +16350,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -16250,9 +16463,7 @@
           "key": "oteryn:raid.southern_darama_raids.nomad_raid_near_ankrahmun"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.southern_darama_raids.nomad_raid_near_ankrahmun"
-      ],
+      "inactive_reasons": [],
       "key": "raid:ankrahmun.nomads",
       "kind": "area",
       "name": "Nomad Raid near Ankrahmun",
@@ -16346,7 +16557,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -16393,7 +16604,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -16534,7 +16745,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -16575,7 +16786,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -16616,7 +16827,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -16652,8 +16863,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -16771,10 +16983,7 @@
           "key": "oteryn:raid.southern_darama_raids.terramite_raid_near_ankrahmun"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.southern_darama_raids.terramite_raid_near_ankrahmun",
-        "global_waves_conflict:30_then_70_terramites_vs_donor_30_once"
-      ],
+      "inactive_reasons": [],
       "key": "raid:ankrahmun.terramites",
       "kind": "area",
       "name": "Terramite Raid near Ankrahmun",
@@ -16868,7 +17077,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y127.b3",
-                        "sha256": "3d8be37fc38619e95490267428993d658fac808cbd8eb64e82beb3f26d3108de"
+                        "sha256": "eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
                       }
                     ],
                     "to": {
@@ -17181,7 +17390,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x130-y125.b3",
-                        "sha256": "2a259538a67532773231f989e72cca0bd84424524c39679e56b8c181e91216d9"
+                        "sha256": "b30ac2211f8d1e3ec679d513be4e67acb35f3e5160a204be612cacdcc7f31433"
                       }
                     ],
                     "to": {
@@ -17216,8 +17425,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -17314,9 +17524,7 @@
           "key": "oteryn:raid.carlin_raids.amazon_raid_north_of_carlin"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.carlin_raids.amazon_raid_north_of_carlin"
-      ],
+      "inactive_reasons": [],
       "key": "raid:carlin.amazons",
       "kind": "area",
       "name": "Amazon Raid North of Carlin",
@@ -18421,8 +18629,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -18554,9 +18763,7 @@
           "key": "oteryn:raid.carlin_raids.lesser_undead_raid_on_ghostlands"
         }
       ],
-      "inactive_reasons": [
-        "global_timeline_conflict_unanchored_source_waves:oteryn:raid.carlin_raids.lesser_undead_raid_on_ghostlands"
-      ],
+      "inactive_reasons": [],
       "key": "raid:carlin.lesserundeads",
       "kind": "area",
       "name": "Lesser Undead Raid on Ghostlands",
@@ -19114,8 +19321,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -19223,9 +19431,7 @@
           "key": "oteryn:raid.carlin_raids.troll_raid_north_west_of_carlin"
         }
       ],
-      "inactive_reasons": [
-        "global_counts_conflict:about_20_22_7_vs_donor_75_3_25"
-      ],
+      "inactive_reasons": [],
       "key": "raid:carlin.trolls",
       "kind": "area",
       "name": "Troll Raid North-West of Carlin",
@@ -19634,8 +19840,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "g2-raida: Crystal XML program and registry clock selected; Global observations retained",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -19732,9 +19939,7 @@
           "key": "oteryn:raid.carlin_raids.undead_raid_on_ghostlands"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.carlin_raids.undead_raid_on_ghostlands"
-      ],
+      "inactive_reasons": [],
       "key": "raid:carlin.undeads",
       "kind": "area",
       "name": "Undead Raid on Ghostlands",
@@ -20987,7 +21192,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y125.b3",
-                        "sha256": "b38f79f4746cef4bc7baa456f22db6ce83570211d0b626d43315b7b88787b9de"
+                        "sha256": "e3d9f2661f3b4e0a2d92533597858630fe6315faef923dc3b2a6085ff467728a"
                       }
                     ],
                     "to": {
@@ -21244,7 +21449,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21289,7 +21494,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21334,7 +21539,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21385,7 +21590,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21430,7 +21635,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21475,7 +21680,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21601,7 +21806,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x129-y126.b3",
-                        "sha256": "64abca151c3c7accdbd8edfe4176f80f06d1b62ff211a707f228b51d6a7f3ed1"
+                        "sha256": "9860888b55a3a9f666a16759136d5ae64d0d66d00ed482242ffce550a12eb9df"
                       }
                     ],
                     "to": {
@@ -21723,7 +21928,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21768,7 +21973,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21813,7 +22018,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y126.b3",
@@ -21939,7 +22144,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -22271,7 +22476,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x128-y126.b3",
-                        "sha256": "c5c086fba76e15976356a8db1eb9ab558db7178acbb9e4cddc3e32bc93d0c27b"
+                        "sha256": "f0eb9717ba21673889fec45b3b63abb64a35b87bcb9a31135b75d78573ff75f5"
                       }
                     ],
                     "to": {
@@ -22521,7 +22726,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -22562,7 +22767,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -22603,7 +22808,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -22644,7 +22849,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -22685,7 +22890,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -22726,7 +22931,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -22767,7 +22972,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -22874,7 +23079,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x129-y124.b3",
-                        "sha256": "3f67a3ad1905796c40c7b08e04a6293309105a569604212e50e751cc6d05c21f"
+                        "sha256": "8953e7ddf00ae2d33eea54d28c5b9b52811105532c45a5e406fef4942327f1d3"
                       }
                     ],
                     "to": {
@@ -23133,7 +23338,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -23187,7 +23392,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -23241,7 +23446,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y126.b3",
-                        "sha256": "8453ff0d5451a3828b92093778e7116f337cfe9b45bfe0ab5cfb67ae967ca669"
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
                       }
                     ],
                     "to": {
@@ -23361,7 +23566,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x129-y123.b3",
-                        "sha256": "89fc1e39c2aed1f442f544897cf9e51c07f3b5c0236a5bfda91729d59b93f6ad"
+                        "sha256": "cddf7cc9586a87f793ea9d10176f3f09425c426e9036173063da97de509d47d5"
                       }
                     ],
                     "to": {
@@ -24691,7 +24896,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y123.b3",
-                        "sha256": "09d1f548322ea9c618d2fadff59fac78aaa7666b09bfbccd5dd4ac4bccec9b44"
+                        "sha256": "94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3"
                       }
                     ],
                     "to": {
@@ -24811,7 +25016,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x129-y124.b3",
-                        "sha256": "54c43306cd0fa522c1edc7a359fcee0723cd83930a915f901dd7a0b831cfb1f1"
+                        "sha256": "5b887802fb6c0986801830c793bb937becc5ff066a0493d124eda319c147e613"
                       }
                     ],
                     "to": {
@@ -25147,7 +25352,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y123.b3",
-                        "sha256": "09d1f548322ea9c618d2fadff59fac78aaa7666b09bfbccd5dd4ac4bccec9b44"
+                        "sha256": "94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3"
                       }
                     ],
                     "to": {
@@ -25297,7 +25502,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y123.b3",
-                        "sha256": "09d1f548322ea9c618d2fadff59fac78aaa7666b09bfbccd5dd4ac4bccec9b44"
+                        "sha256": "94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3"
                       }
                     ],
                     "to": {
@@ -25344,7 +25549,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y123.b3",
-                        "sha256": "09d1f548322ea9c618d2fadff59fac78aaa7666b09bfbccd5dd4ac4bccec9b44"
+                        "sha256": "94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3"
                       }
                     ],
                     "to": {
@@ -25587,7 +25792,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y121.b3",
-                        "sha256": "bda6d2dd496ace4b1543c179353d42356a402e3f7e71761957d66b71664c0f6a"
+                        "sha256": "ad7544991de8c9bf598234a32eebc0efa5d2d59af26107306dbe1ead2ce725f9"
                       }
                     ],
                     "to": {
@@ -25623,10 +25828,11 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "The Blightfather"
       ],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.zao_raids.lancer_beetles_raid_on_muggy_plains",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -25719,9 +25925,7 @@
           "key": "oteryn:raid.zao_raids.lancer_beetles_raid_on_muggy_plains"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.zao_raids.lancer_beetles_raid_on_muggy_plains"
-      ],
+      "inactive_reasons": [],
       "key": "raid:farmine.blightfather",
       "kind": "boss",
       "name": "Lancer Beetles raid on Muggy Plains",
@@ -25786,7 +25990,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       }
                     ],
                     "to": {
@@ -26008,7 +26212,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y121.b3",
-                        "sha256": "bda6d2dd496ace4b1543c179353d42356a402e3f7e71761957d66b71664c0f6a"
+                        "sha256": "ad7544991de8c9bf598234a32eebc0efa5d2d59af26107306dbe1ead2ce725f9"
                       },
                       {
                         "path": "content/world/placements/region-z07-x129-y122.b3",
@@ -26016,7 +26220,7 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y122.b3",
@@ -26067,7 +26271,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       }
                     ],
                     "to": {
@@ -26114,7 +26318,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       }
                     ],
                     "to": {
@@ -26161,7 +26365,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y121.b3",
-                        "sha256": "bda6d2dd496ace4b1543c179353d42356a402e3f7e71761957d66b71664c0f6a"
+                        "sha256": "ad7544991de8c9bf598234a32eebc0efa5d2d59af26107306dbe1ead2ce725f9"
                       },
                       {
                         "path": "content/world/placements/region-z07-x129-y122.b3",
@@ -26169,7 +26373,7 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       },
                       {
                         "path": "content/world/placements/region-z07-x130-y122.b3",
@@ -26314,7 +26518,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y121.b3",
-                        "sha256": "bda6d2dd496ace4b1543c179353d42356a402e3f7e71761957d66b71664c0f6a"
+                        "sha256": "ad7544991de8c9bf598234a32eebc0efa5d2d59af26107306dbe1ead2ce725f9"
                       }
                     ],
                     "to": {
@@ -26361,7 +26565,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y121.b3",
-                        "sha256": "bda6d2dd496ace4b1543c179353d42356a402e3f7e71761957d66b71664c0f6a"
+                        "sha256": "ad7544991de8c9bf598234a32eebc0efa5d2d59af26107306dbe1ead2ce725f9"
                       }
                     ],
                     "to": {
@@ -26408,7 +26612,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       }
                     ],
                     "to": {
@@ -26455,7 +26659,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       }
                     ],
                     "to": {
@@ -26502,7 +26706,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y121.b3",
-                        "sha256": "bda6d2dd496ace4b1543c179353d42356a402e3f7e71761957d66b71664c0f6a"
+                        "sha256": "ad7544991de8c9bf598234a32eebc0efa5d2d59af26107306dbe1ead2ce725f9"
                       }
                     ],
                     "to": {
@@ -26549,7 +26753,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x129-y121.b3",
-                        "sha256": "bda6d2dd496ace4b1543c179353d42356a402e3f7e71761957d66b71664c0f6a"
+                        "sha256": "ad7544991de8c9bf598234a32eebc0efa5d2d59af26107306dbe1ead2ce725f9"
                       }
                     ],
                     "to": {
@@ -26663,7 +26867,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y121.b3",
-                        "sha256": "5dfff96a3cd0505d88b1f829a1779f163879959e559560287a1f23fd853413ac"
+                        "sha256": "0dfa4ec9c2b1e90ef736b39af5a63d009791fe373858d077c937dc901e30efd4"
                       }
                     ],
                     "to": {
@@ -27845,8 +28049,8 @@
         }
       ],
       "inactive_reasons": [
-        "creature_unbound:Cublarc The Plunderer",
-        "global_broadcast_sequence_conflict:oteryn:raid.zao_raids.orcs_raid_on_zzaion"
+        "global_broadcast_sequence_conflict:oteryn:raid.zao_raids.orcs_raid_on_zzaion",
+        "global_siege_trigger_and_gate_transition_unbound"
       ],
       "key": "raid:farmine.zulazzathecorruptor",
       "kind": "boss",
@@ -28199,7 +28403,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x130-y125.b3",
-                        "sha256": "b38f79f4746cef4bc7baa456f22db6ce83570211d0b626d43315b7b88787b9de"
+                        "sha256": "e3d9f2661f3b4e0a2d92533597858630fe6315faef923dc3b2a6085ff467728a"
                       }
                     ],
                     "to": {
@@ -28365,7 +28569,7 @@
                       },
                       {
                         "path": "content/world/placements/region-z15-x130-y124.b3",
-                        "sha256": "58ad62311d40fdcdf4e9ccb790facbfc7d60c6e4d1b24a6ff1c3ed368a46dcd8"
+                        "sha256": "061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
                       }
                     ],
                     "to": {
@@ -28412,7 +28616,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x130-y124.b3",
-                        "sha256": "58ad62311d40fdcdf4e9ccb790facbfc7d60c6e4d1b24a6ff1c3ed368a46dcd8"
+                        "sha256": "061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
                       }
                     ],
                     "to": {
@@ -28556,8 +28760,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.kazordoon_raids.goblin_raid_from_femor_hills",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -28683,9 +28888,7 @@
           "key": "oteryn:raid.kazordoon_raids.goblin_raid_from_femor_hills"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.kazordoon_raids.goblin_raid_from_femor_hills"
-      ],
+      "inactive_reasons": [],
       "key": "raid:kazordoon.goblins",
       "kind": "area",
       "name": "Goblin Raid from Femor Hills",
@@ -28793,7 +28996,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       },
                       {
                         "path": "content/world/placements/region-z07-x127-y124.b3",
@@ -28838,7 +29041,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       },
                       {
                         "path": "content/world/placements/region-z07-x127-y124.b3",
@@ -28883,7 +29086,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y124.b3",
-                        "sha256": "71d0f001114257d94cc70fc7bf7405d0e7dc5f05266e71eb87cfab37ba0d43f6"
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
                       },
                       {
                         "path": "content/world/placements/region-z07-x127-y124.b3",
@@ -29063,7 +29266,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z04-x126-y124.b3",
-                        "sha256": "b180dcf0e4b3a0ade0e1d784ddb2380c901960cc3412750e128789585a4bb145"
+                        "sha256": "1a35ab2ff9381ead1a2984710f723559ccabe495cb275d2a97f543275da3c155"
                       }
                     ],
                     "to": {
@@ -29110,7 +29313,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z04-x126-y124.b3",
-                        "sha256": "b180dcf0e4b3a0ade0e1d784ddb2380c901960cc3412750e128789585a4bb145"
+                        "sha256": "1a35ab2ff9381ead1a2984710f723559ccabe495cb275d2a97f543275da3c155"
                       }
                     ],
                     "to": {
@@ -29224,7 +29427,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x125-y128.b3",
-                        "sha256": "6252b56e967de8e9350f4ad3ada82bfde1fdfd51bc358feeff0783954ae447dd"
+                        "sha256": "89be597f0470b458393d1c74cb7994d81c78d3a99582f0f1601325d72fbfd3ab"
                       }
                     ],
                     "to": {
@@ -29627,7 +29830,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x125-y128.b3",
-                        "sha256": "540771a3c3962003b25ae6ef61be8464957bcaa94bd920508e1b58b26cbf8381"
+                        "sha256": "3cf306b70b6a8f909f3996bf435036c28edf518be30deadf5263565f59f124c6"
                       }
                     ],
                     "to": {
@@ -29674,7 +29877,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x125-y128.b3",
-                        "sha256": "540771a3c3962003b25ae6ef61be8464957bcaa94bd920508e1b58b26cbf8381"
+                        "sha256": "3cf306b70b6a8f909f3996bf435036c28edf518be30deadf5263565f59f124c6"
                       }
                     ],
                     "to": {
@@ -29721,7 +29924,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x125-y128.b3",
-                        "sha256": "540771a3c3962003b25ae6ef61be8464957bcaa94bd920508e1b58b26cbf8381"
+                        "sha256": "3cf306b70b6a8f909f3996bf435036c28edf518be30deadf5263565f59f124c6"
                       }
                     ],
                     "to": {
@@ -29768,7 +29971,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x125-y128.b3",
-                        "sha256": "540771a3c3962003b25ae6ef61be8464957bcaa94bd920508e1b58b26cbf8381"
+                        "sha256": "3cf306b70b6a8f909f3996bf435036c28edf518be30deadf5263565f59f124c6"
                       }
                     ],
                     "to": {
@@ -31577,8 +31780,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.vandura_raids.quara_scout_raid_on_liberty_bay_plantations",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -31677,9 +31881,7 @@
           "key": "oteryn:raid.vandura_raids.quara_scout_raid_on_liberty_bay_plantations"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.vandura_raids.quara_scout_raid_on_liberty_bay_plantations"
-      ],
+      "inactive_reasons": [],
       "key": "raid:libertybay.quaras",
       "kind": "area",
       "name": "Quara Scout Raid on Liberty Bay Plantations",
@@ -32842,7 +33044,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x130-y123.b3",
-                        "sha256": "e236e3d984083cb4e4f822174a56584fe00bc5f897bcee24bf15e4f1d98eb759"
+                        "sha256": "3c8fb9fe184e940692506df412df3e5da414b6473db861f8d440d259f2b1845a"
                       }
                     ],
                     "to": {
@@ -32992,10 +33194,10 @@
         "kind": "until_reset"
       },
       "inactive_reasons": [
-        "creature_unbound:The Ravenger"
+        "global_oramond_catacombs_quest_trigger_unbound"
       ],
       "key": "raid:oramond.ravenger",
-      "kind": "area",
+      "kind": "boss",
       "name": "oramond.ravenger",
       "schedule": {
         "interval_s": 86400,
@@ -33058,7 +33260,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x130-y125.b3",
-                        "sha256": "6a65c5917bfdbde4214084dabc2581ba742a95ce6856de9dd24364536d6a00bc"
+                        "sha256": "f33ea0d5f746fc594f61385e312215c25e2cc2795ba647bb925f22e61a15385b"
                       }
                     ],
                     "to": {
@@ -33069,9 +33271,9 @@
                     "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
                   },
                   "area_anchor": "raid-anchor:33418_32114_10-33418_32114_10",
-                  "boss": false,
+                  "boss": true,
                   "boss_source": null,
-                  "creature": "oteryn:creature.the_ravenger",
+                  "creature": "oteryn:creature.the_ravager",
                   "source": {
                     "evidence": "OTS_HYPOTHESIS_ONLY",
                     "line": 4,
@@ -35511,10 +35713,10 @@
         "kind": "until_reset"
       },
       "inactive_reasons": [
-        "creature_unbound:Gorga"
+        "global_regular_spawn_has_no_public_raid"
       ],
       "key": "raid:porthope.gorga",
-      "kind": "area",
+      "kind": "boss",
       "name": "porthope.gorga",
       "schedule": {
         "interval_s": 86400,
@@ -35577,7 +35779,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z01-x128-y128.b3",
-                        "sha256": "12f7d0dd753409b46638dd1c3b8efd3efcfe39865285f0ab13b686d361c5aa3f"
+                        "sha256": "d327bce0c97f9e508fb482a6f1aa0c4e9b13f1137373ced23e86fc0a7a326cdd"
                       }
                     ],
                     "to": {
@@ -35588,7 +35790,7 @@
                     "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
                   },
                   "area_anchor": "raid-anchor:32867_32829_1-32867_32829_1",
-                  "boss": false,
+                  "boss": true,
                   "boss_source": null,
                   "creature": "oteryn:creature.gorga",
                   "source": {
@@ -35684,7 +35886,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z08-x128-y126.b3",
-                        "sha256": "6c2270332869c256c7c6fbc3d3295e43342b2252afdf1af7e1f02b7f44483179"
+                        "sha256": "4eddcde0c70b0107271e808fe22b2005515d776761dcd6145feef36da25d1ad5"
                       }
                     ],
                     "to": {
@@ -35731,7 +35933,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z08-x128-y126.b3",
-                        "sha256": "6c2270332869c256c7c6fbc3d3295e43342b2252afdf1af7e1f02b7f44483179"
+                        "sha256": "4eddcde0c70b0107271e808fe22b2005515d776761dcd6145feef36da25d1ad5"
                       }
                     ],
                     "to": {
@@ -35838,7 +36040,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z08-x128-y128.b3",
-                        "sha256": "7a978007d1735d8cf8143f9ade1f641f96d50c78549175f4fc29f84bec6107dc"
+                        "sha256": "87a420f93d73e369d11fb1af422923fabda2339e4b19e8f001abee6f30568100"
                       }
                     ],
                     "to": {
@@ -36095,7 +36297,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -36149,7 +36351,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -36203,7 +36405,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -36351,11 +36553,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -36396,11 +36598,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -36441,11 +36643,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -36492,11 +36694,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -36537,11 +36739,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -36582,11 +36784,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -36693,7 +36895,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -36800,7 +37002,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -36907,7 +37109,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -36943,8 +37145,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_time_unit_unresolved:oteryn:raid.tiquanda_raids.serpent_spawn_raid_in_deeper_banuta",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -37051,9 +37254,7 @@
           "key": "oteryn:raid.tiquanda_raids.serpent_spawn_raid_in_deeper_banuta"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.tiquanda_raids.serpent_spawn_raid_in_deeper_banuta"
-      ],
+      "inactive_reasons": [],
       "key": "raid:porthope.serpentspawns",
       "kind": "area",
       "name": "Serpent Spawn Raid in Deeper Banuta",
@@ -37324,7 +37525,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x127-y127.b3",
-                        "sha256": "32440de8032ffe3cb7405e82ea07f4baacaf90b713840199d274012a481f66f5"
+                        "sha256": "564fc3e49f6aaa86b02eb88498a33b45f6c259f0b52ee087ccf4c6c2cfa4510e"
                       }
                     ],
                     "to": {
@@ -37446,7 +37647,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -37881,7 +38082,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -37988,7 +38189,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y127.b3",
-                        "sha256": "efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa"
+                        "sha256": "d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270"
                       }
                     ],
                     "to": {
@@ -38095,7 +38296,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y128.b3",
-                        "sha256": "5c6352cc59d92a7e64cf4aaf6454bb11655af000a59bf0403dfdc9ba1d023f5f"
+                        "sha256": "3340aa6b0ea0251af2db0df28e95d96f7fc35fd4e7a8e8a8e8fede6ba8e5f36c"
                       }
                     ],
                     "to": {
@@ -38284,7 +38485,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z12-x125-y125.b3",
-                        "sha256": "f9e80a77aad8fde3383821069142ad0049e60974e565c86eb18f52732e1ca490"
+                        "sha256": "0517dee3727b507812ace3693859dad628a03e6d562ff35faef64e5f6e2db8ce"
                       }
                     ],
                     "to": {
@@ -38478,7 +38679,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x125-y125.b3",
-                        "sha256": "0187c9cb9261c252a340a052a7bab40b1b4c206c6f9f4374cb0930f8493fef16"
+                        "sha256": "379743b293ac7d906a30696864709b6b8cf05f4bd4fc259f0f2e89ebeb14ffb6"
                       }
                     ],
                     "to": {
@@ -38591,7 +38792,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y125.b3",
-                        "sha256": "c7775f178d981017efb522a2e9385569d87e5649777a21474bbb2c6aa6cb529a"
+                        "sha256": "7f47be1ee14e6cbf11bbc2686936035007b738f0139c0bfdb1be383a0fda9143"
                       }
                     ],
                     "to": {
@@ -38698,7 +38899,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x125-y125.b3",
-                        "sha256": "146d7e371d389f20059ee1843f9e8462658b85cd7f8d534b707ea4786ef6d685"
+                        "sha256": "455d58ecd0d69098b5e54be36a929ec0a1dca44a67895cfc77d00a9933198646"
                       }
                     ],
                     "to": {
@@ -39565,7 +39766,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y122.b3",
-                        "sha256": "d2d5e95ed86d455b151cd3f9e43965fe6bc36271445409716b7cc50e78d02cf7"
+                        "sha256": "21510edd21c1f87f11385ac073f6295bee388b41238b6e135da5ba8182c36bb7"
                       }
                     ],
                     "to": {
@@ -39985,8 +40186,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.hrodmir_raids.barbarian_raid_in_on_svargrond",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -40105,9 +40307,7 @@
           "key": "oteryn:raid.hrodmir_raids.barbarian_raid_in_on_svargrond"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.hrodmir_raids.barbarian_raid_in_on_svargrond"
-      ],
+      "inactive_reasons": [],
       "key": "raid:svargrond.barbarianssvargrond1",
       "kind": "multi_variant",
       "name": "Barbarian Raid in On Svargrond",
@@ -41778,7 +41978,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y122.b3",
-                        "sha256": "d2d5e95ed86d455b151cd3f9e43965fe6bc36271445409716b7cc50e78d02cf7"
+                        "sha256": "21510edd21c1f87f11385ac073f6295bee388b41238b6e135da5ba8182c36bb7"
                       }
                     ],
                     "to": {
@@ -41992,7 +42192,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x124-y121.b3",
-                        "sha256": "e61868b90832d6fd8e14389d34541bd3150d59293dda4bca099a32f09fd6fd7b"
+                        "sha256": "2c3441d3228e38b1d9e87dc7cb86815d87897bc6007fd887ef7c98faa7683ee8"
                       }
                     ],
                     "to": {
@@ -42135,10 +42335,11 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "Ghazbaran"
       ],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_timeline_conflict_unanchored_source_waves:oteryn:raid.hrodmir_raids.ghazbaran_raid_in_the_formorgar_mines",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -42245,9 +42446,7 @@
           "key": "oteryn:raid.hrodmir_raids.ghazbaran_raid_in_the_formorgar_mines"
         }
       ],
-      "inactive_reasons": [
-        "global_timeline_conflict_unanchored_source_waves:oteryn:raid.hrodmir_raids.ghazbaran_raid_in_the_formorgar_mines"
-      ],
+      "inactive_reasons": [],
       "key": "raid:svargrond.ghazbaran",
       "kind": "boss",
       "name": "Ghazbaran Raid in the Formorgar Mines",
@@ -42659,7 +42858,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x125-y121.b3",
-                        "sha256": "70df9da5a434155ce919dd5057ac24d948afe684fc01e0e8ae4a5a077451eb5e"
+                        "sha256": "7d5707a0ea04db32c5662699c280f2d7e5a4017d76dd1fa79c7b70004e6bc45f"
                       }
                     ],
                     "to": {
@@ -43458,11 +43657,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x126-y125.b3",
-                        "sha256": "af575545ad0e010975c13f3b1f49c11abd4ddaa6956d7d96e21206e9a8d24bcb"
+                        "sha256": "78aecf4d7a0bdb9ae49bc52246708d7f449caec0b8853b13370b6d5f830e0b40"
                       },
                       {
                         "path": "content/world/placements/region-z09-x127-y125.b3",
-                        "sha256": "cde55d941de149c804765028b72aaa133c8e3d5920bc09ced88402e114170ffb"
+                        "sha256": "a09496b778e63c77f254faed1b79bb5bb28e80b921fb40b3f3f75b24814da3cf"
                       }
                     ],
                     "to": {
@@ -43503,11 +43702,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x126-y125.b3",
-                        "sha256": "af575545ad0e010975c13f3b1f49c11abd4ddaa6956d7d96e21206e9a8d24bcb"
+                        "sha256": "78aecf4d7a0bdb9ae49bc52246708d7f449caec0b8853b13370b6d5f830e0b40"
                       },
                       {
                         "path": "content/world/placements/region-z09-x127-y125.b3",
-                        "sha256": "cde55d941de149c804765028b72aaa133c8e3d5920bc09ced88402e114170ffb"
+                        "sha256": "a09496b778e63c77f254faed1b79bb5bb28e80b921fb40b3f3f75b24814da3cf"
                       }
                     ],
                     "to": {
@@ -43548,11 +43747,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x126-y125.b3",
-                        "sha256": "af575545ad0e010975c13f3b1f49c11abd4ddaa6956d7d96e21206e9a8d24bcb"
+                        "sha256": "78aecf4d7a0bdb9ae49bc52246708d7f449caec0b8853b13370b6d5f830e0b40"
                       },
                       {
                         "path": "content/world/placements/region-z09-x127-y125.b3",
-                        "sha256": "cde55d941de149c804765028b72aaa133c8e3d5920bc09ced88402e114170ffb"
+                        "sha256": "a09496b778e63c77f254faed1b79bb5bb28e80b921fb40b3f3f75b24814da3cf"
                       }
                     ],
                     "to": {
@@ -44010,8 +44209,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_time_unit_unresolved:oteryn:raid.thais_raids.orc_raid_on_thais",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -44118,9 +44318,7 @@
           "key": "oteryn:raid.thais_raids.orc_raid_on_thais"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.thais_raids.orc_raid_on_thais"
-      ],
+      "inactive_reasons": [],
       "key": "raid:thais.orcs",
       "kind": "area",
       "name": "Orc Raid on Thais",
@@ -46442,7 +46640,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x128-y126.b3",
-                        "sha256": "c5c086fba76e15976356a8db1eb9ab558db7178acbb9e4cddc3e32bc93d0c27b"
+                        "sha256": "f0eb9717ba21673889fec45b3b63abb64a35b87bcb9a31135b75d78573ff75f5"
                       }
                     ],
                     "to": {
@@ -46549,7 +46747,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x128-y126.b3",
-                        "sha256": "bb4ba84d63254c57a1010f7c0a8f88e6a251b37466c7712c1402e95a625a6b1c"
+                        "sha256": "ae00f29584cee8b40935cd06ed3d627d1acc37d53ac6d69733b6c8be51966889"
                       }
                     ],
                     "to": {
@@ -46596,7 +46794,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x128-y126.b3",
-                        "sha256": "bb4ba84d63254c57a1010f7c0a8f88e6a251b37466c7712c1402e95a625a6b1c"
+                        "sha256": "ae00f29584cee8b40935cd06ed3d627d1acc37d53ac6d69733b6c8be51966889"
                       }
                     ],
                     "to": {
@@ -46643,7 +46841,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x128-y126.b3",
-                        "sha256": "bb4ba84d63254c57a1010f7c0a8f88e6a251b37466c7712c1402e95a625a6b1c"
+                        "sha256": "ae00f29584cee8b40935cd06ed3d627d1acc37d53ac6d69733b6c8be51966889"
                       }
                     ],
                     "to": {
@@ -46966,7 +47164,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x129-y125.b3",
-                        "sha256": "c1fcb7d5e080ccec3f7b90b7cac20fd12ef72db083ac86a3dbc823b9b092f2c3"
+                        "sha256": "ab9e36320980f97138b022f778bb9021cb83dff2bf732fd15869b726e72a0bbc"
                       }
                     ],
                     "to": {
@@ -47073,7 +47271,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x128-y126.b3",
-                        "sha256": "c5c086fba76e15976356a8db1eb9ab558db7178acbb9e4cddc3e32bc93d0c27b"
+                        "sha256": "f0eb9717ba21673889fec45b3b63abb64a35b87bcb9a31135b75d78573ff75f5"
                       }
                     ],
                     "to": {
@@ -47120,7 +47318,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x128-y126.b3",
-                        "sha256": "c5c086fba76e15976356a8db1eb9ab558db7178acbb9e4cddc3e32bc93d0c27b"
+                        "sha256": "f0eb9717ba21673889fec45b3b63abb64a35b87bcb9a31135b75d78573ff75f5"
                       }
                     ],
                     "to": {
@@ -47270,7 +47468,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47311,7 +47509,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47352,7 +47550,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47399,7 +47597,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47440,7 +47638,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47481,7 +47679,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47528,7 +47726,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47569,7 +47767,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47610,7 +47808,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -47984,8 +48182,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -48099,9 +48298,7 @@
           "key": "oteryn:raid.kazordoon_raids.hunters_raid_north_of_green_claw_swamp"
         }
       ],
-      "inactive_reasons": [
-        "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only"
-      ],
+      "inactive_reasons": [],
       "key": "raid:venore.hunters",
       "kind": "area",
       "name": "Hunters Raid north of Green Claw Swamp",
@@ -48185,15 +48382,15 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x127-y125.b3",
-                        "sha256": "9a29bd789d743e29c2c90e4df547e7125084699bd3d97c325e1f993adf24a0b1"
+                        "sha256": "790ff25f2c686362115bc59cd66ea14aa99f0599ed565c9aa5745aca91901659"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y124.b3",
-                        "sha256": "bdcf1412c9d0ea16670cd16ed415740da23293bc12f30cfc16cbe1bd04194f66"
+                        "sha256": "dccabcc4514174513fa90b5ad5a9bef4c54874042dd7ecd04bf8891b427b0bb9"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -48306,7 +48503,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x128-y126.b3",
-                        "sha256": "c5c086fba76e15976356a8db1eb9ab558db7178acbb9e4cddc3e32bc93d0c27b"
+                        "sha256": "f0eb9717ba21673889fec45b3b63abb64a35b87bcb9a31135b75d78573ff75f5"
                       }
                     ],
                     "to": {
@@ -48413,7 +48610,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x127-y125.b3",
-                        "sha256": "8f2d9210d43d6ba49f7305d0febb0934fffda9dbf8a37704331eeab333f34a7b"
+                        "sha256": "cfaac19b6f3488928aea5988d3ac82ae16c7de1977fa9a71daeaaa181f556691"
                       }
                     ],
                     "to": {
@@ -48449,15 +48646,13 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
       },
-      "inactive_reasons": [
-        "creature_unbound:Orc Sam Backpack"
-      ],
+      "inactive_reasons": [],
       "key": "raid:venore.orcsambackpack",
       "kind": "area",
       "name": "venore.orcsambackpack",
@@ -48522,11 +48717,11 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y123.b3",
-                        "sha256": "865ee3aa9e0c4d592571b40b72c137a8b05a19f850e0b570974276ebbeb9a22d"
+                        "sha256": "4298b1bcf7737a8d5220b16478b50916b588ffea05aab78d3e08f02d1b3d2590"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y124.b3",
-                        "sha256": "bdcf1412c9d0ea16670cd16ed415740da23293bc12f30cfc16cbe1bd04194f66"
+                        "sha256": "dccabcc4514174513fa90b5ad5a9bef4c54874042dd7ecd04bf8891b427b0bb9"
                       }
                     ],
                     "to": {
@@ -48539,7 +48734,7 @@
                   "area_anchor": "raid-anchor:32964_31735_7-32981_31756_7",
                   "boss": false,
                   "boss_source": null,
-                  "creature": "oteryn:creature.orc_sam_backpack",
+                  "creature": "oteryn:creature.orc_sambackpack",
                   "source": {
                     "evidence": "OTS_HYPOTHESIS_ONLY",
                     "line": 4,
@@ -48633,7 +48828,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x127-y126.b3",
-                        "sha256": "7a0cc2d7cb7eea753a07a0364cb638ca9b278d8f0b6eebfd9e485bcaad0d0187"
+                        "sha256": "4ddfd5ddd72a699d2dbf8c24aa554250047e882f8d9a37c53bc26d06bd9e7f14"
                       }
                     ],
                     "to": {
@@ -48669,12 +48864,14 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_time_unit_unresolved:oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc",
       "end": {
-        "despawn_after_ms": null,
-        "kind": "until_reset"
+        "despawn_after_ms": 86400000,
+        "kind": "despawn_after"
       },
+      "end_source": "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/raids/bosses/the_old_widow.lua:28-36",
       "global_observations": [
         {
           "facts": {
@@ -48759,15 +48956,30 @@
           "key": "oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc",
-        "schedule_unknown"
-      ],
+      "inactive_reasons": [],
       "key": "raid:venore.the_old_widow",
       "kind": "boss",
       "name": "Giant Spider Raid on Plains of Havoc",
       "schedule": {
-        "kind": "unknown"
+        "active_idle_ms": 300000,
+        "allowed_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "check_interval_ms": 60000,
+        "checks_per_day": 1380,
+        "initial_chance_milli_percent": 20,
+        "kind": "lua",
+        "max_chance_per_check_milli_percent": 800,
+        "max_checks_per_day": null,
+        "min_active_players": 3,
+        "min_gap_ms": 0,
+        "target_chance_per_day_milli_percent": 20
       },
       "sources": [
         {
@@ -48777,6 +48989,22 @@
           "repository": "zimbadev/crystalserver",
           "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
           "sha256": "e2b55a4413b58a822239799aa0e45269c8ec19ac08c4440aa7c1ba2d0ccfd78f"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 4,
+          "path": "data-otservbr-global/scripts/raids/bosses/the_old_widow.lua",
+          "repository": "opentibiabr/canary",
+          "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+          "sha256": "321e2d2c9e8ffad9e43811ebdfb20cabf5ddc6314876d6b44a9451364c06f273"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 12,
+          "path": "data/libs/systems/raids.lua",
+          "repository": "opentibiabr/canary",
+          "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+          "sha256": "a8d60451df573ea3a69b63f5cefb3a862b233a2c261fee3cc557e2e9eb6a3be8"
         }
       ],
       "variant_group": null,
@@ -48848,7 +49076,7 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -48895,7 +49123,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -49007,7 +49235,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x128-y126.b3",
-                        "sha256": "c5c086fba76e15976356a8db1eb9ab558db7178acbb9e4cddc3e32bc93d0c27b"
+                        "sha256": "f0eb9717ba21673889fec45b3b63abb64a35b87bcb9a31135b75d78573ff75f5"
                       }
                     ],
                     "to": {
@@ -49221,7 +49449,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x128-y126.b3",
-                        "sha256": "c5c086fba76e15976356a8db1eb9ab558db7178acbb9e4cddc3e32bc93d0c27b"
+                        "sha256": "f0eb9717ba21673889fec45b3b63abb64a35b87bcb9a31135b75d78573ff75f5"
                       }
                     ],
                     "to": {
@@ -49371,7 +49599,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -49412,7 +49640,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -49453,7 +49681,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -49494,7 +49722,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -49535,7 +49763,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -49642,7 +49870,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -49689,7 +49917,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -49736,7 +49964,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -49783,7 +50011,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y126.b3",
-                        "sha256": "8855b73c0c0ebefd7e8faf47f9d475118b9b910e773a816b1b005ca43ee7bd23"
+                        "sha256": "726a223a94351d2d44005c1e5083f1ba95901a1996ab1247bfd39d4b4d38f6a6"
                       }
                     ],
                     "to": {
@@ -49830,7 +50058,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -49877,7 +50105,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -50018,7 +50246,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x128-y125.b3",
-                        "sha256": "4d8eddf9d19b47a689221359549cc4443b8fd534c30dfab6036ba2e0897a8b13"
+                        "sha256": "15f14f87864dfcc6719bf4c85d973962de28d77977d94cdb5368915d999969f0"
                       }
                     ],
                     "to": {
@@ -50232,7 +50460,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x127-y125.b3",
-                        "sha256": "0cade6913f8942a0880d9e3d70119f48a1b1ad529915267faccdb4da6e34208f"
+                        "sha256": "d5dfd5ec7e39a5c300dc54e16c3c61cd7a019f60a384246b3aac6f8feabb9061"
                       }
                     ],
                     "to": {
@@ -50478,11 +50706,11 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y121.b3",
-                        "sha256": "74b12475d1840a36790d39fbfdcd695c69459d97678eb82497d84b5fcfc5b877"
+                        "sha256": "977f485e7fcc2d5bfdd4852d0f6c6d17976d88cccb8a87a918db223f0d525032"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y122.b3",
-                        "sha256": "08aa046cb0c1d4e682a17683769fa0e755ca4f43d2c6909b4a96ddaf3d5e8377"
+                        "sha256": "c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
                       }
                     ],
                     "to": {
@@ -50537,11 +50765,11 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y121.b3",
-                        "sha256": "74b12475d1840a36790d39fbfdcd695c69459d97678eb82497d84b5fcfc5b877"
+                        "sha256": "977f485e7fcc2d5bfdd4852d0f6c6d17976d88cccb8a87a918db223f0d525032"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y122.b3",
-                        "sha256": "08aa046cb0c1d4e682a17683769fa0e755ca4f43d2c6909b4a96ddaf3d5e8377"
+                        "sha256": "c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
                       }
                     ],
                     "to": {
@@ -50590,11 +50818,11 @@
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y121.b3",
-                        "sha256": "74b12475d1840a36790d39fbfdcd695c69459d97678eb82497d84b5fcfc5b877"
+                        "sha256": "977f485e7fcc2d5bfdd4852d0f6c6d17976d88cccb8a87a918db223f0d525032"
                       },
                       {
                         "path": "content/world/placements/region-z07-x128-y122.b3",
-                        "sha256": "08aa046cb0c1d4e682a17683769fa0e755ca4f43d2c6909b4a96ddaf3d5e8377"
+                        "sha256": "c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
                       }
                     ],
                     "to": {
@@ -50640,12 +50868,12 @@
   "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
   "totals": {
     "area": {
-      "active": 34,
-      "total": 102
+      "active": 50,
+      "total": 100
     },
     "boss": {
-      "active": 70,
-      "total": 86
+      "active": 73,
+      "total": 88
     },
     "calendar": {
       "active": 2,
@@ -50656,7 +50884,7 @@
       "total": 16
     },
     "multi_variant": {
-      "active": 29,
+      "active": 30,
       "total": 30
     }
   }

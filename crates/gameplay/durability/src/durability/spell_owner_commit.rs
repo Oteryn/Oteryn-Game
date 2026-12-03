@@ -15,7 +15,7 @@ use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use sqlx::{Postgres, Row, Transaction};
 use std::any::Any;
 use std::sync::Arc;
-use std::time::Instant;
+use tokio::time::Instant;
 
 /// The spell lane (ARCH-SPELL-LOCK-2 §1.2): one async mutex per Channel owner, the in-memory
 /// mirror of the Channel item advisory lock (key 33). Every in-process key-33 caller takes it
@@ -34,6 +34,7 @@ pub struct SpellLane {
 /// contended: it is reached only through the lane guard, and it makes a permit `Sync`.
 #[derive(Default)]
 struct SpellLaneState {
+    acquisitions: u64,
     unresolved: std::sync::Mutex<Option<Box<dyn Any + Send>>>,
 }
 
@@ -50,6 +51,17 @@ impl SpellLaneState {
 pub struct SpellLanePermit {
     scope: RuntimeScopeRefV1,
     guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+}
+
+/// Predecessor of a detached current-map observation on this exact lane.
+pub struct SpellLaneReadFence {
+    lane: std::sync::Weak<tokio::sync::Mutex<SpellLaneState>>,
+    acquisitions: u64,
+}
+
+/// A short publication guard for an observation. It grants no writer permit.
+pub struct SpellLaneObservation {
+    _guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
 }
 
 /// The lane acquired while an attempt is parked in `unresolved`. It yields a permit only through
@@ -87,7 +99,8 @@ impl SpellLane {
     /// Waits for the lane. Returns the permit, or the [`UnresolvedLane`] while a committed or
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
-        let guard = Arc::clone(&self.state).lock_owned().await;
+        let mut guard = Arc::clone(&self.state).lock_owned().await;
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
         let permit = SpellLanePermit {
             scope: self.scope,
             guard,
@@ -99,10 +112,64 @@ impl SpellLane {
         }
     }
 
+    /// Acquire for a synchronous publication with separately validated facts.
+    /// Never wait or take a parked attempt while a database transaction is open.
+    pub fn try_acquire(&self) -> Option<SpellLanePermit> {
+        let mut guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        Some(SpellLanePermit { scope: self.scope, guard })
+    }
+
+    /// Publish detached DATA only if no spell-lane owner has intervened.
+    pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
+        let mut guard = self.try_observe_unchanged(fence)?._guard;
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        Some(SpellLanePermit { scope: self.scope, guard })
+    }
+
+    /// Capture a predecessor for read-only work without reserving the lane.
+    pub fn try_observe_read_fence(&self) -> Option<SpellLaneReadFence> {
+        let state = self.state.try_lock().ok()?;
+        if state.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        Some(SpellLaneReadFence {
+            lane: Arc::downgrade(&self.state),
+            acquisitions: state.acquisitions,
+        })
+    }
+
+    /// Publish a read-only response without invalidating other observations.
+    pub fn try_observe_unchanged(&self, fence: &SpellLaneReadFence) -> Option<SpellLaneObservation> {
+        if !fence.lane.ptr_eq(&Arc::downgrade(&self.state)) {
+            return None;
+        }
+        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.acquisitions != fence.acquisitions || guard.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        Some(SpellLaneObservation { _guard: guard })
+    }
+
+    /// A caller already holding a SQL transaction must roll it back if the
+    /// current lane owner or a parked write prevents immediate acquisition.
+    pub fn try_acquire_unparked(&self) -> Option<SpellLanePermit> {
+        let permit = SpellLanePermit {
+            scope: self.scope,
+            guard: Arc::clone(&self.state).try_lock_owned().ok()?,
+        };
+        (!permit.has_unresolved()).then_some(permit)
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
-        *self.state.lock().await.unresolved() = None;
+        let mut state = self.state.lock().await;
+        state.acquisitions = state.acquisitions.wrapping_add(1);
+        *state.unresolved() = None;
     }
 }
 
@@ -127,6 +194,13 @@ impl UnresolvedLane {
 }
 
 impl SpellLanePermit {
+    pub fn read_fence(&self) -> SpellLaneReadFence {
+        SpellLaneReadFence {
+            lane: Arc::downgrade(tokio::sync::OwnedMutexGuard::mutex(&self.guard)),
+            acquisitions: self.guard.acquisitions,
+        }
+    }
+
     /// Infallible fresh scoped permit for the MINT test-support facade. The typed
     /// scope has already been validated; acquiring its empty lane cannot fail.
     #[cfg(any(test, feature = "test-support"))]
@@ -687,6 +761,25 @@ mod lane_tests {
             Ok(permit) => permit,
             Err(_) => panic!("the lane holds no parked attempt"),
         }
+    }
+
+    #[test]
+    fn synchronous_publication_refuses_a_held_or_parked_spell_lane() {
+        block_on(async {
+            let lane = lane(41);
+            let mut held = permit(&lane).await;
+            assert!(lane.try_acquire().is_none());
+            drop(held.open_commit_window(7_u32, park));
+            drop(held);
+            assert!(lane.try_acquire().is_none());
+            let Err(unresolved) = lane.acquire().await else {
+                panic!("the attempt must remain parked");
+            };
+            let (permit, attempt) = unresolved.into_resolution();
+            assert_eq!(attempt.downcast_ref::<u32>(), Some(&7));
+            drop(permit);
+            assert!(lane.try_acquire().is_some());
+        });
     }
 
     #[test]

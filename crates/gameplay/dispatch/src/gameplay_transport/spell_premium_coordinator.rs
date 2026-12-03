@@ -456,7 +456,7 @@ impl SpellPremiumCoordinator {
             }
         }
     }
-    fn read_now(&self) -> Option<TrustedNow> {
+    pub(super) fn read_now(&self) -> Option<TrustedNow> {
         self.clock
             .as_ref()
             .and_then(|clock| clock.read_current_window())
@@ -491,7 +491,7 @@ impl SpellPremiumCoordinator {
         };
         if !matches!(empty, EmptyLatch::NotActivated) {
             let read = root.read_premium_activation::<B::Output>().await;
-            let delivered = self.after_read(&empty, read).await;
+            let delivered = self.after_read(&empty, read).await.unwrap_or(false);
             return Ok(Settled::Decided { bypass, delivered });
         }
         // The read takes the bypass only if the table is empty.
@@ -521,34 +521,60 @@ impl SpellPremiumCoordinator {
         &self,
         empty: &EmptyLatch,
         read: Result<PremiumActivationRead<T>, DurabilityError>,
-    ) -> bool {
-        match (read, empty, &self.delivery.activation, &self.latch) {
-            (Ok(PremiumActivationRead::Latched(latch)), _, _, _) => {
+    ) -> Result<bool, DurabilityError> {
+        match (read?, empty, &self.delivery.activation, &self.latch) {
+            (PremiumActivationRead::Latched(latch), _, _, _) => {
                 self.delivery.hold(latch);
-                true
+                Ok(true)
             }
             (
-                Ok(PremiumActivationRead::Empty),
+                PremiumActivationRead::Empty,
                 EmptyLatch::Latch { now: at },
                 Some(activation),
                 Some(root),
-            ) => match root
-                .latch_premium_activation(
-                    &activation.activation_id,
-                    activation.switch_over_us,
-                    at.upper_us(),
-                )
-                .await
-            {
-                Ok(latch) => {
-                    self.delivery.hold(latch);
-                    true
-                }
-                Err(_) => false,
-            },
-            _ => false,
+            ) => {
+                let latch = root
+                    .latch_premium_activation(
+                        &activation.activation_id,
+                        activation.switch_over_us,
+                        at.upper_us(),
+                    )
+                    .await?;
+                self.delivery.hold(latch);
+                Ok(true)
+            }
+            _ => Ok(false),
         }
     }
+
+    /// Prime the in-memory entitlement for Market without collapsing a busy
+    /// durability holder into a Free account decision.
+    pub(super) async fn market_premium_gate(
+        &self,
+        account: [u8; 16],
+    ) -> Result<bool, DurabilityError> {
+        if self.delivery.held.get().is_none() {
+            let (Some(activation), Some(root)) = (&self.delivery.activation, &self.latch) else {
+                return Ok(false);
+            };
+            let empty = match self.read_now() {
+                Some(now) if now.upper_us() >= activation.switch_over_us => {
+                    EmptyLatch::Latch { now }
+                }
+                _ => EmptyLatch::NotCurrent,
+            };
+            self.after_read(&empty, root.read_premium_activation::<()>().await)
+                .await?;
+        }
+        Ok(self.market_premium_current(account))
+    }
+
+    pub(super) fn market_premium_current(&self, account: [u8; 16]) -> bool {
+        self.delivered_status(account, self.read_now())
+            .gate()
+            .premium_current()
+    }
+
     fn delivered_status(
         &self,
         account: [u8; 16],
@@ -770,6 +796,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         access: &impl CurrentSpellAccessOwner,
         budget: Option<&AdmissionRetryBudget<'_>>,
+        generation: Option<u64>,
     ) -> Result<bool, AccessFactsError> {
         let current = self
             .current_premium_binding(actor, session, budget)
@@ -791,6 +818,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             budget
                 .check_deadline()
                 .map_err(AccessFactsError::Durability)?;
+        }
+        if generation.is_some_and(|generation| {
+            generation != current.fence.connection_generation.get()
+                || !states.current_cooldown_transport(actor, session, generation)
+        }) {
+            return Err(AccessFactsError::Unavailable(
+                "Premium transition transport changed",
+            ));
         }
         if states.has_pending_spell_commit(actor, session) {
             return Ok(false);
@@ -864,12 +899,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         budget: Option<&'a AdmissionRetryBudget<'_>>,
     ) -> Pin<Box<dyn Future<Output = Arc<RegisteredSpellAccessOwner>> + Send + 'a>> {
+        self.refresh_and_apply_spell_access_for_transport(actor, session, budget, None)
+    }
+
+    pub(super) fn refresh_and_apply_spell_access_for_transport<'a>(
+        &'a self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        budget: Option<&'a AdmissionRetryBudget<'_>>,
+        generation: Option<u64>,
+    ) -> Pin<Box<dyn Future<Output = Arc<RegisteredSpellAccessOwner>> + Send + 'a>> {
         Box::pin(async move {
             let view = self
                 .refresh_spell_access_with_budget(actor, session, budget)
                 .await;
             if self
-                .apply_refreshed_spell_access(actor, session, &view, budget)
+                .apply_refreshed_spell_access(actor, session, &view, budget, generation)
                 .await
                 .is_err()
             {

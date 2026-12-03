@@ -60,6 +60,7 @@ pub mod ice_seal_paint;
 pub mod isle_of_evil;
 pub mod item_disguises;
 pub mod kill_objectives;
+pub mod koshei_amulet;
 pub mod last_creep_native;
 pub mod lions_rock;
 pub mod liquid_black;
@@ -87,11 +88,14 @@ pub mod soul_war;
 pub mod soul_war_dialogue;
 pub mod source_deaths;
 pub mod source_world_objects;
+pub mod spike_visits;
 pub mod targuna_ram;
 pub mod task_board;
 pub mod threatened_dreams;
 pub mod timers;
+pub mod top_of_the_city;
 pub mod unnatural_selection;
+pub mod venore_predecessor;
 pub mod world_callbacks;
 pub mod world_change_journals;
 mod world_requirement_key;
@@ -249,6 +253,11 @@ pub enum QuestEffectKind {
         delta: i64,
         minimum: i64,
     },
+    /// Crystal hunt journals start at stage two on the first kill and stop at completion.
+    HuntMissionProgress {
+        kill_counter: u8,
+        maximum: u16,
+    },
     /// Checked addition while pinning physical admission terms.
     AddWithBinding {
         delta: i64,
@@ -310,6 +319,13 @@ impl QuestEffectKind {
                 out.extend_from_slice(&delta.to_be_bytes());
                 out.extend_from_slice(&minimum.to_be_bytes());
             }
+            Self::HuntMissionProgress {
+                kill_counter,
+                maximum,
+            } => {
+                out.extend_from_slice(&[14, kill_counter]);
+                out.extend_from_slice(&maximum.to_be_bytes());
+            }
             Self::AddWithBinding { delta, binding } => {
                 out.push(8);
                 out.extend_from_slice(&delta.to_be_bytes());
@@ -367,10 +383,14 @@ pub struct QuestTransition {
 pub enum QuestRefusal {
     /// A `from` comparison does not hold on the locked value.
     StageMismatch,
+    /// Cael is still reading the last delivered tome.
+    TomeDeliveryCooldown,
     /// A source entrance proved absence of its carried offering.
     SourceOfferingMissing,
     /// A carried source offering exists, but current Premium admission denied entry.
     SourceOfferingPremiumRequired,
+    RewardInventoryFull,
+    RewardTooHeavy,
     /// The quest state is pinned to another definition hash (§6).
     RevisionMismatch,
     /// A result leaves the track's bounds, or `ADD` overflows.
@@ -387,7 +407,10 @@ impl QuestRefusal {
     pub const fn code(self) -> &'static str {
         match self {
             Self::StageMismatch
+            | Self::TomeDeliveryCooldown
             | Self::SourceOfferingMissing
+            | Self::RewardInventoryFull
+            | Self::RewardTooHeavy
             | Self::SourceOfferingPremiumRequired => "STAGE_MISMATCH",
             Self::RevisionMismatch => "REVISION_MISMATCH",
             Self::OutOfRange => "OUT_OF_RANGE",
@@ -547,6 +570,17 @@ impl QuestStateCatalogue {
                             && usize::from(other_effect) != index
                             && (track.min..=track.max).contains(&value)
                     }
+                    QuestEffectKind::HuntMissionProgress {
+                        kill_counter,
+                        maximum,
+                    } => {
+                        maximum >= 2
+                            && (track.min..=track.max).contains(&i64::from(maximum))
+                            && transition
+                                .effects
+                                .get(usize::from(kill_counter))
+                                .is_some_and(|counter| counter.effect == QuestEffectKind::Add(1))
+                    }
                     QuestEffectKind::AddAtLeast { minimum, .. } => {
                         (track.min..=track.max).contains(&minimum)
                     }
@@ -658,6 +692,32 @@ impl QuestStateCatalogue {
         Ok(extended)
     }
 
+    /// Admit a fixture-only NPC reward to both the dialogue planner and the locked writer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_fixture_reward_callback(
+        &self,
+        track: QuestTrack,
+        callback: reward_callbacks::RewardCallback,
+    ) -> Result<Self, String> {
+        reward_callbacks::validate_callbacks(std::slice::from_ref(&callback))?;
+        let transition = reward_callbacks::primary_transition(&callback)?;
+        let mut catalogue = self
+            .with_quest(vec![track], vec![transition])
+            .map_err(|error| format!("{error:?}"))?;
+        let bindings = catalogue
+            .authored_bindings
+            .as_mut()
+            .ok_or("admitted runtime bindings required for a reward fixture")?;
+        let rewards = &mut std::sync::Arc::make_mut(bindings).rewards;
+        if rewards.len() >= authored_bindings::MAX_BOUND_STAGES
+            || rewards.iter().any(|existing| existing.key == callback.key)
+        {
+            return Err("reward fixture collision or bound".into());
+        }
+        rewards.push(callback);
+        Ok(catalogue)
+    }
+
     /// Test-support fixtures may author an extra transition through the same full
     /// catalogue validation and definition hashing as production content. As with
     /// entities/test-support, this adds no production mutation or fence bypass.
@@ -686,6 +746,26 @@ impl QuestStateCatalogue {
         updated.authored_bindings = self.authored_bindings.clone();
         updated.native_recipe_evidence = self.native_recipe_evidence.clone();
         Ok(updated)
+    }
+
+    /// Add a held read-only callback to this composed test catalogue.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn add_fixture_read_only_world_callback(
+        &mut self,
+        callback: world_callbacks::Callback,
+    ) -> Result<(), String> {
+        let bindings = self
+            .authored_bindings
+            .as_mut()
+            .ok_or("fixture requires a composed quest catalogue")?;
+        if !callback.is_read_only() || bindings.world.iter().any(|row| row.key == callback.key) {
+            return Err(format!(
+                "invalid read-only fixture callback {}",
+                callback.key
+            ));
+        }
+        std::sync::Arc::make_mut(bindings).world.push(callback);
+        Ok(())
     }
 
     /// Model a later content activation that declares an exact previous definition compatible.
@@ -797,14 +877,38 @@ impl QuestStateCatalogue {
         {
             return Err(QuestRefusal::NotSupported);
         }
+        if reward_callbacks::spike_commission_wait(&transition.key, stored, now).is_some() {
+            return Err(QuestRefusal::StageMismatch);
+        }
+        if let Some(nightmare) = world_callbacks::tower_nightmare_rank(&transition.key) {
+            let qualifies = [world_callbacks::TOWER_BROTHERHOOD_RANK, nightmare]
+                .into_iter()
+                .any(|rank| stored.get(rank).is_some_and(|value| *value >= 4));
+            if !qualifies {
+                return Err(QuestRefusal::StageMismatch);
+            }
+        }
         let mut current = Vec::with_capacity(transition.effects.len());
         for effect in &transition.effects {
             let track = self
                 .tracks
                 .get(&effect.track)
                 .ok_or(QuestRefusal::NotSupported)?;
-            let value = stored.get(&effect.track).copied().unwrap_or(track.initial);
-            if !effect.from.holds(value, now) {
+            let value = stored
+                .get(&effect.track)
+                .copied()
+                .or_else(|| venore_predecessor::inherited_value(&effect.track, stored))
+                .unwrap_or(track.initial);
+            if !effect
+                .from
+                .holds(spike_visits::observed(&effect.track, value), now)
+            {
+                if effect.track
+                    == "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery"
+                    && matches!(effect.from, QuestComparison::ElapsedAtLeast(_))
+                {
+                    return Err(QuestRefusal::TomeDeliveryCooldown);
+                }
                 return Err(QuestRefusal::StageMismatch);
             }
             current.push((track, value));
@@ -837,13 +941,24 @@ impl QuestStateCatalogue {
                     QuestEffectKind::RaiseTo(value)
                     | QuestEffectKind::RaiseToWithBinding { value, .. } => Some(before.max(value)),
                     QuestEffectKind::Set(value) | QuestEffectKind::SetWithBinding { value, .. } => {
-                        Some(value)
+                        Some(spike_visits::record(&effect.track, value))
                     }
                     QuestEffectKind::Add(delta) | QuestEffectKind::AddWithBinding { delta, .. } => {
                         before.checked_add(delta)
                     }
                     QuestEffectKind::AddAtLeast { delta, minimum } => {
                         before.checked_add(delta).map(|value| value.max(minimum))
+                    }
+                    QuestEffectKind::HuntMissionProgress {
+                        kill_counter,
+                        maximum,
+                    } => {
+                        // The locked counter also carries kills earned before journal mirroring.
+                        current.get(usize::from(kill_counter)).map(|(_, kills)| {
+                            (kills.saturating_add(2))
+                                .max(before.saturating_add(1))
+                                .min(i64::from(maximum))
+                        })
                     }
                     QuestEffectKind::SetNow | QuestEffectKind::SetNowWithBinding { .. } => {
                         Some(now)
@@ -1470,6 +1585,32 @@ mod tests {
             base.with_fixture_transition(foreign),
             Err(QuestCatalogueError::ForeignTrack(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn held_counterspell_callback_resolves_only_in_fixture_catalogue() -> Result<(), String> {
+        let loaded =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let base = loaded.catalogue();
+        let callback = world_callbacks::parse(include_str!(
+            "../../../../../content/quests/world-callbacks-held/counterspell-step-ins.json"
+        ))?
+        .into_iter()
+        .find(|callback| {
+            callback
+                .key
+                .ends_with("shattered-isles-energy-barrier-32576")
+        })
+        .ok_or("held Counterspell barrier")?;
+        let mut fixture = base.clone();
+        fixture.add_fixture_read_only_world_callback(callback.clone())?;
+        assert!(world_callbacks::load_for(&fixture)?.contains(&callback));
+        assert!(
+            world_callbacks::load_for(base)?
+                .iter()
+                .all(|row| row.key != callback.key)
+        );
         Ok(())
     }
 }

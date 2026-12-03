@@ -3,36 +3,12 @@ use super::*;
 use crate::content::ReferenceItemField::Known;
 use oteryn_protocol_oteryn::market_details::{self as wire_details, Query, Reply, Ware};
 use std::collections::{BTreeMap, BTreeSet};
-pub(super) async fn project(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+pub(super) fn project(
     native: &crate::content::native_gameplay::NativeGameplayState,
-    town: u16,
     query: Query,
-    definition: Option<crate::durability::item_mint::TypedDefinitionRef>,
+    projection: crate::durability::market::Projection,
+    artwork_digest: Option<[u8; 32]>,
 ) -> Option<Vec<u8>> {
-    let key = match &query {
-        Query::Statistics { .. } | Query::Book { .. } => Some(definition?.production_key),
-        _ => None,
-    };
-    let projection = owner
-        .root
-        .market_projection(
-            owner.character,
-            owner.holder,
-            fence,
-            key,
-            town,
-            match &query {
-                Query::Book { page, .. } => Some(*page),
-                _ => None,
-            },
-        )
-        .await;
-    let projection = match projection {
-        Ok(value) => value,
-        Err(_) => return wire_details::encode_reply(&Reply::Refused { code: 9 }).ok(),
-    };
     let reply = match query {
         Query::Book { definition, page } => {
             let index = native.item_index()?;
@@ -112,6 +88,7 @@ pub(super) async fn project(
                     vocations: None,
                     level: None,
                     forge_class: metadata.and_then(|m| m.forge_class),
+                    appearance: None,
                     depot_units: projection.depot.get(key).copied().unwrap_or(0),
                 };
                 if let Some(record) = profiles.get(&(key, revision)) {
@@ -161,6 +138,12 @@ pub(super) async fn project(
                 categories.extend(item.categories.iter().cloned());
                 if filter.matches(&item) {
                     if matched >= page * 32 && items.len() < 33 {
+                        item.appearance = artwork_digest.and_then(|catalogue_digest| {
+                            Some(wire_details::Artwork {
+                                catalogue_digest,
+                                object_appearance_id: super::super::item_ref_admission::native_item_appearance(native, key, revision)?,
+                            })
+                        });
                         items.push(item);
                     }
                     matched = matched.saturating_add(1);

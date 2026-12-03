@@ -26,6 +26,10 @@ fn m49_energy_durable_fields_summon_once() -> TestResult {
     run("m49-energy-fields")
 }
 #[test]
+fn m49_energy_fields_committed_during_ground_read_summon_once() -> TestResult {
+    run("m49-energy-fields-race")
+}
+#[test]
 fn m49_missing_durable_energy_field_keeps_corpse_and_boss_absent() -> TestResult {
     run("m49-energy-fields-missing")
 }

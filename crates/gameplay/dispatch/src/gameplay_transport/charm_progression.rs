@@ -27,6 +27,48 @@ use oteryn_protocol_oteryn::charm_progression::{
     self as wire, CharmProgressionAction, CharmProgressionOutcome, CharmProgressionReply,
 };
 
+tokio::task_local! {
+    static GUARD_STAGE: &'static str;
+}
+
+pub(super) async fn observe_guard<T>(
+    command_type: u32,
+    stage: &'static str,
+    guard: impl std::future::Future<Output = T>,
+) -> T {
+    if matches!(
+        command_type,
+        wire::COMMAND_TYPE_CHARM_PROGRESSION | wire::catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+    ) {
+        GUARD_STAGE.scope(stage, guard).await
+    } else {
+        guard.await
+    }
+}
+
+pub(super) fn guard_recovered(error: &crate::durability::DurabilityError, attempts: u32) {
+    let (Ok(stage), Some(trace)) = (
+        GUARD_STAGE.try_with(|stage| *stage),
+        super::connection::diagnostic_connection_trace(),
+    ) else {
+        return;
+    };
+    let session = super::format_connection_trace(trace);
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "gameplay_transport",
+            "charm_guard_recovered",
+        )
+        .trace(&session)
+        .field("session", oteryn_error_codes::FieldValue::Token(&session))
+        .field("stage", oteryn_error_codes::FieldValue::Token(stage))
+        .field("error", oteryn_error_codes::FieldValue::Token(&format!("{error:?}")))
+        .field("attempts", oteryn_error_codes::FieldValue::U64(u64::from(attempts))),
+    );
+}
+
 /// The canonical Bestiary races and the charm facts over them; `None` when the source does not
 /// decode, and the capability is then not offered.
 struct Bestiary {
@@ -35,16 +77,16 @@ struct Bestiary {
     bosses: Vec<crate::domain::bosstiary::BosstiaryBoss>,
 }
 
-/// W18: a podium of tenacity shows only a canonical Bestiary race.
-pub(super) fn bestiary_race_known(key: &str) -> bool {
-    bestiary().is_some_and(|bestiary| bestiary.races.iter().any(|race| race.key() == key))
+/// W18: the finished Bestiary entry required to select a Tenacity display.
+pub(super) fn bestiary_race_completion_threshold(key: &str) -> Option<u32> {
+    bestiary()?.races.iter().find(|race| race.key() == key).map(BestiaryRace::final_kill_threshold)
 }
 
 fn bestiary() -> Option<&'static Bestiary> {
     static BESTIARY: LazyLock<Option<Bestiary>> = LazyLock::new(|| {
         // The creature reward table's evidence limits for the same source.
         let rows = crate::content::canonical_bestiary_rows(ProjectEvidenceLimits {
-            max_documents: 5,
+            max_documents: 6,
             max_document_bytes: 2_500_000,
             max_total_bytes: 8_000_000,
             max_json_depth: 10,
@@ -64,7 +106,7 @@ fn bestiary() -> Option<&'static Bestiary> {
             }))
             .ok()?;
         let bosses = crate::content::canonical_title_catalogue(ProjectEvidenceLimits {
-            max_documents: 5,
+            max_documents: 6,
             max_document_bytes: 2_500_000,
             max_total_bytes: 8_000_000,
             max_json_depth: 10,
@@ -92,12 +134,30 @@ pub(super) fn canonical_races() -> Option<&'static [BestiaryRace]> {
     bestiary().map(|b| b.races.as_slice())
 }
 
+#[cfg(test)]
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
+    offered_for_sources(base, (available, false))
+}
+
+pub(super) fn offered_for_sources(
+    base: &[OfferedCapability],
+    (bestiary_available, item_index_available): (bool, bool),
+) -> Vec<OfferedCapability> {
     let id = wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1;
-    let mut offers: Vec<_> = base.iter().copied().filter(|c| c.id != id).collect();
-    if available {
+    let drops = wire::catalogue::quick_loot::CAPABILITY;
+    let loot = oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V1;
+    let mut offers: Vec<_> = base.iter().copied().filter(|c| c.id != id && c.id != drops).collect();
+    if bestiary_available {
         let at = offers.partition_point(|c| c.id < id);
         offers.insert(at, OfferedCapability { id, requires: &[] });
+        if item_index_available && offers.iter().any(|offer| offer.id == loot) {
+            let at = offers.partition_point(|offer| offer.id < drops);
+            offers.insert(at, OfferedCapability {
+                id: drops,
+                requires: &[wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+                    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V1],
+            });
+        }
     }
     offers
 }
@@ -142,6 +202,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         kind: u32,
         payload: &[u8],
     ) -> GuildReply {
+        if kind == wire::catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY {
+            if CommandId::new(id).is_err() || payload.len() != 7 || !payload.starts_with(&[255, 1]) {
+                return GuildReply::Rejected;
+            }
+            return catalogue::dispatch(self, admitted, payload, true).await;
+        }
         if kind != wire::COMMAND_TYPE_CHARM_PROGRESSION
             || !admitted
                 .continuity
@@ -159,7 +225,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if CommandId::new(id).is_err() {
                 return GuildReply::Rejected;
             }
-            return catalogue::dispatch(self, admitted, payload).await;
+            return catalogue::dispatch(self, admitted, payload, false).await;
         }
         let Ok(action) = wire::decode_charm_progression_request(payload) else {
             return GuildReply::Rejected;
@@ -364,6 +430,9 @@ macro_rules! authority_methods {
         fn charm_progression_available(&self) -> bool {
             false
         }
+        fn charm_progression_offers_available(&self) -> (bool, bool) {
+            (self.charm_progression_available(), false)
+        }
         fn charm_progression_command(
             &self,
             _admitted: $crate::gameplay_transport::connection::AdmittedSession,
@@ -383,6 +452,13 @@ macro_rules! composed_methods {
         fn charm_progression_available(&self) -> bool {
             self.charm_progression_ready()
         }
+        fn charm_progression_offers_available(&self) -> (bool, bool) {
+            let item_index_available = self.active_generation
+                .and_then(crate::content::ActiveGeneration::native_gameplay)
+                .and_then(|native| native.item_index())
+                .is_some_and(|index| !index.is_empty());
+            (self.charm_progression_available(), item_index_available)
+        }
         async fn charm_progression_command(
             &self,
             admitted: connection::AdmittedSession,
@@ -397,7 +473,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "charm_progression_tests.rs"]
 mod tests;
 

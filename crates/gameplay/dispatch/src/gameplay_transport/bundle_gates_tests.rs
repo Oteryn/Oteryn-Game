@@ -204,6 +204,11 @@ const INVENTORY: &[Entry] = &[
             ),
             ("gameplay_transport/postgres_tests/m26_spite_chain.rs", 2),
             ("gameplay_transport/postgres_tests/nrwicked_doomforge.rs", 1),
+            // W43: the Library boss lever PG fixture steps its monsters through the same gate.
+            (
+                "gameplay_transport/postgres_tests/library_boss_levers.rs",
+                1,
+            ),
             // Primal cadence uses the actual activated Source combat seam.
             (
                 "gameplay_transport/postgres_tests/primal_menace_native.rs",
@@ -378,10 +383,12 @@ const INVENTORY: &[Entry] = &[
         state: Gate::AllocatedOpen { task: "TK-W19" },
         calls: &[
             ("gameplay_transport/cosmetic_item_use.rs", 1),
-            // Carried-fluid dispensers retain the native ground owner proof.
-            ("gameplay_transport/item_craft/dispenser.rs", 1),
+            // Ground dispensers and map-base cask minting both require the ground owner proof.
+            ("gameplay_transport/item_craft/dispenser.rs", 2),
             ("gameplay_transport/item_craft/planting.rs", 1),
             ("gameplay_transport/novelty_ground_use.rs", 1),
+            // The SP04 deferral check and the Blue Present drop tile both need the ground proof.
+            ("gameplay_transport/reward_bag_use.rs", 2),
         ],
     },
     // The durable custody of the map's Items; on a bundle World that is its Ground persistence.
@@ -1062,6 +1069,12 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/actor_motion.rs", 1),
     // Atelier resource fixtures bind a real Bundle with qualified room None.
     ("gameplay_transport/postgres_tests/atelier/wire_paid.rs", 1),
+    // Bakragore world-entry fixtures bind the scene room as their own source room;
+    // production Bundle closure is asserted separately.
+    (
+        "gameplay_transport/postgres_tests/bakragore_world_entry.rs",
+        3,
+    ),
     // Boss PG fixtures explicitly bind their activated source and Instance rooms.
     ("gameplay_transport/postgres_tests/boss_activity.rs", 3),
     // Primal's test-only source scene binds its actual pinned qualified/combat room.
@@ -1077,15 +1090,24 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     ("gameplay_transport/postgres_tests/cyclopedia.rs", 3),
     ("gameplay_transport/postgres_tests/dawnport_trial.rs", 1),
+    ("gameplay_transport/postgres_tests/depot_dice.rs", 1),
     // Q6's condition-potion fixture supplies only combat; its qualified room stays None.
     ("gameplay_transport/postgres_tests/condition_potions.rs", 1),
-    // W05d's native Cake tile fixture supplies combat only, never qualification.
+    // W05d's native Cake tile fixtures supply combat only, never qualification.
+    ("gameplay_transport/postgres_tests/cake_bridge.rs", 1),
     ("gameplay_transport/postgres_tests/cake_phases.rs", 1),
     ("gameplay_transport/postgres_tests/cyclopedia_tracker.rs", 1),
+    // The map-base cask fixture supplies the pinned Bundle combat room only.
+    ("gameplay_transport/postgres_tests/dispenser_map_base.rs", 1),
     // W19 fixtures supply only combat; bundle Worlds still have no qualified room.
     (
         "gameplay_transport/postgres_tests/event_containers/ground.rs",
         2,
+    ),
+    // The full-pack reward fixture supplies the Bundle combat room for the Ground drop.
+    (
+        "gameplay_transport/postgres_tests/event_reward_full_pack.rs",
+        1,
     ),
     ("gameplay_transport/postgres_tests/field_runes.rs", 2),
     (
@@ -1175,11 +1197,32 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/task_board.rs", 1),
+    // The Lighthouse supplies the room for its cropped World fixture.
+    (
+        "gameplay_transport/postgres_tests/thais_lighthouse_journey.rs",
+        1,
+    ),
+    // The poacher chapter uses its compact Bundle map without qualification.
+    (
+        "gameplay_transport/postgres_tests/threatened_dreams_journey.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs",
         2,
     ),
     ("gameplay_transport/postgres_tests/utility_runes.rs", 3),
+    // Published Soul War levers use the combat room and keep qualification closed.
+    (
+        "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
+        1,
+    ),
+    ("gameplay_transport/postgres_tests/w11_world_journeys.rs", 1),
+    // Published Soul War levers use the combat room and keep qualification closed.
+    (
+        "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
+        1,
+    ),
     // Wheel socket/unsocket fixtures add two explicit empty-room overrides;
     // the production qualified-room construction remains unchanged.
     ("gameplay_transport/postgres_tests/wheel_allocation.rs", 5),
@@ -1197,6 +1240,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     (
         "gameplay_transport/postgres_tests/support/hireling_lifecycle_fixtures.rs",
+        1,
+    ),
+    // The mount taming fixture binds only its bundle room (`SeamRooms::new(None, ..)`).
+    (
+        "gameplay_transport/postgres_tests/mount_taming/fixture.rs",
         1,
     ),
     (

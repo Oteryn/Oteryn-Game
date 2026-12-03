@@ -60,7 +60,7 @@ impl Occurrence {
         }
         crate::quest::reward_callbacks::validate_callbacks(std::slice::from_ref(callback))
     }
-    pub(super) fn qualify(&self, transition: &mut QuestTransition) {
+    pub(in crate::quest) fn qualify(&self, transition: &mut QuestTransition) {
         transition.world_change = Some(self.gate().into());
     }
     pub(super) fn transition(&self) -> Result<QuestTransition, String> {
@@ -161,6 +161,17 @@ pub fn counter_helper_quest(quest: &str) -> Option<&'static str> {
 
 /// Do not advertise absent donor missions through the native NPC adapter.
 pub fn personal_event_offered(callback: &RewardCallback) -> bool {
+    if crate::quest::world_change_journals::lumberjack_dialogue(callback) {
+        return true;
+    }
+    if callback.quest == "oteryn:quest.authored.demon_wars_world_change"
+        && matches!(
+            callback.key.as_str(),
+            "oteryn:quest-reward/demon-wars/briefing" | "oteryn:quest-reward/demon-wars/report"
+        )
+    {
+        return true;
+    }
     !matches!(
         personal_event_profile(&callback.quest),
         Some(

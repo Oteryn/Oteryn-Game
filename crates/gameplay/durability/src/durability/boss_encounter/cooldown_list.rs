@@ -2,7 +2,7 @@
 use super::super::admission_authority_guards::AdmissionGuardStore;
 use super::super::character_authority::ReconciledCharacterAuthority;
 use super::super::character_progression::assert_item_only_fence;
-use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::*;
 use crate::foundation::admission_authority_publication::{
@@ -164,17 +164,30 @@ impl super::super::DurabilityRoot {
                             entry.kills=rows.iter().find(|(key,_)|key==&entry.key).map_or(Ok(0),|(_,kills)|u64::try_from(*kills).map_err(|_|DurabilityError::InvalidStoredState))?;
                         }
                         let bytes=page.encode().ok_or(DurabilityError::InvalidStoredState)?;
-                        commit_semantic_transaction(tx,deadline).await?;return Ok(Some(bytes));
+                        commit_semantic_read(tx,deadline).await?;return Ok(Some(bytes));
                     }
                     // C collation is also the primary-key collation, matching Rust key ordering.
                     // One extra row establishes continuation without a count or an unbounded scan.
                     let rows: Vec<(String, i64)> = sqlx::query_as(
-                        "SELECT boss_key,available_at FROM game_character_boss_cooldowns \
-                 WHERE character_id=encode($1,'hex')::uuid AND boss_key > $2 COLLATE \"C\" \
-                 ORDER BY boss_key LIMIT 65",
+                        "SELECT c.boss_key, CASE WHEN EXISTS (
+                            SELECT 1 FROM game_world_daily_boosts b
+                            WHERE b.world_id=a.world_id AND b.reset_epoch<=a.reset_epoch
+                              AND b.reset_epoch>c.reset_epoch AND b.boss_key =
+                                CASE c.boss_key WHEN $4 THEN $5 WHEN $6 THEN $7 ELSE room.boss_creature_key END
+                         ) THEN 0 ELSE c.available_at END
+                         FROM game_character_boss_cooldowns c
+                         LEFT JOIN game_boss_room_catalogue room ON room.boss_key=c.boss_key
+                         LEFT JOIN game_world_reset_active a ON a.world_id=encode($3,'hex')::uuid
+                         WHERE c.character_id=encode($1,'hex')::uuid AND c.boss_key > $2 COLLATE \"C\"
+                         ORDER BY c.boss_key LIMIT 65",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(&after)
+                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                    .bind(SourceBossLever::CourtWarlock.boss())
+                    .bind(SourceBossLever::CourtWarlock.creature())
+                    .bind(SourceBossLever::Arbaziloth.boss())
+                    .bind(SourceBossLever::Arbaziloth.creature())
                     .fetch_all(&mut *tx)
                     .await?;
                     let now: i64 = sqlx::query_scalar(
@@ -250,7 +263,7 @@ impl super::super::DurabilityRoot {
                             },
                         ).map_err(|_| DurabilityError::InvalidStoredState)?;
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Some(payload))
                 })
             })
@@ -326,7 +339,7 @@ impl super::super::DurabilityRoot {
                 item_count: u32::try_from(item_count).map_err(|_| DurabilityError::InvalidStoredState)?,
             })).collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
             let payload = encode_reward_chest(u64::try_from(now).map_err(|_| DurabilityError::InvalidStoredState)?, &entries).map_err(|_| DurabilityError::InvalidStoredState)?;
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(Some(payload))
         })).await
     }

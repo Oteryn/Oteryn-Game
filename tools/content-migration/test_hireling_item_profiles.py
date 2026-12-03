@@ -7,6 +7,7 @@ from pathlib import Path
 
 import hireling_item_profiles as hireling
 from import_cyclopedia_global import apply_profile_weights
+from srx1_profile_updates import MAX_ITEM_PROFILES, compact_item_record
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = "content/items/definitions/spell-native-profiles.json"
@@ -53,12 +54,26 @@ class HirelingItemProfiles(unittest.TestCase):
             # the one virtual GoldPouch movable pair approved in Q15A.
             self.assertEqual(hireling.merge_fact(row["semantics"]["physical"],
                 qualified["semantics"]["physical"], f"{key}:physical"), row["semantics"]["physical"])
-            # Every earlier owner's other facts survive another application.
-            self.assertEqual(hireling.merge_record(row, source), row)
+            # Decode omitted UNKNOWN groups before replaying the source merger.
+            # Every earlier owner's facts must survive another application.
+            decoded = copy.deepcopy(row)
+            for group in hireling.VALUE_GROUPS:
+                decoded["semantics"].setdefault(group, {"state": "UNKNOWN"})
+            replay = hireling.merge_record(decoded, source)
+            self.assertEqual(compact_item_record(replay), compact_item_record(copy.deepcopy(row)), key)
         manifest = json.loads((ROOT / "content/spells.manifest.json").read_bytes())
         self.assertEqual(manifest["item_profiles"]["sha256"], hashlib.sha256(self.raw).hexdigest())
         print(f"HIRELING_NATIVE_PROFILE_CLOSURE items={len(self.overlay['required_ids'])} "
               f"active_profiles={len(self.profiles)} active_bytes={len(self.raw)}")
+
+    def test_global_exercise_shields_have_full_charges_and_inventory_admission(self):
+        for number, charges in ((44065, 500), (44066, 1800), (44067, 14400)):
+            with self.subTest(item_id=number):
+                row = self.profiles[f"oteryn:item.tibia.i{number}"]
+                self.assertEqual(row["admission"], {"materializable": True,
+                    "stack_class": "NonStackable", "legal_destinations": ["CharacterInventory", "Ground"]})
+                self.assertEqual(row["semantics"]["charges"],
+                    {"state": "KNOWN", "value": {"count": {"state": "KNOWN", "value": charges}}})
 
     def test_lamp_is_immovable_and_admitted_to_inbox_only(self):
         row = self.profiles[hireling.LAMP]
@@ -74,12 +89,9 @@ class HirelingItemProfiles(unittest.TestCase):
             self.assertIn(f"oteryn:item.tibia.i{number}", self.profiles)
         self.assertEqual(self.overlay["catalogue"]["cook_items"], list(range(29408, 29417)))
 
-    def test_complete_active_profiles_fit_the_unchanged_native_input_bound(self):
-        # native_gameplay.rs::MAX_ITEM_PROFILES is the existing 16 MiB Item bound.
-        # The former indented
-        # 2,104-record output reached 9,074,560 bytes and could not activate.
-        self.assertLessEqual(len(self.raw), 16 * 1024 * 1024,
-            "the full active Item closure must activate without widening its resource bound")
+    def test_complete_active_profiles_fit_the_native_item_input_bound(self):
+        self.assertLessEqual(len(self.raw), MAX_ITEM_PROFILES,
+            "the full active Item closure must fit the native Item provider limit")
         self.assertEqual(len(self.profiles), len(json.loads(self.raw)["records"]),
             "serialization cannot hide duplicate canonical Item profiles")
 

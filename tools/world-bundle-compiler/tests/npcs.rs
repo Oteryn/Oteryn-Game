@@ -215,6 +215,7 @@ fn families() -> Families {
         key: "oteryn:spawn.a".into(),
         centre: (12, 1, 7),
         points: vec![SpawnPoint {
+            weight: None,
             creature: "oteryn:creature.rat".into(),
             cell: (12, 1, 7),
             direction: Direction::South,
@@ -640,6 +641,12 @@ fn ground_and_walkable_border_items_do_not_block_an_npc_cell() -> TestResult {
     Ok(())
 }
 
+#[path = "npcs/crystal_contacts.rs"]
+mod crystal_contacts;
+
+#[path = "npcs/cq16_shadows_npcs.rs"]
+mod cq16_shadows_npcs;
+
 #[path = "npcs/journey.rs"]
 mod journey;
 
@@ -666,3 +673,12 @@ mod qb_outfit_npcs;
 
 #[path = "npcs/travel_origins.rs"]
 mod travel_origins;
+
+#[path = "npcs/regional_placements.rs"]
+mod regional_placements;
+
+#[path = "npcs/regional_population.rs"]
+mod regional_population;
+
+#[path = "npcs/source_quest_npcs.rs"]
+mod source_quest_npcs;

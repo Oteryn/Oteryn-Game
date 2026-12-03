@@ -271,6 +271,7 @@ pub fn render_chat_line(line: &ChatLine) -> String {
             "[#{}] {}: {}",
             line.channel_id, line.speaker_name, line.text
         ),
+        ChatLine::System { text } => format!("Game: {text}"),
         ChatLine::Dropped => "-- DROPPED: chat lines were lost --".to_owned(),
     }
 }
@@ -409,7 +410,9 @@ impl RenderModel {
             | UseDisposition::BedChooseSkill
             | UseDisposition::BedOccupied
             | UseDisposition::BedWoken
-            | UseDisposition::OfflineTraining => Notice::DoorRejected,
+            | UseDisposition::OfflineTraining
+            // MULTI_OFFLINE_TRAINING_V1: the harness selects no capability 722.
+            | UseDisposition::MultiOfflineTraining => Notice::DoorRejected,
         };
         next
     }
@@ -636,7 +639,6 @@ impl RenderModel {
                     }
                     next.overlay_revision = delta.new_revision;
                 }
-                SessionEvent::ActorVitals(delta) => next.vitals = Some(delta.value),
                 SessionEvent::ChatLine(delta) => {
                     if let Some(chat) = next.chat.as_mut() {
                         chat.push(delta.value.clone());
@@ -657,7 +659,11 @@ impl RenderModel {
                         items.corpse = delta.value.clone();
                     }
                 }
-                _ => {}
+                _ => {
+                    if let Some(delta) = event.actor_vitals() {
+                        next.vitals = Some(delta.value);
+                    }
+                }
             }
         }
         next

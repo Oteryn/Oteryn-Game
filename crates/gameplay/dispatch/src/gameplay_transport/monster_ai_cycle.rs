@@ -41,7 +41,54 @@ impl Drop for NativeAiLastPhase<'_> {
     }
 }
 
+impl ChannelSpellStates {
+    pub(super) fn next_monster_ai_due_us(&self, runtime: &ChannelRuntimeV1) -> u64 {
+        let periodic = self.next_monster_ai_pass_us;
+        self.encounter_phases
+            .next_fire_due_us(runtime)
+            .map_or(periodic, |fire| fire.min(periodic))
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    fn publish_melee_armor_block(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        if let Some(map) = self.bundle_map()
+            && let Ok(at) = runtime.read_actor_position(target)
+            && let Some(tile) = super::soul_war_scene::wire_position(at.position())
+            && let Ok(stamp) = runtime.issue_owner_work()
+            // Crystal game.cpp:128–132, 7283–7286: full armor absorption shows BLOCKHIT.
+            && let Some(cue) = crate::map::facts::CreatureVisualCue::effect_from_registered_source(
+                runtime, stamp, attacker, tile, 4,
+            )
+        {
+            map.facts.emit_creature_visual(runtime, cue);
+        }
+        // Qualification needs both exact actors; an ordinary visual only carries a tile.
+        // The disposable node-boot harness explicitly enables this private evidence.
+        if cfg!(test)
+            || std::env::var_os("OTERYN_QUALIFICATION_ARMOR_BLOCKS").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        {
+            use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+            self.states.server_messages.send_current(
+                session,
+                ServerMessage::StatusText(format!(
+                    "Armor block {:032x}/{} {:032x}/{}",
+                    u128::from_be_bytes(attacker.placement_identity()),
+                    attacker.actor_local_generation(),
+                    u128::from_be_bytes(target.placement_identity()),
+                    target.actor_local_generation(),
+                )),
+            );
+        }
+    }
+
     /// One coalesced creature think pass, driven by the shared source-owner cycle.
     /// Player count never multiplies monster attack frequency.
     pub(in crate::gameplay_transport) async fn drain_monster_melee(&self) {
@@ -354,6 +401,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let periodic_pass = !retained_work && now.get() >= states.next_monster_ai_pass_us;
         if periodic_pass {
             super::encounter_phases::tick(&mut runtime, &states, now.get());
+        } else if !retained_work {
+            super::encounter_phases::tick_due_fire(&mut runtime, &states, now.get());
         }
         if !periodic_pass
             && !source_due
@@ -392,9 +441,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // most the carrier's slots, and the work below is budgeted per pass instead, so a Channel
         // past the old `AI01-ACTIVE-ACTORS` 256 keeps thinking and swinging.
         // Codex 4243397472: only a swing pass (one per think interval) takes the census and
-        // admits, forgets and wakes creatures. A pass between them only runs thinks left due by
-        // `CREATUREAI0-RL-05`, against the last swing pass's players at their current positions,
-        // so a think backlog costs each window its thinks, not a census of every actor.
+        // admits, forgets and wakes creatures. Between those passes, the carried movement
+        // and bounded thinks need only the current player actors, including new arrivals.
         #[cfg(test)]
         trace.set("ai_census");
         let swing_pass = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
@@ -404,7 +452,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             census
         } else {
-            think_player_census(&runtime, &states.monster_melee.think_players)
+            think_player_census(
+                &runtime,
+                states
+                    .actors
+                    .iter()
+                    .map(|(actor, session, _)| (*actor, *session)),
+            )
         };
         if swing_pass {
             // Dormant distant creatures need no executable profile. In particular,
@@ -524,11 +578,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return;
         };
+        // Use the same actor/session roster for the think and for both melee batches,
+        // including players published since the previous swing.
+        let player_roster = census
+            .iter()
+            .filter_map(|(actor, _, session)| session.map(|session| (*actor, session)))
+            .collect::<Vec<_>>();
         if swing_pass {
-            states.monster_melee.think_players = census
-                .iter()
-                .filter_map(|(actor, _, session)| session.map(|session| (*actor, session)))
-                .collect();
             // A monster already admitted keeps its clocks; a source setType rebinds only its
             // qualified profile. Admission of new visible monsters happens above.
             for (actor, ..) in &monsters {
@@ -607,11 +663,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(next) => next,
-                Err(()) => {
+                Err(super::monster_profile_cycle::ProfileTurnStop::GhuloshBeam(returning)) => {
+                    let lane_fence = permit.read_fence();
+                    #[cfg(test)]
+                    let pause = states
+                        .native_profile_pass
+                        .ghulosh_profile_return_pause
+                        .take();
+                    drop((attack, states, runtime, permit));
+                    if let Some(returning) = returning {
+                        #[cfg(test)]
+                        if let Some((entered, resume)) = pause {
+                            entered.notify_one();
+                            resume.notified().await;
+                        }
+                        if returning.finish().await.is_err() {
+                            return;
+                        }
+                    }
+                    let _ = self
+                        .drain_detached_ghulosh_beam(&lane_fence, room, content, now.get())
+                        .await;
+                    return;
+                }
+                Err(super::monster_profile_cycle::ProfileTurnStop::Unavailable) => {
                     let source_action = states.source_death_action.is_some();
-                    drop(attack);
-                    drop(states);
-                    drop(runtime);
+                    drop((attack, states, runtime));
                     if source_action {
                         self.finish_prepared_source_death_action(&permit).await;
                     }
@@ -793,7 +870,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // Re-read current player positions and vitals after profile movement and after
             // the first melee batch. No all-actor census is needed for a movement-only pass.
-            let player_census = think_player_census(&runtime, &melee_owner.think_players);
+            let player_census = think_player_census(&runtime, player_roster.iter().copied());
             let targets =
                 melee_targets(room, &runtime, &states, &attack, &player_census, now.get());
             let batch = if movement_retry {
@@ -1038,6 +1115,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     let received_damage = match dispatch {
                         Dispatch::Bite(Ok(applied)) => {
+                            if applied.armor_blocked {
+                                self.publish_melee_armor_block(
+                                    &mut runtime,
+                                    *actor,
+                                    player,
+                                    session,
+                                );
+                            }
                             if applied.damage.applied > 0 {
                                 attack.kills().boss_damage_received(
                                     &runtime,
@@ -1084,6 +1169,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.monster_ai_cursor = (cursor + count) % swinging.len();
         }
         let activity = attack.shared_experience_cells();
+        attack
+            .kills()
+            .bind_kill_notices(&self.states.server_messages);
         for (target, lethal, at) in std::mem::take(&mut states.equipment_reflection_kills) {
             super::kill_reward::record_creature_kill(
                 &mut runtime,
@@ -1112,23 +1200,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-/// SPAWN-CEILINGS-1 (Codex 4243397472): the census of a pass between swing passes: the last swing
-/// pass's `players` whose position still reads, in that census's order. Such a pass only runs
-/// thinks, so it needs no creature rows; `melee_targets` still checks each player's session,
-/// vitals, invisibility and protection now. It reads one position per player, not every actor.
+/// SPAWN-CEILINGS-1 (Codex 4243397472): read one position per supplied player.
+/// `melee_targets` verifies each player's current session, vitals, invisibility and protection.
 fn think_player_census(
     runtime: &ChannelRuntimeV1,
-    players: &[(ExactActorRef, GameSessionId)],
+    players: impl IntoIterator<Item = (ExactActorRef, GameSessionId)>,
 ) -> Vec<(
     ExactActorRef,
     MovementPositionSnapshot,
     Option<GameSessionId>,
 )> {
     players
-        .iter()
+        .into_iter()
         .filter_map(|(actor, session)| {
-            let position = runtime.read_actor_position(*actor).ok()?;
-            Some((*actor, position, Some(*session)))
+            let position = runtime.read_actor_position(actor).ok()?;
+            Some((actor, position, Some(session)))
         })
         .collect()
 }

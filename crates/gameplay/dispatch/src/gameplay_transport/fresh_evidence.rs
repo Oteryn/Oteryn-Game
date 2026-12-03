@@ -20,9 +20,10 @@ use base64::engine::general_purpose::STANDARD;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 const FRESH_ISSUER: &str = "urn:oteryn:platform:game-admission";
 const FRESH_PROFILE: &str = "oteryn-pre-admission-v1";
@@ -264,6 +265,23 @@ impl FreshEvidenceSource {
         account_id: &str,
         key_id: &str,
     ) -> Result<(), EvidenceUnavailable> {
+        self.refresh_recovery_account(root, custody, account_id)
+            .await?;
+        let trust = Request::Trust {
+            recovery: true,
+            key_id,
+            key_purpose: RECOVERY_PURPOSE,
+        };
+        self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
+            .await
+    }
+
+    pub(super) async fn refresh_recovery_account(
+        &self,
+        root: &DurabilityRoot,
+        custody: &NodeIncarnationProof,
+        account_id: &str,
+    ) -> Result<(), EvidenceUnavailable> {
         let account = Request::Account {
             recovery: true,
             account_id,
@@ -276,14 +294,7 @@ impl FreshEvidenceSource {
             &account,
             Operation::ReadRecoveryAccountSecurityV2,
         )
-        .await?;
-        let trust = Request::Trust {
-            recovery: true,
-            key_id,
-            key_purpose: RECOVERY_PURPOSE,
-        };
-        self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
-            .await
+        .await
     }
 
     async fn fetch_and_accept(
@@ -571,7 +582,7 @@ async fn hand_over(
     hold_until: Instant,
 ) {
     if accepted.send(()).is_ok() {
-        let _ = tokio::time::timeout_at(tokio::time::Instant::from_std(hold_until), release).await;
+        let _ = tokio::time::timeout_at(hold_until, release).await;
     }
 }
 
@@ -752,7 +763,7 @@ impl PublicationBinding {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

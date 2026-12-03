@@ -144,7 +144,7 @@ pub fn offered_for_scope_with(
     {
         base
     } else {
-        without_entity_names(base)
+        without_native_offers(base)
     }
 }
 
@@ -175,8 +175,31 @@ pub fn with_native_map_presentation_offer(
     set
 }
 
-/// `base` without capability 286 as a `'static` slice, built once per distinct base set.
-fn without_entity_names(base: &'static [OfferedCapability]) -> &'static [OfferedCapability] {
+/// Bind the same qualified Cyclopedia offers as fresh negotiation. Cache only
+/// immutable offer lists, never the result of the per-Channel source check.
+pub fn with_cyclopedia_offer(
+    base: &'static [OfferedCapability],
+    active: Option<&crate::content::ActiveGeneration>,
+    cells: &crate::content::NativeEntryMovementCells,
+) -> &'static [OfferedCapability] {
+    if super::cyclopedia::content::admit_entry(active, cells).is_none() {
+        return base;
+    }
+    type Set = &'static [OfferedCapability];
+    static CACHE: std::sync::Mutex<Vec<(Set, Set)>> = std::sync::Mutex::new(Vec::new());
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, set)) = cache.iter().find(|(key, _)| *key == base) {
+        return set;
+    }
+    let set: Set = Box::leak(super::cyclopedia::offered(base, true).into_boxed_slice());
+    cache.push((base, set));
+    set
+}
+
+/// Filter native-only capabilities once per offer set.
+fn without_native_offers(base: &'static [OfferedCapability]) -> &'static [OfferedCapability] {
     type Cached = (&'static [OfferedCapability], &'static [OfferedCapability]);
     static CACHE: std::sync::Mutex<Vec<Cached>> = std::sync::Mutex::new(Vec::new());
     let mut cache = CACHE
@@ -189,7 +212,7 @@ fn without_entity_names(base: &'static [OfferedCapability]) -> &'static [Offered
         base.iter()
             .copied()
             .filter(|row| {
-                row.id != oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2
+                !matches!(row.id, oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2 | oteryn_protocol_oteryn::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2)
             })
             .collect::<Vec<_>>()
             .into_boxed_slice(),
@@ -588,11 +611,11 @@ impl<'a> RequiredCapabilities<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_required_capabilities_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod activity_binding_tests {
     use super::*;
 

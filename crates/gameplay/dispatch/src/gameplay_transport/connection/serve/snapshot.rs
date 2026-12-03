@@ -5,6 +5,8 @@ use super::*;
 use crate::gameplay_transport::item_view::ItemViewSnapshotDomain as OwnedDomain;
 
 pub(super) struct InitialSnapshot {
+    pub(super) tracker_revision: u64,
+    pub(super) cooldowns: Option<super::cooldowns::CooldownFeed>,
     pub(super) spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     pub(super) overlay_served: bool,
     pub(super) overlay_revision: u64,
@@ -57,9 +59,7 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         _ => {}
     }
     // Spell cast §3/§4: the own actor's `ACTOR_VITALS`, when it has them, in the same snapshot.
-    let vitals = authority
-        .observe_vitals(actor, admitted.game_session_id)
-        .await;
+    let (vitals, cooldowns) = authority.observe_join_vitals(actor, *admitted, false).await;
     let vitals_payload;
     // ACHIEVEMENT-0 §5: with capability 8, the account's watermark at the current revision. A
     // join, resync or reconnect sends this snapshot and never re-sends a delta. A selected
@@ -151,26 +151,12 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
             payload,
         });
     }
-    // P22c: both stored trackers on every join, as Crystal refreshes them at login
-    // (player.cpp:11560-11563).
-    if admitted.continuity.selected_capabilities.domain_selected(
-        oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
-    ) {
-        let payload = authority
-            .cyclopedia_tracker_snapshot(*admitted)
-            .await
-            .ok_or(ServeEnd::Disconnected)?;
-        domains.push(OwnedDomain {
-            domain_id: oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
-            revision: 1,
-            snapshot_type:
-                oteryn_protocol_oteryn::cyclopedia_tracker::SNAPSHOT_TYPE_CYCLOPEDIA_TRACKER_V1,
-            payload,
-        });
-    }
+    let tracker_revision = cyclopedia_tracker::snapshot(authority, *admitted, domains).await?;
     let spell_catalog =
         super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains).await?;
     Ok(InitialSnapshot {
+        tracker_revision,
+        cooldowns,
         spell_catalog,
         overlay_served,
         overlay_revision,
@@ -430,6 +416,10 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             admitted.continuity.selected_capabilities.contains(
                 oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
             ),
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1),
         ) else {
             return Err(ServeEnd::Disconnected);
         };
@@ -449,8 +439,21 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .domain_selected(STATE_DOMAIN_CHAT);
-    if chat_active {
-        let rooms = authority.chat_admit(actor, admitted.game_session_id).await;
+    let npc_active = admitted
+        .continuity
+        .selected_capabilities
+        .domain_selected(STATE_DOMAIN_NPC_CONVERSATION);
+    let rooms = if chat_active || npc_active {
+        Some(
+            authority
+                .prepare_snapshot_chat(actor, *admitted, chat_active, npc_active)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?,
+        )
+    } else {
+        None
+    };
+    if let Some(rooms) = rooms.filter(|_| chat_active) {
         let Some(revision) = admitted.continuity.chat_revision.checked_add(1) else {
             return Err(ServeEnd::Disconnected);
         };
@@ -473,12 +476,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
     authority.player_typing_admit(*admitted).await;
     // NPC-CMD-1a: with capability 3, domain 7 (no conversation: a fresh snapshot ends it) and
     // domain 8 (a closed window), each above its last revision.
-    let npc_snapshots: Option<(Vec<u8>, Vec<u8>)> = if admitted
-        .continuity
-        .selected_capabilities
-        .domain_selected(STATE_DOMAIN_NPC_CONVERSATION)
-    {
-        authority.npc_session_open(admitted.game_session_id).await;
+    let npc_snapshots: Option<(Vec<u8>, Vec<u8>)> = if npc_active {
         let (Some(conversation_revision), Some(window_revision)) = (
             admitted.continuity.npc.conversation_revision.checked_add(1),
             admitted.continuity.npc.window_revision.checked_add(1),
@@ -604,7 +602,11 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
             .selected_capabilities
             .domain_selected(STATE_DOMAIN_WORLD_MAP_VIEW)
     }) {
-        let mut view = SessionMapView::starting_after(admitted.continuity.world_map_revision);
+        let mut view = SessionMapView::starting_after(admitted.continuity.world_map_revision)
+            .with_training_statues(
+                selected_capabilities
+                    .contains(oteryn_protocol_oteryn::loop_training::CAPABILITY_TRAINING_V1),
+            );
         let observed = authority.observe_world_map(actor, &mut view, items).await;
         admitted.continuity.item_view = items.continuity();
         let Some(Ok(Some(MapUpdate::Snapshot(snapshot)))) = observed else {

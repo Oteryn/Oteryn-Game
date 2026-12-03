@@ -89,16 +89,19 @@ pub const ITEM_VIEW_OFFERED_CAPABILITIES: &[OfferedCapability] =
     &offers::<{ capability_tables::ITEM_VIEW_OFFERS_V1.len() }>(
         capability_tables::ITEM_VIEW_OFFERS_V1,
     );
-const BUNDLE_WORLD_UNTIMED_LEN: usize = BUNDLE_WORLD_OFFERED_CAPABILITIES.len() - 1;
-/// [`BUNDLE_WORLD_OFFERED_CAPABILITIES`] without capability 39, filtered at compile time so the
-/// bundle offer keeps one source and stays ascending. Fails to compile unless 39 is offered
-/// exactly once.
+const BUNDLE_WORLD_UNTIMED_LEN: usize = BUNDLE_WORLD_OFFERED_CAPABILITIES.len() - 2;
+/// [`BUNDLE_WORLD_OFFERED_CAPABILITIES`] without the timed-item capabilities, filtered at compile
+/// time so the bundle offer keeps one source and stays ascending.
 const BUNDLE_WORLD_UNTIMED_ARRAY: [OfferedCapability; BUNDLE_WORLD_UNTIMED_LEN] = {
     let all = BUNDLE_WORLD_OFFERED_CAPABILITIES;
     let mut out = [all[0]; BUNDLE_WORLD_UNTIMED_LEN];
     let (mut from, mut to) = (0, 0);
     while from < all.len() {
-        if all[from].id != oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_V1 {
+        if !matches!(
+            all[from].id,
+            oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1
+                | oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_V1
+        ) {
             out[to] = all[from];
             to += 1;
         }
@@ -113,11 +116,14 @@ pub(super) const BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES: &[OfferedCapability]
 
 /// Bound of one session's selection. A test keeps the production offered set within it.
 /// CAPCAP-1 raised it from 32 to 64, CAPCAP-2 to 112, CAPCAP-4 to 128 and the WU26 native-client
-/// batch to 160 (coordinator decision, so the WU26 capabilities fit the bundle offer). It stays below
-/// the protocol capability count (256, CAPCAP-3), so a closure that fits the wire but not the
-/// selection still fails as `SelectionUnavailable` rather than as a closure limit.
-pub const SELECTED_CAPACITY: usize = 160;
-const _: () = assert!(SELECTED_CAPACITY < oteryn_protocol_oteryn::MAX_CAPABILITY_COUNT);
+/// batch to 160. The combined package and capabilities 615–617 fit within 224, with room for
+/// conditional offers such as Training, Store, rule-violation and character presentation.
+/// A selection larger than this bound fails as `SelectionUnavailable`.
+pub const SELECTED_CAPACITY: usize = 224;
+const _: () = {
+    assert!(BUNDLE_WORLD_OFFERED_CAPABILITIES.len() <= SELECTED_CAPACITY);
+    assert!(SELECTED_CAPACITY < oteryn_protocol_oteryn::MAX_CAPABILITY_COUNT);
+};
 
 /// One GameSession's selected capabilities: strictly ascending, each offered by the server at
 /// fresh admission. `Copy` so it travels with the session's continuity.
@@ -140,6 +146,16 @@ impl SelectedCapabilities {
 
     pub fn contains(&self, capability: u32) -> bool {
         self.as_slice().binary_search(&capability).is_ok()
+    }
+
+    /// Omit one optional enrichment from an observation without changing session negotiation.
+    pub(super) fn without_projection(mut self, capability: u32) -> Self {
+        if let Ok(index) = self.as_slice().binary_search(&capability) {
+            self.ids.copy_within(index + 1..self.len, index);
+            self.len -= 1;
+            self.ids[self.len] = 0;
+        }
+        self
     }
 
     /// Fresh admission: the client's `supported` capabilities that `offered` contains and whose

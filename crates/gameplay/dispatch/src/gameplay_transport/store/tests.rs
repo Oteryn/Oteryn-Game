@@ -63,7 +63,7 @@ fn store_catalogue_revision_is_canonical_sha256_and_changes_with_an_offer() {
 #[test]
 fn hireling_store_catalogue_has_every_pinned_crystal_offer_and_keeps_item_revision() {
     let catalogue=HIRELING_CATALOGUE.as_ref().expect("hireling catalogue");
-    assert_eq!(catalogue.rules.revision(),"e7e06a2b1ce23df40cc05be37882eb4b2d4139a5bbc112abd893e8eb526d890d");
+    assert_eq!(catalogue.rules.revision(),active_catalogue_revision());
     // Crystal201189f gamestore.lua:6303-6472, generated together from the donor.
     for (id,price) in [(25440,150),(25438,250),(25437,120),(1001,250),(1002,900),(1003,250),(1004,250),(2001,500),(2002,500),(2003,500),(2004,500),(2005,300),(2006,900),(2007,900),(2008,900),(2009,900)] {
         let key=format!("store:hireling:{id}");
@@ -73,13 +73,13 @@ fn hireling_store_catalogue_has_every_pinned_crystal_offer_and_keeps_item_revisi
     assert_eq!(catalogue.rules.offers_in_category("houses.hirelings",None,32).expect("page").len(),7);
     assert_eq!(catalogue.rules.offers_in_category("houses.hireling-dresses",None,32).expect("page").len(),9);
     assert_eq!(catalogue.item_revision("store:hireling:25440"),Some("definition-r1"));
-    assert_eq!(CATALOGUE.as_ref().expect("existing catalogue").rules.revision(),"451c944aa7b6ab9d27cfce868fcf4949c8996a7b6857cc2641e2c296fd415c8c");
+    assert_eq!(CATALOGUE.as_ref().expect("existing catalogue").rules.revision(),active_catalogue_revision());
 }
 
 #[test]
 fn store_catalogue_admits_the_exercise_weapon_offers() {
     let catalogue = CATALOGUE.as_ref().expect("embedded catalogue");
-    assert_eq!(catalogue.rules.revision(), "451c944aa7b6ab9d27cfce868fcf4949c8996a7b6857cc2641e2c296fd415c8c");
+    assert_eq!(catalogue.rules.revision(), active_catalogue_revision());
     let offer = catalogue.rules.offer("store:exercise-sword").expect("offer");
     // Canary 52550d5e consumables_exercise_weapons.lua:118-121: 25 coins, item 28552.
     assert_eq!(offer.price_coins, 25);
@@ -96,7 +96,102 @@ fn store_catalogue_admits_the_exercise_weapon_offers() {
         .rules
         .offers_in_category("consumables.exercise-weapons", None, 100)
         .expect("page");
-    assert_eq!(page.len(), 23);
+    assert_eq!(page.len(), 24);
+}
+
+#[test]
+fn entry_room_twist_of_fate_uses_character_service_delivery()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::content::{
+        ContentActivationController, NativeEntryActivationIssuance, NodeBootQuiescence,
+        activate_native_entry_room, qualify_native_entry_room,
+    };
+    use oteryn_protocol_oteryn::{GameSessionId, WorldId};
+
+    let id = |tag| [1, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+    let world = WorldId::decode(&id(1))?;
+    let room = qualify_native_entry_room(world)?;
+    let mut activation = ContentActivationController::new();
+    activate_native_entry_room(
+        &mut activation,
+        &NodeBootQuiescence::before_channel_runtime(),
+        world,
+        &NativeEntryActivationIssuance {
+            world_id: world,
+            activation_sequence: 1,
+            server_artifact_digest: room.compiled().server_digest(),
+            client_artifact_digest: room.compiled().client_digest(),
+            frame_binding_digest: room.frame_binding().digest(),
+        },
+    )?;
+    let generation = activation.active().expect("activated entry room");
+    assert!(generation.native_gameplay().is_none());
+
+    let game_session_id = GameSessionId::decode(&id(2))?;
+    let offer_key = "store:blessing:twist_of_fate";
+    let catalogue = BLESSING_CATALOGUE.as_ref().expect("blessing catalogue");
+    let offer = catalogue
+        .rules
+        .offers_in_category(
+            catalogue::BLESSING_CATEGORY,
+            None,
+            wire::MAX_STORE_PAGE_ENTRIES,
+        )
+        .expect("first blessing catalogue page")
+        .into_iter()
+        .find(|offer| offer.key == offer_key)
+        .expect("Twist of Fate on the first page");
+    let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+        purchase_request_id: *game_session_id.as_bytes(),
+        offer_key: offer.key.clone(),
+        catalog_revision: catalogue.rules.revision().into(),
+        price: offer.price_coins,
+        currency: currency_text(offer.currency).into(),
+        requested_name: None,
+    })
+    .expect("qualification request encodes");
+    let (request, customization) =
+        wire::decode_purchase_request_with_hireling(&payload).expect("dispatch decodes request");
+    assert!(customization.is_none());
+    let catalogue = catalogue_for_key(&request.offer_key).expect("dispatch selects catalogue");
+    assert!(crate::content::store_cosmetics::offer(&request.offer_key).is_none());
+    assert!(catalogue.hireling(&request.offer_key).is_none());
+    let fresh_character = rules::CharacterStoreView::default();
+    let quote = rules::build_quote(&catalogue.rules, &request.offer_key, &fresh_character)
+        .expect("fresh character can quote Twist of Fate");
+    assert_eq!(request.catalog_revision, quote.catalog_revision);
+    assert_eq!(request.price, quote.price);
+    assert_eq!(request.currency, currency_text(quote.currency));
+    assert_eq!(
+        platform_unit_kind(&request.catalog_revision, &request.offer_key),
+        Some("COSMETIC"),
+        "Platform carries the character service as a COSMETIC unit"
+    );
+    assert!(matches!(offer.delivery, rules::DeliveryKind::Unlock { .. }));
+
+    let effects = rules::plan_delivery(
+        &catalogue.rules,
+        &rules::DeliveryIntent {
+            operation_id: rules::OperationId(id(3)),
+            account_id: crate::domain::AccountId::from_bytes(id(4))?,
+            character_id: crate::domain::CharacterId::from_bytes(id(5))?,
+            world_id: crate::domain::WorldId::from_bytes(*world.as_bytes())?,
+            fulfilment_unit_id: uuid_text(&id(6)),
+            offer_key: request.offer_key,
+            catalog_revision: request.catalog_revision,
+            quantity: 1,
+        },
+        &fresh_character,
+    )
+    .expect("delivery plan without native gameplay");
+    let [rules::DeliveryEffect::GrantUnlock { unlock_key }] = effects.as_slice() else {
+        return Err(format!("expected a character unlock, got {effects:?}").into());
+    };
+    assert_eq!(
+        catalogue::blessing_storage_key(unlock_key),
+        Some("oteryn:blessing.twist_of_fate")
+    );
+    Ok(())
 }
 
 #[test]
@@ -166,36 +261,73 @@ fn store_retained_answer_keeps_every_platform_result() {
 }
 
 #[test]
-fn prey_expansion_placeholder_is_hidden_until_it_has_an_approved_price() {
+fn prey_expansion_catalogue_hides_disabled_offers_and_rejects_missing_prices() {
     let embedded = include_bytes!("../../../../../../rulesets/economy/store/catalogue.json");
     let mut document: serde_json::Value = serde_json::from_slice(embedded).expect("catalogue");
-    let expansion = document["offers"].as_array_mut().expect("offers").iter_mut()
-        .find(|offer| offer["key"] == "store:prey-list-expansion").expect("placeholder");
-    assert_eq!(expansion["price"], serde_json::Value::Null);
-    assert_eq!(expansion["enabled"], false);
-    assert!(CATALOGUE.as_ref().expect("catalogue").rules.offer("store:prey-list-expansion").is_none());
-    expansion["enabled"] = serde_json::json!(true);
+    let index = document["offers"]
+        .as_array()
+        .expect("offers")
+        .iter()
+        .position(|offer| offer["key"] == "store:prey-list-expansion")
+        .expect("offer");
+    document["offers"][index]["price"] = serde_json::Value::Null;
+    document["offers"][index]["enabled"] = serde_json::json!(false);
+    let disabled = RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("encode"))
+        .expect("disabled offer is valid");
+    assert!(disabled.rules.offer("store:prey-list-expansion").is_none());
+    document["offers"][index]["enabled"] = serde_json::json!(true);
     assert!(RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("encode")).is_none());
 }
 
 #[test]
 fn prey_expansion_store_offer_has_one_per_character_unlock_and_no_item_delivery() {
-    let embedded = include_bytes!("../../../../../../rulesets/economy/store/catalogue.json");
-    let mut document: serde_json::Value = serde_json::from_slice(embedded).expect("catalogue");
-    let expansion = document["offers"].as_array_mut().expect("offers").iter_mut()
-        .find(|offer| offer["key"] == "store:prey-list-expansion").expect("placeholder");
-    // A fixture price exercises admission; the production offer remains owner-priced and disabled.
-    expansion["enabled"] = serde_json::json!(true);
-    expansion["price"] = serde_json::json!(17);
-    let catalogue = RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("encode")).expect("priced catalogue");
-    let offer = catalogue.rules.offer("store:prey-list-expansion").expect("offer");
-    assert_eq!(offer.delivery, rules::DeliveryKind::Unlock { unlock_key: "prey-list-expansion".into() });
+    let active = CATALOGUE.as_ref().expect("production catalogue");
+    assert!(active.rules.offer("store:prey-list-expansion").is_none());
+    let catalogue = PREDECESSOR_CATALOGUES.iter().flatten()
+        .find(|catalogue| catalogue.rules.offer("store:prey-list-expansion").is_some())
+        .expect("retained catalogue with the previously active expansion");
+    assert_eq!(
+        platform_unit_kind(catalogue.rules.revision(), "store:prey-list-expansion"),
+        Some("COSMETIC")
+    );
+    let offer = catalogue
+        .rules
+        .offer("store:prey-list-expansion")
+        .expect("offer");
+    assert_eq!(
+        offer.delivery,
+        rules::DeliveryKind::Unlock {
+            unlock_key: "prey-list-expansion".into()
+        }
+    );
     assert_eq!(offer.eligibility.per_character_limit, Some(1));
     assert_eq!(catalogue.item_revision(&offer.key), None);
     let mut character = rules::CharacterStoreView::default();
-    assert_eq!(rules::build_quote(&catalogue.rules, &offer.key, &character).expect("new").price, 17);
+    assert_eq!(
+        rules::build_quote(&catalogue.rules, &offer.key, &character)
+            .expect("new")
+            .price,
+        900
+    );
     character.owned_unlocks.insert("prey-list-expansion".into());
-    assert_eq!(rules::build_quote(&catalogue.rules, &offer.key, &character), Err(rules::QuoteRefusal::UnlockAlreadyOwned));
+    assert_eq!(
+        rules::build_quote(&catalogue.rules, &offer.key, &character),
+        Err(rules::QuoteRefusal::UnlockAlreadyOwned)
+    );
+}
+
+#[test]
+fn permanent_prey_slot_catalogue_routes_the_900_coin_entitlement() {
+    let catalogue = CATALOGUE.as_ref().expect("production catalogue");
+    let key = "store:permanent-prey-slot";
+    let offer = catalogue.rules.offer(key).expect("Permanent Prey Slot");
+    assert_eq!(offer.price_coins, 900);
+    assert_eq!(offer.delivery, rules::DeliveryKind::Unlock {
+        unlock_key: "permanent-prey-slot".into(),
+    });
+    assert_eq!(catalogue.item_revision(key), None);
+    assert_eq!(platform_unit_kind(catalogue.rules.revision(), key), Some("COSMETIC"));
+    assert!(matches!(prey_retry::product(key), Some(PreyStoreProduct::PermanentSlot)));
 }
 
 #[test]
@@ -242,4 +374,69 @@ fn store_capability_requires_a_composed_platform_client() {
     static BASE: &[super::super::capabilities::OfferedCapability] = &[];
     assert!(!with_store_offer(BASE, false).iter().any(|row| row.id == wire::CAPABILITY_STORE_V1));
     assert!(with_store_offer(BASE, true).iter().any(|row| row.id == wire::CAPABILITY_STORE_V1));
+}
+
+#[test]
+fn store_extensions_fit_full_bundle_admission_selection() -> Result<(), Box<dyn std::error::Error>>
+{
+    use super::super::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use super::super::world_required_capabilities::RequiredCapabilities;
+
+    let offered = with_store_offer(BUNDLE_WORLD_OFFERED_CAPABILITIES, true);
+    let supported: Vec<_> = offered.iter().map(|row| row.id).collect();
+    let required = RequiredCapabilities::for_boot(&[], &supported, offered, &[])
+        .map_err(|error| format!("{error:?}"))?;
+    let selected = required
+        .select_for_session(&supported, &[])
+        .map_err(|error| format!("{error:?}"))?;
+    for id in [
+        oteryn_protocol_oteryn::player_report::CAPABILITY_RULE_VIOLATION_V1,
+        wire::browse::CAPABILITY_HOME_V1,
+        wire::CAPABILITY_NAME_INPUT_V1,
+    ] {
+        assert!(selected.contains(id), "capability {id} was dropped");
+    }
+    Ok(())
+}
+
+#[test]
+fn store_catalogue_loads_every_crystal_default_charge_offer() -> Result<(), &'static str> {
+    let catalogue = CATALOGUE.as_ref().ok_or("embedded catalogue")?;
+    let crystal: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../../../../tools/content-schema/store-authoring/crystal-charged-offers.json"
+    ))
+    .map_err(|_| "Crystal charged offers")?;
+    let crystal_kegs = crystal["offers"]
+        .as_array()
+        .ok_or("Crystal offer list")?
+        .iter()
+        .filter(|offer| offer["category"] == "consumables.kegs" && offer["charges"].is_u64())
+        .count();
+    for (category, count) in [
+        ("consumables.exercise-weapons", 24),
+        ("consumables.kegs", crystal_kegs),
+        ("useful-things", 2),
+    ] {
+        let offers = catalogue
+            .rules
+            .offers_in_category(category, None, 32)
+            .map_err(|_| "page")?;
+        assert_eq!(offers.len(), count, "{category}");
+    }
+    assert!(catalogue.rules.offer("store:ultimate-health-keg").is_none());
+    let offer = catalogue
+        .rules
+        .offer("store:exercise-wraps")
+        .ok_or("Exercise Wraps")?;
+    assert_eq!(catalogue.title(&offer.key), "Exercise Wraps");
+    assert_eq!(offer.price_coins, 25);
+    assert_eq!(
+        offer.delivery,
+        rules::DeliveryKind::Item {
+            item_key: "oteryn:item.tibia.i50293".into(),
+            count: 1,
+        }
+    );
+    assert_eq!(catalogue.item_revision(&offer.key), Some("definition-r1"));
+    Ok(())
 }

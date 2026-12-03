@@ -1,0 +1,90 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.nobleman_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "order_keyword": "addon",
+        "addon_order": [
+          1,
+          2
+        ],
+        "route_topics": {
+          "female": [
+            [
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            [
+              25,
+              26,
+              27,
+              28,
+              29,
+              30
+            ]
+          ],
+          "male": [
+            [
+              9,
+              10,
+              11,
+              12,
+              13
+            ],
+            [
+              14,
+              15,
+              16,
+              17,
+              18
+            ]
+          ]
+        },
+        "order_keywords": {
+          "female": [
+            "dress",
+            "hat"
+          ],
+          "male": [
+            "coat",
+            "yes"
+          ]
+        },
+        "order_price_keyword": "150000",
+        "storage_by_addon": [
+          "Storage.Quest.U7_8.NoblemanOutfits.NoblemanFirstAddon",
+          "Storage.Quest.U7_8.NoblemanOutfits.NoblemanSecondAddon"
+        ],
+        "storage_values": {
+          "available_below": 1,
+          "ordered": 1,
+          "completed": 2
+        },
+        "payment": {
+          "gold": 150000,
+          "female_requires_pickup_confirmation": true,
+          "male_charges_on_pickup_keyword": true
+        },
+        "outfit_ids": {
+          "female": 140,
+          "male": 132
+        },
+        "second_addon_achievement_id": 226
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/irmana.lua",
+        "line": 49
+      }
+    }
+  ],
+  "unresolved": []
+}

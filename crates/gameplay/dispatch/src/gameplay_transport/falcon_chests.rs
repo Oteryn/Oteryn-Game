@@ -15,7 +15,9 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
         disposition,
         committed: None,
         earned: EarnedNotice::NoneEarned,
+        reward_granted: None,
         gate_message_id: None,
+        potion_utterance: None,
         refusal_detail: None,
     }
 }
@@ -193,11 +195,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.holder,
                         fence,
                         requests,
-                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                        &NativeItemWeights(native).for_admission(self),
                     )
                     .await
                 {
-                    Ok(_) => outcome(UseDisposition::Committed),
+                    Ok(mint) => UseOutcome {
+                        reward_granted: Some(super::bundle_chest::reward_occurrence(mint)),
+                        ..outcome(UseDisposition::Committed)
+                    },
                     Err(error) => falcon_refusal(error),
                 }
             })

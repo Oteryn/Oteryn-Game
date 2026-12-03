@@ -124,6 +124,7 @@ fn creature(period: &str, boss: bool, encounter_bound: bool) -> CreatureFacts {
 
 fn point(creature: &str, x: u16) -> SpawnPoint {
     SpawnPoint {
+        weight: None,
         creature: format!("oteryn:creature.{creature}"),
         cell: (x, 1, 7),
         direction: Direction::South,
@@ -313,6 +314,7 @@ fn table(sources: usize, points: usize) -> spawn::Table {
                 y: 10,
                 points: (0..points)
                     .map(|j| spawn::Point {
+                        weight: None,
                         creature: 0,
                         x: 10 + (j % 8) as u16,
                         y: 10,
@@ -534,7 +536,106 @@ fn boss_spawn_world_points_reach_bundle_at_fixed_cells() -> TestResult {
             checked += 1;
         }
     }
-    assert_eq!(checked, 34);
+    // Includes Shard of Corruption from world-monster.xml:190614–190616 and the
+    // Crystal 201189f8 Gorga, Clavius, Adlerauge, and Michael the Stalwart points.
+    // Includes the fixed Renegade Orc at (33059, 31299, 7).
+    assert_eq!(checked, 49);
+    Ok(())
+}
+
+#[test]
+fn crystal_revision_monsters_reach_the_bundle_at_donor_cells() -> TestResult {
+    use oteryn_world_bundle_compiler::source;
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let regions = [
+        (127, 125),
+        (128, 128),
+        (130, 127),
+        (130, 128),
+        (132, 124),
+        (132, 125),
+    ];
+    let project = source::project_regions(root, &regions)?;
+    let (registry, palette) = source::registry(root, &project)?;
+    let (table, report) = realize_spawns(
+        &Input {
+            regions: &project.regions,
+            palette: &palette,
+            identity: Identity::default(),
+            world: source::world_extent(root)?,
+            build_class: BuildClass::NonProduction,
+            draft_areas: Vec::new(),
+            families: &project.families,
+        },
+        &registry,
+    )?;
+    let sources = table
+        .sources
+        .iter()
+        .filter(|source| source.key.starts_with("oteryn:spawn.crystal_201189f8."))
+        .collect::<Vec<_>>();
+    assert_eq!(sources.len(), 386, "Crystal revision source groups");
+    assert_eq!(
+        sources
+            .iter()
+            .map(|source| source.points.len())
+            .sum::<usize>(),
+        674,
+        "Crystal revision map-bound points"
+    );
+    for declared in project
+        .families
+        .spawns
+        .iter()
+        .filter(|row| row.key.starts_with("oteryn:spawn.crystal_201189f8."))
+    {
+        let compiled = sources
+            .iter()
+            .find(|row| row.key == declared.key)
+            .ok_or("Crystal spawn source dropped")?;
+        assert_eq!(compiled.points.len(), declared.points.len());
+        for (point, expected) in compiled.points.iter().zip(&declared.points) {
+            assert_eq!(
+                (point.x, point.y, compiled.floor),
+                (
+                    expected.cell.0,
+                    expected.cell.1,
+                    -i8::try_from(expected.cell.2)?
+                )
+            );
+            assert_eq!(
+                table.creatures[point.creature as usize].key,
+                expected.creature
+            );
+            assert_eq!(point.direction, expected.direction);
+            assert_eq!(point.respawn_ms, expected.respawn_ms);
+            assert_eq!(point.boss_policy, expected.boss_policy);
+        }
+    }
+    for (name, count) in [
+        ("common_beetle", 17),
+        ("gorga", 1),
+        ("grove_guardian", 3),
+        ("herd_weevil", 23),
+        ("rootthing_cocoon", 28),
+    ] {
+        let key = format!("oteryn:creature.{name}");
+        assert_eq!(
+            sources
+                .iter()
+                .flat_map(|source| &source.points)
+                .filter(|point| table.creatures[point.creature as usize].key == key)
+                .count(),
+            count,
+            "{key}"
+        );
+    }
+    let dropped = report
+        .dropped
+        .iter()
+        .filter(|point| point.source.starts_with("oteryn:spawn.crystal_201189f8."))
+        .collect::<Vec<_>>();
+    assert!(dropped.is_empty(), "{dropped:?}");
     Ok(())
 }
 
@@ -588,6 +689,62 @@ fn ancient_tombs_pharaohs_are_realized_at_their_source_spawn_points() -> TestRes
                 .filter(|p| p.creature == key)
                 .collect::<Vec<_>>()
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn crystal_public_quest_bosses_keep_their_fixed_spawn_clocks() -> TestResult {
+    use oteryn_world_bundle_compiler::source;
+
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let bosses = [
+        ("ashmunrah", 33179, 32888, 11, 90),
+        ("black_knight", 32874, 31946, 11, 80),
+        ("boogey", 32749, 31457, 3, 90),
+        ("dirtbeard", 32747, 31460, 5, 90),
+        ("doctor_perhaps", 32749, 31452, 6, 90),
+        ("enusat_the_onyx_wing", 33801, 31548, 8, 60),
+        ("evil_mastermind", 32752, 31458, 1, 90),
+        ("mephiles", 32760, 31458, 4, 90),
+        ("monstor", 32754, 31459, 2, 90),
+    ];
+    let regions = bosses
+        .iter()
+        .map(|&(_, x, y, _, _)| (x / 256, y / 256))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let project = source::project_regions(root, &regions)?;
+    let (resolver, palette) = source::registry(root, &project)?;
+    let input = Input {
+        regions: &project.regions,
+        palette: &palette,
+        identity: Identity::default(),
+        world: source::world_extent(root)?,
+        build_class: BuildClass::NonProduction,
+        draft_areas: Vec::new(),
+        families: &project.families,
+    };
+    let (table, _) = realize_spawns(&input, &resolver)?;
+    for (name, x, y, floor, seconds) in bosses {
+        let key = format!("oteryn:creature.{name}");
+        let policy = spawn::BossPolicy::Respawn {
+            min_s: seconds,
+            max_s: seconds,
+        };
+        let clocks = table
+            .sources
+            .iter()
+            .flat_map(|source| {
+                source
+                    .points
+                    .iter()
+                    .filter(|p| table.creatures[p.creature as usize].key == key)
+                    .map(|point| (point.x, point.y, source.floor, point.boss_policy))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(clocks, [(x, y, -floor, Some(policy))], "{key}");
     }
     Ok(())
 }

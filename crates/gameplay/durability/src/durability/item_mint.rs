@@ -48,6 +48,7 @@ use super::runtime_scope_assignment::{
 use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{
     ChannelId, CreatureDeathOccurrenceKey, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
 };
@@ -74,10 +75,14 @@ const EVENT_TYPE_ID: i64 = audit::EVENT_TYPE_ID as i64;
 pub const CORPSE_MATERIALIZATION_PURPOSE_KEY: &str = "CORPSE_MATERIALIZATION";
 
 /// VSL resource-rows decision §4.1 row 6 / D3 §4.2: the one bound on live
-/// corpse projections per scope (`COMBAT01-CORPSES-PER-SCOPE`), enforced only
-/// at the corpse's own MINT commit under the per-scope `oteryn:corpse-cap:`
-/// advisory lock -- never re-decided here.
+/// Ground corpse projections per scope (`COMBAT01-CORPSES-PER-SCOPE`). MINT
+/// and carried drops enforce it under the per-scope `oteryn:corpse-cap:` lock.
 pub(super) const COMBAT01_CORPSES_PER_SCOPE_MAX: i64 = 64;
+// Terminal Koshei remains stop taking corpse slots at the committed transform.
+// Reserve space for every Koshei corpse the former combined cap allowed. Count
+// its whole chain at mint so a later permanent transform needs no new slot.
+pub(super) const KOSHEI_REMAINS_HEADROOM: i64 = 128;
+const KOSHEI_CORPSE_KEY: &str = "oteryn:item.tibia.i7535";
 
 /// Equality on the full tagged cause tuple, parameters `$1..$10`; never a hash.
 macro_rules! cause_key {
@@ -191,7 +196,7 @@ pub struct ItemMintCause {
     loot_table: TypedDefinitionRef,
     purpose_key: String,
     draw_ordinal: u32,
-    corpse_race: Option<crate::domain::bestiary::BestiaryRace>,
+    corpse_race: Option<TypedDefinitionRef>,
 }
 
 impl ItemMintCause {
@@ -250,11 +255,23 @@ impl ItemMintCause {
 
     /// Bind source Creature identity only to the committed death's own corpse.
     /// Skinning never derives race from a shared corpse Item definition.
-    pub fn with_corpse_race(mut self, race: crate::domain::bestiary::BestiaryRace) -> Result<Self> {
-        if self.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY || self.draw_ordinal != 0 {
+    pub fn with_corpse_race(self, race: crate::domain::bestiary::BestiaryRace) -> Result<Self> {
+        self.with_corpse_source(TypedDefinitionRef {
+            family: "Creature".into(),
+            production_key: race.key().into(),
+            revision_ref: race.definition_revision().into(),
+        })
+    }
+
+    pub fn with_corpse_source(mut self, source: TypedDefinitionRef) -> Result<Self> {
+        if self.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY
+            || self.draw_ordinal != 0
+            || source.family != "Creature"
+        {
             return Err(ItemMintError::InvalidInput);
         }
-        self.corpse_race = Some(race);
+        validate_definition(&source)?;
+        self.corpse_race = Some(source);
         Ok(self)
     }
 
@@ -1090,6 +1107,8 @@ impl DurabilityRoot {
                 top_damage_character_id,
                 boss,
                 None,
+                None,
+                None,
             )
             .await?;
         outcomes.pop().ok_or(ItemMintError::InvalidInput)
@@ -1111,6 +1130,11 @@ impl DurabilityRoot {
         top_damage_character_id: [u8; 16],
         boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
         tutorial_corruptor: Option<super::tutorial_corruptor::TutorialCorruptorClaim>,
+        bank_robbery: Option<[u8; 16]>,
+        achievement: Option<(
+            crate::foundation::CreatureDeathOccurrenceKey,
+            super::account_achievement::BossDeathAchievementWork,
+        )>,
     ) -> Result<Vec<ItemMintOutcome>> {
         self.commit_kill_loot_mints_inner(
             permit,
@@ -1121,6 +1145,8 @@ impl DurabilityRoot {
             Some(top_damage_character_id),
             boss,
             tutorial_corruptor,
+            bank_robbery,
+            achievement,
             None,
         )
         .await
@@ -1143,6 +1169,8 @@ impl DurabilityRoot {
                 node,
                 candidate,
                 &mut [],
+                None,
+                None,
                 None,
                 None,
                 None,
@@ -1172,6 +1200,8 @@ impl DurabilityRoot {
             None,
             None,
             None,
+            None,
+            None,
             Some(source),
         )
         .await
@@ -1191,6 +1221,11 @@ impl DurabilityRoot {
         top_damage_character_id: Option<[u8; 16]>,
         boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
         tutorial_corruptor: Option<super::tutorial_corruptor::TutorialCorruptorClaim>,
+        bank_robbery: Option<[u8; 16]>,
+        achievement: Option<(
+            crate::foundation::CreatureDeathOccurrenceKey,
+            super::account_achievement::BossDeathAchievementWork,
+        )>,
         source: Option<source_death::SourceCorpseMintProof<'_>>,
     ) -> Result<Vec<ItemMintOutcome>> {
         if candidate.request.cause.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY {
@@ -1288,6 +1323,16 @@ impl DurabilityRoot {
                 return Err(ItemMintError::InvalidInput);
             }
         }
+        if let Some((death, _)) = &achievement {
+            let cause = candidate.request.cause.death;
+            if death.runtime_scope() != cause.runtime_scope
+                || death.scope_ownership_generation() != cause.scope_ownership_generation
+                || death.actor_local_id() != cause.actor_local_id
+                || death.actor_local_generation() != cause.actor_local_generation
+            {
+                return Err(ItemMintError::InvalidInput);
+            }
+        }
         let frozen = FrozenMint::of(candidate);
         let node = node.clone();
         let mut context = permit;
@@ -1337,6 +1382,14 @@ impl DurabilityRoot {
                             }
                             outcomes.push(ItemMintOutcome::AlreadyCommitted(decode_receipt(&row)?));
                         }
+                        if let Some((death, work)) = achievement {
+                            // A retained corpse may predate the achievement roster.
+                            // Replaying loot is historical; creating work needs the live fence.
+                            if !fence_is_live(&mut tx, &frozen.request.cause.death, &node).await? {
+                                return Ok(Err(ItemMintError::AuthorityRejected));
+                            }
+                            work.retain(&mut tx, death).await?;
+                        }
                         tx.commit(deadline).await?;
                         return Ok(Ok(outcomes));
                     }
@@ -1376,9 +1429,7 @@ impl DurabilityRoot {
                     // D3 §4.2: the per-scope corpse-cap advisory lock, taken
                     // before fence_is_live and before this MINT's own insert
                     // -- never a freeze-time-only count.
-                    let live_corpses =
-                        corpse_cap_recount(&mut tx, &frozen.request.cause.death).await?;
-                    if live_corpses >= COMBAT01_CORPSES_PER_SCOPE_MAX {
+                    if !corpse_ground_admits(&mut tx, &frozen.request).await? {
                         return Ok(Err(ItemMintError::CapacityExceeded));
                     }
 
@@ -1390,6 +1441,19 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(ItemMintError::AuthorityRejected));
                     }
+
+                    let robbery_epoch = if let Some(firing) = bank_robbery {
+                        let scope = frozen.request.cause.death.runtime_scope;
+                        let Some(epoch) =
+                            super::world_event::bank_robbery::claim_death(&mut tx, scope, firing)
+                                .await?
+                        else {
+                            return Ok(Err(ItemMintError::AuthorityRejected));
+                        };
+                        Some(epoch)
+                    } else {
+                        None
+                    };
 
                     // Capacity is checked only for a fresh Ground root, after the
                     // historical receipt and the real current writer fence above.
@@ -1494,9 +1558,37 @@ impl DurabilityRoot {
                             envelope_sha256: child.envelope_sha256,
                         }));
                     }
+                    if let Some(epoch) = robbery_epoch {
+                        let mut bags = Vec::new();
+                        for (child, placement) in &frozen_children {
+                            if child.request.item.production_key
+                                == super::world_event::bank_robbery::BAG
+                            {
+                                if child.request.quantity != 1
+                                    || placement.corpse_item_instance_id != frozen.item_instance_id
+                                {
+                                    return Ok(Err(ItemMintError::InvalidInput));
+                                }
+                                bags.push((placement.placement_ordinal, child.item_instance_id));
+                            }
+                        }
+                        if bags.is_empty() {
+                            return Ok(Err(ItemMintError::InvalidInput));
+                        }
+                        super::world_event::bank_robbery::bind_bags(
+                            &mut tx,
+                            frozen.request.cause.death.world_id,
+                            &epoch,
+                            &bags,
+                        )
+                        .await?;
+                    }
                     if let Some(claim) = &tutorial_corruptor {
                         super::tutorial_corruptor::consume_in_transaction(&mut tx, &node, claim)
                             .await?;
+                    }
+                    if let Some((death, work)) = achievement {
+                        work.retain(&mut tx, death).await?;
                     }
                     let committed = CommittedItemMint {
                         transaction_id: frozen.transaction_id,
@@ -1642,7 +1734,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, &cause).await?;
                     let Some(row) = load_receipt(&mut tx, &cause).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let stored: Vec<u8> = row.try_get("intent_binding")?;
@@ -1650,7 +1742,7 @@ impl DurabilityRoot {
                         return Ok(Err(ItemMintError::ConflictingCause));
                     }
                     let committed = decode_receipt(&row)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -1688,7 +1780,7 @@ impl DurabilityRoot {
                     .fetch_optional(&mut *tx)
                     .await?;
                     let item = row.as_ref().map(decode_instance).transpose()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(item))
                 })
             })
@@ -1920,8 +2012,8 @@ fn intent_binding_format(
     // Absent provenance retains the byte layout of historical reservations.
     if let Some(race) = &cause.corpse_race {
         push_text(&mut semantic, b"corpse-source-race.v1")?;
-        push_text(&mut semantic, race.key().as_bytes())?;
-        push_text(&mut semantic, race.definition_revision().as_bytes())?;
+        push_text(&mut semantic, race.production_key.as_bytes())?;
+        push_text(&mut semantic, race.revision_ref.as_bytes())?;
     }
     let digest: [u8; 32] = Sha256::digest(&semantic).into();
     let mut binding = [0_u8; 33];
@@ -2174,39 +2266,48 @@ async fn fence_is_live(
     Ok(assignment.is_some() && prove_current_incarnation(tx, node).await?)
 }
 
-/// D3 §4.2: take the per-scope `oteryn:corpse-cap:` advisory transaction lock
-/// (serializing every concurrent corpse-MINT commit for this exact scope
-/// against each other -- and only them, so no other MINT/TRANSFER/XP writer
-/// of the scope is affected) and recount live corpses currently on Ground for
-/// it. The count is authoritative only inside the same transaction as the
-/// corpse's own insert; an earlier `freeze_item_mint`-time count is advisory
-/// only (§39.4).
-async fn corpse_cap_recount(
+/// Serialize corpse MINT and carried drops that add a body to the same scope.
+pub(super) async fn lock_corpse_cap(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    death: &CreatureDeathKey,
-) -> std::result::Result<i64, DurabilityError> {
+    scope: RuntimeScopeRefV1,
+) -> std::result::Result<(), DurabilityError> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
          'oteryn:corpse-cap:' || encode($1,'hex'), 0))",
     )
-    .bind(assignment_scope_key(death.runtime_scope).as_slice())
+    .bind(assignment_scope_key(scope).as_slice())
     .execute(&mut **tx)
     .await?;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_item_ground_locations g \
-           JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
-           JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
-          WHERE g.world_id = encode($1,'hex')::uuid AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
-            AND g.instance_id IS NOT DISTINCT FROM encode($4,'hex')::uuid \
-            AND r.loot_purpose_key = $3 AND i.lifecycle = 1",
+    Ok(())
+}
+
+/// A freeze-time count is advisory. Read after the lock in the MINT transaction.
+async fn corpse_ground_admits(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &ItemMintRequest,
+) -> std::result::Result<bool, DurabilityError> {
+    let death = &request.cause.death;
+    lock_corpse_cap(tx, death.runtime_scope).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT game_corpse_ground_admits(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$5,$6)
+         AND ($5<>$4 OR (
+           SELECT count(*) FROM game_item_ground_locations g
+           JOIN game_item_mint_receipts r ON r.item_instance_id=g.item_instance_id
+           JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id AND i.minted_transaction_id=r.transaction_id
+           WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid
+             AND g.instance_id IS NOT DISTINCT FROM encode($3,'hex')::uuid AND i.lifecycle=1
+             AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
+             AND r.loot_table_production_key=$4) < $7)",
     )
     .bind(death.world_id.as_bytes().as_slice())
     .bind(death.channel_bytes())
-    .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
     .bind(death.instance_bytes())
+    .bind(KOSHEI_CORPSE_KEY)
+    .bind(&request.cause.loot_table.production_key)
+    .bind(&request.item.production_key)
+    .bind(KOSHEI_REMAINS_HEADROOM)
     .fetch_one(&mut **tx)
-    .await?;
-    Ok(count)
+    .await?)
 }
 
 async fn insert_mint(
@@ -2454,8 +2555,8 @@ async fn insert_receipt(
         )
         .bind(frozen.item_instance_id.as_slice())
         .bind(frozen.transaction_id.as_slice())
-        .bind(race.key())
-        .bind(race.definition_revision())
+        .bind(&race.production_key)
+        .bind(&race.revision_ref)
         .execute(&mut **tx)
         .await?;
     }
@@ -3232,14 +3333,11 @@ mod tests {
                         .expect("different Instance")
             },
             |r| {
-                r.cause.corpse_race = Some(
-                    crate::domain::bestiary::BestiaryRace::new(
-                        "oteryn:creature.dragon",
-                        "dragon-r1",
-                        vec![5, 50, 500],
-                    )
-                    .expect("race"),
-                )
+                r.cause.corpse_race = Some(TypedDefinitionRef {
+                    family: "Creature".into(),
+                    production_key: "oteryn:creature.dragon".into(),
+                    revision_ref: "dragon-r1".into(),
+                })
             },
             |r| {
                 r.cause.death.scope_ownership_generation =

@@ -103,3 +103,238 @@ fn login_form_shows_server_queue_position_and_cancel_stops_admission() -> TestRe
         Ok(())
     })
 }
+
+#[test]
+fn bevy_selection_enters_explicit_character_without_confirmation() -> TestResult {
+    bevy_explicit_selection(false)
+}
+
+#[test]
+fn bevy_selection_refuses_unknown_explicit_character_before_ticket() -> TestResult {
+    bevy_explicit_selection(true)
+}
+
+fn bevy_explicit_selection(unknown: bool) -> TestResult {
+    test_thread(move || {
+        let stack = Stack::start_training()?;
+        let mut config = stack.config();
+        // The training fixture offers Ari and Bo in that order.
+        let second = "01890a5d-ac96-774b-bcce-b302099a8060";
+        let character = if unknown {
+            "01890a5d-ac96-774b-bcce-b302099a8000"
+        } else {
+            second
+        };
+        config.character_id = character.into();
+
+        let mut owner = HostOwner::new(None)?;
+        owner.request_login();
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        owner.start_saved_login(config, Some(assets.into_os_string()));
+        assert_eq!(owner.phase, Phase::Entering, "{}", owner.status);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while owner.phase == Phase::Entering {
+            owner.selection.poll();
+            assert!(
+                owner.selection.pending().is_none(),
+                "explicit character unexpectedly opened the picker"
+            );
+            owner.poll([800, 600]);
+            if Instant::now() >= deadline {
+                return Err("explicit character entry did not complete".into());
+            }
+            std::thread::yield_now();
+        }
+        let requests = stack.requests();
+        let tickets = requests
+            .iter()
+            .filter(|request| request.starts_with("POST /api/v1/game-auth/tickets "))
+            .count();
+        if unknown {
+            assert_eq!(owner.phase, Phase::Offline);
+            assert_eq!(tickets, 0);
+            assert!(
+                owner.status.ends_with(
+                    "Set OTERYN_CHARACTER_ID to an available character on this account."
+                )
+            );
+            assert!(owner.play.is_none());
+            assert_eq!(
+                stack.admissions.load(std::sync::atomic::Ordering::SeqCst),
+                0
+            );
+        } else {
+            assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+            let play = owner.play.as_ref().ok_or("missing admitted character")?;
+            assert_eq!(play.link.party_panel().own_character_name, "Bo");
+            assert_eq!(
+                owner.scope.character,
+                oteryn_platform_client::native_login::parse_uuid_v7(second)
+            );
+            assert_eq!(tickets, 1);
+            assert_eq!(
+                stack.admissions.load(std::sync::atomic::Ordering::SeqCst),
+                1
+            );
+        }
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+const EXPLICIT_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
+
+#[test]
+fn authorize_post_logout_rejects_different_pick_before_ticket() -> TestResult {
+    authorize_post_logout(false)
+}
+
+#[test]
+fn authorize_refreshed_roster_refuses_missing_explicit_id_before_ticket() -> TestResult {
+    authorize_post_logout(true)
+}
+
+fn authorize_post_logout(remove_explicit: bool) -> TestResult {
+    use crate::character_selection::SelectionAction;
+
+    const ARI: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
+    const CY: &str = "01890a5d-ac96-774b-bcce-b302099a8062";
+
+    test_thread(move || {
+        let stack = Stack::start_training()?;
+        let mut owner = sign_in_with_explicit_character(&stack)?;
+        owner.finish_play(PlayEnd::LoggedOut);
+        poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
+        let picker = owner.selection.pending().ok_or("post-logout picker")?;
+        assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
+        let characters: Vec<_> = picker
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.character.character_id.as_str(),
+                    row.character.name.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            characters,
+            [(ARI, "Ari"), (EXPLICIT_CHARACTER, "Bo"), (CY, "Cy")]
+        );
+        if remove_explicit {
+            let request = picker.id;
+            stack.set_training_roster(false);
+            assert!(owner.selection.respond(request, SelectionAction::Refresh));
+            poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
+        }
+        let picker = owner.selection.pending().ok_or("character picker")?;
+        if remove_explicit {
+            assert_eq!(picker.rows.len(), 1);
+        }
+        let ari = picker.rows.first().ok_or("Ari is missing")?;
+        assert_eq!(ari.character.character_id, ARI);
+        assert_eq!(ari.character.name, "Ari");
+        let different = SelectionAction::Play {
+            character_id: ari.character.character_id.clone(),
+            channel_id: None,
+        };
+        assert!(owner.selection.respond(picker.id, different));
+        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
+
+        assert_eq!(ticket_requests(&stack), 1, "ticket issued after logout");
+        assert_eq!(owner.phase, Phase::Offline);
+        let error = if remove_explicit {
+            crate::GameplayEntryError::PreselectedCharacterUnavailable
+        } else {
+            crate::GameplayEntryError::Rejected(
+                oteryn_platform_client::native_login::PublicClass::RetryLogin,
+            )
+        };
+        assert!(
+            owner.status.ends_with(&error_text(error)),
+            "{}",
+            owner.status
+        );
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
+fn authorize_channel_switch_keeps_explicit_id_and_refuses_different_character() -> TestResult {
+    use crate::native_entry::test_support::channel_node::CHANNEL_B;
+
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        let ari = stack.config().character_id;
+        stack.set_training_roster(true);
+        let mut owner = sign_in_with_explicit_character(&stack)?;
+        owner.leave("Switching channel");
+        let entry = owner.entry.as_mut().ok_or("entry")?;
+        assert!(entry.request_switch(EXPLICIT_CHARACTER.into(), CHANNEL_B.into()));
+        owner.phase = Phase::Entering;
+        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
+        assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+        assert_eq!(
+            owner.scope.character,
+            oteryn_platform_client::native_login::parse_uuid_v7(EXPLICIT_CHARACTER)
+        );
+        assert_eq!(
+            *stack.node.login_channel.lock().map_err(|_| "channel")?,
+            CHANNEL_B
+        );
+        assert_eq!(ticket_requests(&stack), 2);
+
+        owner.leave("Switching channel");
+        let entry = owner.entry.as_mut().ok_or("entry")?;
+        assert!(entry.request_switch(ari, CHANNEL_B.into()));
+        owner.phase = Phase::Entering;
+        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
+        assert_eq!(
+            ticket_requests(&stack),
+            2,
+            "ticket issued for a different character"
+        );
+        assert_eq!(owner.phase, Phase::Offline);
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
+    let mut config = stack.config();
+    config.character_id = EXPLICIT_CHARACTER.into();
+    let mut owner = HostOwner::new(None)?;
+    owner.request_login();
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    owner.start_saved_login(config, Some(assets.into_os_string()));
+    assert_eq!(owner.phase, Phase::Entering, "{}", owner.status);
+    poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
+    assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+    assert_eq!(ticket_requests(stack), 1);
+    Ok(owner)
+}
+
+fn poll_authorize_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool) -> TestResult {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done(owner) {
+        owner.selection.poll();
+        owner.poll([800, 600]);
+        if Instant::now() >= deadline {
+            return Err(format!("Bevy admission did not advance: {}", owner.status).into());
+        }
+        std::thread::yield_now();
+    }
+    Ok(())
+}
+
+fn ticket_requests(stack: &Stack) -> usize {
+    stack
+        .requests()
+        .iter()
+        .filter(|request| request.starts_with("POST /api/v1/game-auth/tickets "))
+        .count()
+}

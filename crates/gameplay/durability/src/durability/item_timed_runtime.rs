@@ -14,7 +14,8 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::timed_item::{
-    TimedDisposition, TimedItemResult, decode_timed_item_result, encode_timed_item_result,
+    TimedDisposition, TimedItemResult, decode_timed_item_result_with_refusal_revision,
+    encode_timed_item_result_with_refusal_revision,
 };
 use sqlx::{PgConnection, Row};
 
@@ -61,7 +62,7 @@ pub(super) async fn receipt(
         if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
             return Err(TimedWriteError::ConflictingWrite);
         }
-        decode_timed_item_result(&row.try_get::<Vec<u8>, _>("result")?)
+        decode_timed_item_result_with_refusal_revision(&row.try_get::<Vec<u8>, _>("result")?)
             .map_err(|_| DurabilityError::InvalidStoredState.into())
     })
     .transpose()
@@ -111,6 +112,29 @@ pub async fn consume_field_protection_in_transaction(
         .execute(&mut ***tx)
         .await?;
     Ok(result)
+}
+
+/// Spend a charge on the exact victim proven by the swing and equipment owner.
+pub async fn consume_combat_protection_in_transaction(
+    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+    equipment: &super::character_equipment::EquipmentAuthority,
+    hit: crate::foundation::CommandRef,
+    ordinal: u16,
+    request: &TimedRequest,
+) -> Result<bool> {
+    let fence = super::character_equipment::combat_charge_fence(tx, equipment, request).await?;
+    let equipped: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid AND item_instance_id=encode($2,'hex')::uuid)")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(request.item.as_slice()).fetch_one(&mut ***tx).await?;
+    if !equipped {
+        return Err(TimedWriteError::NotHeld);
+    }
+    sqlx::query("INSERT INTO game_pvp_swing_charge_writes(game_session_id,command_id,ordinal,victim,victim_session,item_instance_id,expected_revision) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,$7::text::numeric)")
+        .bind(hit.game_session_id().as_bytes().as_slice()).bind(hit.command_id().get().to_string()).bind(i32::from(ordinal)).bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.item.as_slice()).bind(request.expected_revision.to_string()).execute(&mut ***tx).await?;
+    let result = apply(tx, &fence, request, None).await?;
+    if result.disposition != TimedDisposition::Ok {
+        return Err(TimedWriteError::ConflictingWrite);
+    }
+    Ok(result.retired)
 }
 
 impl DurabilityRoot {
@@ -227,13 +251,19 @@ impl DurabilityRoot {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex'),158))")
-                .bind(request.transaction_id.as_slice()).execute(&mut **tx).await?;
-            match receipt(&mut tx, fence.game_session_id, request.transaction_id, request.binding).await {
-                Ok(Some(result)) => { tx.commit(deadline).await?; return Ok(Ok(result)); },
-                Ok(None) => (),
-                Err(TimedWriteError::Unavailable(error)) => return Err(error),
-                Err(error) => return Ok(Err(error)),
+            let inspect = matches!(request.operation, TimedOperation::Inspect);
+            if !inspect {
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex'),158))")
+                    .bind(request.transaction_id.as_slice()).execute(&mut **tx).await?;
+                let replay = match receipt(&mut tx, fence.game_session_id, request.transaction_id, request.binding).await {
+                    Ok(replay) => replay,
+                    Err(TimedWriteError::Unavailable(error)) => return Err(error),
+                    Err(error) => return Ok(Err(error)),
+                };
+                if let Some(result) = replay {
+                    tx.commit(deadline).await?;
+                    return Ok(Ok(result));
+                }
             }
             if !assert_timed_fence(&mut tx, &fence, &node, house_origin).await? {
                 return Ok(Err(TimedWriteError::AuthorityRejected));
@@ -266,12 +296,22 @@ impl DurabilityRoot {
                     None
                 }
             };
-            let result = match apply(&mut tx, &fence, &request, origin_channel).await {
+            let result = if inspect {
+                execute::inspect(&mut tx, &fence, &request).await
+            } else {
+                apply(&mut tx, &fence, &request, origin_channel).await
+            };
+            let result = match result {
                 Ok(result) => result,
                 Err(TimedWriteError::Unavailable(error)) => return Err(error),
                 Err(error) => return Ok(Err(error)),
             };
-            let bytes = encode_timed_item_result(result).map_err(|_| DurabilityError::InvalidStoredState)?;
+            if inspect {
+                tx.commit(deadline).await?;
+                return Ok(Ok(result));
+            }
+            let bytes = encode_timed_item_result_with_refusal_revision(result)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_item_timed_commands(transaction_id,session_id,character_id,item_instance_id,request_binding,result) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6)")
                 .bind(request.transaction_id.as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(request.item.as_slice()).bind(request.binding.as_slice()).bind(bytes).execute(&mut **tx).await?;
             tx.commit(deadline).await?;

@@ -150,6 +150,18 @@ impl<S: SessionStream> Session<S> {
         self.selected_capabilities.contains(&capability)
     }
 
+    /// The original payload and wire metadata for a domain in the current admission snapshot.
+    ///
+    /// Admission, resume, and activity or house handoff each establish a new baseline. A domain
+    /// absent from that baseline returns `None`. In-session replacements and deltas leave the
+    /// baseline intact.
+    pub fn admission_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
+        self.admission_snapshots
+            .as_deref()?
+            .iter()
+            .find(|snapshot| snapshot.domain_id == domain_id)
+    }
+
     /// The latest full snapshot of a selected capability's domain, if the server sent it.
     pub fn gated_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
         self.gated_snapshots
@@ -248,6 +260,11 @@ impl<S: SessionStream> Session<S> {
         self.inventory.as_ref()
     }
 
+    /// Purchase command IDs covered by the currently applied inventory view.
+    pub fn inventory_npc_purchase_command_ids(&self) -> &[u64] {
+        &self.inventory_npc_purchase_ids
+    }
+
     /// The open corpse after every delta applied so far (the default means nothing is open);
     /// `Some` exactly when capability 4 is selected.
     pub fn open_container(&self) -> Option<&OpenContainer> {
@@ -290,6 +307,11 @@ impl<S: SessionStream> Session<S> {
         std::mem::take(&mut self.duplicates)
     }
 
+    /// The cooldown snapshot and the instant it was decoded.
+    pub fn actor_cooldown_snapshot(&self) -> Option<&ActorCooldownUpdate> {
+        self.actor_cooldown_snapshot.as_ref()
+    }
+
     /// Returns (and clears) the pushed deltas applied since the last call, in order.
     pub fn take_events(&mut self) -> Vec<SessionEvent> {
         std::mem::take(&mut self.events)
@@ -302,17 +324,38 @@ impl<S: SessionStream> Session<S> {
     /// across repeated short calls. Any other frame, a failed validation, a closed connection
     /// or an I/O error fails closed and makes the session unusable. Runs on the caller's task only.
     pub async fn service_liveness(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.service_idle(duration, false).await
+    }
+
+    /// Keeps an idle session alive and applies state without retaining event notifications.
+    /// Use this when the caller observes the updated domain stores directly.
+    pub async fn service_liveness_discarding_events(
+        &mut self,
+        duration: Duration,
+    ) -> Result<(), SessionError> {
+        self.service_idle(duration, true).await
+    }
+
+    async fn service_idle(
+        &mut self,
+        duration: Duration,
+        discard_events: bool,
+    ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until).await;
+        let outcome = self.serve_liveness_until(until, discard_events).await;
         self.poison_on_error(outcome)
     }
 
-    pub(super) async fn serve_liveness_until(
+    async fn serve_liveness_until(
         &mut self,
         until: tokio::time::Instant,
+        discard_events: bool,
     ) -> Result<(), SessionError> {
         loop {
+            if discard_events {
+                self.events.clear();
+            }
             let silence_until = self.last_received + SERVER_SILENCE_DEADLINE;
             if tokio::time::Instant::now() >= silence_until {
                 return Err(SessionError::Timeout("server silence"));
@@ -355,7 +398,9 @@ impl<S: SessionStream> Session<S> {
                 MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
                 MessageType::StateDelta => {
                     let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                    let event = self
+                        .apply_pushed_delta(server_sequence, envelope.payload())
+                        .await?;
                     self.queue_event(event)?;
                 }
                 actual => {

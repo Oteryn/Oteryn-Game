@@ -25,12 +25,16 @@ FORMAL = '47dfd51f45280a59a1d3e50ba7edd573d7234446'
 VOCATIONS = ('druid', 'knight', 'monk', 'paladin', 'sorcerer')
 LIMITS = {'catalog': 32 * 1024**2, 'source_selection': 256 * 1024,
           'creature_profiles': 8 * 1024**2, 'presentation_profiles': 8 * 1024**2,
-          # Match existing production MAX_ITEM_PROFILES (native_gameplay.rs:73).
-          'item_profiles': 16 * 1024**2, 'spell_appearances': 8 * 1024**2,
+          # Match production MAX_ITEM_PROFILES in native_gameplay.rs.
+          'item_profiles': 20 * 1024**2, 'spell_appearances': 8 * 1024**2,
           'build_training': 8 * 1024**2, 'familiar_config': 4096,
           'familiar_defenses': 32 * 1024, 'wheel_profile': 64 * 1024,
           'source_world': 8 * 1024**2, 'progression': 256 * 1024,
           'item_keys': 8 * 1024**2, 'loot_tables': 8 * 1024**2}
+# The expanded bound accommodates a larger cohort of registered Item records.
+# Keep the former byte budget for providers within the former record limit.
+LEGACY_ITEM_RECORDS_MAX = 9_216
+LEGACY_ITEM_BYTES_MAX = 16 * 1024**2
 ITEM_DEFINITIONS = ROOT / 'content/items/definitions'
 ITEM_KEYS = NATIVE / 'item-keys.json'
 CREATURE_DEFINITIONS = ROOT / 'content/creatures/definitions'
@@ -43,6 +47,9 @@ LOOT_RECORDS_MAX = 4096
 APPEARANCES = ROOT / ('content/assets/files/appearances-'
                       '2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat')
 MARKET_CATEGORY_CREATURE_PRODUCTS = 24
+# Retain the canonical stack policies qualified for the Arbaziloth and Minotaur loot closures.
+QUALIFIED_STACK_YIELDS = {f'oteryn:item.tibia.i{item}' for item in
+                          (3043, 7642, 23373, 7643, 23375, 23374, 3041, 3037, 11472)}
 
 
 def digest(raw: bytes) -> str:
@@ -259,8 +266,8 @@ def checked_boss_corpse_capture():
             or capture['source_revision'] != corpses.PIN
             or capture['sources'] != sources
             or capture['roots'] != sorted(corpses.ROOT_IDS)
-            or len(capture['decay_chains']) != 55
-            or len(capture['records']) != 199):
+            or len(capture['decay_chains']) != 56
+            or len(capture['records']) != 203):
         raise ValueError('Elder terminal source capture authority mismatch')
     chains = capture['decay_chains']
     if any(not isinstance(chain, list) or not 1 <= len(chain) <= 8
@@ -270,7 +277,7 @@ def checked_boss_corpse_capture():
     wanted = {item for chain in chains for item in chain}
     identifiers = [row['production_binding']['external_id'] for row in capture['records']]
     if ([chain[0] for chain in chains] != capture['roots']
-            or len(wanted) != 199 or len(set(identifiers)) != 199
+            or len(wanted) != 203 or len(set(identifiers)) != 203
             or set(identifiers) != {str(item) for item in wanted}):
         raise ValueError('Elder terminal source capture authority mismatch')
     return capture
@@ -479,6 +486,7 @@ def item_facts(definitions: Path = ITEM_DEFINITIONS, appearances: Path = APPEARA
                 'container_capacity': capacity['value'] if capacity.get('state') == 'KNOWN' else None}
             if charge_count.get('state') == 'KNOWN' and charge_count['value'] > 0:
                 facts[definition['identity']['key']]['charges'] = charge_count['value']
+            if 'charges' in facts[definition['identity']['key']] or definition['identity']['key'] in QUALIFIED_STACK_YIELDS:
                 stack = definition.get('semantics', {}).get('stack', {})
                 stackable = stack.get('value', {}).get('stackable', {}) if stack.get('state') == 'KNOWN' else {}
                 if stackable.get('state') == 'KNOWN' and type(stackable.get('value')) is bool:
@@ -572,7 +580,8 @@ def native_item_semantics(ref: dict, profile: dict, destinations: set[str]) -> d
     return semantics
 
 
-def native_corpse_capacity(ref: dict, profile: dict, *, reward_boss: bool = False) -> int | None:
+def native_corpse_capacity(ref: dict, profile: dict, *, reward_boss: bool = False,
+                           source_capacity: int | None = None) -> int | None:
     """Ground-container admission applies only to canonical corpse mint purposes."""
     semantics = native_item_semantics(ref, profile, {'Ground'})
     if semantics is None:
@@ -608,8 +617,24 @@ def native_corpse_capacity(ref: dict, profile: dict, *, reward_boss: bool = Fals
     # Reward-boss loot stays in personal entitlements; the physical corpse retains
     # its source capacity. Ordinary corpse contents keep GAMEITEM01's 48-entry cap
     # (CORPSE48, owner 2026-11-17), matching CreatureRewardTable's per-creature admission rule.
+    if (source_capacity is not None and capacity == source_capacity
+            and profile['admission']['legal_destinations'] == ['Ground']):
+        return capacity
     maximum = 0xffffffff if reward_boss else 48
     return capacity if type(capacity) is int and 1 <= capacity <= maximum else None
+
+
+def native_loot_stack_facts(profile: dict) -> dict:
+    stack_class = profile['admission'].get('stack_class')
+    if stack_class not in ('StackCapable', 'NonStackable'):
+        return {}
+    stackable = stack_class == 'StackCapable'
+    result = {'stackable': stackable}
+    stack = known_native(profile.get('semantics', {}).get('stack', {})) or {}
+    maximum = known_native(stack.get('stack_max', {}))
+    if stackable and maximum is not None and maximum != 100:
+        result['stack_maximum'] = maximum
+    return result
 
 
 def native_loot_yield_facts(ref: dict, profile: dict) -> dict | None:
@@ -638,15 +663,31 @@ def native_loot_yield_facts(ref: dict, profile: dict) -> dict | None:
     elif charges.get('state') != 'NOT_APPLICABLE':
         return None
     fact = {'item': ref, 'materializable': True, 'container_capacity': capacity,
-            'stackable': known_native(known_native(semantics['stack'])['stackable'])}
+            **native_loot_stack_facts(profile)}
     if count:
         fact['charges'] = count
     return fact
 
 
+def loot_item_profiles(profile_raw: bytes, updates_raw: bytes | None = None) -> dict:
+    """Resolve the same Item record revisions that the manifest loader uses."""
+    document = json.loads(profile_raw)
+    if updates_raw is None:
+        return document
+    updates = json.loads(updates_raw)
+    if updates.get('base_sha256') != digest(profile_raw):
+        raise ValueError('Loot Item updates do not match the native Item provider')
+    by_key = {row['production_definition']['production_key']: row for row in document['records']}
+    by_key.update((row['production_definition']['production_key'], row) for row in updates['records'])
+    document['records'] = list(by_key.values())
+    return document
+
+
 def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIONS,
                 loot_definitions: Path = LOOT_DEFINITIONS, item_definitions: Path = ITEM_DEFINITIONS,
-                native_item_profiles: dict | None = None) -> bytes:
+                native_item_profiles: dict | None = None, *,
+                qualify_carried_yields: bool | None = None,
+                canonical_root: Path | None = None) -> bytes:
     """The `loot_tables` section (OTERYN_NATIVE_LOOT_TABLES/v1, OTNGP08): one `creature_loot` row per
     pinned Creature profile with its definition's `loot` reference copied as is (`null` for a
     profile with no Creature definition), exactly the referenced loot tables, and the admission
@@ -667,27 +708,101 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
             tables[definition['identity']['key']] = definition
     facts = item_facts(item_definitions)
     quest_yields = set()
+    slice_creatures = set()
+    cloot3_creatures = set()
+    source_capacities = {}
+    source_private_corpses = {}
     # Repository-authored Quest rules bind the complete canonical dataset.
-    if (creature_definitions.resolve() == CREATURE_DEFINITIONS.resolve()
-            and loot_definitions.resolve() == LOOT_DEFINITIONS.resolve()
-            and item_definitions.resolve() == ITEM_DEFINITIONS.resolve()):
-        migration_tools = str(ROOT / 'tools/content-migration')
+    canonical_inputs = canonical_root is not None or (
+        creature_definitions.resolve() == CREATURE_DEFINITIONS.resolve()
+        and loot_definitions.resolve() == LOOT_DEFINITIONS.resolve()
+        and item_definitions.resolve() == ITEM_DEFINITIONS.resolve()
+    )
+    source_root = canonical_root or ROOT
+    if canonical_inputs:
+        migration_tools = str(source_root / 'tools/content-migration')
         if migration_tools not in sys.path:
             sys.path.insert(0, migration_tools)
+        import ordinary_corpse_cohort
+        cohort = ordinary_corpse_cohort.packet(source_root)
+        source_capacities = {ordinary_corpse_cohort.PREFIX + str(number):
+                             cohort['items'][str(number)]['capacity']
+                             for number in cohort['large'].values()}
+        source_private_corpses = {
+            ordinary_corpse_cohort.CREATURE_PREFIX + creature:
+            (ordinary_corpse_cohort.item_ref(number), cohort['items'][str(number)]['capacity'])
+            for creature, number in cohort['private_admissions'].items()
+        }
         import quest_corpse_profiles
-        quest_corpse_profiles.apply_loot_facts(facts, ROOT, creatures)
+        quest_corpse_profiles.apply_loot_facts(facts, source_root, creatures)
         import protected_loot_yields
         quest_yields = protected_loot_yields.ITEMS
         import quest_loot_profiles
-        quest_loot_profiles.apply_loot_facts(facts, ROOT, creatures, tables)
+
+        import loot_slice_one
+        slice_creatures = loot_slice_one.creatures(source_root)
+        loot_slice_one.project_tables(definitions, tables, facts)
+        # Crystal 201189f8 data-global/monster/humans/*_of_the_cult.lua
+        # binds the four Hunter verses to the cultist ranks in order.
+        for rank, source_id, ppm in (
+            ('novice', 6087, 9700),
+            ('acolyte', 6088, 4800),
+            ('adept', 6089, 7000),
+            ('enlightened', 6090, 4900),
+        ):
+            key = f"oteryn:loot.creature.{rank}_of_the_cult"
+            entries = [
+                entry
+                for entry in tables[key]["entries"]
+                if entry["item"]["key"] == f"oteryn:item.tibia.i{source_id}"
+            ]
+            if len(entries) != 1 or (
+                entries[0]["min_count"],
+                entries[0]["max_count"],
+            ) != (1, 1):
+                raise ValueError(f"Hunter music sheet source binding differs: {key}")
+            entries[0]["probability_ppm"] = ppm
+        quest_loot_profiles.apply_loot_facts(
+            facts, source_root, creatures, tables, native_item_profiles
+        )
         import nrwicked_profiles
-        nrwicked_profiles.bind_hard_loot(ROOT, creatures, definitions, tables)
+        nrwicked_profiles.bind_hard_loot(source_root, creatures, definitions, tables)
+        import cloot3_item_profiles
+        cloot3_creatures = cloot3_item_profiles.creatures(source_root)
+        # The retained WorldObject i51302 has no corresponding drop in these
+        # exact Crystal Lua tables or their TibiaWiki loot lists.
+        for creature in ('ratmiral_blackwhiskers', 'tentugly_s_head', 'the_dread_maiden'):
+            key = f'oteryn:loot.creature.{creature}'
+            table = tables[key]
+            invalid = cloot3_item_profiles.item_ref(cloot3_item_profiles.INVALID_WORLD_REF)
+            table['entries'] = [entry for entry in table['entries'] if entry['item'] != invalid]
+        # Crystal names the ice cube in Thawing Dragon Lord and resolves the
+        # same ambiguous name to portable i7441 in Moonsnow Magnolia. Tibia
+        # confirms i7441 for the Thawing Dragon Lord drop.
+        thawing = tables['oteryn:loot.creature.thawing_dragon_lord']
+        for entry in thawing['entries']:
+            if entry['item'] == cloot3_item_profiles.item_ref(cloot3_item_profiles.ICE_CUBE_VISUAL):
+                entry['item'] = cloot3_item_profiles.item_ref(cloot3_item_profiles.PORTABLE_ICE_CUBE)
     bindings, named, used = {}, {}, {}
     corpse_refs, yield_keys, corpse_tables = {}, set(), {}
     reward_boss_corpses = set()
+    # Calls supplying a candidate provider may be building intermediate content.
+    # The final composition explicitly qualifies the same closure as a disk read.
+    if qualify_carried_yields is None:
+        qualify_carried_yields = native_item_profiles is None
+    source_private_capacities = {}
     profile_path = item_definitions / 'spell-native-profiles.json'
     if native_item_profiles is None:
-        _, native_profiles = read(profile_path) if profile_path.exists() else (b'', {'records': []})
+        updates = profile_path.with_name('srx1-item-updates.json')
+        profile_raw = profile_path.read_bytes() if profile_path.exists() else None
+        # Intermediate Cake composition runs before the SRX-1 supplement is rebuilt.
+        native_profiles = (loot_item_profiles(profile_raw,
+                                              updates.read_bytes() if qualify_carried_yields and updates.exists() else None)
+                           if profile_raw is not None else {'records': []})
+        starter_path = item_definitions / 'starting-loadout-profiles.json'
+        if slice_creatures and starter_path.exists():
+            _, starter_profiles = read(starter_path)
+            native_profiles['records'].extend(starter_profiles['records'])
     else:
         native_profiles = native_item_profiles
     native_by_key = {}
@@ -699,6 +814,10 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         if ref['family'] != 'Item' or fact is None or fact['item'] != ref:
             raise ValueError(f"Item named by the loot section is not an exact Item definition: {ref['key']}")
         named[ref['key']] = fact
+
+    if canonical_inputs and qualify_carried_yields:
+        import cloot2_item_admissions
+        cloot2_item_admissions.apply_loot_facts(source_root, tables, facts, native_by_key)
 
     if any(record['profile']['target']['key'] == 'oteryn:creature.the_corruptor'
            for record in creatures['records']):
@@ -715,10 +834,15 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
             if definition['identity'] != target:
                 raise ValueError(f"Creature profile differs from its definition: {target['key']}")
             corpse = record['profile']['data']['profile']['details'].get('corpse_item')
+            private = record['profile']['data']['profile']['details'].get('system_eligibility', {}).get('reward_boss') is True
+            if source_private := source_private_corpses.get(target['key']):
+                if not private or corpse != source_private[0]:
+                    raise ValueError(f"Private Creature source corpse changed: {target['key']}")
+                source_private_capacities[corpse['key']] = source_private[1]
             if corpse is not None:
                 name(corpse)
                 corpse_refs[corpse['key']] = corpse
-                if record['profile']['data']['profile']['details'].get('system_eligibility', {}).get('reward_boss') is True:
+                if private:
                     reward_boss_corpses.add(corpse['key'])
             loot = definition['loot']
             if loot is not None:
@@ -743,16 +867,21 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         profiles = native_by_key.get(key, [])
         if key in yield_keys or len(profiles) != 1:
             continue
-        capacity = native_corpse_capacity(ref, profiles[0], reward_boss=key in reward_boss_corpses)
+        capacity = native_corpse_capacity(ref, profiles[0], reward_boss=key in reward_boss_corpses,
+                                         source_capacity=source_capacities.get(key))
         if capacity is not None:
             facts[key]['materializable'] = True
             facts[key]['container_capacity'] = capacity
+            if capacity == source_private_capacities.get(key):
+                # An exact private-reward body also serves an existing ordinary quest rule.
+                facts[key].pop('ordinary_corpse_only', None)
             if not facts[key].get('ordinary_corpse_only'):
                 qualified_corpses.add(key)
     # These exact quest yields already have admitted native pickup and carried
     # profiles. Keep source tables and rates as authored.
     quest_yields = quest_yields | {f'oteryn:item.tibia.i{i}' for i in (
-        3235, 3236, 3237, 3238, 3239, 3240, 3241, 3348, 3403, 5893, 5899, 5925,
+        3235, 3236, 3237, 3238, 3239, 3240, 3241, 3244, 3348, 3403, 5893, 5899, 5925,
+        6087, 6088, 6089, 6090,
     )}
     for key in sorted(quest_yields & yield_keys):
         if not facts[key]['materializable']:
@@ -760,21 +889,53 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
             native = native_loot_yield_facts(facts[key]['item'], profiles[0]) if len(profiles) == 1 else None
             if native is not None:
                 facts[key].update(native)
-    # Complete only these source-qualified corpse rows' existing loot closures.
-    # Ordinary yields retain the stronger Inventory + Ground + pickup admission;
-    # Ground-only corpse admission never authorizes a normal yield.
+    # Complete the selected portable loot and source-qualified corpse closures.
+    # A loot yield requires carried and Ground custody plus pickup physics.
     def admit_yields(entries):
         for entry in entries:
             key = entry['item']['key']
+            fact = facts[key]
             profiles = native_by_key.get(key, [])
-            if not facts[key]['materializable'] and len(profiles) == 1:
+            needs_stack_policy = fact.get('creature_product') and 'stackable' not in fact
+            if len(profiles) == 1 and (not fact['materializable'] or needs_stack_policy):
                 native = native_loot_yield_facts(entry['item'], profiles[0])
                 if native is not None:
-                    facts[key].update(native)
+                    if not fact['materializable']:
+                        fact.update(native)
+                    # Existing creature products may already be materializable
+                    # without publishing their exact native stack policy.
+                    fact.setdefault('stackable', native['stackable'])
             admit_yields(entry.get('children', []))
+    for creature in sorted(slice_creatures & bindings.keys()):
+        reference = bindings[creature]['loot']
+        if reference is None:
+            raise ValueError(f'Selected creature has no loot binding: {creature}')
+        admit_yields(used[reference['key']]['entries'])
     for key, corpses in corpse_tables.items():
         if corpses & qualified_corpses:
             admit_yields(used[key]['entries'])
+    for creature in sorted(cloot3_creatures):
+        binding = bindings.get(creature)
+        if binding is not None and binding['loot'] is not None:
+            admit_yields(used[binding['loot']['key']]['entries'])
+    # Every table reads the same exact carried Item stack policy, including
+    # yields that were materializable before any of the slice admissions.
+    for key in yield_keys:
+        fact = facts[key]
+        profiles = native_by_key.get(key, [])
+        if not fact['materializable'] or len(profiles) != 1:
+            continue
+        profile = profiles[0]
+        ref = fact['item']
+        exact = {'family': ref['family'], 'production_key': ref['key'],
+                 'revision_ref': ref['revision']}
+        admission = profile['admission']
+        if (profile['production_definition'] == exact
+                and admission['materializable'] is True
+                and 'CharacterInventory' in admission['legal_destinations']):
+            stack = native_loot_stack_facts(profile)
+            if stack and (stack['stackable'] or 'stackable' in fact):
+                fact.update(stack)
     # FORGECREATURE: this resource is added by the live fiend's death classification,
     # rather than by every creature's static loot table. Preserve core admission facts.
     sliver = facts.get('oteryn:item.tibia.i37109')
@@ -790,6 +951,7 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         if len(admitted) != 1:
             raise ValueError('Forge resource requires one exact native Item profile')
         sliver['materializable'] = admitted[0]['admission']['materializable'] is True
+        sliver.update(native_loot_stack_facts(admitted[0]))
         name(sliver['item'])
     if max(len(bindings), len(used), len(named)) > LOOT_RECORDS_MAX:
         raise ValueError('Loot section exceeds its record bound')
@@ -799,14 +961,38 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
              'tables': [{key: table[key] for key in ('identity', 'algorithm', 'entries')} for table in order(used)],
              'items': order(named)}
     body = ',\n'.join(f'"{key}":[\n' + ',\n'.join(line(row) for row in rows) + '\n]' for key, rows in lists.items())
-    return ('{"schema":"OTERYN_NATIVE_LOOT_TABLES/v1",\n' + body + '}\n').encode('utf-8')
+    raw = ('{"schema":"OTERYN_NATIVE_LOOT_TABLES/v1",\n' + body + '}\n').encode('utf-8')
+    if canonical_inputs and native_item_profiles is None and qualify_carried_yields:
+        from register_spell_families import NATIVE_MANIFEST, refine_loot_inputs
+
+        loot_path = LOOT_TABLES.relative_to(source_root).as_posix()
+        generated = {
+            loot_path: raw,
+            profile_path.resolve().relative_to(source_root).as_posix(): profile_raw,
+            NATIVE_MANIFEST: (source_root / NATIVE_MANIFEST).read_bytes(),
+        }
+        refine_loot_inputs(source_root, generated)
+        return generated[loot_path]
+    return raw
 
 
 def refresh_loot_tables(output: Path = LOOT_TABLES) -> str:
-    """Writes the loot section of the production Creature profiles. It is pinned only beside the
-    Item key set (OTNGP08)."""
-    _, creatures = read(CREATURE_PROFILES)
-    raw = loot_tables(creatures)
+    """Write the registered loot section using the current production providers."""
+    migration_tools = str(ROOT / 'tools/content-migration')
+    if migration_tools not in sys.path:
+        sys.path.insert(0, migration_tools)
+    import register_spell_families as registered
+    from srx1_profile_updates import PATH as item_updates
+    from starting_loadout_profiles import FRAGMENT
+
+    providers = registered.spell_import.PROVIDER_DESTINATIONS
+    inputs = (providers['item_profiles'], providers['creature_profiles'],
+              registered.NATIVE_MANIFEST, FRAGMENT)
+    generated = {path: (ROOT / path).read_bytes() for path in inputs}
+    if (ROOT / item_updates).is_file():
+        generated[item_updates] = (ROOT / item_updates).read_bytes()
+    registered.refresh_registered_loot(ROOT, generated)
+    raw = generated[LOOT_TABLES.relative_to(ROOT).as_posix()]
     if len(raw) > LIMITS['loot_tables']:
         raise ValueError('Native input exceeds bounded provider size: loot_tables')
     output.write_bytes(raw)
@@ -867,9 +1053,12 @@ def build(args) -> dict:
             population_proof['appearance_source_paths'] if population_proof else None))
     closure['executable_appearance_closure'] = qualify_appearance_closure(
         creatures, presentations, json.loads(payloads['spell_appearances']))
-    item_closure = qualify_item_closure(catalog, json.loads(payloads['item_profiles']))
+    items = json.loads(payloads['item_profiles'])
+    if len(items['records']) <= LEGACY_ITEM_RECORDS_MAX and len(payloads['item_profiles']) > LEGACY_ITEM_BYTES_MAX:
+        raise ValueError('Native input exceeds bounded provider size: item_profiles')
+    item_closure = qualify_item_closure(catalog, items)
     closure['executable_item_closure'] = item_closure
-    if not json.loads(payloads['item_profiles'])['records']:
+    if not items['records']:
         raise ValueError('Full input requires actual nonempty Item policies')
     item_source_proof = None
     if getattr(args, 'item_proof', None):
@@ -911,7 +1100,7 @@ def build(args) -> dict:
                 'skeleton_source_proof_sha256':digest(encoded(skeleton_proof)) if skeleton_proof else None,
                 'missing_companion_source_proof_sha256':digest(encoded(missing_proof)) if missing_proof else None,
                 'companion_population_source_proof_sha256':digest(encoded(population_proof)) if population_proof else None,
-                'item_policy_count': len(json.loads(payloads['item_profiles'])['records']),
+                'item_policy_count': len(items['records']),
                 'character_build_content_revision': args.build_revision,
                 'manifest_sha256': digest(encoded(manifest)),
                 'item_source_proof_sha256': digest(encoded(item_source_proof)) if item_source_proof else None,

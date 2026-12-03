@@ -84,6 +84,10 @@
           "minimum": 1,
           "maximum": 1
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {
@@ -158,6 +162,10 @@
           "minimum": 3,
           "maximum": 3
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {
@@ -307,7 +315,8 @@
       "npc": "oteryn:npc.rata_mari",
       "keywords": [
         "spyreport",
-        "mission"
+        "mission",
+        "spy report"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -412,6 +421,16 @@
           "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/start",
           "minimum": 0,
           "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/marid_door",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/efreet_door",
+          "minimum": 0,
+          "maximum": 0
         }
       ]
     },
@@ -456,6 +475,10 @@
           "minimum": 1,
           "maximum": 1
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {
@@ -530,6 +553,10 @@
           "minimum": 2,
           "maximum": 2
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {
@@ -780,6 +807,14 @@
           "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/quest_log",
           "minimum": 1,
           "maximum": 1
+        }
+      ],
+      "completes": true,
+      "required_receipts": [
+        {
+          "transition": "oteryn:quest-callback/white-raven-monks-diary",
+          "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/diary_retrieved",
+          "value": 1
         }
       ]
     }

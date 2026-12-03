@@ -30,6 +30,37 @@ pub(in crate::gameplay_transport) fn tracked(
         .iter()
         .any(|(a, s, _)| *a == actor && *s == session)
 }
+pub(in crate::gameplay_transport) fn logout_deadline(
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> Option<oteryn_simulation_determinism::SemanticTimeMicros> {
+    if states.is_dead(actor) {
+        return None;
+    }
+    states
+        .pvp_locks
+        .iter()
+        .find(|(a, s, _)| *a == actor && *s == session)?
+        .2
+        .logout_deadline()
+}
+
+pub(in crate::gameplay_transport) fn publish_imbuement_fight(
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) {
+    let until = logout_deadline(states, actor, session);
+    if let Some((_, _, state)) = states
+        .actors
+        .iter()
+        .find(|(a, s, _)| *a == actor && *s == session)
+    {
+        state.record_timed_equipment_pvp_fight(now.get(), until.map_or(0, |until| until.get()));
+    }
+}
 pub(in crate::gameplay_transport) fn logout_blocked(
     states: &ChannelSpellStates,
     actor: ExactActorRef,
@@ -58,6 +89,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: crate::foundation::GameSessionId,
+    ) -> bool {
+        self.refresh_pvp_locks_for_transport(actor, session, None)
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_transport(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        generation: Option<u64>,
     ) -> bool {
         // NODEBOOT-1: both reads go through the shared holder that background passes also
         // take, so a busy holder is retried briefly instead of refusing the command.
@@ -122,6 +163,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         let mut states = self.states.spell_states.lock().await;
+        if generation.is_some_and(|generation| {
+            generation != fence.connection_generation.get()
+                || !states.current_cooldown_transport(actor, session, generation)
+        }) {
+            return false;
+        }
         states.pvp_locks.retain(|(a, s, _)| {
             runtime.player_control_facts(*a, *s).is_ok()
                 || runtime.house_player_control_facts(*a, *s).is_ok()
@@ -141,6 +188,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 deadline(stored.readmission_remaining.pz),
                 deadline(stored.readmission_remaining.kill),
             );
+            publish_imbuement_fight(
+                &states,
+                actor,
+                session,
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+            );
         }
         true
     }
@@ -151,6 +204,10 @@ pub(in crate::gameplay_transport) struct PvpBlocker<'a> {
     pub blocked: bool,
 }
 impl crate::map::floor::CellBlocker for PvpBlocker<'_> {
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.inner.admits_door_entry(requirement)
+    }
+
     fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
         self.inner.blocks(cell)
             || (self.blocked

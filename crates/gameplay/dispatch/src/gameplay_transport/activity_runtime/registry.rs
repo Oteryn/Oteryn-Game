@@ -195,9 +195,12 @@ impl <'a> ActivityRuntimeRegistry<'a> {
                 .continuity
                 .selected_capabilities
                 .contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1)
+            && !admitted
+                .continuity
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::daily_boost::CAPABILITY_DAILY_BOOST_V1)
         {
-            // A Channel connection without the activity capability cannot join a
-            // handoff. Its existing command owner retains its own typed refusals.
+            // Only commands that use the current-connection registry need a Channel entry.
             return Ok(());
         }
         if fence.game_session_id != admitted.game_session_id

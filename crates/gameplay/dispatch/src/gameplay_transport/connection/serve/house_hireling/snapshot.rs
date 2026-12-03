@@ -147,7 +147,10 @@ impl State {
         let npc_active = enabled && selected.domain_selected(STATE_DOMAIN_NPC_CONVERSATION);
         if npc_active {
             // NPC-CMD-1a: reconnect and transfer close the old conversation/window.
-            authority.npc_session_open(admitted.game_session_id).await;
+            authority
+                .prepare_snapshot_chat(actor, *admitted, false, true)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
             let conversation_revision = admitted
                 .continuity
                 .npc
@@ -179,9 +182,16 @@ impl State {
                 window_revision,
             };
         }
+        let (vitals, cooldowns) = if enabled
+            || selected.contains(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+        {
+            authority.observe_join_vitals(actor, *admitted, true).await
+        } else {
+            (None, None)
+        };
         if enabled
             && selected.domain_selected(STATE_DOMAIN_ACTOR_VITALS)
-            && let Some((revision, vitals)) = authority.observe_house_vitals(actor, *admitted).await
+            && let Some((revision, vitals)) = vitals
         {
             payloads.push(OwnedDomain {
                 domain_id: STATE_DOMAIN_ACTOR_VITALS,
@@ -202,6 +212,7 @@ impl State {
             .await?;
         Ok((
             Self {
+                cooldowns,
                 spell_catalog,
                 actor,
                 enabled,

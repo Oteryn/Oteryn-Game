@@ -2740,7 +2740,7 @@
                 }
               },
               "defense": 60,
-              "display_name": "Eradicator2",
+              "display_name": "Eradicator",
               "flags": {
                 "attackable": true,
                 "health_hidden": false,
@@ -6927,6 +6927,11 @@
                 "invisible",
                 "paralyze"
               ],
+              "corpse_item": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i48401",
+                "revision": "definition-r1"
+              },
               "critical_chance_ppm": 0,
               "death_residue": {
                 "fluid_type": "slime",
@@ -7105,6 +7110,11 @@
                 "invisible",
                 "paralyze"
               ],
+              "corpse_item": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i48396",
+                "revision": "definition-r1"
+              },
               "critical_chance_ppm": 0,
               "death_residue": {
                 "fluid_type": "slime",
@@ -12034,5 +12044,5 @@
     }
   ],
   "schema": "OTERYN_W01_ORDERED_NATIVE_DEATH_EVENTS/v1",
-  "source_definitions_sha256": "4b9208245bae58760569995efcf65a44c31813ae64c2ef5c9b81e52f953c8bac"
+  "source_definitions_sha256": "eb814b17eec3dbf6755f3ad6fb28a8bcf64d83c1bcbcc11e03f394004b9babe4"
 }

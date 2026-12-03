@@ -5,7 +5,10 @@ use crate::durability::exercise_training::{
     ExerciseCheckpoint, ExerciseCommitted, ExerciseDummyKey, TrainingWeapon,
 };
 use crate::durability::item_timed_state::TimedDefinitionFacts;
-use oteryn_protocol_oteryn::loop_training::ExerciseIntent;
+use oteryn_gameplay_foundation::scheduled_events::{
+    NEUTRAL_RATE, current_unix_micros, rates_at, scale_gain,
+};
+use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
 pub(super) struct Run {
     actor: ExactActorRef,
@@ -13,7 +16,10 @@ pub(super) struct Run {
     weapon: [u8; 16],
     definition: TimedDefinitionFacts,
     family: usize,
-    gain_per_charge: u64,
+    base_gain: u64,
+    earned_rate: u32,
+    rate_at_unix_seconds: i64,
+    rate_boundary: bool,
     dummy: ItemKey,
     house_dummy: Option<ExerciseDummyKey>,
     durable: TrainingWeapon,
@@ -88,13 +94,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         kind: u32,
     ) -> bool {
+        use oteryn_protocol_oteryn::{
+            actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
+            loop_training::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS,
+            target_move::COMMAND_TYPE_FOLLOW_STATE,
+        };
+        if matches!(
+            kind,
+            COMMAND_TYPE_OFFLINE_TRAINING_SKILLS
+                | COMMAND_TYPE_FOLLOW_STATE
+                | COMMAND_TYPE_MANA_SHIELD_REMAINING
+        ) {
+            return true;
+        }
+        // Exercise commands own their cadence and stop decisions after decoding.
+        if kind == COMMAND_TYPE_EXERCISE_TRAINING {
+            return true;
+        }
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
             return true;
         };
         self.training_before_save_bound(
             actor,
             admitted.game_session_id,
-            !matches!(kind, 13 | 30 | 67),
+            !matches!(kind, 13 | 30),
             Some(fence),
         )
         .await
@@ -117,7 +140,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             state.exercise = Some(run);
             return false;
         }
-        let result = self.advance_exercise(&mut run, stop).await;
+        let now = self.owner_now().get();
+        let result = loop {
+            let result = self.advance_exercise(&mut run, stop, now).await;
+            if stop && result == Some(true) && run.pending.is_none() && run.next_tick <= now {
+                continue;
+            }
+            break result;
+        };
         match result {
             Some(running) => {
                 state.last_weapon = Some(run.latest_weapon().clone());
@@ -144,7 +174,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .release_exercise_dummy(self.character, self.holder, fence, key)
             .await;
     }
-    async fn advance_exercise(&self, run: &mut Run, stop: bool) -> Option<bool> {
+    async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<bool> {
+        let unix_now = current_unix_micros();
+        let mut ticks_left = 30;
+        loop {
+            let running = self
+                .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
+                .await?;
+            if !running || !run.rate_boundary {
+                return Some(running);
+            }
+            if run.pending.is_some() {
+                return (!stop).then_some(true);
+            }
+            run.rate_boundary = false;
+        }
+    }
+
+    async fn advance_exercise_batch(
+        &self,
+        run: &mut Run,
+        stop: bool,
+        now: u64,
+        unix_now: i64,
+        ticks_left: &mut u32,
+    ) -> Option<bool> {
         let context = self.training_context()?;
         let permit = self.spell_lane_permit().await?;
         let mut slot = self
@@ -166,16 +220,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .and_then(|target| context.rates.dummies.get(&target.production_key))
             .is_some_and(|percentage| {
-                context.rates.exercise_gain(run.family, *percentage) == Ok(run.gain_per_charge)
+                context
+                    .rates
+                    .exercise_gain(run.family, *percentage)
+                    .is_ok_and(|base| base == run.base_gain)
             });
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
+            let stop = stop && !run.rate_boundary && run.next_tick > now;
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
         }
         let current = self.training_fence_durable(run.fence).await.ok()?;
         if current.is_none() && run.pending.is_none() {
             return Some(false);
         }
-        let now = self.owner_now().get();
         if qualified && run.pending.is_none() {
             let fence = current?;
             let live = self
@@ -203,13 +260,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 build.skills()[run.family - 1].0
             };
             // At most one 60-second checkpoint interval is materialized in one cadence.
-            for _ in 0..30 {
-                if now < run.next_tick || run.spent >= run.durable.charges {
+            while *ticks_left > 0 && now >= run.next_tick && run.spent < run.durable.charges {
+                let elapsed = i64::try_from(now - run.next_tick).ok()?;
+                let tick_unix_seconds = unix_now.saturating_sub(elapsed).div_euclid(1_000_000);
+                let rate = rates_at(tick_unix_seconds).skill;
+                if run.spent > 0 && run.earned_rate != rate {
+                    // Durable receipts record one gain per charge. Bank the earlier
+                    // charges before earning the first charge at the new rate.
+                    run.rate_boundary = true;
                     break;
                 }
+                if run.spent == 0 {
+                    run.rate_at_unix_seconds = tick_unix_seconds;
+                }
+                run.earned_rate = rate;
                 run.spent += 1;
+                *ticks_left -= 1;
                 run.next_tick = run.next_tick.checked_add(2_000_000)?;
-                let gain = run.gain_per_charge.checked_mul(u64::from(run.spent))?;
+                let gain = scale_gain(run.base_gain, rate).checked_mul(u64::from(run.spent))?;
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,
                     &context.formula,
@@ -226,7 +294,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     break;
                 }
             }
-            let gain = run.gain_per_charge.checked_mul(u64::from(run.spent))?;
+            let gain =
+                scale_gain(run.base_gain, run.earned_rate).checked_mul(u64::from(run.spent))?;
             let level_due = if gain > 0 {
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,
@@ -243,7 +312,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 false
             };
-            if !stop && !level_due && run.spent < run.durable.charges && now < run.checkpoint_due {
+            if !stop
+                && !run.rate_boundary
+                && !level_due
+                && run.spent < run.durable.charges
+                && now < run.checkpoint_due
+            {
                 return Some(true);
             }
         }
@@ -263,7 +337,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     before: run.durable.clone(),
                     spent: run.spent,
                     family: run.family,
-                    gain_per_charge: run.gain_per_charge,
+                    rate_at_unix_seconds: run.rate_at_unix_seconds,
+                    gain_per_charge: scale_gain(run.base_gain, run.earned_rate),
                 },
             ));
         }
@@ -311,6 +386,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        let stop = stop && !run.rate_boundary && run.next_tick > now;
         let finished = self.finish_exercise_checkpoint(run, stop, qualified).await;
         drop(permit);
         finished
@@ -331,18 +407,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return None;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if runtime.owner_fence().is_err()
-            || runtime
-                .player_control_facts(run.actor, run.fence.game_session_id)
-                .is_err()
-            || runtime.binding().runtime_scope() != run.fence.runtime_scope
-            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
-        {
-            return Some(false);
-        }
-        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         let Some(current) = self.training_fence_durable(run.fence).await.ok()? else {
             return Some(false);
         };
@@ -381,6 +445,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(false);
         }
+        // The training owner, spell lane and Character revision slot still
+        // serialize this receipt. Requalify the live actor after durable I/O.
+        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
+        if runtime.owner_fence().is_err()
+            || runtime
+                .player_control_facts(run.actor, run.fence.game_session_id)
+                .is_err()
+            || runtime.binding().runtime_scope() != run.fence.runtime_scope
+            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
+            || !states.current_cooldown_transport(
+                run.actor,
+                run.fence.game_session_id,
+                run.fence.connection_generation.get(),
+            )
+        {
+            return Some(false);
+        }
+        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         state.rebase_after_death(&result.build);
         run.durable = result.weapon.clone();
         run.spent = 0;
@@ -406,14 +488,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if command.item_fence != Some(item) || self.training_fence(item).await.is_none() {
             return Some(TrainingResult::REFUSED);
         }
-        let stop = matches!(intent, ExerciseIntent::Stop | ExerciseIntent::Start { .. });
-        if !self
-            .training_before_save_bound(actor, admitted.game_session_id, stop, Some(item))
-            .await
-        {
-            return None;
-        }
         if let ExerciseIntent::Start { .. } = intent {
+            // Serialize Starts for this session through spell save and run installation.
+            // A forced spell save also stops exercise, so refuse before calling it.
+            let start = {
+                let mut sessions = self.states.training.sessions.lock().await;
+                let state = sessions.entry(admitted.game_session_id).or_default();
+                Arc::clone(&state.exercise_start)
+            };
+            let _start = start.lock().await;
+            if self
+                .states
+                .training
+                .sessions
+                .lock()
+                .await
+                .get(&admitted.game_session_id)
+                .is_some_and(|state| state.exercise.is_some())
+            {
+                // Crystal 201189f exercise_training_weapons.lua:159-164.
+                return Some(TrainingResult::REFUSED);
+            }
             if matches!(
                 self.save_spell_training(actor, admitted.game_session_id, true)
                     .await,
@@ -462,7 +557,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(TrainingResult::REFUSED);
             };
-            let Some(gain_per_charge) = context
+            let Some(base_gain) = context
                 .rates
                 .dummies
                 .get(&target.production_key)
@@ -520,7 +615,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 weapon,
                 definition,
                 family,
-                gain_per_charge,
+                base_gain,
+                earned_rate: NEUTRAL_RATE,
+                rate_at_unix_seconds: 0,
+                rate_boundary: false,
                 dummy,
                 house_dummy: target.house_dummy,
                 durable,
@@ -529,6 +627,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 checkpoint_due: now.checked_add(60_000_000)?,
                 pending: None,
             });
+        } else if !self
+            .training_before_save_bound(
+                actor,
+                admitted.game_session_id,
+                intent == ExerciseIntent::Stop,
+                Some(item),
+            )
+            .await
+        {
+            return None;
         }
         let root = self
             .root
@@ -556,7 +664,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]
     fn exercise_start_exhaust_is_crystals_ten_seconds() {
@@ -579,7 +687,7 @@ fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod nbrel2_tests {
     use super::defer_exercise_commit;
     use crate::durability::DurabilityError;

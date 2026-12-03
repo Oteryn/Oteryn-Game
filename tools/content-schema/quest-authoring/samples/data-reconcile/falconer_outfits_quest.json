@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.falconer_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Crystal’s Walter Jaeger dialogue grants looktypes 1282 and 1283. Its separate Hunting Task Shop purchase code grants only the configured looktype 1282. The pinned wiki describes the outfit and achievement but does not identify an executable achievement grant for either donor route."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Crystal gives prices and looktype 1282 in the hunting-task shop offers with no minimum level field. The pinned wiki level field is blank."
+    }
+  ]
+}

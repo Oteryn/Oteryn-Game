@@ -12,6 +12,12 @@ pub struct Panel {
     pub fields: [String; 0],
     pub feedback: String,
     pub summary: String,
+    pub situation_identity: bool,
+    pub situation_attacker: bool,
+    pub incoming_ids: Option<Vec<u64>>,
+    /// Incoming situation ID, attacker placement, and remaining milliseconds.
+    pub incoming_attackers: Vec<(u64, [u8; 16], u64)>,
+    pub outgoing_ids: Vec<u64>,
     pub incoming_situations: Option<Vec<u64>>,
     pub unjustified: Option<UnjustifiedSnapshot>,
     pub skull_timer: Option<SkullTimer>,

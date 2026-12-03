@@ -127,9 +127,29 @@ fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
     assert!(rows.iter().any(|r| r.text.contains("10 / 10")));
     assert!(
         rows.iter()
-            .any(|r| r.text.contains("Daily Reward Wall") && r.action.is_none())
+            .any(|r| r.text.contains("Daily token claim unavailable") && r.action.is_none())
     );
     Ok(())
+}
+#[test]
+fn taskboard_daily_claim_before_refresh() {
+    let mut p = panel();
+    p.weekly = None;
+    for supported in [false, true] {
+        p.daily_bounty_selected = supported;
+        let rows = entries(&p, Tab::Bounty, false);
+        assert_eq!(
+            rows.iter()
+                .any(|r| matches!(r.action, Some(Kind::ClaimDailyBountyToken))),
+            supported
+        );
+        assert_eq!(
+            rows.iter().any(|r| {
+                r.text == "Daily token claim unavailable in this session" && r.action.is_none()
+            }),
+            !supported
+        );
+    }
 }
 #[test]
 fn taskboard_weekly_tab() {
@@ -290,6 +310,10 @@ fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std:
     let (link, commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
     outbox.bevy_task_board_fixture(value);
+    Ok((task_board_app(link)?, commands, outbox))
+}
+
+fn task_board_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         link,
@@ -305,7 +329,7 @@ fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std:
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 fn extra_click(
     app: &mut App,
@@ -321,6 +345,9 @@ fn extra_click(
     app.update();
     Ok(())
 }
+
+mod elite;
+
 #[test]
 fn taskboard_preference_panels_confirm_both_assignments_through_owner()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -766,3 +793,7 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
     );
     Ok(())
 }
+
+mod daily_bounty;
+
+mod delivery_market;

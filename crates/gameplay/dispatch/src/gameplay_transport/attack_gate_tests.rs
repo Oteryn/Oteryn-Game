@@ -108,7 +108,12 @@ fn owner() -> (
 }
 
 /// Commits `gate` for 10 s from time 0 to the player's runtime condition slot.
-fn gate(runtime: &mut ChannelRuntimeV1, player: ExactActorRef, session: GameSessionId, key: &str) {
+pub(in crate::gameplay_transport) fn gate(
+    runtime: &mut ChannelRuntimeV1,
+    player: ExactActorRef,
+    session: GameSessionId,
+    key: &str,
+) {
     let root = GameplayDecisionRoot::from_bytes([7; 32]);
     let definition = ConditionDefinition::new(
         "cond.gate",

@@ -301,6 +301,7 @@ fn c12_selects_spell_target_in_one_reachability_search() -> TestResult {
     let from = TilePos { x: 25, y: 25, floor: -7 };
     let points = [(0, 25), (1, 29), (2, 27), (3, 26)]
         .map(|(creature, x)| Point {
+            weight: None,
             creature,
             x,
             y: 25,
@@ -460,7 +461,7 @@ async fn acquire(
     if !metadata.npcs.npcs.iter().any(|entry| entry.key == SELLER) {
         return Err(format!("need=50271-seller-in-served-world;seller={SELLER};placement=33603,31468,7;region=131,122").into());
     }
-    let trades = read_json("content/services/trade/trade-00000-00323.json")?;
+    let trades = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{ITEM_ID}");
     let mut offers: Vec<(String, u64)> = Vec::new();
     for record in trades["records"].as_array().ok_or("trade records absent")? {
@@ -478,7 +479,7 @@ async fn acquire(
     let here = tile(client.world_spatial().actor_position)?;
     let reachable = |npc_key: &str, from: TilePos| {
         metadata.npcs.npcs.iter().filter(|n| n.key == npc_key).find_map(|n| {
-            route(world, from, |at| n.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|path| (n, path))
+            rat_followup_route(world, from, |at| n.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|path| (n, path))
         })
     };
     let (seller, price) = offers
@@ -504,7 +505,7 @@ async fn acquire(
     }
     let (npc_entry, path) = reachable(&seller, tile(client.world_spatial().actor_position)?)
         .ok_or("seller unreachable after the gold hunt")?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let actor = client
         .world_entities()
         .and_then(|entities| {
@@ -697,7 +698,7 @@ mod tests {
 
     #[test]
     fn the_declared_trade_sells_the_item() -> TestResult {
-        let trades = read_json("content/services/trade/trade-00000-00323.json")?;
+        let trades = crate::qualification::authored_trade_catalogue()?;
         let key = format!("oteryn:item.tibia.i{ITEM_ID}");
         assert!(trades["records"].as_array().ok_or("records")?.iter().any(|record| {
             record["declaration"]["offers"].as_array().is_some_and(|offers| {

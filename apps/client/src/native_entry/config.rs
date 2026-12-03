@@ -118,13 +118,21 @@ impl BrowserEpoch {
     }
 }
 
-/// A required native login setting that is absent or empty.
+/// A native login setting that cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NativeLoginSettingError(pub &'static str);
+pub enum NativeLoginSettingError {
+    Missing(&'static str),
+    NotUnicode(&'static str),
+}
 
 impl Display for NativeLoginSettingError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        lwrite!(formatter, "native login setting {} is missing", self.0)
+        match self {
+            Self::Missing(name) => lwrite!(formatter, "native login setting {} is missing", name),
+            Self::NotUnicode(name) => {
+                write!(formatter, "native login setting {name} must be valid UTF-8")
+            }
+        }
     }
 }
 
@@ -183,13 +191,35 @@ impl NativeLoginConfig {
     pub fn from_env(
         lookup: impl Fn(&str) -> Option<String>,
     ) -> Result<Option<Self>, NativeLoginSettingError> {
+        Self::from_settings(lookup("OTERYN_PLATFORM_URL"), lookup)
+    }
+
+    /// Reads the process environment, distinguishing an unset Platform URL from invalid UTF-8.
+    pub fn from_process_env() -> Result<Option<Self>, NativeLoginSettingError> {
+        use std::env::{VarError, var};
+
+        const PLATFORM: &str = "OTERYN_PLATFORM_URL";
+        let platform_url = match var(PLATFORM) {
+            Ok(url) => Some(url),
+            Err(VarError::NotPresent) => None,
+            Err(VarError::NotUnicode(_)) => {
+                return Err(NativeLoginSettingError::NotUnicode(PLATFORM));
+            }
+        };
+        Self::from_settings(platform_url, |name| var(name).ok())
+    }
+
+    fn from_settings(
+        platform_url: Option<String>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Option<Self>, NativeLoginSettingError> {
+        let Some(platform_url) = platform_url.filter(|value| !value.is_empty()) else {
+            return Ok(None);
+        };
         let setting = |name: &'static str| {
             lookup(name)
                 .filter(|value| !value.is_empty())
-                .ok_or(NativeLoginSettingError(name))
-        };
-        let Ok(platform_url) = setting("OTERYN_PLATFORM_URL") else {
-            return Ok(None);
+                .ok_or(NativeLoginSettingError::Missing(name))
         };
         let gateway_url = setting("OTERYN_GATEWAY_URL")?;
         let oauth_client_id = setting("OTERYN_OAUTH_CLIENT_ID")?;
@@ -410,6 +440,33 @@ mod browser_command_tests {
         std::fs::remove_file(&marker)?;
         assert!(!stale("0"));
         assert!(!marker.exists(), "closed epoch spawned the helper");
+        let epoch = Arc::<BrowserEpoch>::default();
+        let opener = epoch.opener(&config);
+        let opening = std::thread::spawn(move || opener("60"));
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let pid = loop {
+            if let Ok(pid) = std::fs::read_to_string(&marker)
+                && !pid.trim().is_empty()
+            {
+                break pid;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("browser helper did not start".into());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let process = PathBuf::from("/proc").join(pid.trim());
+        let start = std::time::Instant::now();
+        epoch.close();
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(!opening.join().map_err(|_| "browser launch panicked")?);
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while process.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!process.exists(), "browser helper survived epoch close");
+        std::fs::remove_file(&marker)?;
+
         let client = crate::ClientBootstrap::new()?.with_native_login(config);
         let browser = client
             .native_login

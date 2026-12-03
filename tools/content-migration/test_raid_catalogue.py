@@ -162,15 +162,48 @@ class RaidCatalogueTest(unittest.TestCase):
         unanchored["waves"][0]["raw_delay_ms"] = 55000
         self.assertFalse(raids.apply_global_timeline(unanchored, timeline, []))
 
-    def test_global_count_conflicts_and_custom_identity_do_not_activate(self):
+    def test_global_conflicts_hold_unresolved_raids_and_keep_reviewed_crystal_trolls(self):
         rows = {r["key"]: r for r in json.loads(raids.outputs(raids.ROOT, register=False)[raids.CATALOGUE])["records"]}
-        self.assertFalse(rows["raid:abdendriel.chayenne"]["active"])
-        self.assertFalse(rows["raid:carlin.trolls"]["active"])
+        chayenne = rows["raid:abdendriel.chayenne"]
+        self.assertFalse(chayenne["active"])
+        self.assertEqual(chayenne["wiki_records"], [])
+        trolls = rows["raid:carlin.trolls"]
+        self.assertTrue(trolls["active"])
+        self.assertEqual(trolls["inactive_reasons"], [])
+        self.assertEqual(trolls["schedule"], {
+            "kind": "legacy_xml", "interval_s": 86_400, "margin_ms": 10_800_000,
+            "repeat": False, "source_order": 20,
+        })
+        self.assertEqual([e["amount"]["max"] for w in trolls["variants"][0]["waves"]
+                          for e in w["entries"]], [25, 1, 25, 1, 25, 1, 25])
+        self.assertTrue(trolls["global_observations"])
         self.assertFalse(rows["raid:roshamuul.gaz_haragoth"]["active"])
         orshabaal = rows["raid:edron.orshabaal"]
         self.assertTrue(orshabaal["active"])
         self.assertEqual(orshabaal["variants"][0]["waves"][0]["delay_ms"], 400000)
         self.assertEqual(orshabaal["wiki_records"], ["oteryn:raid.edron_raids.orshabaal_raid_near_edron"])
+
+    def test_old_widow_keeps_global_variant_with_reviewed_canary_clock(self):
+        rows = json.loads(raids.outputs(raids.ROOT, register=False)[raids.CATALOGUE])["records"]
+        raid, = (row for row in rows if row["key"] == "raid:venore.the_old_widow")
+        self.assertTrue(raid["active"])
+        self.assertEqual(raid["inactive_reasons"], [])
+        self.assertEqual(raid["schedule"], {
+            "kind": "lua", "allowed_weekdays": [1, 2, 3, 4, 5, 6, 7],
+            "min_active_players": 3, "check_interval_ms": 60_000, "active_idle_ms": 300_000,
+            "checks_per_day": 1_380, "min_gap_ms": 0, "max_checks_per_day": None,
+            "initial_chance_milli_percent": 20, "target_chance_per_day_milli_percent": 20,
+            "max_chance_per_check_milli_percent": 800,
+        })
+        self.assertEqual([row["key"] for row in raid["global_observations"]],
+                         ["oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc"])
+        variant, = raid["variants"]
+        self.assertEqual([w["delay_ms"] for w in variant["waves"]], [170000, 181000])
+        spider, widow = (w["entries"][0] for w in variant["waves"])
+        self.assertEqual(spider["amount"], {"min": 10, "max": 10})
+        self.assertEqual(widow["creature"], "oteryn:creature.the_old_widow")
+        self.assertEqual(widow["area"]["from"], {"x": 32776, "y": 32296, "floor": 7})
+        self.assertEqual(raid["end"], {"kind": "despawn_after", "despawn_after_ms": 86400000})
 
     def test_flower_month_admits_owner_selected_donor_cycle_and_shared_budget(self):
         rows = json.loads(raids.outputs(raids.ROOT, register=False)[raids.CATALOGUE])["records"]

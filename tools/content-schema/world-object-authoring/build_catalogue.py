@@ -394,7 +394,10 @@ def outputs(
         import activity_static
 
         static_files = activity_static.outputs()
-        for name in activity_static.SHARDS.values():
+        for name in (
+            *activity_static.SHARDS.values(),
+            *activity_static.TRAVERSAL_SHARDS.values(),
+        ):
             files[name] = static_files[name]
         files[activity_static.REGISTRY] = static_files[activity_static.REGISTRY]
         # The qualified restore target keeps its original base ordinal. Apply
@@ -427,6 +430,8 @@ def outputs(
             name = f"content/world/{directory}/index.json"
             index = json.loads(files[name])
             index["notes"] += activity_static.NOTE
+            if directory == "objects":
+                index["notes"] += activity_static.TRAVERSAL_NOTES["WorldObject"]
             files[name] = (
                 json.dumps(index, indent=2, ensure_ascii=False) + "\n"
             ).encode()
@@ -482,11 +487,47 @@ def outputs(
         ]
         index_path = "content/world/terrain/index.json"
         index = json.loads(files[index_path])
+        import crystal_delta_ground
+
+        files[crystal_delta_ground.SHARD] = crystal_delta_ground.outputs()[
+            crystal_delta_ground.SHARD
+        ]
         index["notes"] += engnpc2_ram_world.NOTE
         index["notes"] = activity_static.compose_terrain_notes(index["notes"])
         files[index_path] = (
             json.dumps(index, indent=2, ensure_ascii=False) + "\n"
         ).encode()
+        import blood_vestibule_ground
+        import classic_quest_ground
+        import spawn_ground
+        import spawn_map_ground
+        from scoped_spawn_ground import catalogue_outputs
+
+        files[spawn_ground.SHARD] = spawn_ground.terrain_output()
+        files.update(catalogue_outputs(files[index_path]))
+        files[blood_vestibule_ground.SHARD] = blood_vestibule_ground.outputs()[
+            blood_vestibule_ground.SHARD
+        ]
+        files.update(
+            (path, value.encode())
+            for path, value in classic_quest_ground.outputs(
+                terrain_index=files[index_path]
+            ).items()
+        )
+        files[spawn_map_ground.SHARD] = spawn_map_ground.terrain_output()
+        index = json.loads(files[index_path])
+        index["notes"] = activity_static.compose_terrain_notes(
+            index["notes"]
+            + blood_vestibule_ground.NOTE
+            + spawn_map_ground.NOTE
+            + crystal_delta_ground.MARKER_NOTE
+        )
+        files[index_path] = (
+            json.dumps(index, indent=2, ensure_ascii=False) + "\n"
+        ).encode()
+        import alawar_static
+
+        files[alawar_static.SHARD] = alawar_static.output()
     return files, world_objects.census_document_bytes(result)
 
 
@@ -534,7 +575,14 @@ def official_shards():
 
 def qualified_shards():
     import activity_static
+    import alawar_static
+    import blood_vestibule_ground
+    import classic_quest_ground
+    import crystal_delta_ground
     import feroxa_static
+    import spawn_ground
+    import spawn_map_ground
+    from scoped_spawn_ground import SHARD as SCOPED_SPAWN_GROUND_SHARD
 
     return {
         path
@@ -549,7 +597,15 @@ def qualified_shards():
             "content/world/terrain/terrain-08750-08750.json",
             "content/world/objects/objects-12917-12931.json",
             *activity_static.SHARDS.values(),
+            alawar_static.SHARD,
+            crystal_delta_ground.SHARD,
+            *activity_static.TRAVERSAL_SHARDS.values(),
             feroxa_static.SHARD,
+            blood_vestibule_ground.SHARD,
+            spawn_ground.SHARD,
+            SCOPED_SPAWN_GROUND_SHARD,
+            classic_quest_ground.SHARD,
+            spawn_map_ground.SHARD,
         )
         if (path := ROOT / relative).exists()
     }

@@ -3,6 +3,14 @@
   "owner": "crates",
   "events": [
     {
+      "event": "achievement_notice_unknown",
+      "level": "error",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. An earned-achievement grant mapped to no known notice; the client gets the Unknown notice. No player identifiers."
+    },
+    {
       "event": "admission_entry_decision",
       "level": "info",
       "span": false,
@@ -59,6 +67,16 @@
       "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census or companion_snapshot_unavailable. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
     },
     {
+      "event": "arena_portal_gate_busy",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "character_id"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Arena portal step refused because the arena gate is busy; character_id is the connection-trace form, not a raw identity."
+    },
+    {
       "event": "attack_target_condition_gated",
       "level": "info",
       "span": false,
@@ -75,6 +93,30 @@
       ],
       "codes": [],
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
+    },
+    {
+      "event": "boss_activity_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause",
+        "stage"
+      ],
+      "codes": [],
+      "note": "#3547: boss activity command ended without a reply; stage names the closed exit site. Native handoff failures also include a fixed cause token. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "charm_guard_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "stage",
+        "error",
+        "attempts"
+      ],
+      "codes": [],
+      "note": "Bestiary or Charm command input guard recovered within its existing budget. Session is the connection trace. Stage is house_transfer_input or activity_transfer_input. Error is the first transient durability error kind and attempts counts all attempts through recovery."
     },
     {
       "event": "command_guard_deferred",
@@ -99,6 +141,18 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "command_type",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
     },
     {
       "event": "connection_admit_failed",
@@ -205,6 +259,29 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "exercise_commit_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "kind",
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Exercise-weapon training batch commit failed; kind is the failure class, outcome is deferred or disconnect. The pending occurrence and charges are retained."
+    },
+    {
+      "event": "familiar_login_failure",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind",
+        "attempt"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Familiar restore at login failed at a stage (write, final_fence, ...); kind is the closed error kind, attempt the retry count."
+    },
+    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,
@@ -213,6 +290,50 @@
       ],
       "codes": [],
       "note": "PR3106: post-commit admission continuation awaiting spell repair; phase is spell_facts or automatic_spells. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "gameplay_owner_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "owner",
+        "scope"
+      ],
+      "codes": [],
+      "note": "Serving loop stops with OwnerUnavailable after the named respawn owner exits. Scope identifies the serving Channel."
+    },
+    {
+      "event": "gameplay_respawn_owner_exit",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "owner",
+        "reason",
+        "scope",
+        "expected_generation",
+        "actual_generation",
+        "expected_node",
+        "actual_node",
+        "cause"
+      ],
+      "codes": [],
+      "note": "Respawn owner stopped before shutdown. Scope identifies its supervised runtime. Expected and actual assignments are local observations, with unknown for unavailable values. Soulpit exits include cause owner_pass_failed or deadline_not_advancing."
+    },
+    {
+      "event": "gameplay_respawn_owner_reacquired",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "owner",
+        "reason",
+        "scope",
+        "expected_generation",
+        "actual_generation",
+        "expected_node",
+        "actual_node"
+      ],
+      "codes": [],
+      "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
       "event": "hotkey_equip_rejected",
@@ -224,6 +345,17 @@
       ],
       "codes": [],
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "join_preparation_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason_code",
+        "cause"
+      ],
+      "codes": [],
+      "note": "Join preparation failed before snapshot transmission. Logs the attempted SESSION_JOIN_UNAVAILABLE (1051) send and the failed preparation phase. Connection trace when available."
     },
     {
       "event": "join_prepare_failed",
@@ -256,6 +388,17 @@
       ],
       "codes": [],
       "note": "Join immediately before encoding: total domains, capability-selected map versus included map and domain 1 runtime spatial floor. Correlate map_view_snapshot native origin with spatial_floor using the legacy z conversion."
+    },
+    {
+      "event": "kill_reward_deferred",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "corpse_pinned"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage; corpse_pinned says whether the corpse projection is still pinned."
     },
     {
       "event": "listener_connection_poll_slow",
@@ -360,6 +503,17 @@
       "note": "An expired grace release was put off on this attempt (LOGDBG-C): closed reason set, ms since the grace deadline, generation numbers only; rate-limited per reason."
     },
     {
+      "event": "resume_bootstrap_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "phase",
+        "code"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Session resume bootstrap failed in a phase (activity_scope); code is the protocol refusal code sent to the client."
+    },
+    {
       "event": "rotten_wave_refused",
       "level": "warn",
       "span": false,
@@ -368,6 +522,16 @@
       ],
       "codes": [],
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
+    },
+    {
+      "event": "rune_use_condition_gated",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "gate"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Legacy rune use refused by a condition gate; gate is the closed gate key."
     },
     {
       "event": "serve_command_end",
@@ -395,6 +559,21 @@
       ],
       "codes": [],
       "note": "NBEOF-2: closed-schema stage and failure kind after holder retry exhaustion or a non-retryable durability failure."
+    },
+    {
+      "event": "soulpit_owner_pass_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "transient",
+        "expected_generation",
+        "actual_generation",
+        "actual_node",
+        "error"
+      ],
+      "codes": [],
+      "note": "Soulpit pass failed before owner retirement. Actual fields describe the observed assignment or are unknown. Error is a bounded typed classification."
     },
     {
       "event": "source_death_pending",
@@ -490,6 +669,14 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_source_boss_publication",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Node boot step rejection evidence when source boss publication cannot be observed."
+    },
+    {
       "event": "step_rejected_source_map",
       "level": "info",
       "span": false,
@@ -527,6 +714,22 @@
       ],
       "codes": [],
       "note": "A bounded structured replacement for legacy transport operator diagnostics."
+    },
+    {
+      "event": "vip_premium_gate_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "operation",
+        "premium_state",
+        "class",
+        "snapshot_age_ms",
+        "pull_error"
+      ],
+      "codes": [],
+      "note": "Fresh VIP invite refused by the Premium gate. Session is the connection trace. Snapshot age is zero when evidence or trusted time is unavailable. Pull errors are bounded kinds."
     },
     {
       "event": "visibility_refresh_refused",

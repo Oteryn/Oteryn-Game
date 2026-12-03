@@ -14,6 +14,104 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 use std::collections::BTreeMap;
 
+pub(super) async fn use_with_commit_probe<T>(
+    use_object: impl Future<Output = TestResult<T>>,
+    pause: &(tokio::sync::Notify, tokio::sync::Notify),
+    inspect: impl FnOnce(),
+) -> TestResult<T> {
+    let observer = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), pause.0.notified()).await?;
+        inspect();
+        pause.1.notify_one();
+        Ok(())
+    };
+    // A missed arrival deadline cancels the USE that would otherwise wait for release.
+    let (used, ()) = tokio::try_join!(use_object, observer)?;
+    Ok(used)
+}
+
+/// Observe the actual PostgreSQL waiter before probing both channel owners.
+pub(super) async fn while_blocked<T>(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    lock: &'static str,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    observe_blocked(owner, h, lock, operation, None).await
+}
+
+/// Exercise a real movement commit while the encounter writer waits on its table lock.
+pub(super) async fn with_moving_bystander<T>(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    lock: &'static str,
+    hold_after_unlock: std::time::Duration,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let session = crate::foundation::GameSessionId::decode(&id(211)).map_err(debug)?;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime.initialize_pinned_test_position(actor, MovementLocalPosition {
+            x: 300, y: 300, floor: 0,
+        }).map_err(debug)?;
+        actor
+    };
+    let result = observe_blocked(owner, h, lock, operation, Some((actor, hold_after_unlock))).await?;
+    assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position().x, 301);
+    Ok(result)
+}
+
+async fn observe_blocked<T>(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    lock: &'static str,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+    bystander: Option<(crate::foundation::ExactActorRef, std::time::Duration)>,
+) -> TestResult<T> {
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query(lock).execute(&mut *blocker).await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+    let observe = async {
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))",
+                ).bind(pid).fetch_one(&h.pool).await?;
+                if waiting { return Ok::<_, sqlx::Error>(()); }
+                tokio::task::yield_now().await;
+            }
+        }).await;
+        let available = owner.runtime.try_lock().is_ok() && owner.states.spell_states.try_lock().is_ok();
+        waited??;
+        if let Some((actor, hold)) = bystander {
+            let mut runtime = owner.runtime.try_lock().map_err(|_| "runtime held during encounter write")?;
+            let context = runtime.encounter_position_context();
+            let (carrier, continuity) = runtime.encounter_parts_mut();
+            let before = carrier.read_position(continuity, actor.0).map_err(debug)?;
+            carrier.compare_commit_position(continuity, before, context, crate::domain::carrier_values::LocalPosition {
+                x: 301, y: 300, floor: 0,
+            }).map_err(debug)?;
+            if hold.is_zero() {
+                drop(runtime);
+                blocker.rollback().await?;
+            } else {
+                blocker.rollback().await?;
+                tokio::time::sleep(hold).await;
+                drop(runtime);
+            }
+        } else {
+            blocker.rollback().await?;
+        }
+        assert!(available, "channel owners unavailable while waiting on {lock}");
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (observed, outcome) = tokio::join!(observe, operation);
+    observed?;
+    outcome
+}
+
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     // The Stampede entry is an authored binding of the content catalogue.
     if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK {
@@ -84,11 +182,14 @@ pub(super) async fn input_item(
     carried: bool,
 ) -> TestResult {
     use crate::durability::{
+        DurabilityError,
         item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest},
         item_mint::{
             GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
         },
-        item_transfer::{ItemTransferDestination, ItemTransferRequest},
+        item_transfer::{
+            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
+        },
     };
     use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
     let native = owner
@@ -205,50 +306,79 @@ pub(super) async fn input_item(
         )
         .await
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
-    owner
-        .root
-        .commit_item_transfer(
+    let weights = NativeItemWeights(native);
+    let commit = async |transfer: &mut _| {
+        owner.root.commit_item_transfer(
             &permit,
             owner.character,
             owner.holder,
             fence,
-            &mut transfer,
-            &NativeItemWeights(native),
+            transfer,
+            &weights,
         )
         .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+    };
+    let transfer_outcome = match commit(&mut transfer).await {
+        Err(ItemTransferError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
+            owner.root.await_ready().await?;
+            match owner
+                .root
+                .read_item_transfer_receipt(owner.character, fence.character_id, command(0)?)
+                .await
+            {
+                Ok(Some(receipt)) => Ok(ItemTransferOutcome::AlreadyCommitted(receipt)),
+                Ok(None) => commit(&mut transfer).await,
+                Err(error) => Err(error),
+            }
+        }
+        outcome => outcome,
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     if carried {
         return Ok(());
     }
-    let moved = owner
-        .root
-        .commit_item_loop_move(
-            &permit,
-            owner.character,
-            owner.holder,
-            &fence,
-            command(1)?,
-            &NativeItemWeights(native),
-            LoopMoveRequest {
-                item: item.item_instance_id,
-                count: None,
-                pickup_cell: None,
-                destination: LoopDestination::Ground(LoopGround {
-                    spatial_position:
-                        crate::durability::map_item_mint_audit::map_item_spatial_position(
-                            offering.position.x,
-                            offering.position.y,
-                            offering.position.floor,
-                        ),
-                    map_revision: crate::map::overlay::map_revision(map.overlay.base()),
-                    content_revision: revision,
-                    placement_context: frame.to_vec(),
-                }),
-            },
+    let (ItemTransferOutcome::Committed(receipt) | ItemTransferOutcome::AlreadyCommitted(receipt)) =
+        transfer_outcome;
+    // A full stack merge retires the mint. Drop just the newly added units
+    // from the receiver and any remainder that still has the original identity.
+    let merged = receipt.receiver.map(|receiver| {
+        (
+            receiver.item_instance_id,
+            Some(receiver.quantity_after - receiver.quantity_before),
         )
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
-    assert!(moved.is_ok(), "drop: {moved:?}");
+    });
+    let remainder = (receipt.source_quantity_after != 0).then_some((item.item_instance_id, None));
+    let ground = LoopGround {
+        spatial_position: crate::durability::map_item_mint_audit::map_item_spatial_position(
+            offering.position.x,
+            offering.position.y,
+            offering.position.floor,
+        ),
+        map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+        content_revision: revision,
+        placement_context: frame.to_vec(),
+    };
+    for (index, (item, count)) in merged.into_iter().chain(remainder).enumerate() {
+        let moved = owner
+            .root
+            .commit_item_loop_move(
+                &permit,
+                owner.character,
+                owner.holder,
+                &fence,
+                command(u64::try_from(index)? + 1)?,
+                &NativeItemWeights(native),
+                LoopMoveRequest {
+                    item,
+                    count,
+                    pickup_cell: None,
+                    destination: LoopDestination::Ground(ground.clone()),
+                },
+            )
+            .await
+            .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+        assert!(moved.is_ok(), "drop {}: {moved:?}", offering.item);
+    }
     Ok(())
 }
 
@@ -329,7 +459,10 @@ pub(super) fn world_cells(
         callback.native_rule,
         Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::IceSealPaint { seal: 122 })
     );
-    if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
+    if callback.key.ends_with(super::serpentine_tower_fixtures::NAME) {
+        // Scene evacuation requires source-aware tile facts at its landings.
+        data.manifest.palette[0].key = "oteryn:terrain.tibia.i423".into();
+    } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i4515".into();
     } else if distinct_seals {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i6685".into();
@@ -1127,7 +1260,7 @@ pub(super) async fn wire(
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
-        1,
+        admitted.continuity.connection_generation,
         &oteryn_protocol_oteryn::ClientCommandValue {
             command_id: id,
             command_type: kind,

@@ -1,9 +1,14 @@
 //! Own PvP observation on command 155's explicit view=1 query. Empty queries retain icons.
 use super::*;
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub const CAPABILITY_PVP_SITUATION_ID_V1: u32 = 616;
+pub const CAPABILITY_PVP_SITUATION_ATTACKER_V1: u32 = 674;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PvpSituation {
     pub incoming: bool,
     pub remaining_ms: u64,
+    pub situation_id: Option<u64>,
+    pub attacker_placement: Option<[u8; 16]>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PvpStatus {
@@ -46,6 +51,18 @@ impl PvpStatus {
             let mut entry = Vec::new();
             push_varint_field(&mut entry, 1, u64::from(situation.incoming));
             push_varint_field(&mut entry, 2, situation.remaining_ms);
+            if let Some(id) = situation.situation_id {
+                if id == 0 {
+                    return Err(PartyWireError::Malformed);
+                }
+                push_varint_field(&mut entry, 3, id);
+            }
+            if let Some(attacker) = situation.attacker_placement {
+                if !situation.incoming || situation.situation_id.is_none() {
+                    return Err(PartyWireError::Malformed);
+                }
+                push_message_field(&mut entry, 4, &attacker);
+            }
             push_message_field(&mut body, 12, &entry);
         }
         let mut out = Vec::new();
@@ -86,12 +103,34 @@ impl PvpStatus {
                     return Err(PartyWireError::Malformed);
                 }
                 let remaining_ms = read_varint(entry, &mut pos)?;
+                let situation_id = if pos == entry.len() {
+                    None
+                } else {
+                    if read_varint(entry, &mut pos)? != 24 {
+                        return Err(PartyWireError::Malformed);
+                    }
+                    Some(read_varint(entry, &mut pos)?)
+                };
+                let attacker_placement = if pos == entry.len() {
+                    None
+                } else {
+                    if read_varint(entry, &mut pos)? != 34 {
+                        return Err(PartyWireError::Malformed);
+                    }
+                    Some(
+                        read_bytes(entry, &mut pos)?
+                            .try_into()
+                            .map_err(|_| PartyWireError::Malformed)?,
+                    )
+                };
                 if pos != entry.len() {
                     return Err(PartyWireError::Malformed);
                 }
                 situations.push(PvpSituation {
                     incoming: incoming == 1,
                     remaining_ms,
+                    situation_id,
+                    attacker_placement,
                 });
             } else if tag & 7 == 0 && (1..=11).contains(&(tag >> 3)) {
                 let slot = &mut values[((tag >> 3) - 1) as usize];
@@ -132,6 +171,8 @@ mod tests {
             situations: vec![PvpSituation {
                 incoming: false,
                 remaining_ms: 2000,
+                situation_id: Some(42),
+                attacker_placement: None,
             }],
         };
         let bytes = status.encode()?;
@@ -146,7 +187,9 @@ mod tests {
         status.situations = vec![
             PvpSituation {
                 incoming: true,
-                remaining_ms: 1
+                remaining_ms: 1,
+                situation_id: None,
+                attacker_placement: None,
             };
             65
         ];

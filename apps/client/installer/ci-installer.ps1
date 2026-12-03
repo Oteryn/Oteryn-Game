@@ -21,6 +21,7 @@ Set-StrictMode -Version Latest
 $Target = 'x86_64-pc-windows-msvc'
 $Channel = 'dev'
 $Installer = Join-Path $PSScriptRoot 'oteryn-client.iss'
+$CaptionFontNotice = Join-Path $PSScriptRoot '..\src\features\0451-personal-map-marks\caption-font-OFL.txt'
 $Sign = Join-Path $PSScriptRoot 'sign.ps1'
 $Release = Join-Path (Get-Location) "target\$Target\release"
 $FixtureId = "$ClientVersion+$Channel.ci.g000000000000"
@@ -51,6 +52,7 @@ function New-Payload([string] $Id, [string] $Commit) {
     Copy-Item -LiteralPath (Join-Path $Release 'oteryn-launcher.exe') -Destination $launcherDir
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "client.env.$Channel") -Destination (Join-Path $payload 'client.env')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ui-assets') -Destination $payload -Recurse
+    Copy-Item -LiteralPath $CaptionFontNotice -Destination $payload
     $manifest = [ordered]@{
         schema   = 'oteryn.client.packages.v1'
         release  = [ordered]@{
@@ -143,6 +145,9 @@ function Invoke-Smoke([string] $Client) {
 function Assert-Active([string] $Directory) {
     Check ((Current) -ceq $Directory) "current.txt is '$(Current)', expected '$Directory'"
     Check (Test-Path -LiteralPath (Join-Path $InstallDir 'oteryn-launcher.exe') -PathType Leaf) 'oteryn-launcher.exe is missing'
+    $installedNotice = Join-Path $InstallDir 'licenses\caption-font-OFL.txt'
+    Check (Test-Path -LiteralPath $installedNotice -PathType Leaf) 'caption font notice is missing'
+    Check ((Sha256 $installedNotice) -eq (Sha256 $CaptionFontNotice)) 'caption font notice differs from the source'
     Check (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'current.txt.new'))) 'current.txt.new was left behind'
     $releaseDir = Join-Path $InstallDir "releases\$Directory"
     $files = @(Get-ChildItem -LiteralPath $releaseDir -Force | ForEach-Object Name | Sort-Object) -join ','
@@ -323,12 +328,26 @@ try {
 }
 Check ($launcher.WaitForExit(60000)) 'the launcher did not exit after the transaction mutex was released'
 Check ($launcher.ExitCode -eq 0) "the launcher exited $($launcher.ExitCode)"
+$clientExe = Join-Path $InstallDir "releases\$activeA\oteryn-client.exe"
+# The launcher can exit before the smoke client acquires its mutex.
+Wait-Until {
+    -not (Get-Process -Name 'oteryn-client' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $clientExe })
+} 120 'the launched smoke client process to exit'
 Wait-Until { -not (Mutex-Exists $ClientMutexName) } 120 'the launched smoke client to exit'
 
 Write-Host '--- /RELAUNCH starts the active client through the launcher after setup exits'
 $ChildEnvironment.LOCALAPPDATA = Join-Path $WorkDir 'relaunch-localappdata'
 $relaunchDiagnosticDir = Join-Path $ChildEnvironment.LOCALAPPDATA 'Oteryn'
-Check ((Invoke-Setup $setupA @('/RELAUNCH')) -eq 0) 'install with /RELAUNCH failed'
+$code = Invoke-Setup $setupA @('/RELAUNCH')
+if ($code -ne 0) {
+    $log = Join-Path $Logs "setup-$script:Run.log"
+    Write-Host "--- relaunch diagnostic: $log"
+    if (Test-Path -LiteralPath $log -PathType Leaf) {
+        Get-Content -Raw -LiteralPath $log | Write-Host
+    }
+}
+Check ($code -eq 0) "install with /RELAUNCH failed (exit $code)"
 $relaunchDeadline = [DateTime]::UtcNow.AddSeconds(60)
 while (-not (Mutex-Exists $ClientMutexName) -and [DateTime]::UtcNow -lt $relaunchDeadline) {
     Start-Sleep -Milliseconds 250
@@ -348,7 +367,6 @@ if (-not (Mutex-Exists $ClientMutexName)) {
     }
     throw 'installer check failed: timed out waiting for the relaunched client'
 }
-$clientExe = Join-Path $InstallDir "releases\$activeA\oteryn-client.exe"
 Get-Process -Name 'oteryn-client' -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -eq $clientExe } | Stop-Process -Force
 Wait-Until { -not (Mutex-Exists $ClientMutexName) } 60 'the relaunched client to stop'

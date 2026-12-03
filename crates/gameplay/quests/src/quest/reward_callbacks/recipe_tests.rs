@@ -134,3 +134,61 @@ fn m20_stateful_recipes_are_repeatable_paid_exchanges() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn achievement_slice_three_loads_the_forbidden_fruit_consumption() -> Result<(), String> {
+    let callback = load()?
+        .into_iter()
+        .find(|callback| callback.carried_item.as_deref() == Some("oteryn:item.tibia.i24966"))
+        .ok_or("Forbidden Fruit carried use")?;
+    assert_eq!(callback.take.len(), 1);
+    assert_eq!(callback.take[0].count, 1);
+    assert_eq!(
+        callback.achievement.as_deref(),
+        Some("oteryn:achievement/forbidden_fruit")
+    );
+    assert_eq!(callback.storage[0].set, 1);
+    Ok(())
+}
+
+#[test]
+fn cave_completionist_counts_both_addons_in_either_order() -> Result<(), String> {
+    let callbacks = load()?;
+    for (suffix, addon) in [("first", 1), ("second", 2)] {
+        let key = format!("oteryn:quest-reward/l12-cave-explorer-{suffix}");
+        let callback = callbacks
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or("Cave Explorer addon")?;
+        assert!(callback.achievement.is_none());
+        assert_eq!(callback.requires_outfits, ["oteryn:outfit.cave_explorer"]);
+        assert!(callback.requires_addons.is_empty());
+        let [forbidden] = callback.forbids_addons.as_slice() else {
+            return Err("expected one self-addon guard".into());
+        };
+        assert_eq!(forbidden.outfit, "oteryn:outfit.cave_explorer");
+        assert_eq!(forbidden.addons, addon);
+        assert_eq!(
+            callback.achievement_progress,
+            [AchievementProgress {
+                key: "oteryn:achievement/cave_completionist".into(),
+                target: 2,
+            }]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn achievement_slice_three_loads_the_professors_nut_final_chest() -> Result<(), String> {
+    let callback = super::super::world_callbacks::load()?
+        .into_iter()
+        .find(|callback| callback.key == "oteryn:quest-callback/questpc7-hero-reward")
+        .ok_or("Maxxen's final chest")?;
+    assert_eq!(
+        callback.achievements,
+        ["oteryn:achievement/the_professor_s_nut"]
+    );
+    assert!(callback.completes);
+    Ok(())
+}

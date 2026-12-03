@@ -6,11 +6,12 @@ use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::highscore_snapshot::BOSS_POINTS_CATEGORY;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::CharacterId;
-use oteryn_protocol_oteryn::character_info::PageRequest;
+use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest};
 use oteryn_protocol_oteryn::character_info::{
     CharacterTitle, TRACKED_CREATURES, TitleFacts, TitleLifetime, newly_eligible,
     qualified_selection, qualify, valid_at,
@@ -27,6 +28,24 @@ mod cosmetics;
 mod enhancements;
 #[path = "character_title/exploration.rs"]
 mod exploration;
+
+#[derive(Debug)]
+pub enum CharacterInfoReadError {
+    AuthorizationDenied,
+    Authority(CharacterAuthorityError),
+}
+
+impl From<CharacterAuthorityError> for CharacterInfoReadError {
+    fn from(error: CharacterAuthorityError) -> Self {
+        Self::Authority(error)
+    }
+}
+
+impl From<super::DurabilityError> for CharacterInfoReadError {
+    fn from(error: super::DurabilityError) -> Self {
+        CharacterAuthorityError::from(error).into()
+    }
+}
 
 struct Sources {
     charm: Option<&'static charm::Source>,
@@ -49,6 +68,38 @@ impl Sources {
             exploration: discovery.and_then(exploration::Source::new),
         }
     }
+}
+
+/// Automatic title and badge refresh accepts the current gameplay fence or the
+/// named House's independently fenced custody of the same session.
+pub(super) async fn assert_award_refresh_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    node: &NodeIncarnationProof,
+) -> Result<bool, super::DurabilityError> {
+    if super::character_progression::assert_session_fence(tx, fence, node)
+        .await?
+        .is_ok()
+    {
+        return Ok(true);
+    }
+    if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
+        return Ok(false);
+    }
+    let origin: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions \
+         WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_house_key IS NOT NULL",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+    let Some(origin) = origin.and_then(|bytes| bytes.try_into().ok()) else {
+        return Ok(false);
+    };
+    Ok(super::house_hireling::fence::assert_house_custody_fence(tx, node, fence, origin)
+        .await?
+        .is_some())
 }
 
 /// Only the fenced quest transaction calls this after persisting the Eternity flag.
@@ -97,12 +148,15 @@ async fn read_title_facts(
     character: CharacterId,
     now_unix_ms: i64,
     sources: &Sources,
+    requalify_self: bool,
 ) -> Result<TitleFacts, super::DurabilityError> {
     // Bestiary/Charm writes serialize on this root through assert_gameplay_fence. Hold a
     // shared lock until the caller's grant commits, so spending cannot invalidate Beastly's
     // observed available balance between qualification and insertion.
-    sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
-        .bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    if requalify_self {
+        sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
+            .bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    }
     let row = sqlx::query(TITLE_FACTS_SQL)
         .bind(character.as_bytes().as_slice())
         .bind(TRACKED_CREATURES.as_slice())
@@ -111,6 +165,7 @@ async fn read_title_facts(
             "{}eternity",
             oteryn_gameplay_quests::quest::monk_shrines::FLAG_PREFIX
         ))
+        .bind(i32::from(BOSS_POINTS_CATEGORY))
         .fetch_one(&mut **tx)
         .await?;
     let count = |value: i64| u32::try_from(value.max(0)).unwrap_or(u32::MAX);
@@ -146,12 +201,14 @@ async fn read_title_facts(
         None => 0,
     };
     let rotation = now_unix_ms / 1000 / i64::from(super::tibiadrome::ROTATION_SECONDS);
-    super::tibiadrome::publish(
-        tx,
-        character,
-        u32::try_from(rotation).map_err(|_| super::DurabilityError::InvalidStoredState)?,
-    )
-    .await?;
+    if requalify_self {
+        super::tibiadrome::publish(
+            tx,
+            character,
+            u32::try_from(rotation).map_err(|_| super::DurabilityError::InvalidStoredState)?,
+        )
+        .await?;
+    }
     let drome_champion: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_tibiadrome_awards WHERE character_id=encode($1,'hex')::uuid AND rotation=$2 AND rank<=5)")
         .bind(character.as_bytes().as_slice()).bind(rotation-1).fetch_one(&mut **tx).await?;
     Ok(TitleFacts {
@@ -199,6 +256,8 @@ async fn read_title_facts(
 
 // Collapse immutable kill history once per read. A correlated LIMIT 1 per boss/category
 // rescanned receipts without a (Character, boss) index and exhausted the semantic pass.
+// Crystal player_title.cpp:213 requires more than 10 points for Big Boss. Use the
+// committed score from the same snapshot row that establishes first place.
 const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid), \
  boss_categories AS MATERIALIZED (SELECT DISTINCT ON (boss_key) boss_key,category FROM game_character_bosstiary_kill_receipts WHERE character_id=encode($1,'hex')::uuid) SELECT \
  COALESCE((SELECT value FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:taskboard/weekly/points'),0)::bigint AS task_board_points, \
@@ -210,7 +269,7 @@ const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=$4 AND q.value=1) AS monk_pilgrimage, \
  COALESCE((SELECT balance FROM game_account_bank_balances b WHERE b.account_id=me.account_id AND b.world_id=me.world_id),0)::bigint AS bank_balance, \
  COALESCE((SELECT level FROM game_character_progression_state p WHERE p.character_id=me.character_id),0)::bigint AS level, \
- ARRAY(SELECT h.category FROM game_world_highscore_heads h JOIN game_world_highscore_rows w ON w.snapshot_id=h.current_snapshot_id AND w.filter=0 AND w.position=1 WHERE h.world_id=me.world_id AND w.character_id=me.character_id ORDER BY h.category) AS world_leads, \
+ ARRAY(SELECT h.category FROM game_world_highscore_heads h JOIN game_world_highscore_rows w ON w.snapshot_id=h.current_snapshot_id AND w.filter=0 AND w.position=1 WHERE h.world_id=me.world_id AND w.character_id=me.character_id AND (h.category<>$5 OR w.value_primary>10) ORDER BY h.category) AS world_leads, \
  COALESCE((SELECT max(streak) FROM game_character_daily_rewards d WHERE d.character_id=me.character_id),0)::integer AS login_streak, \
  EXISTS(SELECT 1 FROM game_guild_members g WHERE g.character_id=me.character_id AND g.rank_level=1) AS guild_leader, \
  COALESCE((SELECT sum(boss_points) FROM game_character_bosstiary_progress p WHERE p.character_id=me.character_id),0)::bigint AS boss_points, \
@@ -221,6 +280,8 @@ const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_
    FROM unnest($2::text[]) WITH ORDINALITY t(key,n) ORDER BY t.n) AS tracked_kills, \
  COALESCE((SELECT to_timestamp(min(occurred_at)/1000.0)+interval '10 years'<=to_timestamp($3/1000.0) FROM game_character_creation_receipts r WHERE r.character_id=me.character_id),false) AS character_decade \
  FROM me";
+
+const CHARACTER_INFO_VISIBLE_SQL: &str = "SELECT $1=$2 OR EXISTS(SELECT 1 FROM game_vip_consents c JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid AND c.consent=2)";
 
 impl DurabilityRoot {
     /// PAR-P12a automatic unlock (Crystal `PlayerTitle::checkAndUpdateNewTitles`,
@@ -244,10 +305,10 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+            if !assert_award_refresh_fence(&mut tx, &fence, &node).await? {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
-            let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources).await?;
+            let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources, true).await?;
             let rows: Vec<(i16, Option<i64>)> = sqlx::query_as("SELECT title,expires_at_unix_ms FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid ORDER BY title FOR UPDATE")
                 .bind(character.as_bytes().as_slice()).fetch_all(&mut *tx).await?;
             let mut earned = Vec::with_capacity(rows.len());
@@ -294,20 +355,31 @@ impl DurabilityRoot {
         target: CharacterId,
         page: PageRequest,
         now_unix_ms: i64,
-    ) -> Result<Vec<u8>, CharacterAuthorityError> {
+    ) -> Result<Vec<u8>, CharacterInfoReadError> {
         let catalogue = info_catalogue()?;
         let recovery = authority.record_for(self)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            let allowed: bool = sqlx::query_scalar("SELECT $1=$2 OR EXISTS(SELECT 1 FROM game_vip_consents c JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid AND c.consent=2)")
+            let allowed: bool = sqlx::query_scalar(CHARACTER_INFO_VISIBLE_SQL)
                 .bind(viewer.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-            if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
+            if !allowed { return Ok(Err(CharacterInfoReadError::AuthorizationDenied)); }
             let row = read_info_summary(&mut tx, target, catalogue).await?;
             let deaths = sqlx::query("SELECT committed_at FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid AND committed_at BETWEEN $2 AND $3 ORDER BY committed_at DESC OFFSET $4 LIMIT $5")
-                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(oteryn_protocol_oteryn::character_info::HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
-            let kills = sqlx::query("SELECT floor(extract(epoch FROM committed_at)*1000)::bigint AS committed_at FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid AND committed_at BETWEEN to_timestamp($2::double precision/1000) AND to_timestamp($3::double precision/1000) ORDER BY committed_at DESC OFFSET $4 LIMIT $5")
-                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(oteryn_protocol_oteryn::character_info::HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
+                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
+            // Include native credits and retained legacy evidence, once per death.
+            let kills = sqlx::query("SELECT max(at) AS committed_at FROM (
+                SELECT death_occurrence_id, committed_at AS at FROM game_character_player_kill_credits
+                WHERE character_id=encode($1,'hex')::uuid AND committed_at BETWEEN $2 AND $3
+                UNION ALL
+                SELECT death_occurrence_id, floor(extract(epoch FROM committed_at)*1000)::bigint
+                FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid
+                AND committed_at BETWEEN to_timestamp($2::double precision/1000) AND to_timestamp($3::double precision/1000)
+                UNION ALL
+                SELECT death_occurrence_id, occurred_at FROM game_guild_war_frags
+                WHERE killer_character_id=encode($1,'hex')::uuid AND occurred_at BETWEEN $2 AND $3
+            ) history GROUP BY death_occurrence_id ORDER BY committed_at DESC, death_occurrence_id DESC OFFSET $4 LIMIT $5")
+                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(PVP_KILL_HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
             use oteryn_protocol_oteryn::character_info::{CharacterInfoPage, CharacterSummary, HistoryEntry, ItemSummary};
             let count = |field: &str| -> Result<u32, sqlx::Error> {
                 u32::try_from(row.try_get::<i64, _>(field)?)
@@ -336,7 +408,7 @@ impl DurabilityRoot {
                 earned_titles: Vec::new(), selected_title: None, next_offset: None,
             };
             if projection.bounded(page, now_unix_ms).is_none() {
-                return Ok(Err(CharacterAuthorityError::Rejected));
+                return Ok(Err(CharacterAuthorityError::Rejected.into()));
             }
             let mut bytes = vec![0];
             bytes.extend_from_slice(&row.try_get::<i64,_>("level")?.to_le_bytes());
@@ -344,12 +416,13 @@ impl DurabilityRoot {
             for field in ["achievements", "appearances", "inventory", "depot", "stash", "inboxes"] { bytes.extend_from_slice(&row.try_get::<i64,_>(field)?.to_le_bytes()); }
             bytes.extend_from_slice(&(deaths.len() as u16).to_le_bytes());
             bytes.extend_from_slice(&(kills.len() as u16).to_le_bytes());
-            commit_semantic_transaction(tx, deadline).await?;
+            super::db::commit_semantic_read(tx, deadline).await?;
             Ok(Ok(bytes))
         })).await?
     }
     /// Reads native qualification and earned state in the same fenced transaction,
-    /// then clears a selection and conditional award which no longer qualify.
+    /// then clears a selection and conditional award under the owner's session fence.
+    /// A consented foreign view only filters the returned title state.
     /// A page read cannot revoke a newer grant using an earlier facts snapshot.
     // Keep current authority, character/time and independently admitted world/cosmetic facts explicit.
     #[allow(clippy::too_many_arguments)]
@@ -362,7 +435,8 @@ impl DurabilityRoot {
         now_unix_ms: i64,
         cosmetics: Option<NativeCosmeticsView>,
         discovery: Option<&oteryn_world_bundle::subarea::Table>,
-    ) -> Result<CharacterTitleState, CharacterAuthorityError> {
+    ) -> Result<CharacterTitleState, CharacterInfoReadError> {
+        let requalify_self = character == fence.character_id;
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let sources = Sources::new(cosmetics, discovery);
@@ -370,36 +444,54 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Ok(Err(CharacterAuthorityError::Rejected));
+            let session = if requalify_self {
+                super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?
+            } else {
+                super::character_progression::observe_session_fence(&mut tx, &fence, &node).await?
+            };
+            if session.is_err() {
+                return Ok(Err(CharacterAuthorityError::Rejected.into()));
             }
-            let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources).await?;
-            let rows = sqlx::query("SELECT title,expires_at_unix_ms FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$2) ORDER BY title FOR UPDATE")
+            if !requalify_self {
+                let visible: bool = sqlx::query_scalar(CHARACTER_INFO_VISIBLE_SQL)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(character.as_bytes().as_slice())
+                    .fetch_one(&mut *tx).await?;
+                if !visible { return Ok(Err(CharacterInfoReadError::AuthorizationDenied)); }
+            }
+            let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources, requalify_self).await?;
+            let rows_sql = "SELECT title,expires_at_unix_ms FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$2) ORDER BY title FOR UPDATE";
+            let rows = sqlx::query(if requalify_self { rows_sql } else { rows_sql.trim_end_matches(" FOR UPDATE") })
                 .bind(character.as_bytes().as_slice()).bind(now_unix_ms).fetch_all(&mut *tx).await?;
             let revoked = revoked_conditional_titles(facts);
             let mut earned = Vec::with_capacity(rows.len());
             for row in rows {
-                let title = match decode_title(row.try_get("title")?) { Ok(title) => title, Err(error) => return Ok(Err(error)) };
+                let title = match decode_title(row.try_get("title")?) { Ok(title) => title, Err(error) => return Ok(Err(error.into())) };
                 if !revoked.contains(&i16::from(title.id())) {
                     earned.push((title, row.try_get("expires_at_unix_ms")?));
                 }
             }
-            let selection = sqlx::query("SELECT title,revision FROM game_character_title_selection WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+            let selection_sql = "SELECT title,revision FROM game_character_title_selection WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
+            let selection = sqlx::query(if requalify_self { selection_sql } else { selection_sql.trim_end_matches(" FOR UPDATE") })
                 .bind(character.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let (selected, mut revision) = match selection {
                 Some(row) => {
-                    let selected = match row.try_get::<Option<i16>, _>("title")? { Some(raw) => match decode_title(raw) { Ok(title) => Some(title), Err(error) => return Ok(Err(error)) }, None => None };
-                    let revision = match u64::try_from(row.try_get::<i64, _>("revision")?) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected)) };
+                    let selected = match row.try_get::<Option<i16>, _>("title")? { Some(raw) => match decode_title(raw) { Ok(title) => Some(title), Err(error) => return Ok(Err(error.into())) }, None => None };
+                    let revision = match u64::try_from(row.try_get::<i64, _>("revision")?) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected.into())) };
                     (selected, revision)
                 }
                 None => (None, 0),
             };
             let qualified = qualified_selection(selected, facts, now_unix_ms)
                 .filter(|title| earned.iter().any(|(earned, _)| earned == title));
+            if !requalify_self {
+                super::db::commit_semantic_read(tx, deadline).await?;
+                return Ok(Ok(CharacterTitleState { earned, selected: qualified, revision }));
+            }
             if selected.is_some() && qualified.is_none() {
                 let next: i64 = sqlx::query_scalar("UPDATE game_character_title_selection SET title=NULL,revision=revision+1 WHERE character_id=encode($1,'hex')::uuid RETURNING revision")
                     .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                revision = match u64::try_from(next) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected)) };
+                revision = match u64::try_from(next) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected.into())) };
             }
             // The selected reference is cleared first, then conditional earned state
             // is revoked in the same locked transaction (Global's manage(false)).
@@ -440,7 +532,7 @@ impl DurabilityRoot {
             if super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
-            let facts = read_title_facts(&mut tx, fence.character_id, now_unix_ms, &sources).await?;
+            let facts = read_title_facts(&mut tx, fence.character_id, now_unix_ms, &sources, true).await?;
             let qualification = qualify(title, facts);
             if !valid_at(qualification, now_unix_ms) {
                 return Ok(Err(CharacterAuthorityError::Rejected));
@@ -647,7 +739,7 @@ mod tests {
             2, 3, 7, 19, 20, 21, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 41, 42,
         ];
         revoked.extend(59..=84);
-        revoked.push(89);
+        revoked.extend([89, 95]);
         assert_eq!(revoked_conditional_titles(TitleFacts::default()), revoked);
         let all = TitleFacts {
             explored_map_percent: 100,

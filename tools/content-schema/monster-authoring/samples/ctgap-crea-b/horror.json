@@ -1,0 +1,341 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.horror",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.horror",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.horror",
+        "revision": "definition-r1"
+      },
+      "display_name": "Horror",
+      "inspection": {
+        "description": "horror"
+      },
+      "stats": {
+        "max_health": 100,
+        "initial_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "healing", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ],
+        "damage_types": []
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.horror",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "can_walk": true,
+        "pass_through": false,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 0,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.horror.ability-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ],
+      "event_bindings": [],
+      "defenses": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.horror",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.horror.ability-1", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.horror.ability-1", "revision": "definition-r1"}]}
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.horror.ability-1", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "mitigated_by": ["armor", "shield"], "formula": {"family": "Formula", "key": "oteryn:formula.creature.horror.ability-1", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.horror.ability-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 0}}
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": null,
+    "boss": false,
+    "abilities": [
+      {"name": "Melee", "source_line": 16, "stated_amount": "?"}
+    ],
+    "loot_status": "no_loot",
+    "crystal_donor": {
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "path": "data-global/monster",
+      "same_creature_match": false
+    },
+    "completion": {
+      "defaulted_fields": 35,
+      "executable_abilities": [
+        "Melee"
+      ],
+      "evidence_only_abilities": [],
+      "admission_qualified": false
+    }
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Horror",
+      "line": 2
+    },
+    "actualname": {
+      "value": "horror",
+      "line": 4
+    },
+    "implemented": {
+      "value": "12.30.9287",
+      "line": 35
+    },
+    "creatureclass": {
+      "value": "The Undead",
+      "line": 12
+    },
+    "primarytype": {
+      "value": "Ghosts",
+      "line": 13
+    },
+    "isboss": {
+      "value": "no",
+      "line": 15
+    },
+    "location": {
+      "value": "[[Zarganash]]",
+      "line": 40
+    },
+    "hp": {
+      "value": "?",
+      "line": 6
+    },
+    "exp": {
+      "value": "?",
+      "line": 7
+    },
+    "speed": {
+      "value": "?",
+      "line": 38
+    },
+    "armor": {
+      "value": "?",
+      "line": 8
+    },
+    "summon": {
+      "value": "--",
+      "line": 9
+    },
+    "convince": {
+      "value": "--",
+      "line": 10
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 11
+    },
+    "pushable": {
+      "value": "no",
+      "line": 18
+    },
+    "walksaround": {
+      "value": "?",
+      "line": 20
+    },
+    "walksthrough": {
+      "value": "?",
+      "line": 21
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 22
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 23
+    },
+    "runsat": {
+      "value": "0",
+      "line": 37
+    },
+    "maxdmg": {
+      "value": "?",
+      "line": 17
+    },
+    "abilities": {
+      "value": "{{Ability List| {{Melee|?}} }}",
+      "line": 16
+    },
+    "loot": {
+      "value": "{{Loot Table}}",
+      "line": 42
+    },
+    "physicalDmgMod": {
+      "value": "100%?",
+      "line": 24
+    },
+    "earthDmgMod": {
+      "value": "100%?",
+      "line": 25
+    },
+    "fireDmgMod": {
+      "value": "100%?",
+      "line": 26
+    },
+    "deathDmgMod": {
+      "value": "100%?",
+      "line": 27
+    },
+    "energyDmgMod": {
+      "value": "100%?",
+      "line": 28
+    },
+    "holyDmgMod": {
+      "value": "100%?",
+      "line": 29
+    },
+    "iceDmgMod": {
+      "value": "100%?",
+      "line": 30
+    },
+    "hpDrainDmgMod": {
+      "value": "100%?",
+      "line": 31
+    },
+    "drownDmgMod": {
+      "value": "100%?",
+      "line": 32
+    },
+    "healMod": {
+      "value": "100%",
+      "line": 33
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Horror", "page_id": 89758, "revision_id": 927287, "content_sha256": "cafdfc1e270ac62850774d8a2d83805c0f565bae12f7eae32691dfd41c325996"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Horror", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 15, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Horror", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Horror", "source_line": 35, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Horror", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Horror", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Horror", "source_line": 40, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Horror", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 33, "source_field": "healMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 22, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 18, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 23, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 37, "source_field": "runsat", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/flee_health"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Horror", "source_line": 42, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "max_health", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 100 for an absent maxHealth.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "initial_health", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 100 for absent health.", "destination": "/monster/creature/stats/initial_health"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "experience", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing experience uses the pinned converter fallback.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "speed", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing speed uses the pinned converter fallback.", "destination": "/monster/creature/stats/speed"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "armor", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing armor uses the pinned converter fallback.", "destination": "/monster/creature/stats/armor"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "defense", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing defense uses the pinned converter fallback.", "destination": "/monster/creature/stats/defense"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing critical_chance_percent uses the pinned converter fallback.", "destination": "/monster/creature/stats/critical_chance_percent"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with an empty reflection list and requires typed entries to add reflection.", "destination": "/monster/creature/damage_reflection"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no healing-from-damage responses.", "destination": "/monster/creature/healing_from_damage"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 802, "source_field": "damage_types", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. There is no separate explicit damage-immunity table. Exact 0% damage taken is represented by 100% reduction.", "destination": "/monster/creature/immunities/damage_types"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing attackable takes the converter default.", "destination": "/monster/creature/flags/attackable"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "health_hidden", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing health_hidden takes the converter default.", "destination": "/monster/creature/flags/health_hidden"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 927, "source_field": "is_familiar", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing is_familiar takes the converter default.", "destination": "/monster/creature/summoning/is_familiar"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_walk takes the converter default.", "destination": "/monster/behavior/movement/can_walk"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing pass_through takes the converter default.", "destination": "/monster/behavior/movement/pass_through"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "push_items", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing push_items takes the converter default.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "push_creatures", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing push_creatures takes the converter default.", "destination": "/monster/behavior/movement/push_creatures"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "energy", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No explicit field permission. The converter default allows it.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "fire", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No explicit field permission. The converter default allows it.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "poison", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No explicit field permission. The converter default allows it.", "destination": "/monster/behavior/movement/field_permissions/poison"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing hostile takes the converter default.", "destination": "/monster/behavior/targeting/hostile"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_target takes the converter default.", "destination": "/monster/behavior/targeting/can_target"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing target_distance_tiles takes the converter default.", "destination": "/monster/behavior/targeting/target_distance_tiles"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing static_attack_chance_percent takes the converter default.", "destination": "/monster/behavior/targeting/static_attack_chance_percent"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no registered event bindings.", "destination": "/monster/behavior/event_bindings"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1132, "source_field": "selection", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No usable look ID. D24 uses the invisible carrier when outfit fields are absent.", "destination": "/monster/presentation/appearance/selection"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No evidence of extra appearance bindings.", "destination": "/monster/presentation/appearance/visual_effect_bindings"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "level", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No emitted light is stated.", "destination": "/monster/presentation/light/level"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no bound audio events.", "destination": "/monster/presentation/audio/event_bindings"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "magnitude", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unspecified or unbounded melee damage uses the converter minDamage and maxDamage defaults of zero.", "destination": "/dependencies/formulas/0/magnitude"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "0", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee is a one-tile targeted physical hit.", "destination": "/dependencies/abilities/0"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee checks armor and shield.", "destination": "/dependencies/effects/0/mitigated_by"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Melee is normalized to 100% chance.", "destination": "/monster/behavior/attacks/0/chance_percent"},
+      {"source_index": 0, "source_file": "Horror", "source_line": 16, "source_field": "abilities.line.16.1", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/0"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/attacks/0/interval_ms"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No executable entries in this group. Source clauses remain in the disposition ledger.", "destination": "/monster/behavior/defenses"}
+    ]
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  }
+}

@@ -8,19 +8,47 @@ use oteryn_client_ui::guild_war::{Intent, Panel};
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
     let id = uuid(&panel.fields[0])?;
     let request = match intent {
-        Intent::Declare => wire::GuildWarIntent::Declare {
-            opponent: id,
-            frag_limit: panel.fields[1]
+        Intent::Declare => {
+            let frag_limit = panel.fields[1]
                 .trim()
                 .parse()
-                .map_err(|_| tr!("Enter a valid frag limit"))?,
-            duration_days: panel.fields[2]
+                .map_err(|_| tr!("Enter a valid frag limit"))?;
+            let duration_days = panel.fields[2]
                 .trim()
                 .parse()
-                .map_err(|_| tr!("Enter a valid duration in days"))?,
-        },
+                .map_err(|_| tr!("Enter a valid duration in days"))?;
+            let stake = panel.fields[3].trim();
+            let stake_gold = if stake.is_empty() {
+                0
+            } else {
+                stake
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|stake| *stake <= wire::MAX_GUILD_WAR_STAKE)
+                    .ok_or_else(|| tr!("Enter valid values for the labelled controls"))?
+            };
+            if stake_gold == 0 {
+                wire::GuildWarIntent::Declare {
+                    opponent: id,
+                    frag_limit,
+                    duration_days,
+                }
+            } else {
+                wire::GuildWarIntent::DeclareStaked {
+                    opponent: id,
+                    frag_limit,
+                    duration_days,
+                    stake_gold,
+                }
+            }
+        }
         Intent::Accept => wire::GuildWarIntent::Accept { war: id },
+        Intent::Refuse => wire::GuildWarIntent::Refuse { war: id },
+        Intent::Cancel => wire::GuildWarIntent::Cancel { war: id },
     };
+    if request.requires_escrow() && !panel.escrow_selected {
+        return Err(tr!("Unavailable in this session").into());
+    }
     let payload =
         wire::encode_guild_war_intent(&request).map_err(|_| tr!("Enter a valid UUIDv7"))?;
     Ok(FeatureCommand {

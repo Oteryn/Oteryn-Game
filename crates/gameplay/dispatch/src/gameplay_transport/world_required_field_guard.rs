@@ -40,6 +40,6 @@ pub(super) fn current_check(
     Arc::new(move |scope, generation, policy| check(&bound, scope, generation, policy).is_ok())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_required_field_guard_tests.rs"]
 mod tests;

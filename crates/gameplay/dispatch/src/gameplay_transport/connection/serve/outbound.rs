@@ -65,13 +65,14 @@ pub(super) async fn finish<S, A>(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: Dispatch,
-    result: Vec<u8>,
+    batch: (Vec<Vec<u8>>, Vec<u8>),
     outcome: CommandOutcome,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let (cooldown_frames, result) = batch;
     if session
         .commands
         .terminalize_with(command.command_id, &result, || {
@@ -100,7 +101,9 @@ where
         // the transport closes cleanly; a failed write is no control loss either. A second
         // logout read before this result is still the `LOGOUT-RL-01` protocol error, but the
         // committed release keeps this a logout end.
-        if write_frame(stream, &result).await.is_ok()
+        if cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+            .await
+            .is_ok()
             && (!outcome.second_logout
                 || send_error(
                     stream,
@@ -118,9 +121,7 @@ where
         }
         return Err(ServeEnd::LoggedOut);
     }
-    if write_frame(stream, &result).await.is_err() {
-        return Err(ServeEnd::Disconnected);
-    }
+    cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
     // Native movement can commit an activity return and retire this actor.
     // Send its command result first; the serve loop then crosses the existing
     // scope barrier before observing any destination-owned state.
@@ -182,6 +183,25 @@ where
             | Dispatch::NpcShop(..)
             | Dispatch::Reply(crate::foundation::CommandStatus::Accepted, _)
     );
+    let committed_store_claim = matches!(
+        &dispatch,
+        Dispatch::Reply(status, payload)
+            if routing::store::is_committed_claim(command.command_type, *status, payload)
+    );
+    let committed_character_service = match &dispatch {
+        Dispatch::Reply(status, payload) => {
+            routing::store::committed_character_service(command, *status, payload)
+        }
+        _ => None,
+    };
+    let committed_arena_entry = matches!(
+        &dispatch,
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if routing::arena_match::is_committed_entry(command, payload)
+    );
+    if committed_store_claim || committed_arena_entry {
+        session.inventory_capacity_refresh_at = None;
+    }
     match dispatch {
         Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
             use oteryn_protocol_oteryn::zones_nologout::{IN_FIGHT_MESSAGE, NO_LOGOUT_MESSAGE};
@@ -205,7 +225,7 @@ where
         Dispatch::Use(outcome) => {
             use_effects::use_effects(stream, authority, session, command, outcome).await?;
         }
-        Dispatch::Spell(outcome) => {
+        Dispatch::Spell(outcome) | Dispatch::ParameterSpell(outcome, _) => {
             effects::spell(stream, authority, session, outcome).await?;
         }
         Dispatch::Timed(_, deltas) | Dispatch::ContainerSort(deltas) => {
@@ -222,7 +242,9 @@ where
                 }
             }
         }
-        Dispatch::UseItem(_, Some(delta)) | Dispatch::ContainerView(_, Some(delta)) => {
+        Dispatch::UseItem(_, Some(delta))
+        | Dispatch::ContainerView(_, Some(delta))
+        | Dispatch::ContainerPage(_, delta) => {
             let Some((delta_sequence, frame)) =
                 item_view_delta(session.generation, session.sequence, &delta)
             else {
@@ -287,6 +309,30 @@ where
                 }
             }
         }
+        Dispatch::CarriedBatch(reply) => {
+            if matches!(
+                reply,
+                oteryn_protocol_oteryn::container_batch::Reply::Committed(_)
+            ) {
+                let Some(view) = session.item_view.as_mut() else {
+                    return Err(ServeEnd::Disconnected);
+                };
+                if item_use_view_refresh::refresh(
+                    stream,
+                    authority,
+                    session.actor,
+                    &mut session.admitted,
+                    view,
+                    session.container_views.as_mut(),
+                    &mut session.sequence,
+                )
+                .await
+                .is_none()
+                {
+                    return Err(ServeEnd::Disconnected);
+                }
+            }
+        }
         Dispatch::Depot(reply) => {
             if reply.outcome == oteryn_protocol_oteryn::depot::DepotOutcome::Moved {
                 let Some(view) = session.item_view.as_mut() else {
@@ -319,7 +365,9 @@ where
                 || (command.command_type
                     == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
                     && payload.as_slice()
-                        == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8]) =>
+                        == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
+                || ((committed_store_claim || committed_arena_entry)
+                    && session.item_view.is_some()) =>
         {
             if command.command_type
                 == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
@@ -344,7 +392,12 @@ where
                 return Err(ServeEnd::Disconnected);
             }
         }
-        Dispatch::Reply(CommandStatus::Accepted, _) if forge::changes_inventory(command) => {
+        Dispatch::Reply(CommandStatus::Accepted, _)
+            if forge::changes_inventory(command)
+                || command.command_type
+                    == oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE =>
+        {
+            session.inventory_capacity_refresh_at = None;
             forge::refresh(stream, authority, session).await?;
         }
         Dispatch::ItemMove(outcome, deltas, _) => {
@@ -421,10 +474,18 @@ where
         // NPC-CMD-1a: the whole domain 7 payload, then the domain 8 window (NPC-CMD-1b-read),
         // follow the result, to the speaker alone.
         Dispatch::NpcTrade(_, update, deltas) | Dispatch::NpcShop(_, _, update, deltas) => {
-            effects::npc_trade(authority, stream, session, update, deltas).await?;
+            effects::npc_trade(
+                authority,
+                stream,
+                session,
+                command.command_id,
+                update,
+                deltas,
+            )
+            .await?;
         }
         Dispatch::Npc(_, update, _) => {
-            effects::npc(authority, stream, session, update).await?;
+            effects::npc(authority, stream, session, command.command_id, update).await?;
         }
         Dispatch::Attack(_) => {
             pvp_expert::refresh(stream, authority, session).await?;
@@ -483,6 +544,24 @@ where
         | Dispatch::House(_)
         | Dispatch::Unregistered => {}
     }
+    match committed_character_service {
+        Some(crate::durability::store::CHARACTER_SEX_CHANGE_OFFER)
+            if session.visibility.is_some() =>
+        {
+            refresh::visibility(stream, authority, session).await?;
+        }
+        Some(oteryn_protocol_oteryn::store::CHARACTER_NAME_CHANGE_OFFER) => {
+            zones_nologout_transport::emit(
+                stream,
+                &mut session.admitted,
+                &mut session.sequence,
+                "Your character name has changed. Log in again to display the new name.",
+            )
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        }
+        _ => {}
+    }
     refresh::sounds(stream, authority, session).await?;
     player_trade::refresh(stream, authority, session).await?;
     cyclopedia_tracker::refresh(stream, authority, session).await?;
@@ -516,7 +595,7 @@ where
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod movement_effect_tests {
     use super::*;
 

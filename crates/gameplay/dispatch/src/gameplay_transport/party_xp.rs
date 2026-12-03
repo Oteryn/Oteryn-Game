@@ -18,6 +18,7 @@ pub(super) struct XpParticipant {
     pub actor: ExactActorRef,
     pub session: GameSessionId,
     pub share: i64,
+    pub event_neutral_share: i64,
     pub premium: bool,
     pub shared: bool,
     pub party_id: Option<[u8; 16]>,
@@ -194,6 +195,7 @@ async fn plan_group(
             actor,
             session,
             share: 0,
+            event_neutral_share: 0,
             premium: state.hunting_premium_current(now_us),
             shared: false,
             party_id: source.party_id,
@@ -216,8 +218,11 @@ async fn plan_group(
         .iter()
         .map(|d| (d.total, belongs(d.character.as_bytes())))
         .collect::<Vec<_>>();
-    let party_xp = damage_experience_pool(base, &contributions)
-        .map_err(|_| SpellItemError::Rejected("XP damage overflow"))?;
+    let event_base = oteryn_gameplay_foundation::scheduled_events::scale_gain(
+        u64::try_from(base).map_err(|_| SpellItemError::Rejected("XP damage overflow"))?,
+        entry.event_experience_rate(),
+    );
+    let event_base = i64::try_from(event_base).unwrap_or(i64::MAX);
     let leader_pz = if let Some(leader) = source.leader {
         crate::durability::party_pz_fact::leader_pz_blocked_in_transaction(tx, scope, &leader)
             .await?
@@ -265,9 +270,14 @@ async fn plan_group(
             }
         }
     };
-    let share = if rules.is_empty() {
-        None
-    } else {
+    // Event experience is part of the creature pool before either split rounds.
+    // The parallel neutral split supplies the additive XP boost's share.
+    let shared_share = |base| {
+        let party_xp = damage_experience_pool(base, &contributions)
+            .map_err(|_| SpellItemError::Rejected("XP damage overflow"))?;
+        if rules.is_empty() {
+            return Ok(None);
+        }
         shared_experience_share(
             observed.enabled && !missing_local,
             source.leader.unwrap_or([0; 16]),
@@ -280,14 +290,20 @@ async fn plan_group(
                 summon_xp: 0,
             },
         )
-        .map_err(|_| SpellItemError::Rejected("XP invalid planner inputs"))?
+        .map_err(|_| SpellItemError::Rejected("XP invalid planner inputs"))
+    };
+    let share = shared_share(event_base)?;
+    let neutral_share = if event_base == base {
+        share
+    } else {
+        shared_share(base)?
     };
     let shared = share.is_some();
     let mut members = Vec::new();
     for mut member in local {
         member.shared = shared;
-        member.share = if let Some(share) = share {
-            share
+        let shares = if let (Some(share), Some(neutral_share)) = (share, neutral_share) {
+            (share, neutral_share)
         } else if total > 0 {
             let Some(damage) = entry
                 .damage_shares
@@ -309,12 +325,11 @@ async fn plan_group(
             {
                 continue;
             }
-            i64::try_from(
-                (base as u128 * u128::from(damage.total))
-                    .checked_div(total)
-                    .ok_or(SpellItemError::Rejected("XP zero damage"))?,
-            )
-            .map_err(|_| SpellItemError::Rejected("XP damage overflow"))?
+            let damage_share = |base: i64| {
+                i64::try_from(base as u128 * u128::from(damage.total) / total)
+                    .map_err(|_| SpellItemError::Rejected("XP damage overflow"))
+            };
+            (damage_share(event_base)?, damage_share(base)?)
         } else {
             if member.character.as_bytes() != entry.facts.principal.character.as_bytes() {
                 if entry.forge.is_some() {
@@ -322,8 +337,9 @@ async fn plan_group(
                 }
                 continue;
             }
-            base
+            (event_base, base)
         };
+        (member.share, member.event_neutral_share) = shares;
         members.push(member);
     }
     members.sort_by_key(|m| m.character);

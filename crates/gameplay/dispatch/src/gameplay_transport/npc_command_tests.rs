@@ -495,7 +495,7 @@ fn offers_project_in_order_with_the_player_side_and_drop_what_does_not_resolve()
     );
 }
 
-fn frodo_mordecai_book() -> Arc<NpcTalkBook> {
+fn source_npc_book() -> Arc<NpcTalkBook> {
     let catalogue = crate::content::NpcDataCatalogue::load(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
         std::ffi::OsStr::new("world"),
@@ -548,7 +548,7 @@ fn shown_items(window: &NpcTradeWindow, index: &ItemDefinitionIndex) -> Vec<u32>
 
 #[test]
 fn frodo_and_mordecai_trade_offers_reach_talk_in() {
-    let book = frodo_mordecai_book();
+    let book = source_npc_book();
     let index = shop_index(&[3577, 3180, 3165, 3174, 3152, 3177, 3178]);
     for (key, expected) in [
         ("oteryn:npc.frodo", &[3577][..]),
@@ -573,16 +573,96 @@ fn frodo_and_mordecai_trade_offers_reach_talk_in() {
         };
         let greeting = say("hi", BASE).conversation.expect("greeting");
         assert_eq!(greeting.open, Some((npc, NpcConversationState::Open)));
-        let window = say("trade", BASE + 1_000_000).window.expect("trade window");
+        let trade = say("trade", BASE + 1_000_000);
+        let window = trade.window.expect("trade window");
         assert_eq!(window.open, Some((npc, book.catalogue_revision())));
         assert_eq!(shown_items(&window, &index), expected, "{key}");
+        if key == "oteryn:npc.mordecai" {
+            assert_eq!(
+                trade.conversation.expect("full shop reply").lines,
+                [
+                    "Choose wisely! Or maybe you want to look only at {runes}, {wands}, {exercise weapons} and {others}."
+                ]
+            );
+        }
     }
+}
+
+#[test]
+fn trade_opens_with_unbound_category_reply_omitted() {
+    let key = "oteryn:npc.alexander";
+    let (runtime, actor, session, npc) = fixture_for(2, key);
+    let book = source_npc_book();
+    let entry = book.get(key).expect("Alexander");
+    assert!(entry.send_trade().iter().any(|line| line.contains("<Get")));
+    let chat = chat_with(session, Arc::clone(&book));
+    let conversations = NpcConversations::default();
+    let index = shop_index(&[3180]);
+    let say = |text, now| {
+        conversations.talk_in(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, text),
+            at(now),
+            Some(&index),
+        )
+    };
+    assert!(say("hi", BASE).conversation.is_some());
+    let trade = say("trade", BASE + 1_000_000);
+    let window = trade.window.expect("trade window");
+    assert_eq!(window.open, Some((npc, book.catalogue_revision())));
+    assert_eq!(shown_items(&window, &index), [3180]);
+    assert!(
+        trade
+            .conversation
+            .is_none_or(|reply| reply.lines.is_empty())
+    );
+}
+
+#[test]
+fn rashid_first_trade_opens_window_and_sends_authored_line() {
+    let (runtime, actor, session, npc) = fixture_for(2, "oteryn:npc.rashid");
+    let book = source_npc_book();
+    let chat = chat_with(session, Arc::clone(&book));
+    let index = shop_index(&[5917]);
+    let conversations = NpcConversations::default();
+    let say = |text, now| {
+        assert!(
+            conversations
+                .rate_refusal(&chat, session, at(now))
+                .is_none()
+        );
+        conversations.talk_admitted(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, text),
+            Some(&index),
+            || true,
+        )
+    };
+
+    let greeting = say("hi", BASE).conversation.expect("greeting");
+    assert_eq!(greeting.open, Some((npc, NpcConversationState::Open)));
+    let outcome = say("trade", BASE + 1_000_000);
+    let window = outcome.window.expect("trade window");
+    assert_eq!(window.open, Some((npc, book.catalogue_revision())));
+    assert_eq!(shown_items(&window, &index), [5917]);
+    let conversation = outcome.conversation.expect("trade conversation");
+    assert_eq!(conversation.open, Some((npc, NpcConversationState::Open)));
+    assert_eq!(
+        conversation.lines,
+        ["Take all the time you need to decide what you want!"]
+    );
 }
 
 #[test]
 fn frodo_phrase_keywords_reach_talk_in() {
     let (runtime, actor, session, npc) = fixture_for(2, "oteryn:npc.frodo");
-    let chat = chat_with(session, frodo_mordecai_book());
+    let chat = chat_with(session, source_npc_book());
     let conversations = NpcConversations::default();
     let say = |text, now| {
         conversations.talk_in(
@@ -618,7 +698,7 @@ fn frodo_phrase_keywords_reach_talk_in() {
 #[test]
 fn frodo_authored_keyword_preempts_farewell_and_trade() {
     let (runtime, actor, session, npc) = fixture_for(2, "oteryn:npc.frodo");
-    let chat = chat_with(session, frodo_mordecai_book());
+    let chat = chat_with(session, source_npc_book());
     let conversations = NpcConversations::default();
     let index = shop_index(&[3577]);
     let say = |text, now| {
@@ -650,7 +730,7 @@ fn frodo_authored_keyword_preempts_farewell_and_trade() {
 #[test]
 fn mordecai_categories_open_only_the_selected_offers() {
     let (runtime, actor, session, npc) = fixture_for(2, "oteryn:npc.mordecai");
-    let book = frodo_mordecai_book();
+    let book = source_npc_book();
     let chat = chat_with(session, Arc::clone(&book));
     let conversations = NpcConversations::default();
     let index = shop_index(&[3074, 3180]);
@@ -1298,4 +1378,94 @@ fn runtime_item_look_names_a_visible_npc_and_refuses_stale_or_out_of_view_target
         runtime_look_creature(&mut runtime, Some(&npcs), actor, npc),
         Err(ItemLookRefusal::NotVisible)
     ));
+}
+
+#[test]
+fn albinius_and_telas_do_not_show_locked_source_offers() {
+    let catalogue = crate::content::NpcDataCatalogue::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+        std::ffi::OsStr::new("world"),
+        crate::content::npc_catalogue_preproduction_limits(),
+    )
+    .expect("committed NPC catalogue");
+    let model = catalogue
+        .service_model_for_project()
+        .expect("service model");
+    // The node admits both shops through their native quest callers.
+    let book = Arc::new(NpcTalkBook::from_model_with_native_quests(
+        &model,
+        &["oteryn:npc.albinius", "oteryn:npc.telas"],
+    ));
+    let mut locked_quotes = Vec::new();
+    for (key, item, price, direction) in [
+        (
+            "oteryn:npc.albinius",
+            51443,
+            30000,
+            crate::content::ProjectV2ServiceOfferDirection::SellToPlayer,
+        ),
+        (
+            "oteryn:npc.albinius",
+            51442,
+            25000,
+            crate::content::ProjectV2ServiceOfferDirection::SellToPlayer,
+        ),
+        (
+            "oteryn:npc.telas",
+            8775,
+            500,
+            crate::content::ProjectV2ServiceOfferDirection::BuyFromPlayer,
+        ),
+    ] {
+        let item_key = format!("oteryn:item.tibia.i{item}");
+        assert!(
+            book.get(key)
+                .expect("shop NPC")
+                .offers()
+                .iter()
+                .any(|offer| {
+                    offer.item.key == item_key
+                        && offer.unit_price == price
+                        && offer.direction == direction
+                })
+        );
+        let index = ItemDefinitionIndex::decode(
+            &serde_json::to_vec(&serde_json::json!({
+                "schema": crate::content::item_ref::ITEM_KEYS_SCHEMA,
+                "records": [[item_key, "definition-r1"]],
+            }))
+            .expect("item index JSON"),
+        )
+        .expect("item index");
+        let (runtime, actor, session, npc) = fixture_for(2, key);
+        let chat = chat_with(session, Arc::clone(&book));
+        let conversations = NpcConversations::default();
+        assert_eq!(
+            conversations
+                .talk_in(
+                    &chat,
+                    &runtime,
+                    actor,
+                    session,
+                    &intent(npc, "hi"),
+                    at(BASE),
+                    Some(&index)
+                )
+                .disposition,
+            NpcIntentDisposition::Ok
+        );
+        let reply = conversations.talk_in(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, "trade"),
+            at(BASE + 300_000),
+            Some(&index),
+        );
+        if reply.window.and_then(|window| window.open).is_some() {
+            locked_quotes.push((key, item));
+        }
+    }
+    assert!(locked_quotes.is_empty(), "locked quotes: {locked_quotes:?}");
 }

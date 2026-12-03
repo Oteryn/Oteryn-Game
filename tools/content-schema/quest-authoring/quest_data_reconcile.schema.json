@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oteryn.invalid/schemas/quest-data-reconcile/v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "quest_key", "resolutions", "unresolved"],
+  "properties": {
+    "schema": {"const": "OTERYN_QUEST_DATA_RECONCILE/v1"},
+    "quest_key": {"type": "string", "pattern": "^oteryn:quest\\.[a-z0-9_.-]+$"},
+    "resolutions": {"type": "array", "items": {"$ref": "#/$defs/resolution"}},
+    "unresolved": {"type": "array", "items": {"$ref": "#/$defs/unresolved"}}
+  },
+  "$defs": {
+    "target": {"type": ["string", "null"], "minLength": 1},
+    "nonblank": {"type": "string", "pattern": "\\S"},
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "revision", "path", "line"],
+          "properties": {
+            "repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+            "revision": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+            "path": {"$ref": "#/$defs/nonblank"},
+            "line": {"type": "integer", "minimum": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["wiki", "curid", "revid", "field"],
+          "properties": {
+            "wiki": {"$ref": "#/$defs/nonblank"},
+            "curid": {"type": "integer", "minimum": 1},
+            "revid": {"type": "integer", "minimum": 1},
+            "field": {"$ref": "#/$defs/nonblank"}
+          }
+        }
+      ]
+    },
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hold", "target", "value", "source"],
+      "properties": {
+        "hold": {"$ref": "#/$defs/nonblank"},
+        "target": {"$ref": "#/$defs/target"},
+        "value": {"not": {"type": "null"}},
+        "source": {"$ref": "#/$defs/source"}
+      }
+    },
+    "unresolved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hold", "target", "reason"],
+      "properties": {
+        "hold": {"$ref": "#/$defs/nonblank"},
+        "target": {"$ref": "#/$defs/target"},
+        "reason": {"$ref": "#/$defs/nonblank"}
+      }
+    }
+  }
+}

@@ -90,6 +90,61 @@ fn shown(delta: &ItemViewDelta) -> ContainerViews {
 }
 
 #[test]
+fn contiguous_rack_seeks_keep_scanned_handles_through_moves() {
+    let mut views = ContainerViewState::default().with_house_container_capacity();
+    let mut session = session(1).with_house_container_capacity();
+    let rack = instance(1);
+    let observe = |first| ContainerObservation::Container {
+        parent: None,
+        capacity: 25,
+        entries: (first..=125).map(|n| item(instance(n))).collect(),
+    };
+    let handle = handle_of(&session, rack);
+    let (opened, _) = run(&mut views, &mut session, open(handle), Some(observe(101)));
+    assert_eq!(opened, ContainerViewOutcome::Opened);
+    let seek = |offset, page_size| ContainerSeek {
+        view_id: 0,
+        offset,
+        page_size,
+    };
+    let (_, prefix) = views
+        .apply_page(&mut session, seek(0, 20), observe(101))
+        .expect("page result")
+        .expect("first rack page");
+    let first = handle_of(&session, instance(101));
+    let (_, tail) = views
+        .apply_page(&mut session, seek(20, 20), observe(101))
+        .expect("page result")
+        .expect("second rack page");
+    let last = handle_of(&session, instance(121));
+    let decode = |delta: &ItemViewDelta| {
+        oteryn_protocol_oteryn::container_tree::decode_container_views_with_house_capacity(
+            &delta.payload,
+            false,
+            true,
+        )
+        .expect("rack projection")
+    };
+    assert_eq!(decode(&prefix).views[0].entries.len(), 20);
+    assert_eq!(decode(&tail).views[0].entries.len(), 5);
+    assert_eq!(session.resolve(first), Some(instance(101)));
+
+    // A committed move removes the first stack. The first stack of the old tail
+    // slides off the visible page and still needs to be movable by its own handle.
+    views
+        .refresh(&mut session, &[(rack, Some(observe(102)))])
+        .expect("rack refresh")
+        .expect("moved stack delta");
+    assert_eq!(session.resolve(first), None);
+    assert_eq!(session.resolve(last), Some(instance(121)));
+    views
+        .apply_page(&mut session, seek(0, 12), observe(102))
+        .expect("page result")
+        .expect("ordinary seek");
+    assert_eq!(session.resolve(last), None);
+}
+
+#[test]
 fn the_join_snapshot_has_no_open_view_above_every_seen_revision() {
     let mut view = SessionItemView::resume(ItemViewContinuity {
         views_revision: 6,
@@ -570,6 +625,10 @@ mod connection {
             id: oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
             requires: &[14, 49],
         },
+        OfferedCapability {
+            id: 606,
+            requires: &[4, 14],
+        },
     ];
 
     fn select(supported: &[u32]) -> SelectedCapabilities {
@@ -895,6 +954,98 @@ mod connection {
             }
             Ok(())
         })
+    }
+
+    #[test]
+    fn ordinary_container_seek_dispatch_updates_visible_handles_and_requires_selection()
+    -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    use oteryn_protocol_oteryn::{
+                        MessageType, decode_command_result, decode_state_delta,
+                        decode_wire_envelope,
+                    };
+                    for selected in [false, true] {
+                        let contents = container(None, &[10, 11, 12, 13]);
+                        let authority =
+                            TreeAuthority::new(vec![Some(contents.clone()), Some(contents)]);
+                        let (view, _) = mirror(true);
+                        let bag = handle_of(&view, instance(1));
+                        let mut caps = vec![4, 6, 12, 14];
+                        if selected {
+                            caps.push(606);
+                        }
+                        let frames = [
+                            view_command(1, open(bag))?,
+                            command(2, 6375, &[0, 2, 0, 2])?,
+                        ];
+                        let (_, frames) = serve(&authority, session(&caps)?, &frames).await?;
+                        let mut response = None;
+                        let mut page = None;
+                        let mut before_seek = None;
+                        for bytes in &frames {
+                            let envelope = decode_wire_envelope(bytes)?;
+                            if envelope.message_type() == MessageType::CommandResult {
+                                let result = decode_command_result(envelope.payload())?;
+                                if result.command_id == 2 {
+                                    response = Some((result.status, result.payload));
+                                }
+                            } else if envelope.message_type() == MessageType::StateDelta {
+                                let delta = decode_state_delta(envelope.payload())?;
+                                if delta.domain_id == 14 {
+                                    let decoded = decode_container_views(delta.payload)
+                                        .map_err(|e| format!("{e:?}"))?;
+                                    before_seek = page.replace(decoded);
+                                }
+                            }
+                        }
+                        let (status, payload) = response.ok_or("seek result")?;
+                        let last = &page.ok_or("domain 14")?.views[0];
+                        if selected {
+                            assert_eq!(status, CommandStatus::Accepted);
+                            assert_eq!(payload, &[2, 0, 4, 0, 2]);
+                            let original = before_seek.ok_or("initial full container")?;
+                            assert_eq!(last.entries, original.views[0].entries[2..]);
+                            assert_eq!(authority.container_reads.borrow().len(), 2);
+                        } else {
+                            assert_eq!(status, CommandStatus::Rejected);
+                            assert!(payload.is_empty());
+                            assert_eq!(last.entries.len(), 4);
+                            assert_eq!(authority.container_reads.borrow().len(), 1);
+                        }
+                    }
+                    let overflow = ContainerObservation::Container {
+                        parent: None,
+                        capacity: 1,
+                        entries: vec![item(instance(10)), item(instance(11))],
+                    };
+                    let authority = TreeAuthority::new(vec![Some(overflow)]);
+                    let (view, _) = mirror(true);
+                    let (end, frames) = serve(
+                        &authority,
+                        session(&[4, 6, 12, 14])?,
+                        &[view_command(1, open(handle_of(&view, instance(1))))?],
+                    )
+                    .await?;
+                    ended(end)?;
+                    let last = decode_wire_envelope(frames.last().ok_or("overflow result")?)?;
+                    assert_eq!(last.message_type(), MessageType::CommandResult);
+                    let reply = decode_command_result(last.payload())?;
+                    let outcome =
+                        oteryn_protocol_oteryn::container_tree::decode_container_view_result(
+                            reply.payload,
+                        )
+                        .map_err(|e| format!("{e:?}"))?;
+                    assert_eq!(outcome, ContainerViewOutcome::Stale);
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())
+            })?
+            .join()
+            .map_err(|_| "pagination scenario thread panicked")?
+            .map_err(Into::into)
     }
 
     #[test]

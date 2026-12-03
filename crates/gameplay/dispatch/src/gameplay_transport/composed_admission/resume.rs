@@ -1,10 +1,40 @@
 use super::*;
+use crate::gameplay_transport::game_reconnect_key::{
+    VALIDITY_SECONDS, VerifiedGameProof, digest, is_game_proof,
+};
+use crate::gameplay_transport::resume::{check_fast_session, invalid_game_proof};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn resume_session(
         &self,
         attempt: connection::ResumeAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
+        // No lookup, evidence refresh or session-dependent wait before bearer verification.
+        let fast_proof = if is_game_proof(attempt.recovery_material) {
+            if !connection::fast_reconnect_exchange::present() {
+                return Err(invalid_game_proof());
+            }
+            let key = self
+                .states
+                .game_reconnect_key
+                .as_ref()
+                .and_then(|key| key.load_current().ok())
+                .ok_or_else(invalid_game_proof)?;
+            let (session, expires_at) = key
+                .authenticate(
+                    attempt.recovery_material,
+                    attempt.game_session_id,
+                    self.world_id,
+                )
+                .ok_or_else(invalid_game_proof)?;
+            Some(VerifiedGameProof {
+                key: Arc::new(key),
+                session,
+                expires_at,
+            })
+        } else {
+            None
+        };
         // Recovery routing runs before the scoped owner is selected. Keep the
         // same root preference across that handoff and every later readback.
         let _foreground = self
@@ -12,6 +42,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .foreground_demand()
             .map_err(|_| AdmissionRefusal::Unavailable)?;
         let budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
+        let fast_status = if let Some(proof) = &fast_proof {
+            let store = FreshAdmissionStore::from_root(self.root.clone());
+            let stored = budget
+                .retry_unavailable(async || {
+                    store
+                        .match_reconnect_proof(
+                            proof.session.session,
+                            proof.session.character,
+                            (proof.session.world, self.channel_id),
+                            proof.session.generation,
+                            crate::durability::fresh_admission::ReconnectProofDigestV1 {
+                                digest: digest(attempt.recovery_material),
+                                expires_at: proof.expires_at,
+                            },
+                            proof.key.key_id(),
+                        )
+                        .await
+                        .map_err(|error| match error {
+                            crate::durability::DurabilityError::RootUnavailable
+                            | crate::durability::DurabilityError::RootPassDeadlineExceeded => {
+                                AdmissionRefusal::Unavailable
+                            }
+                            _ => AdmissionRefusal::Classified(
+                                FoundationProtocolError::ReconnectReconciliationUnavailable,
+                            ),
+                        })
+                })
+                .await
+                .map_err(|_| {
+                    AdmissionRefusal::Classified(
+                        FoundationProtocolError::ReconnectReconciliationUnavailable,
+                    )
+                })?
+                .ok_or_else(invalid_game_proof)?;
+            if stored.2 < proof.expires_at - VALIDITY_SECONDS {
+                return Err(invalid_game_proof());
+            }
+            Some(stored)
+        } else {
+            None
+        };
         if self.states.security_revocation_stream_enabled
             && !budget
                 .retry_unavailable(async || {
@@ -22,7 +93,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .await?
         {
-            return Err(AdmissionRefusal::Rejected);
+            return Err(if fast_proof.is_some() {
+                AdmissionRefusal::Classified(
+                    FoundationProtocolError::ReconnectReconciliationUnavailable,
+                )
+            } else {
+                AdmissionRefusal::Rejected
+            });
         }
 
         if budget
@@ -34,9 +111,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?
         {
-            return Err(AdmissionRefusal::Rejected);
+            return Err(if fast_proof.is_some() {
+                AdmissionRefusal::Classified(FoundationProtocolError::ReconnectNotEligible)
+            } else {
+                AdmissionRefusal::Rejected
+            });
         }
-        if let Some(admitted) = self.recover_activity_session(&budget, &attempt).await? {
+        if let Some((state, grace, now)) = fast_status {
+            check_fast_session(state, grace, now)?;
+        }
+        if fast_proof.is_none()
+            && let Some(admitted) = self.recover_activity_session(&budget, &attempt).await?
+        {
             return Ok(admitted);
         }
         // Directory lookup selects an owner only. The original recovery owner
@@ -51,7 +137,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
         let owner = scoped.as_ref().unwrap_or(self);
-        let admitted = owner.resume_session_for_scope(attempt).await?;
+        let admitted = owner
+            .resume_session_for_scope(attempt, fast_proof.as_ref())
+            .await
+            .map_err(|refusal| match (fast_proof.is_some(), refusal) {
+                (true, AdmissionRefusal::Rejected) => {
+                    AdmissionRefusal::Classified(FoundationProtocolError::ReconnectNotEligible)
+                }
+                (true, AdmissionRefusal::Unavailable) => AdmissionRefusal::Classified(
+                    FoundationProtocolError::ReconnectReconciliationUnavailable,
+                ),
+                _ => refusal,
+            })?;
+        if crate::durability::holder_deadline()
+            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+        {
+            return Ok(admitted);
+        }
         self.activity_runtimes
             .remember(admitted)
             .map_err(|_| AdmissionRefusal::Unavailable)?;
@@ -61,26 +163,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn resume_session_for_scope(
         &self,
         attempt: connection::ResumeAttempt<'_>,
+        fast_proof: Option<&VerifiedGameProof>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         // OPS-SAVE-2: no session begins while the node quiesces for its shutdown save.
-        let Some(_permit) = self.states.input_gate.enter().await else {
+        let Some(permit) = self.states.input_gate.enter().await else {
             return Err(AdmissionRefusal::Unavailable);
         };
+        let mut input = Some(permit);
         // DEFLAKE-2: a step refused on a busy durability holder before the resume wrote
         // anything is repeated from fresh reads within the root recovery window.
         let budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
-        let transferred = self
-            .recover_transferred_house(
-                &budget,
-                connection::ResumeAttempt {
-                    game_session_id: attempt.game_session_id,
-                    recovery_material: attempt.recovery_material,
-                    transport: attempt.transport,
-                    last_applied_server_sequence: attempt.last_applied_server_sequence,
-                    supported_capabilities: attempt.supported_capabilities,
-                },
-            )
-            .await?;
+        // Read the committed receipt before any resume write. Its input
+        // marker also resolves an ambiguous first-input acknowledgement.
+        let candidate = if fast_proof.is_some() {
+            None
+        } else {
+            budget
+                .retry_unavailable(async || {
+                    self.root
+                        .house_transfer_recovery(attempt.game_session_id)
+                        .await
+                        .map_err(|_| AdmissionRefusal::Unavailable)
+                })
+                .await?
+        };
+        let retained_house_input = candidate
+            .as_ref()
+            .filter(|receipt| receipt.ack.session == *attempt.game_session_id.as_bytes())
+            .map(|receipt| !receipt.started);
+        let transferred = match candidate {
+            Some(candidate) => self.recover_transferred_house(candidate, &attempt).await?,
+            None => None,
+        };
         let recovered_transfer = transferred.is_some();
         let mut admitted = if let Some(admitted) = transferred {
             admitted
@@ -98,6 +212,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             supported_capabilities: attempt.supported_capabilities,
                         },
                         &mut wrote,
+                        Some(&mut input),
+                        fast_proof,
                     )
                     .await;
                 match resumed {
@@ -106,14 +222,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
-        // NBGRANT: only the final spell repair was pending on this positioned actor.
-        // Complete it under the new controller's current fence before making it playable;
-        // other refused entry participants retain their own refusal and are never promoted.
-        if self.repair_pending_spell_entry(admitted).await {
-            admitted.first_entry = FirstEntryOutcome::Reconciled;
+        if let Some(pending) = retained_house_input {
+            admitted.continuity.house_input_pending = Some(pending);
         }
-        self.finish_resumed_session(admitted, recovered_transfer)
-            .await;
+        let mut finished = admitted;
+        let finish = async {
+            // NBGRANT: only the final spell repair was pending on this positioned actor.
+            // Complete it under the new controller's current fence before making it playable;
+            // other refused entry participants retain their own refusal and are never promoted.
+            if self.repair_pending_spell_entry(finished).await {
+                finished.first_entry = FirstEntryOutcome::Reconciled;
+            }
+            self.finish_resumed_session(finished, recovered_transfer)
+                .await;
+        };
+        if let Some(deadline) = crate::durability::holder_deadline() {
+            let _ = tokio::time::timeout_at(deadline, finish).await;
+        } else {
+            finish.await;
+        }
+        admitted = finished;
         Ok(admitted)
     }
 
@@ -158,8 +286,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // entry. Match ordinary optional observation refresh: missing
             // data cannot discard that current resumed controller.
             let _ = self.restore_house_admission_views(&admitted, None).await;
+            self.publish_resumed_house_clues(&admitted).await;
         } else {
+            Box::pin(super::super::store::recover_at_login(self, admitted)).await;
             self.admit_quest_session(&admitted).await;
+            self.finish_recovered_terrain_use(&admitted).await;
         }
     }
 }

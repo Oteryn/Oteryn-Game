@@ -100,6 +100,40 @@ fn stash_window_lists_visible_rows() -> TestResult {
     Ok(())
 }
 #[test]
+fn hovering_stash_rows_inspects_the_displayed_handle_once() -> TestResult {
+    use bevy::picking::hover::Hovered;
+    let (mut app, mut commands, _) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    let row = app
+        .world_mut()
+        .query::<(Entity, &Row)>()
+        .iter(app.world())
+        .find_map(|(entity, row)| (row.0 == [8; 16]).then_some(entity))
+        .ok_or("row")?;
+    let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
+    owner.settings.preferences.tooltips_enabled = false;
+    owner.settings.preferences.tooltip_delay_ms = 0;
+    app.world_mut().entity_mut(row).insert(Hovered(true));
+    app.update();
+    assert!(commands.try_recv().is_err());
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .tooltips_enabled = true;
+    app.update();
+    assert_eq!(
+        commands.try_recv()?,
+        PlayCommand::StashPrices {
+            row: [8; 16],
+            serial: 1
+        }
+    );
+    app.update();
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+#[test]
 fn stash_search_filters_rows() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
@@ -146,6 +180,61 @@ fn stash_search_filters_rows() -> TestResult {
     );
     Ok(())
 }
+#[test]
+fn stash_supply_controls_submit_filters_with_search_and_trader() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    for (field, mut text) in app
+        .world_mut()
+        .query::<(&Field, &mut EditableText)>()
+        .iter_mut(app.world_mut())
+    {
+        *text = EditableText::new(match field {
+            Field::Search => "apple",
+            Field::Category => "rune ",
+            Field::Trader => "Sam",
+        });
+    }
+    for (selection, expected) in [
+        (SupplySelection::ExcludeDelivery, "rune;!delivery"),
+        (
+            SupplySelection::ExcludeImbuement,
+            "rune;!delivery;!imbuement",
+        ),
+        (SupplySelection::ExcludeDelivery, "rune;!imbuement"),
+        (SupplySelection::Delivery, "delivery;!imbuement"),
+        (SupplySelection::ExcludeImbuement, "delivery"),
+        (SupplySelection::Imbuement, "imbuement"),
+        (SupplySelection::ShowAll, ""),
+    ] {
+        if matches!(
+            selection,
+            SupplySelection::ShowAll | SupplySelection::Delivery | SupplySelection::Imbuement
+        ) {
+            click(&mut app, Kind::SupplyMenu)?;
+            let menu = app
+                .world_mut()
+                .query_filtered::<&Node, With<SupplyMenu>>()
+                .single(app.world())?;
+            assert_eq!(menu.display, Display::Flex);
+        }
+        click(&mut app, Kind::Supply(selection))?;
+        let PlayCommand::Stash(command) = commands.try_recv()? else {
+            return Err("stash browse command missing".into());
+        };
+        let (intent, filter) =
+            stash::decode_stash_query(&command.payload).map_err(|error| format!("{error:?}"))?;
+        let filter = filter.ok_or("filter missing")?;
+        assert_eq!(intent.page, 0);
+        assert_eq!(filter.category, expected);
+        assert_eq!(filter.search, "apple");
+        assert_eq!(filter.trader, "Sam");
+        outbox.bevy_stash_result(&reply());
+        app.update();
+    }
+    Ok(())
+}
+
 #[test]
 fn stash_amount_dialog_keys() -> TestResult {
     let (mut app, mut commands, _) = fixture()?;
@@ -202,6 +291,18 @@ fn press(app: &mut App, key_code: KeyCode) {
             window: Entity::PLACEHOLDER,
         });
     app.update();
+}
+#[test]
+fn stash_open_market_button_switches_panels() -> TestResult {
+    let (mut app, _, outbox) = fixture()?;
+    outbox.bevy_market_initialize(true);
+    app.update();
+    click(&mut app, Kind::Market)?;
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("play")?;
+    assert!(!play.link.stash_panel().open);
+    assert!(play.link.market_panel().open);
+    Ok(())
 }
 #[test]
 fn stash_stale_row_cannot_withdraw() -> TestResult {

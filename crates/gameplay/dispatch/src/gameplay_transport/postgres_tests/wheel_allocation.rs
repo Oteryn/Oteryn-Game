@@ -480,6 +480,23 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                 expected(true, 1, vessels)?, "free accounts cannot change vessels");
             owner.premium_coordinator = Some(&gate);
             let gift_remaining = if matches!(transition, WheelExtensionCase::Gift) {
+                h.seed_pvp_target().await?;
+                for target in [id(101), id(199)] {
+                    assert_eq!(
+                        send_kind(&owner, &mut admitted, 6378, &target).await?,
+                        (CommandStatus::Rejected, b"Sorry, not possible.".to_vec())
+                    );
+                }
+                let legacy_selection = admitted.continuity.selected_capabilities;
+                let (status, _) = send_kind(&owner, &mut admitted, wire::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION, &[]).await?;
+                assert_eq!(status, CommandStatus::Rejected);
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[wire::CAPABILITY_WHEEL_ALLOCATION_V1, oteryn_protocol_oteryn::world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1],
+                ).ok_or("Gift capability")?;
+                let (status, reply) = send_kind(&owner, &mut admitted, wire::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION, &[]).await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                assert_eq!(wire::GiftActivationReply::decode(&reply), Some(wire::GiftActivationReply(None)));
                 assert!(owner.load_wheel_gift(deps.actor, session).await);
                 assert!(owner.refresh_wheel_vitals(deps.actor, session).await);
                 let now = owner.owner_now().get();
@@ -503,7 +520,21 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                     assert_eq!(next.wheel_gift_save(now, false), Some((1, 10 * 60 * 60 * 1_000_000)));
                     *state = next;
                 }
+                let (status, payload) = send_kind(&owner, &mut admitted, 6379, &[]).await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                assert_eq!(payload.len(), 9);
+                assert_eq!(payload[0], 3);
+                let observed = u64::from_le_bytes(payload[1..].try_into()?);
+                assert!(observed > 0 && observed <= 36_000_000);
+                let (status, reply) = send_kind(&owner, &mut admitted, wire::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION, &[]).await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                let activation = wire::GiftActivationReply::decode(&reply).and_then(|reply| reply.0)
+                    .ok_or("confirmed Gift activation")?;
                 assert!(owner.save_wheel_gift(deps.actor, session, false).await);
+                let (status, reply) = send_kind(&owner, &mut admitted, wire::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION, &[]).await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                assert_eq!(wire::GiftActivationReply::decode(&reply), Some(wire::GiftActivationReply(Some(activation))));
+                admitted.continuity.selected_capabilities = legacy_selection;
                 let (snapshot_revision, remaining, occurrence): (i64, i64, String) = sqlx::query_as(
                     "SELECT revision,remaining_micros,occurrence::text FROM game_character_wheel_gift_state WHERE character_id=encode($1,'hex')::uuid")
                     .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
@@ -753,6 +784,35 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             "receipt replay does not stack dedication or change vitals"
         );
         owner.premium_coordinator = Some(&free);
+        let before_refusal = {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let state = states.get_mut(&runtime, deps.actor, session).ok_or("live spell state")?;
+            state.restore_saved_vitals(allocated_vitals.max_health, allocated_vitals.max_mana);
+            (state.revision(), state.vitals())
+        };
+        assert!(before_refusal.1.mana > facts.max_mana, "the fixture can detect a mana clamp");
+        next_fresh_wheel_action(&mut owner)?;
+        let stale = wire::WheelAllocationRequest { occurrence: id(166), ..request.clone() };
+        // Use the command route without a new join snapshot, which independently refreshes vitals.
+        let outcome = owner.wheel_allocation_command(
+            admitted,
+            wire::COMMAND_TYPE_WHEEL_ALLOCATION,
+            &wire::encode_wheel_request(&stale).map_err(debug)?,
+        ).await;
+        let crate::gameplay_transport::wheel_allocation::WheelAllocationReply::Payload(payload) = outcome else {
+            return Err(format!("stale Wheel save reply: {outcome:?}").into());
+        };
+        assert_eq!(payload, reply(true, 1, points)?.1);
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(
+                crate::gameplay_transport::actor_spell::observe_vitals(&runtime, &states, deps.actor, session),
+                Some(before_refusal),
+                "stale Wheel saves must preserve all vitals and the revision used to publish them"
+            );
+        }
         assert_eq!(
             send(&owner, &mut admitted, &[8, 0]).await?,
             reply(false, 1, points)?

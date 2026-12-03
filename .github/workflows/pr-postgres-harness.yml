@@ -13,7 +13,7 @@ name: PR PostgreSQL harness
 # Queue (merge-group-gate.yml) keeps the exact-candidate qualification and
 # runs the full workspace suite and every PostgreSQL lane once (D1471). The
 # build job keeps the Merge Queue custody checks and compiles the test set
-# into nextest archives. The E2E, other library tests and each of the three
+# into nextest archives. The E2E, other library tests and each of the four
 # dispatch library shards build concurrently on separate runners.
 # Archive-affine partitions can start as soon as their archive is ready.
 # heavy-gate verifies the full inventory and worker matrix before passing.
@@ -73,6 +73,9 @@ jobs:
       partitions: ${{ steps.workers.outputs.matrix }}
       archive_lanes: ${{ steps.workers.outputs.archive_lanes }}
       current_ci: ${{ steps.planner.outputs.current_ci }}
+      shards: ${{ steps.layout.outputs.shards }}
+      planner_sha: ${{ steps.layout.outputs.planner_sha }}
+      affinity_sha: ${{ steps.layout.outputs.affinity_sha }}
       pg_affinity: ${{ steps.planner.outputs.affinity == 'true' && steps.archives.outputs.split_dispatch == 'true' && steps.archives.outputs.multiple == 'true' && 'true' || 'false' }}
       pg_runner_mode: ${{ steps.route.outputs.mode }}
     steps:
@@ -125,11 +128,33 @@ jobs:
         run: |
           python3 tools/ci/select_postgres_packages.py --base "$BASE_REF"
 
+      - name: Select PostgreSQL shard layout
+        id: layout
+        run: |
+          checker=tools/repository/check_dispatch_pg_shards.py
+          if grep -q -- '--units-separate' "$checker" 2>/dev/null; then
+            shards=4
+            current_planner_sha=3883f4a5f031754cf9c1e4a7f25c17a2586baaa36e9d5f33c08d6544f8d5bc68
+            current_affinity_sha=eab145cf7e8b7757fc46acc616330218ad79ade3d8e82f842d40c0fc7a27dcf2
+            planner_sha="$current_planner_sha"
+            affinity_sha="$current_affinity_sha"
+          else
+            shards=3
+            planner_sha=0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188
+            affinity_sha=84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c
+          fi
+          printf 'shards=%s\nplanner_sha=%s\naffinity_sha=%s\n' \
+            "$shards" "$planner_sha" "$affinity_sha" >> "$GITHUB_OUTPUT"
+          if [[ ! -f "$checker" ]]; then echo 'unsharded=true' >> "$GITHUB_OUTPUT"; fi
+
       - name: Stage the reviewed PostgreSQL planner
         id: planner
         if: steps.scope.outputs.empty == 'false'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PG_SHARDS: ${{ steps.layout.outputs.shards }}
+          PG_PLANNER_SHA: ${{ steps.layout.outputs.planner_sha }}
+          PG_AFFINITY_SHA: ${{ steps.layout.outputs.affinity_sha }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/pg-planner"
@@ -138,30 +163,28 @@ jobs:
             git show "HEAD:tools/ci/plan_pg_partitions.py" > "$output/plan_pg_partitions.py"
             echo 'current_ci=true' >> "$GITHUB_OUTPUT"
           else
-            # A newer workflow can qualify an older PR head without altering that head.
-            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-            if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-              git fetch --depth=1 --filter=blob:none --no-tags origin "$BASE_SHA"
-              test "$(git rev-parse FETCH_HEAD)" = "$BASE_SHA"
-            fi
-            git show "$BASE_SHA:tools/ci/plan_pg_partitions.py" > "$output/plan_pg_partitions.py"
             echo 'current_ci=false' >> "$GITHUB_OUTPUT"
           fi
-          # A newer workflow may qualify a head with the known previous planner.
-          # Only that exact legacy digest may use the newly reviewed base planner.
+          # Only missing planners and this exact legacy planner use a reviewed fallback.
           readonly LEGACY_PLANNER_SHA=1d26d89fd1faff1752d47a7f2ae59dde980f8683fa791b85da35f92b79607321
-          if [[ "$(sha256sum "$output/plan_pg_partitions.py" | cut -d' ' -f1)" == "$LEGACY_PLANNER_SHA" ]]; then
-            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-            if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-              git fetch --depth=1 --filter=blob:none --no-tags origin "$BASE_SHA"
-              test "$(git rev-parse FETCH_HEAD)" = "$BASE_SHA"
+          if [[ ! -f "$output/plan_pg_partitions.py" ]] ||
+             [[ "$(sha256sum "$output/plan_pg_partitions.py" | cut -d' ' -f1)" == "$LEGACY_PLANNER_SHA" ]]; then
+            planner_ref="$BASE_SHA"
+            if [[ "$PG_SHARDS" == 3 ]]; then
+              # The PR base may already have switched to the four-shard planner.
+              planner_ref=c164aca68ab888803ff21fb238561bca5f796abb
             fi
-            git show "$BASE_SHA:tools/ci/plan_pg_partitions.py" > "$output/plan_pg_partitions.py"
+            [[ "$planner_ref" =~ ^[0-9a-f]{40}$ ]]
+            if ! git cat-file -e "$planner_ref^{commit}" 2>/dev/null; then
+              git fetch --depth=1 --filter=blob:none --no-tags origin "$planner_ref"
+              test "$(git rev-parse FETCH_HEAD)" = "$planner_ref"
+            fi
+            git show "$planner_ref:tools/ci/plan_pg_partitions.py" > "$output/plan_pg_partitions.py"
           fi
-          printf '%s  %s\n' '0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188' "$output/plan_pg_partitions.py" | sha256sum -c -
+          printf '%s  %s\n' "$PG_PLANNER_SHA" "$output/plan_pg_partitions.py" | sha256sum -c -
           if git cat-file -e "HEAD:tools/ci/pg_archive_affinity.py" 2>/dev/null; then
             git show "HEAD:tools/ci/pg_archive_affinity.py" > "$output/pg_archive_affinity.py"
-            printf '%s  %s\n' 'db285d452e0cb5814a95f0c8b25ab969af5ee9637fd051a1a0fdbcb8221cb64a' "$output/pg_archive_affinity.py" | sha256sum -c -
+            printf '%s  %s\n' "$PG_AFFINITY_SHA" "$output/pg_archive_affinity.py" | sha256sum -c -
             echo 'affinity=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -179,11 +202,12 @@ jobs:
         id: archives
         env:
           LIB_PACKAGES: ${{ steps.scope.outputs.lib_packages }}
+          PG_SHARDS: ${{ steps.layout.outputs.shards }}
+          PG_UNSHARDED: ${{ steps.layout.outputs.unsharded }}
         run: |
           python3 - <<'PY'
           import json
           import os
-          from pathlib import Path
 
           packages = set(json.loads(os.environ['LIB_PACKAGES']))
           dispatch = 'oteryn-gameplay-dispatch'
@@ -193,12 +217,12 @@ jobs:
           archives = []
           if server in packages:
               archives.append('e2e')
-          split_dispatch = Path('tools/repository/check_dispatch_pg_shards.py').is_file()
+          split_dispatch = os.environ['PG_UNSHARDED'] != 'true'
           library = packages - {dispatch} if split_dispatch else packages
           if library:
               archives.append('lib')
           if split_dispatch and dispatch in packages:
-              archives.extend(f'lib-{shard}' for shard in range(1, 4))
+              archives.extend(f'lib-{shard}' for shard in range(1, int(os.environ['PG_SHARDS']) + 1))
           # Run E2E custody for any nonempty scope, including library-only changes.
           builds = ['e2e', *(archive for archive in archives if archive != 'e2e')]
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
@@ -215,11 +239,12 @@ jobs:
         env:
           ARCHIVES: ${{ steps.archives.outputs.archives }}
           BUILDS: ${{ steps.archives.outputs.matrix }}
+          PG_AFFINITY_SHA: ${{ steps.layout.outputs.affinity_sha }}
           CALIBRATED: ${{ steps.planner.outputs.affinity == 'true' && steps.archives.outputs.split_dispatch == 'true' }}
         run: |
           set -euo pipefail
           if [[ "$CALIBRATED" == true ]]; then
-            printf '%s  %s\n' 'db285d452e0cb5814a95f0c8b25ab969af5ee9637fd051a1a0fdbcb8221cb64a' "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | sha256sum -c -
+            printf '%s  %s\n' "$PG_AFFINITY_SHA" "$RUNNER_TEMP/pg-planner/pg_archive_affinity.py" | sha256sum -c -
           fi
           python3 -I - <<'PYTHON'
           import json
@@ -256,7 +281,12 @@ jobs:
 
       - name: Verify the dispatch PostgreSQL shard inventory
         if: steps.archives.outputs.split_dispatch == 'true' && contains(fromJSON(steps.scope.outputs.lib_packages), 'oteryn-gameplay-dispatch')
-        run: python3 tools/repository/check_dispatch_pg_shards.py 3
+        env:
+          PG_SHARDS: ${{ steps.layout.outputs.shards }}
+        run: |
+          args=("$PG_SHARDS")
+          if [[ "$PG_SHARDS" == 4 ]]; then args+=(--units-separate); fi
+          python3 tools/repository/check_dispatch_pg_shards.py "${args[@]}"
 
   archive_lanes:
     name: PostgreSQL archive / ${{ matrix.archive }}
@@ -276,6 +306,9 @@ jobs:
       lib_packages: ${{ needs.prepare.outputs.lib_packages }}
       pg_runner_mode: ${{ needs.prepare.outputs.pg_runner_mode }}
       current_ci: ${{ needs.prepare.outputs.current_ci == 'true' }}
+      pg_shards: ${{ needs.prepare.outputs.shards }}
+      pg_planner_sha: ${{ needs.prepare.outputs.planner_sha }}
+      pg_affinity_sha: ${{ needs.prepare.outputs.affinity_sha }}
       affinity: true
       run_partitions: ${{ matrix.selected }}
 
@@ -294,6 +327,9 @@ jobs:
       lib_packages: ${{ needs.prepare.outputs.lib_packages }}
       pg_runner_mode: ${{ needs.prepare.outputs.pg_runner_mode }}
       current_ci: ${{ needs.prepare.outputs.current_ci == 'true' }}
+      pg_shards: ${{ needs.prepare.outputs.shards }}
+      pg_planner_sha: ${{ needs.prepare.outputs.planner_sha }}
+      pg_affinity_sha: ${{ needs.prepare.outputs.affinity_sha }}
       affinity: false
       run_partitions: true
 
@@ -381,7 +417,7 @@ jobs:
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set pr > "$RUNNER_TEMP/shards.json"
           # Every shard boots against the reviewed Platform producer.
-          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 6d04b52a16145723eedb0c56640ad052dbd26e94
+          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 90681496a9bfcb11bb735a629a16267b20abc528
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           if [[ "$ARTIFACT_MODE" == shared ]]; then
             variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
@@ -791,17 +827,20 @@ jobs:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
           ARCHIVES: ${{ needs.prepare.outputs.archives }}
           ARCHIVE_LANES: ${{ needs.prepare.outputs.archive_lanes }}
+          PG_PLANNER_SHA: ${{ needs.prepare.outputs.planner_sha }}
+          PG_AFFINITY_SHA: ${{ needs.prepare.outputs.affinity_sha }}
           E2E_SHA256: ${{ needs.archive_lanes.outputs.e2e_sha256 }}
           LIB_SHA256: ${{ needs.archive_lanes.outputs.lib_sha256 }}
           LIB_1_SHA256: ${{ needs.archive_lanes.outputs.lib_1_sha256 }}
           LIB_2_SHA256: ${{ needs.archive_lanes.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.archive_lanes.outputs.lib_3_sha256 }}
+          LIB_4_SHA256: ${{ needs.archive_lanes.outputs.lib_4_sha256 }}
         run: |
           set -euo pipefail
           planner="$RUNNER_TEMP/pg-planner/plan_pg_partitions.py"
           affinity="$RUNNER_TEMP/pg-planner/pg_archive_affinity.py"
-          printf '%s  %s\n' '0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188' "$planner" | sha256sum -c -
-          printf '%s  %s\n' 'db285d452e0cb5814a95f0c8b25ab969af5ee9637fd051a1a0fdbcb8221cb64a' "$affinity" | sha256sum -c -
+          printf '%s  %s\n' "$PG_PLANNER_SHA" "$planner" | sha256sum -c -
+          printf '%s  %s\n' "$PG_AFFINITY_SHA" "$affinity" | sha256sum -c -
           python3 -I - "$planner" "$affinity" <<'PY'
           import json
           import os

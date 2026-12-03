@@ -5135,39 +5135,6 @@
     {
       "chests": [
         {
-          "claim": "oteryn:reward-claim.kv.legiondawnport",
-          "placements": [
-            {
-              "position": {
-                "x": 32143,
-                "y": 31910,
-                "z": 8
-              },
-              "sources": [
-                {
-                  "citation": "canary:data-otservbr-global/startup/tables/chest.lua:324",
-                  "reward_matches_current_source": true,
-                  "server": "canary",
-                  "unique_id": 6006
-                },
-                {
-                  "citation": "crystal:data-global/startup/tables/chest.lua:623",
-                  "reward_matches_current_source": true,
-                  "server": "crystalserver",
-                  "unique_id": 6006
-                }
-              ]
-            }
-          ],
-          "reason": "quest_catalogue_chests_qchk5_newhaven_legion_helmet_use_replay_and_refusal",
-          "status": "dispatch_pg_qualified"
-        }
-      ],
-      "quest": "canary:quest/newhaven_legion_helmet_quest"
-    },
-    {
-      "chests": [
-        {
           "claim": "oteryn:reward-claim.kv.nightmare_teddy_quest",
           "placements": [
             {
@@ -5616,23 +5583,21 @@
               "sources": [
                 {
                   "citation": "canary:data-otservbr-global/startup/tables/chest.lua:790",
-                  "reward_matches_current_source": false,
+                  "reward_matches_current_source": true,
                   "server": "canary",
                   "unique_id": 6068
                 },
                 {
-                  "accepted_override": "Target Wiki2026-11-06 and both donor comments: two quantity1 daggers; retain numeric donor one in source_variant",
                   "citation": "crystal:data-global/startup/tables/chest.lua:1089",
-                  "reward_matches_current_source": false,
+                  "reward_matches_current_source": true,
                   "server": "crystalserver",
                   "unique_id": 6068
                 }
               ]
             }
           ],
-          "reason": "quest_reward_claims_batch_two_poison_daggers_two_instances_once_and_replay",
-          "status": "dispatch_pg_qualified",
-          "target_correction": "Target Wiki2026-11-06 and both donor comments specify two daggers. The native recipe mints two distinct quantity1 instances; source_variant preserves the donor numeric recipe of one."
+          "reason": "quest_reward_claims_batch_two_poison_daggers_numeric_contents_once_and_replay",
+          "status": "dispatch_pg_qualified"
         }
       ],
       "quest": "canary:quest/poison_daggers_quest"
@@ -5713,13 +5678,13 @@
               "sources": [
                 {
                   "citation": "canary:data-otservbr-global/startup/tables/chest.lua:1470",
-                  "reward_matches_current_source": false,
+                  "reward_matches_current_source": true,
                   "server": "canary",
                   "unique_id": 6151
                 },
                 {
                   "citation": "crystal:data-global/startup/tables/chest.lua:1755",
-                  "reward_matches_current_source": false,
+                  "reward_matches_current_source": true,
                   "server": "crystalserver",
                   "unique_id": 6151
                 }
@@ -5942,6 +5907,39 @@
         }
       ],
       "quest": "canary:quest/ring_quest"
+    },
+    {
+      "chests": [
+        {
+          "claim": "oteryn:reward-claim.kv.legiondawnport",
+          "placements": [
+            {
+              "position": {
+                "x": 32143,
+                "y": 31910,
+                "z": 8
+              },
+              "sources": [
+                {
+                  "citation": "canary:data-otservbr-global/startup/tables/chest.lua:324",
+                  "reward_matches_current_source": true,
+                  "server": "canary",
+                  "unique_id": 6006
+                },
+                {
+                  "citation": "crystal:data-global/startup/tables/chest.lua:623",
+                  "reward_matches_current_source": true,
+                  "server": "crystalserver",
+                  "unique_id": 6006
+                }
+              ]
+            }
+          ],
+          "reason": "quest_catalogue_chests_qchk5_sanctuary_legion_helmet_use_replay_and_refusal",
+          "status": "dispatch_pg_qualified"
+        }
+      ],
+      "quest": "canary:quest/sanctuary_of_the_lizard_god"
     },
     {
       "chests": [
@@ -7380,7 +7378,7 @@
               ]
             }
           ],
-          "reason": "quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal",
+          "reason": "qc_chests::qc_skull_of_ratha_three_source_chests_use_replay_and_refusal",
           "status": "dispatch_pg_qualified"
         },
         {
@@ -7408,7 +7406,7 @@
               ]
             }
           ],
-          "reason": "quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal",
+          "reason": "qc_chests::qc_skull_of_ratha_three_source_chests_use_replay_and_refusal",
           "status": "dispatch_pg_qualified"
         }
       ],
@@ -10791,7 +10789,7 @@
               ]
             }
           ],
-          "reason": "quest_catalogue_chests_qchk7_unlinked_use_replay_and_refusal",
+          "reason": "qc_chests::qc_skull_of_ratha_three_source_chests_use_replay_and_refusal",
           "status": "dispatch_pg_qualified"
         },
         {

@@ -12,7 +12,8 @@
 //! - Uses: experience `data/libs/functions/player.lua:428-429`; loot chance
 //!   `data/libs/functions/functions.lua:68-70`; respawn interval `* 100 / rate`, kept within
 //!   1 s..1 day (`src/creatures/monsters/spawns/spawn_monster.cpp:443-458`); skill and magic
-//!   tries `data/events/scripts/player.lua:658`.
+//!   tries `data/events/scripts/player.lua:658`. Personal boss loot has its own rate
+//!   (`events_scheduler.cpp:381-384`, `data/libs/functions/monstertype.lua:12-15`).
 //!
 //! Crystal reads the host's local clock once at startup. Oteryn reads UTC at each use, as the
 //! Rashid rotation fixes its calendar to UTC (`rashid_schedule.rs`).
@@ -27,11 +28,12 @@ pub const NEUTRAL_RATE: u32 = 100;
 const MIN_RESPAWN_MICROS: u64 = 1_000_000;
 const MAX_RESPAWN_MICROS: u64 = 86_400_000_000;
 
-/// The four admitted multipliers, whole percentages.
+/// The admitted multipliers, whole percentages.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EventRates {
     pub experience: u32,
     pub loot: u32,
+    pub boss_loot: u32,
     pub spawn: u32,
     pub skill: u32,
 }
@@ -41,6 +43,7 @@ impl Default for EventRates {
         Self {
             experience: NEUTRAL_RATE,
             loot: NEUTRAL_RATE,
+            boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
             skill: NEUTRAL_RATE,
         }
@@ -112,6 +115,7 @@ struct SourceEvent {
 struct SourceRates {
     exprate: Option<u32>,
     lootrate: Option<u32>,
+    bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
     skillrate: Option<u32>,
 }
@@ -175,6 +179,7 @@ impl Schedule {
                 rates: EventRates {
                     experience: rate(event.ingame.exprate),
                     loot: rate(event.ingame.lootrate),
+                    boss_loot: rate(event.ingame.bosslootrate),
                     spawn: rate(event.ingame.spawnrate),
                     skill: rate(event.ingame.skillrate),
                 },
@@ -245,9 +250,31 @@ impl Schedule {
             .fold(EventRates::default(), |active, event| EventRates {
                 experience: compound(active.experience, event.rates.experience),
                 loot: compound(active.loot, event.rates.loot),
+                boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
                 skill: compound(active.skill, event.rates.skill),
             })
+    }
+
+    /// Integrate the skill percentage over a half-open training interval in Unix microseconds.
+    fn skill_percent_micros(&self, mut start: i64, end: i64) -> u128 {
+        const MICROS_PER_SECOND: i64 = 1_000_000;
+        let mut weighted = 0;
+        while start < end {
+            let next = self
+                .events
+                .iter()
+                .filter(|event| event.rates.skill != NEUTRAL_RATE)
+                .flat_map(|event| [event.start_unix, event.end_unix + 1])
+                .map(|second| second * MICROS_PER_SECOND)
+                .filter(|edge| *edge > start)
+                .min()
+                .map_or(end, |edge| edge.min(end));
+            let rate = self.rates_at(start.div_euclid(MICROS_PER_SECOND)).skill;
+            weighted += u128::from(next.abs_diff(start)) * u128::from(rate);
+            start = next;
+        }
+        weighted
     }
 }
 
@@ -258,18 +285,40 @@ pub fn content_schedule() -> &'static Schedule {
     SCHEDULE_CELL.get_or_init(|| Schedule::parse(SCHEDULE).unwrap_or_default())
 }
 
-/// The rates in force now: the content schedule at the current UTC second.
-pub fn current_rates() -> EventRates {
+/// The rates at a captured UTC second, for settlement against the original event window.
+pub fn rates_at(unix_seconds: i64) -> EventRates {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(rates) = test_clock::rates() {
+    if let Some(rates) = test_clock::rates(unix_seconds) {
         return rates;
     }
-    let now = std::time::SystemTime::now()
+    content_schedule().rates_at(unix_seconds)
+}
+
+/// The scheduled skill percentage integrated over the eligible training interval.
+pub fn skill_percent_micros(start: i64, end: i64) -> u128 {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(weighted) = test_clock::skill_percent_micros(start, end) {
+        return weighted;
+    }
+    content_schedule().skill_percent_micros(start, end)
+}
+
+/// The rates in force now: the content schedule at the current UTC second.
+pub fn current_rates() -> EventRates {
+    rates_at(current_unix_micros().div_euclid(1_000_000))
+}
+
+/// The UTC clock used by the event schedule, including its test override.
+pub fn current_unix_micros() -> i64 {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(now) = test_clock::now() {
+        return now.saturating_mul(1_000_000);
+    }
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
-        .unwrap_or(0);
-    content_schedule().rates_at(now)
+        .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok())
+        .unwrap_or(0)
 }
 
 /// Experience, a loot chance or skill tries under `percent` (floor).
@@ -337,8 +386,7 @@ fn utc_instant(date: &str, time: &str) -> Option<i64> {
     Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
-/// A per-thread schedule and clock for tests that drive the real XP, loot, respawn and skill
-/// paths across an event window.
+/// A per-thread schedule and clock for tests that drive real gameplay paths across an event window.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_clock {
     use super::{EventRates, Schedule};
@@ -363,12 +411,25 @@ pub mod test_clock {
         Guard(CLOCK.with(|clock| clock.borrow_mut().replace((schedule, unix_seconds))))
     }
 
-    pub(super) fn rates() -> Option<EventRates> {
+    pub(super) fn skill_percent_micros(start: i64, end: i64) -> Option<u128> {
         CLOCK.with(|clock| {
             clock
                 .borrow()
                 .as_ref()
-                .map(|(schedule, now)| schedule.rates_at(*now))
+                .map(|(schedule, _)| schedule.skill_percent_micros(start, end))
+        })
+    }
+
+    pub(super) fn now() -> Option<i64> {
+        CLOCK.with(|clock| clock.borrow().as_ref().map(|(_, now)| *now))
+    }
+
+    pub(super) fn rates(unix_seconds: i64) -> Option<EventRates> {
+        CLOCK.with(|clock| {
+            clock
+                .borrow()
+                .as_ref()
+                .map(|(schedule, _)| schedule.rates_at(unix_seconds))
         })
     }
 }
@@ -415,7 +476,7 @@ mod tests {
     fn double_weekend() -> Schedule {
         Schedule::parse(
             r#"{"events":[{"name":"double","startdate":"01/01/2030","enddate":"01/02/2030",
-                "ingame":{"exprate":200,"lootrate":150,"spawnrate":200,"skillrate":300}}]}"#,
+                "ingame":{"exprate":200,"lootrate":150,"bosslootrate":250,"spawnrate":200,"skillrate":300}}]}"#,
         )
         .expect("schedule")
     }
@@ -426,6 +487,7 @@ mod tests {
         let active = EventRates {
             experience: 200,
             loot: 150,
+            boss_loot: 250,
             spawn: 200,
             skill: 300,
         };
@@ -440,9 +502,9 @@ mod tests {
         let schedule = Schedule::parse(
             r#"{"events":[
                 {"name":"a","startdate":"03/01/2030","enddate":"03/01/2030","starthour":"10:30",
-                 "endhour":"12:00","ingame":{"exprate":150}},
+                 "endhour":"12:00","ingame":{"exprate":150,"bosslootrate":150}},
                 {"name":"b","startdate":"03/01/2030","enddate":"03/01/2030","hour":"11:00",
-                 "ingame":{"exprate":200,"lootrate":50}}]}"#,
+                 "ingame":{"exprate":200,"lootrate":50,"bosslootrate":200}}]}"#,
         )
         .expect("schedule");
         // 2030-03-01T00:00:00Z.
@@ -459,7 +521,7 @@ mod tests {
         );
         // `hour` makes event b a single instant; both events compound there.
         let both = schedule.rates_at(day + 11 * 3_600);
-        assert_eq!((both.experience, both.loot), (300, 50));
+        assert_eq!((both.experience, both.loot, both.boss_loot), (300, 50, 300));
         assert_eq!(schedule.rates_at(day + 11 * 3_600 + 1).experience, 150);
         assert_eq!(schedule.rates_at(day + 12 * 3_600 + 1).experience, 100);
         assert_eq!(
@@ -477,13 +539,56 @@ mod tests {
     }
 
     #[test]
-    fn w05d_content_schedule_parses_and_is_neutral_now() {
+    fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        // The donor's two example events (2024, every rate 100) leave every rate neutral.
-        assert_eq!(schedule.events.len(), 2);
-        assert_eq!(schedule.rates_at(1_704_067_200), EventRates::default());
+        assert_eq!(schedule.events.len(), 5);
+        let outside_events = 1_704_067_200;
+        assert_eq!(schedule.rates_at(outside_events), EventRates::default());
+        let _clock = test_clock::set(schedule, outside_events);
         assert_eq!(current_rates(), EventRates::default());
+    }
+
+    #[test]
+    fn committed_bonus_weekends_apply_only_between_server_saves() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(SCHEDULE)?;
+        for (start, end, hour, experience, spawn, skill) in [
+            ("06/05/2026", "06/08/2026", "04:00", 100, 500, 200),
+            ("08/07/2026", "08/10/2026", "04:00", 100, 500, 100),
+            ("09/04/2026", "09/07/2026", "04:00", 200, 100, 200),
+            ("11/20/2026", "11/23/2026", "05:00", 200, 100, 200),
+        ] {
+            // The World reset calendar uses 06:00 Europe/Berlin.
+            let start = utc_instant(start, hour).expect("start");
+            let end = utc_instant(end, hour).expect("end");
+            let expected = EventRates {
+                experience,
+                spawn,
+                skill,
+                ..EventRates::default()
+            };
+            assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+            assert_eq!(schedule.rates_at(start), expected);
+            assert_eq!(schedule.rates_at(end - 1), expected);
+            assert_eq!(schedule.rates_at(end), EventRates::default());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn crystal_double_loot_window_loads_the_donor_rate() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(SCHEDULE)?;
+        let start = utc_instant("11/12/2024", "00:00").expect("donor start");
+        let end = utc_instant("11/17/2024", "23:59:59").expect("donor end");
+        assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+        let expected = EventRates {
+            loot: 200,
+            ..EventRates::default()
+        };
+        assert_eq!(schedule.rates_at(start), expected);
+        assert_eq!(schedule.rates_at(end), expected);
+        assert_eq!(schedule.rates_at(end + 1), EventRates::default());
+        Ok(())
     }
 
     #[test]

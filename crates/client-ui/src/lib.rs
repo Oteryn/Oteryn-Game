@@ -10,6 +10,8 @@ pub mod guide;
 #[path = "components/login_queue.rs"]
 pub mod login_queue;
 
+#[path = "features/0605-actor-live-state/mod.rs"]
+pub mod actor_live_state;
 #[path = "features/0502-actor-motion/mod.rs"]
 pub mod actor_motion;
 #[path = "features/0025-appearance/mod.rs"]
@@ -62,6 +64,8 @@ pub mod mail;
 pub mod party_skull;
 #[path = "features/0076-player-report/mod.rs"]
 pub mod player_report;
+#[path = "features/0600-player-status/mod.rs"]
+pub mod player_status;
 #[path = "features/0087-pvp-expert/mod.rs"]
 pub mod pvp_expert;
 #[path = "features/0149-raid-schedule/mod.rs"]
@@ -114,12 +118,16 @@ pub mod reference_preferences;
 pub mod account_achievements;
 #[path = "features/0008-achievement-notices/mod.rs"]
 pub mod achievement_notices;
+#[path = "features/0618-actor-cooldown-deltas/mod.rs"]
+mod actor_cooldown_deltas;
 
 #[path = "features/0170-arena/mod.rs"]
 pub mod arena;
 
 #[path = "features/0503-blessings-dialog/protocol.rs"]
 mod blessings_dialog;
+#[path = "features/0615-boss-defeated/protocol.rs"]
+pub mod boss_defeated;
 #[path = "features/0225-boss-difficulty/mod.rs"]
 pub mod boss_difficulty;
 #[path = "features/0492-boss-difficulty-pity/protocol.rs"]
@@ -141,12 +149,18 @@ pub mod chat_line_sequence;
 pub mod chat_party_room;
 #[path = "features/0493-chat-private-echo/protocol.rs"]
 pub mod chat_private_echo;
+#[path = "features/0617-chat-system-message/protocol.rs"]
+pub mod chat_system_message;
+#[path = "features/0595-combat-occurrences/protocol.rs"]
+pub mod combat_occurrences;
 #[path = "features/0199-cyclopedia-character/mod.rs"]
 pub mod cyclopedia_character;
 #[path = "features/0487-cyclopedia-character-vocation/protocol.rs"]
 mod cyclopedia_character_vocation;
 #[path = "features/0488-cyclopedia-death-details/protocol.rs"]
 pub mod cyclopedia_death_details;
+#[path = "features/0603-cyclopedia-movement-speed/protocol.rs"]
+mod cyclopedia_movement_speed;
 #[path = "features/0197-cyclopedia-tracker/mod.rs"]
 pub mod cyclopedia_tracker;
 #[path = "features/0151-daily-boost/mod.rs"]
@@ -171,6 +185,8 @@ mod hotkey_equip_upgrade_tier;
 pub mod item_forge;
 #[path = "features/0003-npc-service/mod.rs"]
 pub mod npc_dialogue;
+#[path = "features/0616-pvp-situation-id/protocol.rs"]
+pub mod pvp_situation_id;
 #[path = "features/0154-store/mod.rs"]
 pub mod store;
 #[path = "features/0258-vip-presence/mod.rs"]
@@ -265,6 +281,9 @@ pub mod guild;
 /// Server-confirmed party membership controls.
 #[path = "features/0042-party/mod.rs"]
 pub mod party;
+/// Party join and leave notices that refresh the Party window.
+#[path = "features/0576-party-membership-notices/protocol.rs"]
+pub mod party_membership_notices;
 /// Direct player-trade panel state and controls.
 #[path = "features/0060-player-trade/mod.rs"]
 pub mod player_trade;
@@ -359,6 +378,10 @@ pub mod chat_public_channels;
 pub mod battle_instinct_status;
 #[path = "features/0276-condition-status/mod.rs"]
 pub mod condition_status;
+#[path = "features/0584-death-and-blessings/protocol.rs"]
+pub mod death_and_blessings;
+#[path = "features/0692-death-outcome/protocol.rs"]
+pub mod death_outcome;
 #[path = "features/0382-death-protection/mod.rs"]
 pub mod death_protection;
 #[path = "features/0384-mechanics-status/mod.rs"]
@@ -371,6 +394,8 @@ pub mod party_list;
 pub mod party_member_effects;
 #[path = "features/0381-potion-durations/mod.rs"]
 pub mod potion_durations;
+#[path = "features/0593-potion-utterance/protocol.rs"]
+pub mod potion_utterance;
 #[path = "features/0277-rest-status/mod.rs"]
 pub mod rest_status;
 #[path = "features/0370-skill-display/mod.rs"]

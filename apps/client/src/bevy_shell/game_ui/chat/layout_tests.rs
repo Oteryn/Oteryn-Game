@@ -261,3 +261,498 @@ fn chat_at_150_percent_scales_tabs_input_and_fonts() -> TestResult {
     assert!(checked > 0);
     Ok(())
 }
+
+#[test]
+fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use bevy::{
+        picking::{
+            backend::HitData,
+            events::{Pointer, PointerClick},
+            pointer::{Location, PointerButton, PointerId},
+        },
+        text::{ComputedTextBlock, TextLayoutInfo},
+    };
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent, npc_service};
+
+    let mut app = app(Vec2::new(360., 200.), 1.)?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.bevy_npc_dialogue_supported();
+    let actor = EntityRef {
+        identity: [9; 16],
+        generation: 2,
+    };
+    let reply = |open, lines, revision| {
+        outbox.push(vec![SessionEvent::NpcConversation(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: npc_service::NpcConversation { open, lines },
+        })]);
+    };
+    // Aurelia's greeting from the live NPC dialogue catalogue.
+    reply(
+        Some((actor, npc_service::NpcConversationState::Open)),
+        vec!["Welcome to my {shop}! Are you looking for a {trade}?".into()],
+        1,
+    );
+    let mut owner = HostOwner::new(None)?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    app.insert_non_send(owner).init_resource::<ChatState>();
+    app.add_systems(Update, project);
+    app.update();
+    {
+        let play = app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?;
+        let link = &play.link;
+        link.chat_channel_dialog_open();
+        link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
+        assert!(link.chat_channel_dialog_confirm());
+        assert_eq!(
+            link.chat_panel().console.current,
+            Some(oteryn_client_ui::chat::ChannelTab::Npc)
+        );
+    }
+    app.update();
+    app.update();
+
+    let world = app.world_mut();
+    let (span, parent, color) = world
+        .query::<(Entity, &TextSpan, &ChildOf, &TextColor)>()
+        .iter(world)
+        .find_map(|(entity, text, parent, color)| {
+            (text.0 == "trade").then_some((entity, parent.parent(), color.0))
+        })
+        .ok_or("inline trade keyword missing from rendered NPC reply")?;
+    assert_eq!(color, Color::srgb_u8(0x1f, 0x9f, 0xfe));
+    let row = world.get::<ChildOf>(parent).ok_or("keyword row")?.parent();
+    assert_eq!(
+        world
+            .get::<EditableText>(row)
+            .ok_or("selectable row")?
+            .value(),
+        "Welcome to my shop! Are you looking for a trade?"
+    );
+    let block = world.get::<ComputedTextBlock>(parent).ok_or("text block")?;
+    let layout = world.get::<TextLayoutInfo>(parent).ok_or("text layout")?;
+    let node = world.get::<ComputedNode>(parent).ok_or("text node")?;
+    let transform = world
+        .get::<UiGlobalTransform>(parent)
+        .ok_or("text transform")?;
+    let position = |is_keyword| -> Result<Vec2, Box<dyn std::error::Error>> {
+        let run = layout
+            .run_geometry
+            .iter()
+            .find(|run| {
+                block
+                    .entities()
+                    .get(run.section_index as usize)
+                    .is_some_and(|section| {
+                        let label = world.get::<TextSpan>(section.entity);
+                        if is_keyword {
+                            section.entity == span
+                        } else {
+                            label.is_some_and(|label| label.0 == "Welcome to my ")
+                        }
+                    })
+            })
+            .ok_or("text run missing from layout")?;
+        Ok(transform.transform_point2(node.content_box().min + run.bounds.center()))
+    };
+    let prose = position(false)?;
+    let keyword = position(true)?;
+    let click = |app: &mut App, position| {
+        app.world_mut().trigger(PointerClick {
+            entity: row,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 1280,
+                        height: 720,
+                    },
+                    position,
+                },
+            ),
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+    };
+    let play = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?;
+    assert_eq!(
+        oteryn_client_ui::chat::panel_text(&play.link.chat_panel()),
+        "Welcome to my shop! Are you looking for a trade?\n"
+    );
+    click(&mut app, prose);
+    assert!(commands.try_recv().is_err());
+    click(&mut app, keyword);
+    let PlayCommand::NpcTalk(intent) = commands.try_recv()? else {
+        return Err("click did not send NPC talk".into());
+    };
+    assert_eq!(intent.npc_actor, actor);
+    assert_eq!(intent.text, "trade");
+
+    reply(None, Vec::new(), 2);
+    click(&mut app, keyword);
+    assert!(commands.try_recv().is_err());
+    app.update();
+    assert!(app.world().get::<TextSpan>(span).is_some());
+    Ok(())
+}
+
+fn unread_chat(
+    target_selected: bool,
+) -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
+    let mut app = app(Vec2::new(250., 200.), 1.)?;
+    let (link, _commands, outbox) = crate::play::play_channel();
+    let mut owner = HostOwner::new(None)?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    app.insert_non_send(owner)
+        .init_resource::<ChatState>()
+        .add_systems(Update, project)
+        .add_systems(Last, widgets::overflow_colors);
+    app.update();
+    let link = chat_link(&app)?;
+    assert!(link.chat_open_conversation("Aurelia"));
+    assert!(link.chat_open_conversation("Cipfried"));
+    if !target_selected {
+        link.chat_console_tab(ConsoleTab::All);
+    }
+    app.update();
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let hidden = *app
+        .world()
+        .get::<Children>(strip)
+        .and_then(|tabs| tabs.last())
+        .ok_or("Cipfried tab")?;
+    assert!(rect(&app, hidden)?.min.x >= rect(&app, strip)?.max.x);
+    Ok((app, outbox))
+}
+
+fn chat_link(app: &App) -> Result<&crate::play::PlayLink, Box<dyn std::error::Error>> {
+    Ok(&app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link)
+}
+
+fn receive_from_cipfried(outbox: &crate::play::Outbox) {
+    use oteryn_session::{AppliedDelta, ChatLine, SessionEvent};
+
+    outbox.push(vec![SessionEvent::ChatLine(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: ChatLine::Private {
+            speaker_name: "Cipfried".into(),
+            text: "How are you?".into(),
+        },
+    })]);
+}
+
+fn arrow_colors(app: &mut App) -> Result<[Color; 2], Box<dyn std::error::Error>> {
+    let row = single::<With<TabRow>>(app)?;
+    let children = app.world().get::<Children>(row).ok_or("tab row")?;
+    let caption_color = |arrow| {
+        let caption = app.world().get::<Children>(arrow)?.first()?;
+        app.world().get::<TextColor>(*caption).map(|color| color.0)
+    };
+    Ok([
+        caption_color(children[0]).ok_or("previous arrow caption")?,
+        caption_color(children[2]).ok_or("next arrow caption")?,
+    ])
+}
+
+#[test]
+fn unread_message_in_hidden_right_chat_marks_only_next_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(false)?;
+    receive_from_cipfried(&outbox);
+    app.update();
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
+    );
+    Ok(())
+}
+
+#[test]
+fn unread_message_in_partially_clipped_right_chat_marks_only_next_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(false)?;
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let tab = *app
+        .world()
+        .get::<Children>(strip)
+        .and_then(|tabs| tabs.last())
+        .ok_or("Cipfried tab")?;
+    let right = rect(&app, strip)?.max.x;
+    let scroll = rect(&app, tab)?.min.x - right + 1.;
+    app.world_mut()
+        .get_mut::<ScrollPosition>(strip)
+        .ok_or("tab scroll position")?
+        .x = scroll;
+    receive_from_cipfried(&outbox);
+    app.update();
+
+    let bounds = rect(&app, tab)?;
+    assert!(bounds.min.x < right && right < bounds.max.x);
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
+    );
+    Ok(())
+}
+
+#[test]
+fn unread_chat_selection_clears_overflow_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(false)?;
+    receive_from_cipfried(&outbox);
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?[1], Color::srgb_u8(255, 70, 70));
+    let target = oteryn_client_ui::chat::ChannelTab::Conversation("Cipfried".into());
+    commands::select(chat_link(&app)?, &commands::Tab::Channel(target.clone()));
+    assert_eq!(chat_link(&app)?.chat_panel().console.current, Some(target));
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    chat_link(&app)?.chat_console_tab(ConsoleTab::All);
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    Ok(())
+}
+
+#[test]
+fn message_in_selected_hidden_chat_marks_no_overflow_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(true)?;
+    receive_from_cipfried(&outbox);
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    chat_link(&app)?.chat_console_tab(ConsoleTab::All);
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    Ok(())
+}
+
+fn receive_local_message(outbox: &crate::play::Outbox) {
+    use oteryn_session::{
+        ActorPosition, AppliedDelta, ChatLine, ChatSpeaker, ChatSpeechMode, SessionEvent,
+    };
+
+    outbox.push(vec![SessionEvent::ChatLine(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: ChatLine::Local {
+            speaker: ChatSpeaker {
+                identity: [1; 16],
+                generation: std::num::NonZeroU64::MIN,
+            },
+            position: ActorPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+            speaker_name: "Aurelia".into(),
+            mode: ChatSpeechMode::Say,
+            text: "Welcome!".into(),
+        },
+    })]);
+}
+
+#[test]
+fn unread_message_in_hidden_left_chat_marks_only_previous_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(true)?;
+    let strip = single::<With<Tabs>>(&mut app)?;
+    app.world_mut()
+        .get_mut::<ScrollPosition>(strip)
+        .ok_or("tab scroll position")?
+        .x = 1_000.;
+    app.update();
+    let local = app.world().get::<Children>(strip).ok_or("tabs")?[0];
+    assert!(rect(&app, local)?.max.x <= rect(&app, strip)?.min.x);
+
+    receive_local_message(&outbox);
+    app.update();
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [Color::srgb_u8(255, 70, 70), source::TEXT_COLOR]
+    );
+    Ok(())
+}
+
+#[test]
+fn unread_message_in_partially_clipped_left_chat_marks_only_previous_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(true)?;
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let tab = app.world().get::<Children>(strip).ok_or("tabs")?[0];
+    let left = rect(&app, strip)?.min.x;
+    let scroll = rect(&app, tab)?.max.x - left - 1.;
+    app.world_mut()
+        .get_mut::<ScrollPosition>(strip)
+        .ok_or("tab scroll position")?
+        .x = scroll;
+    receive_local_message(&outbox);
+    app.update();
+
+    let bounds = rect(&app, tab)?;
+    assert!(bounds.min.x < left && left < bounds.max.x);
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [Color::srgb_u8(255, 70, 70), source::TEXT_COLOR]
+    );
+    Ok(())
+}
+
+#[test]
+fn first_pm_marks_the_auto_opened_hidden_tab_and_leaves_local_read() -> TestResult {
+    use oteryn_client_ui::chat::ChannelTab;
+
+    let (mut app, outbox) = unread_chat(true)?;
+    let target = ChannelTab::Conversation("Alice".into());
+    assert!(
+        !chat_link(&app)?
+            .chat_panel()
+            .console
+            .channels
+            .contains(&target)
+    );
+    outbox.bevy_publish_conversation(oteryn_session::ChatLine::Private {
+        speaker_name: "Alice".into(),
+        text: "Hello from Thais.".into(),
+    });
+    app.update();
+    let panel = chat_link(&app)?.chat_panel();
+    assert_eq!(panel.console.channels.last(), Some(&target));
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let tab = *app
+        .world()
+        .get::<Children>(strip)
+        .and_then(|tabs| tabs.last())
+        .ok_or("Alice tab")?;
+    assert!(rect(&app, tab)?.min.x >= rect(&app, strip)?.max.x);
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
+    );
+    assert!(panel.console.tab_unread(Some(&target)));
+    assert!(!panel.console.tab_unread(None));
+    Ok(())
+}
+
+#[test]
+fn visible_server_notices_mark_the_hidden_server_log_unread() -> TestResult {
+    use oteryn_client_ui::chat::ChannelTab;
+    use oteryn_session::{AppliedDelta, ServerMessage, SessionEvent};
+
+    let (mut app, outbox) = unread_chat(false)?;
+    let chat = app.world().resource::<GameRegions>().chat;
+    app.world_mut()
+        .get_mut::<Node>(chat)
+        .ok_or("chat region")?
+        .width = px(160.);
+    app.update();
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let server_log = app.world().get::<Children>(strip).ok_or("tabs")?[1];
+    assert!(matches!(
+        app.world()
+            .get::<Control>(server_log)
+            .ok_or("server log button")?
+            .action,
+        Action::Tab(commands::Tab::Channel(ChannelTab::ServerLog))
+    ));
+    assert!(rect(&app, server_log)?.min.x >= rect(&app, strip)?.max.x);
+
+    let receive = |revision, value| {
+        outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value,
+        })]);
+    };
+    crate::play::feature_0007_chat::protocol::edit_chat_fixture(chat_link(&app)?, |panel| {
+        panel.console.filters.status = false;
+    });
+    receive(1, ServerMessage::StatusText("You are exhausted.".into()));
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    receive(2, ServerMessage::Advance("You advanced to level 8.".into()));
+    app.update();
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
+    );
+    let target = commands::Tab::Channel(ChannelTab::ServerLog);
+    commands::select(chat_link(&app)?, &target);
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    Ok(())
+}
+
+#[test]
+fn npc_reply_marks_the_hidden_npc_tab_unread() -> TestResult {
+    use oteryn_client_ui::chat::ChannelTab;
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent, npc_service};
+
+    let (mut app, outbox) = unread_chat(false)?;
+    outbox.bevy_npc_dialogue_supported();
+    let reply = |revision, lines| {
+        outbox.push(vec![SessionEvent::NpcConversation(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: npc_service::NpcConversation {
+                open: Some((
+                    EntityRef {
+                        identity: [9; 16],
+                        generation: 2,
+                    },
+                    npc_service::NpcConversationState::Open,
+                )),
+                lines,
+            },
+        })]);
+    };
+    let greeting = "Welcome to my shop!".to_owned();
+    reply(1, vec![greeting.clone()]);
+    let link = chat_link(&app)?;
+    link.chat_open_entry(&ChannelEntry::Local(ChannelTab::Npc));
+    assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
+    link.chat_console_tab(ConsoleTab::All);
+    app.update();
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let tab = *app
+        .world()
+        .get::<Children>(strip)
+        .and_then(|tabs| tabs.last())
+        .ok_or("NPC tab")?;
+    assert!(rect(&app, tab)?.min.x >= rect(&app, strip)?.max.x);
+    reply(2, vec![greeting.clone()]);
+    app.update();
+    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    reply(3, vec![greeting, "Would you like to trade?".into()]);
+    app.update();
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
+    );
+    Ok(())
+}

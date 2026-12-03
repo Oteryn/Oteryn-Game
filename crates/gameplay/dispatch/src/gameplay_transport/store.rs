@@ -1,18 +1,24 @@
 //! STORE_V1 (capability 154): the admitted catalogue page with the Platform balance, and a
-//! purchase the Platform debits and the native Inbox mint delivers. Platform owns the balance,
-//! the debit and the order ledger; Game retains only the request binding and its answer
+//! purchase the Platform debits and the appropriate Game owner fulfills. Platform owns the
+//! balance, debit and order ledger. Game retains the request binding and its answer
 //! (`store_purchase_requests`) and the delivery receipt of each operation.
 #[path = "store/cosmetic_tokens.rs"]
 mod cosmetic_tokens;
+#[path = "store/character_services.rs"]
+mod character_services;
+pub(super) use character_services::recover_at_login;
+#[path = "store/claim.rs"]
+mod claim;
 #[path = "store/coin_history.rs"]
 mod coin_history;
+use crate::durability::store::PreyStoreProduct;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};
 use super::{ComposedFreshAdmission, FreshAdmissionStore};
 use crate::durability::character_inbox::{RewardClaimInboxMintOutput, RewardClaimInboxMintRequest};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::store::{DeliveryIdentity,DeliveryPlan,HirelingServiceDeliveryPlan,HirelingStoreAction,HirelingStorePurchase,PurchaseRequest,PurchaseRequestState,StorePurchaseHistoryEntry};
+use crate::durability::store::{DeliveryIdentity,DeliveryPlan,HirelingServiceDeliveryPlan,HirelingStoreAction,HirelingStorePurchase,PurchaseRequest,PurchaseRequestState,StoreBlessingDelivery,StorePurchaseHistoryEntry};
 use crate::foundation::{CommandId, CommandRef};
 use crate::native_admission_source::store::{ProtocolError, PurchaseResult, PurchaseStoreOffer, StoreClient};
 use oteryn_gameplay_economy::store as rules;
@@ -28,8 +34,13 @@ mod catalogue;
 mod browse;
 #[path = "store/prey_retry.rs"]
 mod prey_retry;
+#[path = "store/receipt_outbox.rs"]
+pub(super) mod receipt_outbox;
+pub use receipt_outbox::{run_retained_store_reconciliation, run_store_receipt_outbox};
 #[path = "store/hireling.rs"]
 mod hireling;
+#[path = "store/inbox.rs"]
+mod inbox;
 use catalogue::{RuntimeCatalogue, currency_text};
 
 /// The node's Platform Store client; `None` refuses every purchase as disabled.
@@ -77,6 +88,17 @@ pub fn with_store_offer(
     if !set.iter().any(|row| row.id == wire::cosmetic_tokens::CAPABILITY) {
         set.push(super::capabilities::OfferedCapability { id: wire::cosmetic_tokens::CAPABILITY, requires: &[wire::CAPABILITY_STORE_V1] });
     }
+    for id in [
+        wire::browse::CAPABILITY_HOME_V1,
+        wire::CAPABILITY_NAME_INPUT_V1,
+    ] {
+        if !set.iter().any(|row| row.id == id) {
+            set.push(super::capabilities::OfferedCapability {
+                id,
+                requires: &[wire::CAPABILITY_STORE_V1],
+            });
+        }
+    }
     set.sort_by_key(|row| row.id);
     let set: Set = Box::leak(set.into_boxed_slice());
     cache.push((base, set));
@@ -97,20 +119,118 @@ async fn purchase_with_mode(
 }
 
 
-static CATALOGUE: LazyLock<Option<RuntimeCatalogue>> = LazyLock::new(|| {
-    RuntimeCatalogue::from_json(include_bytes!(
-        "../../../../../rulesets/economy/store/catalogue.json"
-    ))
- });
+const ITEM_CATALOGUE_JSON: &[u8] =
+    include_bytes!("../../../../../rulesets/economy/store/catalogue.json");
+const HIRELING_CATALOGUE_JSON: &[u8] =
+    include_bytes!("../../../../../rulesets/economy/store/hirelings.json");
+const COSMETIC_CATALOGUE_JSON: &[u8] = crate::content::store_cosmetics::DOCUMENT;
+const PLATFORM_CATALOGUE_JSON: &[u8] =
+    include_bytes!("../../../../../rulesets/economy/store/platform-catalogue.json");
 
-static HIRELING_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> = LazyLock::new(|| {
-    RuntimeCatalogue::from_json(include_bytes!("../../../../../rulesets/economy/store/hirelings.json"))
+const PLATFORM_PREDECESSORS_JSON: &[u8] =
+    include_bytes!("../../../../../rulesets/economy/store/platform-predecessors.json");
+
+fn platform_revision(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+static PLATFORM_REVISION: LazyLock<String> =
+    LazyLock::new(|| platform_revision(PLATFORM_CATALOGUE_JSON));
+
+static PLATFORM_PREDECESSORS: LazyLock<Vec<(String, serde_json::Value)>> = LazyLock::new(|| {
+    serde_json::from_slice::<Vec<String>>(PLATFORM_PREDECESSORS_JSON)
+        .into_iter()
+        .flatten()
+        .filter_map(|snapshot| {
+            let document = serde_json::from_str(&snapshot).ok()?;
+            Some((platform_revision(snapshot.as_bytes()), document))
+        })
+        .collect()
 });
 
-static COSMETIC_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> = LazyLock::new(|| RuntimeCatalogue::from_json(crate::content::store_cosmetics::DOCUMENT));
+static PLATFORM_OFFERS: LazyLock<Option<serde_json::Value>> =
+    LazyLock::new(|| serde_json::from_slice(PLATFORM_CATALOGUE_JSON).ok());
 
-fn catalogue_for_key(key: &str)->Option<&'static RuntimeCatalogue> {
-    if crate::content::store_cosmetics::offer(key).is_some() {COSMETIC_CATALOGUE.as_ref()} else if key.starts_with("store:hireling:") {HIRELING_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()}
+pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'static str> {
+    let document = if revision == PLATFORM_REVISION.as_str() {
+        PLATFORM_OFFERS.as_ref()?
+    } else if let Some((_, document)) = PLATFORM_PREDECESSORS
+        .iter()
+        .find(|(old, _)| old == revision)
+    {
+        document
+    } else {
+        // Pre-Platform runtime catalogue revisions used ITEM for all grants,
+        // including native outfit and mount unlocks.
+        return Some("ITEM");
+    };
+    let offers = document.get("offers")?.as_array()?;
+    let offer = offers
+        .iter()
+        .find(|offer| offer["offer_key"] == offer_key)?;
+    let [unit] = offer["units"].as_array()?.as_slice() else {
+        return None;
+    };
+    unit["unit_kind"]
+        .as_str()
+        .filter(|kind| matches!(*kind, "ITEM" | "COSMETIC"))
+}
+
+fn load_active_catalogue(bytes: &[u8]) -> Option<RuntimeCatalogue> {
+    RuntimeCatalogue::from_json_with_revision(bytes, Some(&PLATFORM_REVISION))
+}
+
+static CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
+    LazyLock::new(|| load_active_catalogue(ITEM_CATALOGUE_JSON));
+static HIRELING_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
+    LazyLock::new(|| load_active_catalogue(HIRELING_CATALOGUE_JSON));
+static COSMETIC_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
+    LazyLock::new(|| load_active_catalogue(COSMETIC_CATALOGUE_JSON));
+
+static PREDECESSOR_CATALOGUES: LazyLock<Vec<Option<RuntimeCatalogue>>> = LazyLock::new(|| {
+    [
+        RuntimeCatalogue::from_json(include_bytes!(
+            "../../../../../rulesets/economy/store/predecessors/catalogue.json"
+        )),
+        RuntimeCatalogue::from_json(include_bytes!(
+            "../../../../../rulesets/economy/store/predecessors/cosmetics.json"
+        )),
+        RuntimeCatalogue::from_json(include_bytes!(
+            "../../../../../rulesets/economy/store/predecessors/charged-catalogue.json"
+        )),
+        RuntimeCatalogue::from_json(COSMETIC_CATALOGUE_JSON),
+        RuntimeCatalogue::from_json(HIRELING_CATALOGUE_JSON),
+    ]
+    .into_iter()
+    .chain(
+        PLATFORM_PREDECESSORS
+            .iter()
+            .map(|(revision, document)| RuntimeCatalogue::from_platform(document, revision)),
+    )
+    .collect()
+});
+
+#[cfg(test)]
+pub(super) fn active_catalogue_revision() -> &'static str {
+    &PLATFORM_REVISION
+}
+
+static BLESSING_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
+    LazyLock::new(RuntimeCatalogue::from_blessings);
+
+fn catalogue_for_key(key: &str) -> Option<&'static RuntimeCatalogue> {
+    if key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
+        BLESSING_CATALOGUE.as_ref()
+    } else if crate::content::store_cosmetics::offer(key).is_some() {
+        COSMETIC_CATALOGUE.as_ref()
+    } else if key.starts_with("store:hireling:") {
+        HIRELING_CATALOGUE.as_ref()
+    } else {
+        CATALOGUE.as_ref()
+    }
 }
 
 macro_rules! authority_methods {
@@ -165,10 +285,80 @@ pub(super) async fn execute(
             let Some(result) = cosmetic_tokens::purchase(owner, admitted, payload).await else { return REJECTED; };
             wire::encode_purchase_result(&result)
         }
-        wire::browse::COMMAND_TYPE => {
-            let Ok(query)=wire::browse::Query::decode(payload) else {return REJECTED;};
-            let Some(page)=browse::execute(owner,admitted,&query).await else {return REJECTED;};
+        wire::browse::COMMAND_TYPE | wire::browse::COMMAND_TYPE_RECENT => {
+            let recent = command_type == wire::browse::COMMAND_TYPE_RECENT;
+            if recent
+                && !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::browse::CAPABILITY_HOME_V1)
+            {
+                return REJECTED;
+            }
+            let Ok(query) = wire::browse::Query::decode(payload) else {
+                return REJECTED;
+            };
+            if recent && query.category != "featured" {
+                return REJECTED;
+            }
+            let Some(page) = browse::execute(owner, admitted, &query, recent).await else {
+                return REJECTED;
+            };
+            if !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
+                prey_retry::recover_on_open(owner, admitted).await;
+                let _ = resume_removed_item(owner, admitted, active, command_id).await;
+            }
             page.encode()
+        }
+        wire::browse::COMMAND_TYPE_BANNERS => {
+            if !payload.is_empty()
+                || !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::browse::CAPABILITY_HOME_V1)
+            {
+                return REJECTED;
+            }
+            browse::banners().encode()
+        }
+        wire::COMMAND_TYPE_NAME_INPUT => {
+            if !admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_NAME_INPUT_V1)
+            {
+                return REJECTED;
+            }
+            let Ok(name) = wire::decode_name_input(payload) else {
+                return REJECTED;
+            };
+            let valid = crate::domain::character_name::CharacterName::parse(name).is_ok();
+            Ok(vec![u8::from(valid)])
+        }
+        wire::COMMAND_TYPE_STORE_INBOX_CLAIM => {
+            let query = if payload == wire::STORE_INBOX_QUERY {
+                Some((None, false))
+            } else {
+                wire::decode_inbox_query(payload).map(|after| (after, true))
+            };
+            if let Some((after, paged)) = query {
+                let Some(page) = Box::pin(inbox::project(owner, admitted, after)).await else {
+                    return REJECTED;
+                };
+                if paged {
+                    wire::encode_inbox_page(&page)
+                } else {
+                    wire::encode_inbox_entries(&page.entries)
+                }
+            } else {
+                let Ok(request) = wire::decode_inbox_claim_request(payload) else {
+                    return REJECTED;
+                };
+                let Some(receipt) = claim::execute(owner, admitted, command_id, request).await else {
+                    return REJECTED;
+                };
+                wire::encode_claim_receipt(&receipt)
+            }
         }
         wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             let Ok(request) = wire::decode_catalogue_request(payload) else {
@@ -177,8 +367,16 @@ pub(super) async fn execute(
             let catalogue=if matches!(request.category.as_str(),"houses.hirelings"|"houses.hireling-dresses") {
                 if !admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::hireling::management::CAPABILITY_HIRELING_MANAGEMENT_V1) {return REJECTED}
                 HIRELING_CATALOGUE.as_ref()
+            } else if request.category == catalogue::BLESSING_CATEGORY {
+                BLESSING_CATALOGUE.as_ref()
             } else if wire::cosmetic_tokens::eligible(&request.category) {COSMETIC_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()};
             let Some(catalogue)=catalogue else {return REJECTED};
+            if let Some(active) = CATALOGUE.as_ref() {
+                if request.page_cursor.is_empty() {
+                    prey_retry::recover_on_open(owner, admitted).await;
+                }
+                let _ = resume_removed_item(owner, admitted, active, command_id).await;
+            }
             let Some(page) = catalogue_page(owner, admitted, catalogue, &request).await else {
                 return REJECTED;
             };
@@ -189,7 +387,7 @@ pub(super) async fn execute(
                 return REJECTED;
             };
             let Some(catalogue)=catalogue_for_key(&request.offer_key) else {return REJECTED};
-            let Some(result) = purchase(owner, admitted, catalogue, command_id, request,customization).await
+            let Some(result) = purchase(owner, admitted, catalogue, command_id, request, customization).await
             else {
                 return REJECTED;
             };
@@ -255,6 +453,22 @@ pub(super) async fn execute(
     encoded.map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes))
 }
 
+const TWIST_OF_FATE_OFFER: &str = "store:blessing:twist_of_fate";
+
+async fn twist_of_fate_available(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Option<bool> {
+    let fence = gameplay_fence(owner, admitted).await?;
+    if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
+        return Some(false);
+    }
+    owner.root
+        .store_twist_of_fate_available(owner.character, owner.holder, fence)
+        .await
+        .ok()
+}
+
 /// One page of a category, keyed after the cursor's offer key, with the Platform balances.
 async fn catalogue_page(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -274,6 +488,15 @@ async fn catalogue_page(
     } else {
         String::new()
     };
+    rows.retain(|row| character_services::visible(&row.key, admitted));
+    if rows.iter().any(|row| row.key == TWIST_OF_FATE_OFFER)
+        && !twist_of_fate_available(owner, admitted).await.unwrap_or(false)
+    {
+        rows.retain(|row| row.key != TWIST_OF_FATE_OFFER);
+    }
+    if request.category == "extras.extra-services" {
+        rows.sort_by_key(|row| catalogue.offer_order(&row.key));
+    }
     let platform = owner.store.as_ref()?;
     let total_coins = {
         let mut client = platform.lock().await;
@@ -370,7 +593,7 @@ fn purchase_answer(answer: Result<PurchaseResult, ProtocolError>) -> Option<Purc
 async fn purchase(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    catalogue: &RuntimeCatalogue,
+    catalogue: &'static RuntimeCatalogue,
     command_id: u64,
     request: wire::StorePurchaseRequest,
     customization: Option<wire::StoreHirelingCustomization>,
@@ -386,10 +609,126 @@ async fn purchase(
     ).await
 }
 
+/// A removed offer cannot be selected again. Opening the Store can finish its
+/// exact retained purchase using the buyer's current fenced Inbox authority.
+async fn resume_removed_item(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    active: &'static RuntimeCatalogue,
+    command_id: u64,
+) -> Option<()> {
+    let account = crate::domain::AccountId::from_bytes(admitted.controller?.account_id).ok()?;
+    let character = admitted.item_fence?.character_id;
+    // The digest excludes the request ID. Only an ID returned by the journal is sent.
+    let probe_id = rules::PurchaseRequestId::from_bytes(*account.as_bytes()).ok()?;
+    let removed: Vec<_> = PREDECESSOR_CATALOGUES.iter().flatten().flat_map(|old| {
+        old.entries().filter_map(move |offer| {
+            if !matches!(offer.delivery, rules::DeliveryKind::Item { .. })
+                || active.rules.offer(&offer.key).is_some()
+            {
+                return None;
+            }
+            let quote = rules::build_quote(&old.rules, &offer.key, &rules::CharacterStoreView::default()).ok()?;
+            let binding = rules::PurchaseStoreOffer::from_quote(probe_id, account, character, quote);
+            let digest = PurchaseRequest {
+                purchase_request_id: *probe_id.as_bytes(),
+                account_id: *account.as_bytes(),
+                character_id: *character.as_bytes(),
+                binding: binding.binding_digest().into(),
+            }.binding_digest();
+            Some((binding, digest))
+        })
+    }).collect();
+    if removed.is_empty() {
+        return Some(());
+    }
+    let candidates = owner.root.pending_store_item_purchases(
+        *account.as_bytes(), *character.as_bytes(), *admitted.world_id.as_bytes(),
+        removed.iter().map(|(_, digest)| digest.to_vec()).collect(),
+        true,
+    ).await.ok()?;
+    for pending in candidates {
+        if let Some((binding, _)) = removed.iter().find(|(_, digest)| pending.binding_digest == *digest) {
+            purchase(owner, admitted, active, command_id, wire::StorePurchaseRequest {
+                purchase_request_id: pending.purchase_id,
+                offer_key: binding.offer_key.clone(),
+                catalog_revision: binding.catalog_revision.clone(),
+                price: binding.price,
+                currency: currency_text(binding.currency).into(),
+                requested_name: None,
+            }, None).await?;
+            break;
+        }
+    }
+    Some(())
+}
+
+/// A new confirmation can resume an unfinished purchase for its buyer. Verify the
+/// exact original quote and price before repeating a potentially unanswered debit.
+fn retained_binding(
+    active: &'static RuntimeCatalogue,
+    confirmed: &rules::PurchaseStoreOffer,
+    pending: &crate::durability::store::PendingStorePurchase,
+) -> Option<(&'static RuntimeCatalogue, rules::PurchaseStoreOffer)> {
+    let purchase_request_id = rules::PurchaseRequestId::from_bytes(pending.purchase_id).ok()?;
+    let character_id = crate::domain::CharacterId::from_bytes(pending.character_id).ok()?;
+    std::iter::once(active).chain(PREDECESSOR_CATALOGUES.iter().flatten()).find_map(|catalogue| {
+        let (binding, digest) = matching_quote_binding(catalogue, confirmed, purchase_request_id, character_id)?;
+        (pending.binding_digest == digest).then_some((catalogue, binding))
+    })
+}
+
+fn matching_quote_binding(
+    catalogue: &RuntimeCatalogue,
+    confirmed: &rules::PurchaseStoreOffer,
+    purchase_request_id: rules::PurchaseRequestId,
+    character_id: crate::domain::CharacterId,
+) -> Option<(rules::PurchaseStoreOffer, [u8; 32])> {
+    let quote = rules::build_quote(&catalogue.rules, &confirmed.offer_key, &rules::CharacterStoreView::default()).ok()?;
+    if quote.price != confirmed.price || quote.currency != confirmed.currency {
+        return None;
+    }
+    let binding = rules::PurchaseStoreOffer::from_quote(
+        purchase_request_id, confirmed.account_id, character_id, quote,
+    );
+    let digest = PurchaseRequest {
+        purchase_request_id: *purchase_request_id.as_bytes(),
+        account_id: *confirmed.account_id.as_bytes(),
+        character_id: *character_id.as_bytes(),
+        binding: binding.binding_digest().into(),
+    }.binding_digest();
+    Some((binding, digest))
+}
+
+/// Legacy accepted journals have no history row to supply the offer. Match the
+/// retained quote against the original buyer before deciding who can deliver it.
+async fn pending_paid_item(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    catalogue: &'static RuntimeCatalogue,
+    confirmed: &rules::PurchaseStoreOffer,
+    world: [u8; 16],
+) -> Result<Option<crate::durability::store::PendingStorePurchase>, crate::durability::store::StoreDurabilityError> {
+    let account = *confirmed.account_id.as_bytes();
+    if let Some(paid) = owner.root.pending_paid_store_item(account, confirmed.offer_key.clone(), world).await? {
+        return Ok(Some(paid));
+    }
+    let mut after = None;
+    loop {
+        let page = owner.root.pending_legacy_paid_store_items(account, world, after).await?;
+        let Some(last) = page.last() else {
+            return Ok(None);
+        };
+        after = Some(last.purchase_id);
+        if let Some(paid) = page.into_iter().find(|pending| retained_binding(catalogue, confirmed, pending).is_some()) {
+            return Ok(Some(paid));
+        }
+    }
+}
+
 async fn purchase_retained_or_new(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    catalogue: &RuntimeCatalogue,
+    catalogue: &'static RuntimeCatalogue,
     command_id: u64,
     request: &wire::StorePurchaseRequest,
     customization: Option<wire::StoreHirelingCustomization>,
@@ -400,18 +739,46 @@ async fn purchase_retained_or_new(
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };
     // A retained Prey purchase may already have debited Platform under an older quote.
-    // Resolve only that exact binding before applying today's catalogue to fresh requests.
-    if request.offer_key == prey_retry::OFFER_KEY
-        && let prey_retry::Resume::Completed(result) =
-            prey_retry::resume(owner, &platform, admitted, request).await?
-    {
-        return Some(result);
+    // Resolve its reserved binding before applying today's catalogue to fresh requests.
+    let prey_product = prey_retry::product(&request.offer_key);
+    if let Some(product) = prey_product {
+        // A replay passes the same request validation as a first purchase: Hireling
+        // customization is inapplicable to a Prey offer (store-v1.md, field 6).
+        if customization.is_some() {
+            return None;
+        }
+        if let prey_retry::Resume::Completed(result) =
+            prey_retry::resume(owner, &platform, admitted, request, product).await?
+        {
+            return Some(result);
+        }
+        if catalogue.rules.offer(&request.offer_key).is_none()
+            || (product == PreyStoreProduct::PermanentSlot && owner.prey_catalogue().is_none())
+        {
+            return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+        }
     }
+    let stale_quote = catalogue.rules.revision() != request.catalog_revision;
+    let removed_offer = stale_quote && catalogue.rules.offer(&request.offer_key).is_none();
+    let retained = if stale_quote {
+        PREDECESSOR_CATALOGUES.iter().flatten().find(|old| {
+            old.rules.revision() == request.catalog_revision && old.rules.offer(&request.offer_key).is_some()
+        })
+    } else {
+        Some(catalogue)
+    };
+    let Some(catalogue) = retained else {
+        return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+    };
     let cosmetic = crate::content::store_cosmetics::offer(&request.offer_key);
     if let Some(offer) = cosmetic {
         let native = owner.active_generation?.native_gameplay()?.cosmetics()?;
         if !crate::content::store_cosmetics::compatible(native, offer) { return Some(refusal(wire::StorePurchaseCode::OfferUnavailable)); }
     }
+    let character_service = match character_services::action(request, admitted, customization.is_some()) {
+        Ok(action) => action,
+        Err(code) => return Some(refusal(code)),
+    };
     let hireling_action=if let Some(offer)=catalogue.hireling(&request.offer_key) {
         if !admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::hireling::management::CAPABILITY_HIRELING_MANAGEMENT_V1) {return None}
         let Some(action)=hireling::action(offer,customization.as_ref()) else {return Some(refusal(wire::StorePurchaseCode::OfferUnavailable))};
@@ -438,89 +805,203 @@ async fn purchase_retained_or_new(
         Err(code) => return Some(refusal(code)),
     };
     let id = rules::PurchaseRequestId::from_bytes(request.purchase_request_id).ok()?;
-    let character_id = *fence.character_id.as_bytes();
-    let binding = rules::PurchaseStoreOffer::from_quote(
+    let confirmed = rules::PurchaseStoreOffer::from_quote(
         id,
         crate::domain::AccountId::from_bytes(account).ok()?,
         fence.character_id,
         quote,
     );
-    let journal = PurchaseRequest {
-        purchase_request_id: request.purchase_request_id,
+    let ordinary_item = matches!(
+        &catalogue.rules.offer(&request.offer_key)?.delivery, rules::DeliveryKind::Item { .. }
+    );
+    let mut retained_request = false;
+    let (catalogue, binding, pending) = if cosmetic.is_some() || ordinary_item || stale_quote {
+        retained_request = owner.root.has_store_purchase_request(
+            request.purchase_request_id, account, *fence.character_id.as_bytes(),
+        ).await.ok()?;
+
+        let retry = PurchaseRequest {
+            purchase_request_id: request.purchase_request_id, account_id: account,
+            character_id: *fence.character_id.as_bytes(), binding: confirmed.binding_digest().into(),
+        };
+        let pending = owner.root.read_store_purchase_retry(retry.clone()).await.ok()?;
+        let pending = if pending.is_none() && !retained_request {
+            if ordinary_item {
+                let world = *admitted.world_id.as_bytes();
+                let paid = pending_paid_item(owner, catalogue, &confirmed, world).await.ok()?;
+                if paid.is_some() {
+                    paid
+                } else {
+                    let legacy = if removed_offer {
+                        vec![retry.binding_digest().to_vec()]
+                    } else if stale_quote {
+                        Vec::new()
+                    } else {
+                        std::iter::once(catalogue).chain(PREDECESSOR_CATALOGUES.iter().flatten())
+                            .filter_map(|old| matching_quote_binding(old, &confirmed, id, fence.character_id))
+                            .map(|(_, digest)| digest.to_vec())
+                            .collect()
+                    };
+                    owner.root.pending_store_item_purchases(account, *fence.character_id.as_bytes(), world, legacy, false)
+                        .await.ok()?.into_iter()
+                        .find(|candidate| retained_binding(catalogue, &confirmed, candidate).is_some())
+                }
+            } else if cosmetic.is_some() {
+                owner.root.pending_store_cosmetic_purchase(account, *fence.character_id.as_bytes(), request.offer_key.clone()).await.ok()?
+            } else {
+                None
+            }
+        } else {
+            pending
+        };
+        if let Some(pending) = pending {
+            if pending.character_id != *fence.character_id.as_bytes()
+                || (ordinary_item && pending.world_id != *admitted.world_id.as_bytes())
+            {
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+            }
+            let Some((catalogue, binding)) = retained_binding(catalogue, &confirmed, &pending) else {
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+            };
+            let current = gameplay_fence(owner, admitted).await?;
+            owner.root.record_store_purchase_retry(
+                owner.character, owner.holder, current, retry, pending.purchase_id, pending.world_id,
+            ).await.ok()?;
+            (catalogue, binding, Some(pending))
+        } else {
+            (catalogue, confirmed, None)
+        }
+    } else {
+        (catalogue, confirmed, None)
+    };
+    if stale_quote && !retained_request && pending.is_none() {
+        return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+    }
+    let purchase_world = pending.as_ref().map_or(*admitted.world_id.as_bytes(), |pending| pending.world_id);
+    let character_id = *binding.character_id.as_bytes();
+    let unit_kind = platform_unit_kind(catalogue.rules.revision(), &binding.offer_key)?;
+    let mut journal = PurchaseRequest {
+        purchase_request_id: *binding.purchase_request_id.as_bytes(),
         account_id: account,
         character_id,
-        binding: hireling::request_binding(binding.binding_digest(),hireling_action.as_ref())?,
+        binding: if let Some(action) = &character_service {
+            character_services::request_binding(binding.binding_digest(), action)?
+        } else {
+            hireling::request_binding(binding.binding_digest(), hireling_action.as_ref())?
+        },
     };
-    let prey_expansion = matches!(
-        &catalogue.rules.offer(&binding.offer_key)?.delivery,
-        rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::PREY_EXPANSION_UNLOCK
-    );
+    let twist_of_fate = binding.offer_key == TWIST_OF_FATE_OFFER;
+    let delivery = &catalogue.rules.offer(&binding.offer_key)?.delivery;
+    if let Some(product) = prey_product
+        && !matches!(delivery, rules::DeliveryKind::Unlock { unlock_key } if unlock_key == product.entitlement())
+    {
+        return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+    }
     let charm_expansion = matches!(
         &catalogue.rules.offer(&binding.offer_key)?.delivery,
         rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK
     );
     let hireling_purchase=hireling_action.as_ref().map(|action|HirelingStorePurchase {purchase_request_id:request.purchase_request_id,origin_channel:*admitted.channel_id.as_bytes(),action:action.clone()});
-    let request_state=if let Some(action)=hireling_action {
+    // Capture the controller before calling Platform. Its session fence is
+    // checked again by the transaction that keeps the answer or releases a hold.
+    let service_fence = if character_service.is_some() || prey_product.is_some() || charm_expansion
+        || twist_of_fate
+    {
+        Some(gameplay_fence(owner, admitted).await?)
+    } else {
+        None
+    };
+    // Platform binds the original World in its idempotent request. Delivery
+    // still uses the current admitted World for the Character entitlement.
+    let mut checkout_world = purchase_world;
+    let request_state=if twist_of_fate {
+        use crate::durability::store::TwistOfFateCheckout;
+        match owner.root.prepare_store_twist_of_fate_checkout(
+            owner.character, owner.holder, service_fence?, journal.clone(),
+        ).await.ok()? {
+            TwistOfFateCheckout::Unavailable | TwistOfFateCheckout::UnresolvedLegacy => {
+                // A reply-only refusal clears the client confirmation and preserves
+                // any legacy journal and hold for reconciliation.
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+            }
+            TwistOfFateCheckout::Sent(world) => {
+                checkout_world = world;
+                PurchaseRequestState::Sent
+            }
+            TwistOfFateCheckout::Answered(bytes) => PurchaseRequestState::Answered(bytes),
+        }
+    } else if let Some(action)=character_service.as_ref() {
+        let current = service_fence?;
+        match owner.root.reserve_store_character_service(owner.character,owner.holder,journal.clone(),action.clone(),current).await {
+            Ok((original, state)) => {
+                journal = original;
+                state
+            }
+            Err(crate::durability::store::StoreDurabilityError::CharacterServiceRefused(_)) => {
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+            }
+            Err(_) => return None,
+        }
+    } else if let Some(action)=hireling_action {
         let current=gameplay_fence(owner,admitted).await?;
         let weights=if matches!(&action,HirelingStoreAction::Hire {..}) {
-            owner.active_generation.and_then(|g|g.native_gameplay()).map(|native|super::item_ref_admission::NativeInboxItemWeights(native,owner.premium_coordinator))
+            owner.active_generation.and_then(|g|g.native_gameplay()).map(|native|super::item_ref_admission::NativeInboxItemWeights::new(native, owner))
         } else {None};
         let Some(state)=owner.root.reserve_hireling_store_purchase(owner.character,owner.holder,journal.clone(),action,current,*admitted.channel_id.as_bytes(),weights.as_ref().map(|w|w as &dyn crate::durability::item_transfer::ItemWeightLookup)).await.ok()? else {
             return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
         };
         state
+    } else if let rules::DeliveryKind::Item { item_key, .. } = delivery {
+        if let Some(answer) = owner.root.read_store_purchase_answer(journal.clone()).await.ok()? {
+            PurchaseRequestState::Answered(answer)
+        } else {
+            let current = gameplay_fence(owner, admitted).await?;
+            if !matches!(current.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+            }
+            let native = owner.active_generation?.native_gameplay()?;
+            let weights = super::item_ref_admission::NativeInboxItemWeights::new(native, owner);
+            let definition = TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: item_key.clone(),
+                revision_ref: catalogue.item_revision(&binding.offer_key)?.into(),
+            };
+            let Some(state) = owner.root.reserve_store_item_purchase(
+                owner.character, owner.holder, current, journal.clone(), definition, &weights,
+            ).await.ok()? else {
+                return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+            };
+            state
+        }
     } else {owner.root.record_purchase_request(journal.clone()).await.ok()?};
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
             let reserved = if cosmetic.is_some() {
                 let fence = gameplay_fence(owner, admitted).await?;
-                owner.root.reserve_store_cosmetic(owner.character, owner.holder, fence, journal.clone(), request.offer_key.clone()).await.ok()?
-            } else if prey_expansion {
-                let fence = gameplay_fence(owner, admitted).await?;
-                owner.root.reserve_prey_expansion_purchase(
-                    owner.character, owner.holder, fence, journal.clone()
+                let content = owner.active_generation?.native_gameplay()?.cosmetics()?.clone();
+                pending.is_some() || owner.root.reserve_store_cosmetic(
+                    owner.character, owner.holder, fence, journal.clone(), request.offer_key.clone(), content,
+                ).await.ok()?
+            } else if let Some(product) = prey_product {
+                let fence = service_fence?;
+                owner.root.reserve_prey_store_purchase(
+                    owner.character, owner.holder, fence, journal.clone(), product,
                 ).await.ok()?
             } else if charm_expansion {
-                let fence = gameplay_fence(owner, admitted).await?;
+                let fence = service_fence?;
                 owner.root.reserve_charm_expansion_purchase(
                     owner.character, owner.holder, fence, journal.clone()
                 ).await.ok()?
             } else { true };
             let answer = if reserved {
-                // Every admitted runtime offer uses Platform ITEM grants, including
-                // native permanent unlocks and Hireling service effects.
-                purchase_answer(platform.lock().await.purchase(&PurchaseStoreOffer {
-                    purchase_request_id: uuid_text(&request.purchase_request_id),
-                    account_id: uuid_text(&account),
-                    character_id: uuid_text(&character_id),
-                    offer_key: binding.offer_key.clone(),
-                    catalog_revision: binding.catalog_revision.clone(),
-                    unit_price: binding.price.to_string(),
-                    world_id: uuid_text(admitted.world_id.as_bytes()),
-                    quantity: 1,
-                    currency: platform_currency.into(),
-                }, "ITEM").await)?
+                request_platform_purchase(
+                    &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
+                ).await?
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            let history = match &answer {
-                PurchaseResult::Accepted { order_id, .. } => {
-                    uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
-                        order_id,
-                        offer_key: binding.offer_key.clone(),
-                        catalog_revision: binding.catalog_revision.clone(),
-                        price: binding.price,
-                        currency: currency_text(binding.currency).into(),
-                    })
-                }
-                _ => None,
-            };
-            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root
-                .record_store_answer_with_history(journal.clone(), bytes, history)
-                .await
-                .ok()?
+            retain_platform_answer(owner, &binding, &journal, &answer, service_fence).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -528,22 +1009,34 @@ async fn purchase_retained_or_new(
     if code != wire::StorePurchaseCode::Accepted {
         if cosmetic.is_some() {
             owner.root.release_store_cosmetic(journal).await.ok()?;
-        } else if prey_expansion {
-            owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await.ok()?;
+        } else if let Some(product) = prey_product {
+            owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, service_fence?, journal, product).await.ok()?;
         } else if charm_expansion {
-            owner.root.release_refused_charm_expansion_purchase(owner.character, journal).await.ok()?;
+            owner.root.release_refused_charm_expansion_purchase(owner.character, owner.holder, service_fence?, journal).await.ok()?;
         }
         return Some(refusal(code));
     }
-    if prey_expansion || charm_expansion {
-        // This permanent product has exactly one effect; reject a malformed retained
-        // order or several operations before committing even the first entitlement.
+    if prey_product.is_some() || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
+        // Each of these offers has exactly one effect, so validate the retained order
+        // before committing its entitlement.
         prey_retry::delivery_ids(&answer)?;
     }
-    let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None}
-    for operation in &answer.operation_ids {
-        deliver(owner, &platform, admitted, catalogue, &binding, command, operation,hireling_purchase.as_ref()).await?;
+    if let Some(action) = character_service.as_ref() {
+        if let Err(code) = character_services::fulfil(
+            owner, admitted, &binding, journal, purchase_world, &answer, action,
+        ).await? {
+            return Some(refusal(code));
+        }
+    } else {
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
+        if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None}
+        for operation in &answer.operation_ids {
+            if let Some(product) = prey_product {
+                prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await?;
+            } else {
+                deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world).await?;
+            }
+        }
     }
     Some(wire::StorePurchaseResult {
         code,
@@ -552,9 +1045,80 @@ async fn purchase_retained_or_new(
     })
 }
 
-/// Read the Platform delivery intent of one operation of this purchase and mint its item into
-/// the Character Inbox under the current gameplay fence; a delivered operation replays its
-/// receipt. The receipt is published to Platform and acknowledged in the outbox.
+async fn request_platform_purchase(
+    platform: &StorePlatform,
+    binding: &rules::PurchaseStoreOffer,
+    journal: &PurchaseRequest,
+    world: [u8; 16],
+    currency: &str,
+    unit_kind: &str,
+) -> Option<PurchaseResult> {
+    purchase_answer(
+        platform
+            .lock()
+            .await
+            .purchase(
+                &PurchaseStoreOffer {
+                    purchase_request_id: uuid_text(&journal.purchase_request_id),
+                    account_id: uuid_text(&journal.account_id),
+                    character_id: uuid_text(&journal.character_id),
+                    offer_key: binding.offer_key.clone(),
+                    catalog_revision: binding.catalog_revision.clone(),
+                    unit_price: binding.price.to_string(),
+                    world_id: uuid_text(&world),
+                    quantity: 1,
+                    currency: currency.into(),
+                },
+                unit_kind,
+            )
+            .await,
+    )
+}
+
+async fn retain_platform_answer(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    binding: &rules::PurchaseStoreOffer,
+    journal: &PurchaseRequest,
+    answer: &PurchaseResult,
+    recovery_fence: Option<CurrentCharacterGameplayFence>,
+) -> Option<Vec<u8>> {
+    let history = match answer {
+        PurchaseResult::Accepted { order_id, .. } => {
+            uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
+                order_id,
+                offer_key: binding.offer_key.clone(),
+                catalog_revision: binding.catalog_revision.clone(),
+                price: binding.price,
+                currency: currency_text(binding.currency).into(),
+            })
+        }
+        _ => None,
+    };
+    let bytes = serde_json::to_vec(&RetainedAnswer::of(answer)).ok()?;
+    if let Some(fence) = recovery_fence {
+        owner
+            .root
+            .record_fenced_store_answer_with_history(
+                owner.character,
+                owner.holder,
+                fence,
+                journal.clone(),
+                bytes,
+                history,
+            )
+            .await
+            .ok()
+    } else {
+        owner
+            .root
+            .record_store_answer_with_history(journal.clone(), bytes, history)
+            .await
+            .ok()
+    }
+}
+
+/// Read the Platform intent and apply its effect under the current gameplay fence.
+/// Already fulfilled operations replay their receipt for publication to Platform.
 #[allow(clippy::too_many_arguments, reason = "the existing Store delivery owner receives the optional immutable Hireling reservation")]
 async fn deliver(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -565,19 +1129,12 @@ async fn deliver(
     command: CommandRef,
     operation: &str,
     purchase: Option<&HirelingStorePurchase>,
+    world_id: [u8; 16],
 ) -> Option<()> {
     let operation_id = uuid_bytes(operation)?;
-    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation).await.ok()?;
+    let intent = delivery_intent(owner, platform, binding, operation).await?;
     let account = *binding.account_id.as_bytes();
     let character_id = *binding.character_id.as_bytes();
-    let world_id = *admitted.world_id.as_bytes();
-    if intent.quantity != Some(1)
-        || intent.account_id != uuid_text(&account)
-        || intent.offer_key.as_deref() != Some(binding.offer_key.as_str())
-        || intent.catalog_revision.as_deref() != Some(binding.catalog_revision.as_str())
-    {
-        return None;
-    }
     if let Some(purchase)=purchase.filter(|p|!matches!(p.action,HirelingStoreAction::Hire {..})) {
         let fence=gameplay_fence(owner,admitted).await?;
         let plan=HirelingServiceDeliveryPlan {identity:DeliveryIdentity {account_id:account,character_id,world_id,fulfilment_unit_id:intent.entitlement_id.clone()},command,purchase:purchase.clone()};
@@ -601,28 +1158,37 @@ async fn deliver(
     )
     .ok()?;
     if let [rules::DeliveryEffect::GrantUnlock { unlock_key }] = effects.as_slice() {
-        let receipt = if unlock_key == catalogue::PREY_EXPANSION_UNLOCK {
-            owner.deliver_prey_expansion(admitted, crate::durability::prey::PreyStoreDelivery {
-                operation_id, account_id: account, world_id,
-                fulfilment_unit_id: intent.entitlement_id.clone(),
-            }).await?
-        } else if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
+        let receipt = if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
             let fence = gameplay_fence(owner, admitted).await?;
             owner.root.grant_charm_expansion(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }).await.ok()?
+        } else if let Some(blessing_key) = catalogue::blessing_storage_key(unlock_key) {
+            let fence = gameplay_fence(owner, admitted).await?;
+            owner.root.grant_store_blessing(
+                owner.character,
+                owner.holder,
+                fence,
+                StoreBlessingDelivery {
+                    operation_id,
+                    purchase_request_id: *binding.purchase_request_id.as_bytes(),
+                    identity: DeliveryIdentity {
+                        account_id: account,
+                        character_id,
+                        world_id,
+                        fulfilment_unit_id: intent.entitlement_id.clone(),
+                    },
+                    blessing_key: blessing_key.to_owned(),
+                },
+            ).await.ok()?
         } else {
             let offer = crate::content::store_cosmetics::offer(&binding.offer_key)?;
             let native = owner.active_generation?.native_gameplay()?.cosmetics()?;
             if !crate::content::store_cosmetics::compatible(native, offer) { return None; }
             let fence = gameplay_fence(owner, admitted).await?;
             owner.root.grant_store_cosmetic(owner.character, owner.holder, fence, operation_id,
-                DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }, binding.offer_key.clone()).await.ok()?
+                DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }, *binding.purchase_request_id.as_bytes(), binding.offer_key.clone()).await.ok()?
         };
-        let bytes = platform.lock().await.delivery_receipt(&intent, &receipt.recovery_generation, &receipt.decided_at).ok()?;
-        if platform.lock().await.publish_receipt(&bytes).await.is_ok() {
-            let _ = owner.root.mark_store_receipt_acknowledged(operation_id).await;
-        }
-        return Some(());
+        return publish(owner, platform, operation_id, &intent, &receipt).await;
     }
     let item_key=if purchase.is_some() {"oteryn:item.tibia.i29432"} else {
         let [rules::DeliveryEffect::MintStoreInbox {item_key,count:1}]=effects.as_slice() else {return None};
@@ -646,6 +1212,7 @@ async fn deliver(
         world_id,
         fulfilment_unit_id: intent.entitlement_id.clone(),
         item_instance_id: item_instance_id(&operation_id),
+        purchase_request_id: Some(*binding.purchase_request_id.as_bytes()),
         command,
         mint: RewardClaimInboxMintRequest {
             claim: TypedDefinitionRef {
@@ -672,10 +1239,37 @@ async fn deliver(
     publish(owner,platform,operation_id,&intent,&receipt).await
 }
 
+async fn delivery_intent(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    platform: &StorePlatform,
+    binding: &rules::PurchaseStoreOffer,
+    operation: &str,
+) -> Option<crate::native_admission_source::store::DeliveryIntent> {
+    let operation_id = uuid_bytes(operation)?;
+    if owner.root.has_store_restore_conflict(operation_id).await.ok()? {
+        return None;
+    }
+    let intent = platform.lock().await.read_intent(
+        crate::native_admission_source::store::OperationKind::Deliver, operation,
+    ).await.ok()?;
+    (intent.quantity == Some(1)
+        && intent.account_id == uuid_text(binding.account_id.as_bytes())
+        && intent.offer_key.as_deref() == Some(binding.offer_key.as_str())
+        && intent.catalog_revision.as_deref() == Some(binding.catalog_revision.as_str()))
+        .then_some(intent)
+}
+
 async fn publish(owner:&ComposedFreshAdmission<'_, '_, '_>,platform:&StorePlatform,operation_id:[u8;16],intent:&crate::native_admission_source::store::DeliveryIntent,receipt:&crate::durability::store::DeliveryReceipt)->Option<()> {
-    let bytes = platform.lock().await.delivery_receipt(intent, &receipt.recovery_generation, &receipt.decided_at).ok()?;
     // Publication is best effort here: the outbox keeps the receipt until Platform accepts it.
-    if platform.lock().await.publish_receipt(&bytes).await.is_ok() {
+    let acknowledged = {
+        let mut client = platform.lock().await;
+        if let Ok(bytes) = client.delivery_receipt(intent, &receipt.recovery_generation, &receipt.decided_at) {
+            client.publish_receipt(&bytes).await.is_ok()
+        } else {
+            false
+        }
+    };
+    if acknowledged {
         let _ = owner.root.mark_store_receipt_acknowledged(operation_id).await;
     }
     Some(())
@@ -776,11 +1370,11 @@ pub(super) fn uuid_bytes(text: &str) -> Option<[u8; 16]> {
     Some(bytes)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/platform_price_list_tests.rs"]
 mod platform_price_list_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "store/tests.rs"]
 mod tests;
 

@@ -52,9 +52,7 @@ const BOSS: &str = "oteryn:creature.ferumbras";
 
 #[test]
 fn cyclopedia_tracker_postgres_dispatch_kill_refresh_and_restart() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     super::kill_reward_e2e_fixtures::scenario_thread::run("cyclopedia-tracker", scenario)
 }
 
@@ -171,6 +169,26 @@ impl Client {
             "{command_type} {payload:?}"
         );
         Ok(())
+    }
+
+    async fn next_boss_defeat(&mut self) -> TestResult<String> {
+        use oteryn_protocol_oteryn::zones_nologout::{self, ServerMessage};
+        tokio::time::timeout(PASS, async {
+            loop {
+                let frame = read_frame(&mut self.stream).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id == zones_nologout::STATE_DOMAIN_SERVER_MESSAGES
+                    && delta.delta_type == 1
+                    && let ServerMessage::BossDefeated(key) = zones_nologout::decode_server_message(delta.payload).map_err(debug)?
+                {
+                    return TestResult::Ok(key);
+                }
+            }
+        }).await?
     }
 
     /// The next domain 98 delta, waiting on the server's visibility cadence.
@@ -637,9 +655,18 @@ fn scenario() -> TestResult {
         })
         .await?;
 
-        // P22c: a rebuilt owner holds no tracker state; the lists come from PostgreSQL.
+        // P22c: the rebuilt owner reloads trackers from PostgreSQL. Keep the command
+        // stream so the existing GameSession can reconnect with its current continuity.
+        let commands = std::mem::take(
+            &mut std::sync::Arc::get_mut(&mut owner.states)
+                .expect("isolated fixture state")
+                .command_ingress,
+        );
         drop(owner);
-        let reopened = owner!();
+        let mut reopened = owner!();
+        std::sync::Arc::get_mut(&mut reopened.states)
+            .expect("isolated rebuilt fixture state")
+            .command_ingress = commands;
         // The join (`serve/snapshot.rs`) and the command route call these authority methods.
         let (bestiary, bosstiary) = decode_domain_snapshot(
             &reopened
@@ -670,18 +697,142 @@ fn scenario() -> TestResult {
                 .await?;
         assert_eq!(rows, 0);
 
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 92, 197, 615],
+        ).ok_or("boss defeat selection")?;
+        connect(&reopened, &mut admitted, async |mut client| {
+            let (_, bosstiary) = client.join().await?.ok_or("tracker snapshot")?;
+            assert!(bosstiary.entries.is_empty());
+            let boss = {
+                let mut runtime = reopened.runtime.lock().await;
+                let health = runtime.companion_policy(BOSS).map_err(debug)?.maximum_health;
+                let boss = runtime.admit_pinned_monster_lab_creature(OPEN_RAT, BOSS, health).map_err(debug)?;
+                runtime.install_creature_policy(boss, BOSS).map_err(debug)?;
+                runtime.commit_monster_lab_damage(boss, b"fixture:ferumbras.wound", health - 1).map_err(debug)?;
+                let target = EntityRef {
+                    identity: boss.placement_identity(),
+                    generation: boss.actor_local_generation(),
+                };
+                assert_eq!(
+                    reopened.states.attack.lock().await.set_target(
+                        &runtime, Some(&room), actor, session, reopened.owner_now(), Some(target), 1
+                    ),
+                    oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok,
+                );
+                boss
+            };
+            reopened.refresh_attack_weapon(actor, session).await;
+            reopened.drain_auto_attacks().await;
+            assert_eq!(client.next_boss_defeat().await?, BOSS);
+
+            // A raid-owned boss need not have a tracker race or personal boss loot.
+            assert!(reopened.reward_table().boss(RAT).is_none());
+            assert_ne!(runtime.lock().await.companion_policy(RAT).map_err(debug)?.reward_boss, Some(true));
+            {
+                use oteryn_gameplay_entities::carrier::{NativeRaidSpawnSpec, RaidSpawnIdentity, RaidSpawnOutcome};
+                use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
+                let mut runtime = reopened.runtime.lock().await;
+                if runtime.companion_snapshot_including_dead(boss).is_ok() {
+                    runtime.remove_test_actor(boss).map_err(debug)?;
+                }
+                let policy = runtime.companion_policy(RAT).map_err(debug)?;
+                let spec = NativeRaidSpawnSpec::qualified(RAT, &policy.definition_revision, runtime.content_pin().server_artifact_digest(), true).map_err(debug)?;
+                let health = policy.maximum_health;
+                let stamp = runtime.issue_owner_work().map_err(debug)?;
+                let raid = runtime.realize_raid_spawn(stamp, RaidSpawnIdentity {
+                    firing_id: id(98), wave: 0, entry: 0, index: 0,
+                }, &spec, Some(OPEN_RAT), |_, _| Some(true)).map_err(debug)?;
+                let RaidSpawnOutcome::Placed(raid_boss) = raid.outcome else {
+                    return Err("raid boss was not placed".into());
+                };
+                runtime.commit_monster_lab_damage(raid_boss, b"fixture:raid-boss.lethal", health).map_err(debug)?;
+                let attack = reopened.states.attack.lock().await;
+                let sink = KillSink {
+                    queue: attack.kills(),
+                    prey: None,
+                    activity: &[],
+                    rewards: reopened.reward_table(),
+                    charms: None,
+                };
+                let lethal = crate::combat::CapturedRewardPrincipal {
+                    actor, session, character: crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                    lease_generation: fence.character_lease_generation,
+                };
+                record_creature_kill(&mut runtime, sink, raid_boss, lethal, reopened.owner_now().get() / 1000, Some(reopened.owner_now()));
+            }
+            assert_eq!(client.next_boss_defeat().await?, RAT);
+
+            // TibiaWiki Cyclopedia § Bestiary (revision 1150704).
+            let cap = 50;
+            let races: Vec<_> = native
+                .creature_profiles()
+                .records
+                .iter()
+                .map(|record| record.profile.target.key.as_str())
+                .filter(|&key| key != RAT)
+                .filter(|key| reopened.reward_table().row(key).is_ok_and(|row| {
+                    row.race.as_ref().is_some_and(|race| race.kill_thresholds().len() == 3)
+                }))
+                .take(cap + 1)
+                .collect();
+            let (overflow, tracked) = races.split_last().ok_or("Bestiary races")?;
+            assert_eq!(tracked.len(), cap);
+            let first = tracked.first().ok_or("tracked race")?;
+            let (last, already_tracked) = tracked.split_last().ok_or("tracked races")?;
+            for key in already_tracked {
+                client
+                    .accepted(BESTIARY, &change(TrackerAction::Add, key))
+                    .await?;
+            }
+            let stale = "oteryn:creature.nosuch";
+            let character = fence.character_id.as_bytes().as_slice();
+            sqlx::query("INSERT INTO game_character_cyclopedia_tracker (character_id, tracker_kind, creature_key) VALUES (encode($1,'hex')::uuid, 1, $2)")
+                .bind(character)
+                .bind(stale)
+                .execute(&harness.pool)
+                .await?;
+            assert_eq!(client.accepted(BESTIARY, &[]).await?.entries.len(), cap - 1);
+            let full = client.accepted(BESTIARY, &change(TrackerAction::Add, last)).await?;
+            assert_eq!(full.entries.len(), cap);
+            let stale_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_cyclopedia_tracker WHERE character_id = encode($1,'hex')::uuid AND tracker_kind = 1 AND creature_key = $2)")
+                .bind(character)
+                .bind(stale)
+                .fetch_one(&harness.pool)
+                .await?;
+            assert!(!stale_exists);
+            assert_eq!(
+                client
+                    .accepted(BESTIARY, &change(TrackerAction::Add, first))
+                    .await?,
+                full
+            );
+            client
+                .rejected(BESTIARY, &change(TrackerAction::Add, overflow))
+                .await?;
+            assert_eq!(client.accepted(BESTIARY, &[]).await?, full);
+            client
+                .accepted(BESTIARY, &change(TrackerAction::Remove, first))
+                .await?;
+            let replaced = client
+                .accepted(BESTIARY, &change(TrackerAction::Add, overflow))
+                .await?;
+            assert_eq!(replaced.entries.len(), cap);
+            assert!(replaced.entries.iter().any(|entry| entry.creature_key == *overflow));
+            Ok(client)
+        }).await?;
+
         // The migration grants the runtime only what the owner uses.
         let access: (bool, bool, bool) = sqlx::query_as("SELECT has_table_privilege('oteryn_game_runtime','game_character_cyclopedia_tracker','INSERT'),has_table_privilege('oteryn_game_runtime','game_character_cyclopedia_tracker','DELETE'),has_table_privilege('oteryn_game_runtime','game_character_cyclopedia_tracker','UPDATE')")
             .fetch_one(&harness.pool)
             .await?;
         assert_eq!(access, (true, true, false));
-        eprintln!(
-            "CYCLOPEDIA TRACKER PostgreSQL: dispatch, kill gate, live refresh and restart verified"
-        );
         drop(reopened);
         drop(authority);
         drop(seal);
         harness.cleanup().await?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED cyclopedia_tracker_postgres_dispatch_kill_refresh_and_restart"
+        );
         Ok(())
     })
 }

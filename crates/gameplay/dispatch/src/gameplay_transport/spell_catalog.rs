@@ -197,7 +197,7 @@ pub(super) async fn observe<A: super::connection::FreshAdmissionAuthority>(
     wire::encode_catalog(&authority.observe_spell_catalog(actor, session).await?).ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod display_name_tests {
     use super::*;
     use crate::spell::{Execution, SpellDefinition};

@@ -1,5 +1,5 @@
 //! Bounded source timers share the Channel source-owner loop and native carrier.
-use super::*;
+use super::{scheduler::add_event_deadline, *};
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use crate::map::{
@@ -19,11 +19,9 @@ pub(super) struct TimedEncounter {
     map: [u8; 32],
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     participant: Option<(ExactActorRef, GameSessionId)>,
-    spawn_at: u64,
     reset_at: u64,
-    attempted_spawn: bool,
     spawned: Vec<ExactActorRef>,
-    merchant_loot: Option<(u64, Vec<(TilePos, u64)>)>,
+    merchant_loot: Option<Vec<(TilePos, u64)>>,
 }
 impl TimedEncounter {
     pub(super) fn holds_source_key(&self, key: u64) -> bool {
@@ -76,16 +74,6 @@ impl TimedEncounter {
                 .encounter
                 .as_ref()
                 .is_some_and(|room| super::encounter::room_contains(room, position))
-    }
-
-    pub(super) fn next_due_us(&self) -> u64 {
-        if let Some((deadline, _)) = &self.merchant_loot {
-            *deadline
-        } else if self.attempted_spawn {
-            self.reset_at
-        } else {
-            self.spawn_at
-        }
     }
 }
 
@@ -154,9 +142,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         }
         let now = self.owner_now().get();
+        // The authored spawn may represent synchronous source work queued for
+        // the next owner turn. The reset is a delayed callback.
         let (Some(spawn_at), Some(reset_at), Some(next_revision)) = (
             now.checked_add(u64::from(timing.spawn_after_ms) * 1000),
-            now.checked_add(u64::from(timing.reset_after_ms) * 1000),
+            add_event_deadline(now, timing.reset_after_ms),
             revision.checked_add(1),
         ) else {
             return UseDisposition::Exhausted;
@@ -168,7 +158,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || pending.iter().any(|pending| {
                 pending.holds_source_key(key) || pending.overlaps_merchant_wave(callback)
             })
-            || pending.try_reserve(1).is_err()
+            || pending.try_reserve_one().is_err()
         {
             return UseDisposition::Exhausted;
         }
@@ -183,20 +173,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return UseDisposition::Rejected;
         }
-        pending.push(TimedEncounter {
-            callback: callback.clone(),
-            key,
-            revision: next_revision,
-            content: runtime.content_pin().server_artifact_digest(),
-            map: map.overlay.base().digest(),
-            scope: runtime.encounter_owner_scope(),
-            participant: personal.then_some((actor, session)),
+        // A successful mound encounter returns before the ordinary effect publisher.
+        if let Some(magic) = &callback.effects.magic
+            && oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
+                .is_some()
+            && let Some(position) = magic.position.map(tile).or_else(|| {
+                runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|position| super::native(position.position()))
+            })
+        {
+            map.facts.emit_movement_effect(position, magic.effect);
+        }
+        pending.enqueue(
             spawn_at,
-            reset_at,
-            attempted_spawn: false,
-            spawned: Vec::new(),
-            merchant_loot: None,
-        });
+            TimedEncounter {
+                callback: callback.clone(),
+                key,
+                revision: next_revision,
+                content: runtime.content_pin().server_artifact_digest(),
+                map: map.overlay.base().digest(),
+                scope: runtime.encounter_owner_scope(),
+                participant: personal.then_some((actor, session)),
+                reset_at,
+                spawned: Vec::new(),
+                merchant_loot: None,
+            },
+        );
         states.owner_wake.notify_one();
         UseDisposition::Committed
     }
@@ -217,33 +221,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        {
+            let mut states = self.states.spell_states.lock().await;
+            self.expire_regional_visits(&mut runtime, &mut states, map);
+        }
         let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
             return;
         };
         let now = self.owner_now().get();
-        let mut index = 0;
-        while index < pending.len() {
-            let memo = &mut pending[index];
-            if memo.content != runtime.content_pin().server_artifact_digest()
-                || memo.map != map.overlay.base().digest()
-                || memo.scope != runtime.encounter_owner_scope()
-                || (!memo.callback.starts_merchant_wave()
-                    && map.facts.object_revision(memo.key) != memo.revision)
-            {
-                pending.remove(index);
-                continue;
-            }
-            if now < memo.next_due_us() {
-                index += 1;
-                continue;
-            }
-            let Some(encounter) = &memo.callback.effects.encounter else {
-                pending.remove(index);
-                continue;
-            };
-            if let Some((due, loot)) = &mut memo.merchant_loot {
+        let content = runtime.content_pin().server_artifact_digest();
+        let scope = runtime.encounter_owner_scope();
+        let base = map.overlay.base().digest();
+        let is_current = |memo: &TimedEncounter| {
+            memo.content == content
+                && memo.map == base
+                && memo.scope == scope
+                && (memo.callback.starts_merchant_wave()
+                    || map.facts.object_revision(memo.key) == memo.revision)
+        };
+        pending.run_due(now, is_current, |deadline, memo| {
+            let encounter = memo.callback.effects.encounter.as_ref()?;
+            if let Some(loot) = &mut memo.merchant_loot {
                 let Ok(records) = self.states.quest_callbacks.records.lock() else {
-                    return;
+                    return Some(deadline);
                 };
                 loot.retain(|&(pos, key)| {
                     if records.values().any(|record| record.key == key) {
@@ -253,21 +253,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && super::captured_merchant(map, key).is_some()
                 });
                 if loot.is_empty() {
-                    pending.remove(index);
-                } else {
-                    *due = now.saturating_add(MERCHANT_CLEANUP_RETRY_US);
-                    index += 1;
+                    return None;
                 }
-                continue;
+                return Some(now.saturating_add(MERCHANT_CLEANUP_RETRY_US));
             }
             if memo.callback.starts_merchant_wave() && now >= memo.reset_at {
                 if let Some((pos, key)) = map.facts.merchant_barricade(memo.key) {
                     if !map.facts.remove_movement_item(pos, key, 3682) {
                         // A reserved entrance can settle before the next cleanup turn.
-                        memo.attempted_spawn = true;
                         memo.reset_at = now.saturating_add(MERCHANT_CLEANUP_RETRY_US);
-                        index += 1;
-                        continue;
+                        return Some(memo.reset_at);
                     }
                     map.facts.emit_movement_effect(pos, 46);
                 }
@@ -307,13 +302,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                memo.merchant_loot = Some((now.saturating_add(300_000_000), loot));
-                index += 1;
-                continue;
+                let due = now.saturating_add(300_000_000);
+                memo.merchant_loot = Some(loot);
+                return Some(due);
             }
             let Ok(census) = runtime.current_live_creature_census() else {
-                index += 1;
-                continue;
+                return Some(deadline);
             };
             if now >= memo.reset_at {
                 if oteryn_gameplay_quests::quest::world_callbacks::personal_trial::admitted(
@@ -321,18 +315,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     // Personal trials own only their exact spawns, never unrelated room actors.
                     super::personal_trial::cleanup(&mut runtime, &mut memo.spawned);
-                    pending.remove(index);
-                    continue;
+                    return None;
                 }
-                let Some(pair) = memo.callback.lever else {
-                    pending.remove(index);
-                    continue;
-                };
+                let pair = memo.callback.lever?;
                 let Some(restore) = map.facts.quest_callback_replacement(memo.key, pair[0]) else {
-                    index += 1;
-                    continue;
+                    return Some(memo.reset_at);
                 };
-                for actor in census {
+                let mound = oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(
+                    &memo.callback,
+                )
+                .is_some();
+                // Mound decay restores the tile independently of the summoned creature.
+                for actor in census.into_iter().filter(|_| !mound) {
                     let in_room = runtime
                         .read_actor_position(actor)
                         .ok()
@@ -348,7 +342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let _ = runtime.remove_encounter_actor(actor);
                     }
                 }
-                if map.facts.apply_quest_callback(
+                return (!map.facts.apply_quest_callback(
                     memo.key,
                     memo.revision,
                     restore,
@@ -356,12 +350,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &[],
                     true,
                     None,
-                ) {
-                    pending.remove(index);
-                } else {
-                    index += 1;
-                }
-                continue;
+                ))
+                .then_some(memo.reset_at);
             }
             // Source Game.createMonster attempts once at its due instant. An occupied/full
             // room does not invent a successful spawn or retry after the source deadline.
@@ -412,9 +402,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 memo.spawned = spawned;
             }
-            memo.attempted_spawn = true;
-            index += 1;
-        }
+            Some(memo.reset_at)
+        });
         // Death/despawn and source cleanup release only their source-owned ladder.
         super::monsters::settle_authored_monster_puzzles(&runtime, map);
     }

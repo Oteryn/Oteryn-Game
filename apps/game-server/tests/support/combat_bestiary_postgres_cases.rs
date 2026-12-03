@@ -70,7 +70,9 @@ fn input(xp_amount: i64) -> TestResult<CreatureDeathRewardInput<2>> {
 fn input_at(xp_amount: i64, revision: u64) -> TestResult<CreatureDeathRewardInput<2>> {
     let context = context();
     Ok(CreatureDeathRewardInput {
+        boss_achievement: None,
         tutorial_corruptor: None,
+        atomic_source_loot: false,
         corpse_item: Some(definition("ItemType", "fixture:bestiary.item.rat_corpse")),
         loot_table_ref: Some(definition("LootTable", "fixture:bestiary.loot.rat")),
         loot_table: LootTableDefinition {
@@ -128,6 +130,7 @@ fn input_at(xp_amount: i64, revision: u64) -> TestResult<CreatureDeathRewardInpu
 fn bestiary(race: bool) -> TestResult<CreatureDeathBestiaryInput> {
     Ok(CreatureDeathBestiaryInput {
         boss: None,
+        corpse_source: None,
         talisman: None,
         race: if race {
             Some(BestiaryRace::new(RAT, "definition-r1", vec![5, 50, 500]).map_err(debug)?)
@@ -443,6 +446,7 @@ async fn settle_kill(
         input_at(RAT_XP, revision)?,
         CreatureDeathBestiaryInput {
             boss: None,
+            corpse_source: None,
             talisman: None,
             race: Some(race),
         },

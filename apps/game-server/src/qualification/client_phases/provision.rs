@@ -27,10 +27,11 @@ pub(in crate::qualification) async fn provision_profile(
     profile: &str,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
-    let vocation = if profile == "explorer" {
-        "knight"
-    } else {
-        profile
+    let vocation = match profile {
+        "explorer" => "knight",
+        "c16c-sorcerer" => "sorcerer",
+        crate::node::serve::W11_BOSS_PROFILE => "knight",
+        _ => profile,
     };
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
         vocation,
@@ -44,8 +45,7 @@ pub(in crate::qualification) async fn provision_profile(
         .join("../../tools/qualification/node_boot/provision.py");
     let profile = profile.to_owned();
     let status = tokio::task::spawn_blocking(move || {
-        std::process::Command::new("sudo")
-            .args(["-n", "python3"])
+        crate::qualification::provision_python()
             .arg(script)
             .args([
                 "--socket",

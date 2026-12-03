@@ -1218,10 +1218,7 @@ pub(super) async fn acquire_rune(
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, id)?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let trades: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        root.join("content/services/trade/trade-00000-00323.json"),
-    )?)?;
+    let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let item_key = format!("oteryn:item.tibia.i{id}");
     let sellers: BTreeSet<_> = trades["records"]
         .as_array()
@@ -1357,12 +1354,47 @@ pub(super) async fn acquire_rune(
     }
 }
 
+fn corpse_coin_handle(
+    detail: oteryn_dev_client::EntityDetail,
+) -> Option<oteryn_protocol_oteryn::item_view::ItemHandle> {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    match detail {
+        Object { item_handle, .. } | ObjectWithAppearance { item_handle, .. } => item_handle,
+        _ => None,
+    }
+}
+
+#[test]
+fn corpse_coin_loot_uses_handles_from_both_wire_object_variants() {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    let handle = Some(std::num::NonZeroU64::MIN);
+    for item_handle in [None, handle] {
+        assert_eq!(
+            corpse_coin_handle(Object {
+                item_definition_ref: 402,
+                quantity: 1,
+                item_handle,
+            }),
+            item_handle,
+        );
+        assert_eq!(
+            corpse_coin_handle(ObjectWithAppearance {
+                item_definition_ref: 402,
+                quantity: 1,
+                item_handle,
+                appearance_id: std::num::NonZeroU16::MIN,
+            }),
+            item_handle,
+        );
+    }
+}
+
 async fn loot_corpse_coins(
     client: &mut DevClientSession,
     corpse: oteryn_dev_client::WorldSpatialEntity,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult {
-    let oteryn_dev_client::EntityDetail::Object { item_handle: Some(handle), .. } = corpse.detail else {
+    let Some(handle) = corpse_coin_handle(corpse.detail) else {
         return Err("Rat corpse has no server-issued item handle".into());
     };
     let use_reply = client.use_item(handle).await?;
@@ -3330,7 +3362,7 @@ pub(super) async fn wild_rat(
                     .is_some_and(|entry| entry.key == "oteryn:creature.rat")
         })
         .collect();
-    sites.sort_by_key(|(floor, point)| (floor.abs_diff(start.floor), start.x.abs_diff(point.x).max(start.y.abs_diff(point.y))));
+    sites.sort_by_key(|(floor, point)| (start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)), floor.abs_diff(start.floor)));
     let wait = sites.iter().map(|(_, point)| point.respawn_ms).max().unwrap_or(0);
     let deadline = tokio::time::Instant::now() + Duration::from_millis(u64::from(wait).clamp(90_000, 120_000) + 5_000);
     verdict::Harness::global().bounded_wait(deadline, "live-rat-spawn");
@@ -3346,15 +3378,23 @@ pub(super) async fn wild_rat(
                 .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
                 .filter_map(|entry| tile(entry.position).ok())
                 .collect();
-            let path = route_avoiding(world, here, |at| {
-                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
+            let path = town_action_route_avoiding(world, here, |at| {
+                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
                     && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }, |at| !occupied.contains(&at));
+            }, true, |at| !occupied.contains(&at));
             let Some(path) = path else { continue };
             reachable += 1;
-            if !walk_rat_site(client, world, &path).await? {
-                client.service_liveness(Duration::from_millis(50)).await?;
-                continue;
+            let steps = path.iter().map(|action| match action {
+                TownAction::Step(direction) => Some(*direction),
+                _ => None,
+            }).collect::<Option<Vec<_>>>();
+            if let Some(steps) = steps {
+                if !walk_rat_site(client, world, &steps).await? {
+                    client.service_liveness(Duration::from_millis(50)).await?;
+                    continue;
+                }
+            } else {
+                walk_town_actions(client, world, &path).await?;
             }
             let visit_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
             loop {
@@ -3387,11 +3427,11 @@ async fn companion_logout(
     tag: u8,
 ) -> TestResult<(Option<oteryn_dev_client::EntityRef>, u64)> {
     select_monster(client, None).await?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let path = town_action_route(world, tile(client.world_spatial().actor_position)?, |at| {
         at == TOWN
-    })
+    }, true)
     .ok_or("companion logout: no player route back to town")?;
-    walk(client, world, &path).await?;
+    walk_town_actions(client, world, &path).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     while owned
         .iter()
@@ -3911,6 +3951,47 @@ pub(super) async fn approach_melee(
     walk(client, world, &path).await
 }
 
+fn rat_corpse_item(
+    detail: oteryn_dev_client::EntityDetail,
+    expected: u32,
+    require_handle: bool,
+) -> bool {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    matches!(detail,
+        Object { item_definition_ref, item_handle, .. }
+        | ObjectWithAppearance { item_definition_ref, item_handle, .. }
+            if item_definition_ref == expected && (!require_handle || item_handle.is_some()))
+}
+
+#[test]
+fn rat_corpse_matches_both_wire_object_variants() {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    let appearance_id = std::num::NonZeroU16::MIN;
+    let legacy = Object {
+        item_definition_ref: 402,
+        quantity: 1,
+        item_handle: None,
+    };
+    let native = ObjectWithAppearance {
+        item_definition_ref: 402,
+        quantity: 1,
+        item_handle: None,
+        appearance_id,
+    };
+    let with_handle = ObjectWithAppearance {
+        item_definition_ref: 402,
+        quantity: 1,
+        item_handle: Some(std::num::NonZeroU64::MIN),
+        appearance_id,
+    };
+    assert!(rat_corpse_item(with_handle, 402, true));
+    for detail in [legacy, native] {
+        assert!(rat_corpse_item(detail, 402, false));
+        assert!(!rat_corpse_item(detail, 403, false));
+        assert!(!rat_corpse_item(detail, 402, true));
+    }
+}
+
 async fn player_corpse(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -3949,7 +4030,7 @@ async fn player_corpse(
                         if entry.kind == oteryn_dev_client::EntityKind::Corpse
                             && !existing.contains(&entry.entity)
                             && entry.position == last
-                            && matches!(entry.detail, oteryn_dev_client::EntityDetail::Object { item_definition_ref, item_handle: Some(_), .. } if item_definition_ref == corpse_ref.get())
+                            && rat_corpse_item(entry.detail, corpse_ref.get(), true)
                         {
                             corpse = Some((entry, delta.server_sequence));
                         }
@@ -3978,7 +4059,21 @@ async fn animate_corpse(
     corpse: oteryn_dev_client::WorldSpatialEntity,
 ) -> TestResult<(oteryn_dev_client::EntityRef, u64)> {
     spell_ready(client, spell).await?;
-    creature(client, corpse.entity)?;
+    // Wait for the server to publish the first movable Rat corpse appearance.
+    // Global's initial death appearance cannot be used to summon a Skeleton.
+    let index = provisioning::item_index()?;
+    let movable = provisioning::item_reference(&index, 3994)?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(20);
+    let corpse = loop {
+        let current = creature(client, corpse.entity)?;
+        if rat_corpse_item(current.detail, movable.get(), false) {
+            break current;
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err("Rat corpse did not become movable before Animate Dead USE".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    };
     let before = census(client)?;
     let vitals = client
         .actor_vitals()
@@ -3993,9 +4088,16 @@ async fn animate_corpse(
     if client
         .actor_vitals()
         .is_none_or(|after| after.mana != vitals.mana || after.soul != vitals.soul)
-        || creature(client, corpse.entity).is_ok()
     {
-        return Err("Animate Dead did not remove the exact corpse with zero resource cost".into());
+        return Err("Animate Dead changed mana or soul".into());
+    }
+    // The corpse view reconciles from durable custody on the item clock.
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    while creature(client, corpse.entity).is_ok() {
+        if tokio::time::Instant::now() >= until {
+            return Err("Animate Dead did not remove the exact corpse".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
     }
     let (skeleton, _) = companion_spawn(client, &before, "Skeleton", corpse.position).await?;
     Ok((skeleton, sequence))

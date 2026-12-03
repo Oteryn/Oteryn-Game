@@ -1,4 +1,5 @@
 use super::*;
+use crate::durability::db::commit_semantic_read;
 impl DurabilityRoot {
     pub async fn query_guild_bank(
         &self,
@@ -26,7 +27,7 @@ impl DurabilityRoot {
                     .await;
                     match result {
                         Ok(reply) => {
-                            commit_semantic_transaction(tx, deadline).await?;
+                            commit_semantic_read(tx, deadline).await?;
                             Ok(Ok(reply))
                         }
                         Err(GuildError::Unavailable(e)) => Err(e),
@@ -92,15 +93,23 @@ async fn answer(
         next_claim: None,
     };
     if member {
-        let rows=sqlx::query("SELECT e.ordinal,e.kind,e.amount,e.balance_before,e.balance_after,o.actor::text FROM game_guild_bank_entries e JOIN game_guild_bank_operations o USING(operation_id) WHERE e.guild_id=encode($1,'hex')::uuid AND ($2::bigint IS NULL OR e.ordinal<$2) AND ($3 OR e.kind NOT LIKE 'GUILDHALL_%') AND o.occurred_at>=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint-2592000000 ORDER BY e.ordinal DESC LIMIT 101")
+        // War entries have no character operation. Their UUIDv7 records the booking time,
+        // and the war ID identifies the source of the automatic debit or credit.
+        let rows=sqlx::query("SELECT e.ordinal,e.kind,e.amount,e.balance_before,e.balance_after,COALESCE(o.actor,e.war_id)::text AS actor
+            FROM game_guild_bank_entries e LEFT JOIN game_guild_bank_operations o USING(operation_id)
+            WHERE e.guild_id=encode($1,'hex')::uuid AND ($2::bigint IS NULL OR e.ordinal<$2)
+              AND ($3 OR e.kind NOT LIKE 'GUILDHALL_%')
+              AND COALESCE(o.occurred_at,floor(extract(epoch FROM uuid_extract_timestamp(e.entry_id))*1000)::bigint)
+                  >=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint-2592000000
+            ORDER BY e.ordinal DESC LIMIT 101")
             .bind(guild.as_slice()).bind(query.before.map(i64::try_from).transpose().map_err(|_|GuildError::InvalidInput)?).bind(include_guildhall).fetch_all(&mut **tx).await?;
         let more = rows.len() > wire::MAX_LEDGER_ENTRIES;
         for row in rows.into_iter().take(wire::MAX_LEDGER_ENTRIES) {
             reply.entries.push(wire::GuildBankEntry {
                 ordinal: nonnegative(row.try_get("ordinal")?)?,
                 kind: match row.try_get::<String, _>("kind")?.as_str() {
-                    audit::DEPOSIT => 1,
-                    audit::WITHDRAW => 2,
+                    audit::DEPOSIT | "WAR_SETTLE" => 1,
+                    audit::WITHDRAW | "WAR_RESERVE" => 2,
                     audit::PAYOUT => 3,
                     "GUILDHALL_BID_RESERVE" => 4,
                     "GUILDHALL_BID_REFUND" => 5,

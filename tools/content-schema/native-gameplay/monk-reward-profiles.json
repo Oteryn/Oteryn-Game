@@ -8,7 +8,7 @@
   "canonical_inputs": [
     {
       "path": "content/items/definitions/items-27500-27999.json",
-      "sha256": "01c4ed0ac140c798dd4c4c725f1cdb197b2b8205545df8eefb0fada407aea2bd"
+      "sha256": "e35556bad0f9aa5e54c98f689b59298b37224240e34c1cca7653ccde23a22864"
     }
   ],
   "sources": [

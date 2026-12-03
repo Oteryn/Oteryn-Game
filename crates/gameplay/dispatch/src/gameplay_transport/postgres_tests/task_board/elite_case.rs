@@ -6,7 +6,7 @@ async fn elite(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     enabled: bool,
-) -> TestResult {
+) -> TestResult<wire::full::Reply> {
     let first = admitted.continuity.next_command_id;
     let (_, results) = serve_attempt_kind(
         owner,
@@ -18,14 +18,7 @@ async fn elite(
     .await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].1, CommandStatus::Accepted);
-    assert_eq!(
-        wire::full::decode_reply(&results[0].2)
-            .map_err(debug)?
-            .bounty
-            .elite,
-        enabled
-    );
-    Ok(())
+    wire::full::decode_reply(&results[0].2).map_err(debug)
 }
 
 async fn save(harness: &Harness, data: &rules::TaskBoardData) -> TestResult {
@@ -53,7 +46,9 @@ pub(super) async fn run_case(
 ) -> TestResult {
     let session = admitted.game_session_id;
     progression_case::fixture_vocation(owner, admitted, "monk").await?;
-    elite(owner, admitted, true).await?;
+    let enabled = elite(owner, admitted, true).await?;
+    assert_eq!(enabled.refusal, 0);
+    assert!(enabled.bounty.elite);
     full_board(owner, admitted, 7, 0, "").await?;
     // Rerolls now require a token. Seed a completed offer, then grant that token
     // through the real claim owner before testing the Elite reroll.
@@ -100,6 +95,7 @@ pub(super) async fn run_case(
             has_vocation: true,
             now_unix_seconds: 1_800_000_000,
             period: 0,
+            reset_day: None,
             creatures: &creatures,
             available_gold: 0,
             reroll_tokens: 0,
@@ -115,7 +111,7 @@ pub(super) async fn run_case(
             platinum.dust,
             platinum.points
         ),
-        ("oteryn:creature.rat", 3, 40, 24)
+        ("oteryn:creature.rat", 3, 8, 24)
     );
     save(harness, &data).await?;
     let selected = full_board(owner, admitted, 8, 0, "").await?;
@@ -133,7 +129,9 @@ pub(super) async fn run_case(
             .rarity
             .contains_key(&platinum.race)
     );
-    elite(owner, admitted, false).await?;
+    let locked = elite(owner, admitted, false).await?;
+    assert_eq!(locked.refusal, 2);
+    assert!(locked.bounty.elite);
     assert!(
         full_board(owner, admitted, 4, 0, "")
             .await?
@@ -144,7 +142,7 @@ pub(super) async fn run_case(
     );
     owner.refresh_quest_session(session, false).await;
 
-    // A real incoming creature hit commits twenty HP for an ordinary ten-HP magnitude.
+    // A real incoming creature hit commits seventeen HP for an ordinary ten-HP magnitude.
     {
         use crate::ability::creature_bite::CreatureBiteVitals;
         use crate::gameplay_transport::attack::player_block::{IncomingCharm, PlayerBiteVitals};
@@ -183,13 +181,13 @@ pub(super) async fn run_case(
                 ),
             )
             .ok_or("Elite incoming hit")?;
-        assert_eq!(hit.damage.applied, 20);
+        assert_eq!(hit.damage.applied, 17);
     }
     println!("<T201> POSTGRES_CASE_COMPLETED: elite_incoming_real_vitals_owner");
 
     // Premium is an input authenticated by the existing kill owner. Exercise both frozen decisions
     // through that owner's actual transaction and forge ledger, with independent death receipts.
-    for (premium, serial, expected_dust) in [(false, 64001_u16, 0_u32), (true, 64002, 40)] {
+    for (premium, serial, expected_dust) in [(false, 64001_u16, 0_u32), (true, 64002, 8)] {
         let mut current = fixture_board_data(harness).await?;
         current.bounty.selection_serial += 1;
         current.bounty.state = rules::BountyStatus::Active;
@@ -223,9 +221,14 @@ pub(super) async fn run_case(
                 .credit_task_board_kill(fence, &platinum.race, death_occurrence(serial))
                 .await
         );
+        let before_points = elite_balance(harness).await?;
         let before_xp = experience(harness).await?;
         let claim = full_board(owner, admitted, 9, 0, "").await?;
         assert_eq!(claim.refusal, 0);
+        assert_eq!(elite_balance(harness).await?, before_points + 8);
+        let repeated = full_board(owner, admitted, 9, 0, "").await?;
+        assert_eq!(repeated.refusal, 2);
+        assert_eq!(elite_balance(harness).await?, before_points + 8);
         assert_eq!(
             experience(harness).await?,
             before_xp + i64::try_from(platinum.experience)?
@@ -237,6 +240,17 @@ pub(super) async fn run_case(
     }
     println!("<T201> POSTGRES_CASE_COMPLETED: platinum_claim_real_xp_and_premium_only_dust_replay");
     Ok(())
+}
+
+async fn elite_balance(harness: &Harness) -> TestResult<i64> {
+    let value: Option<i64> = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+    )
+    .bind(id(41).as_slice())
+    .bind(oteryn_gameplay_quests::quest::task_board::ELITE_BOUNTY_POINTS)
+    .fetch_optional(&harness.pool)
+    .await?;
+    Ok(value.unwrap_or_default())
 }
 
 async fn dust(harness: &Harness) -> TestResult<u32> {

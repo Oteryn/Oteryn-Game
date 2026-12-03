@@ -29,6 +29,12 @@ jobs:
       base_sha: ${{ steps.base.outputs.sha }}
       rust: ${{ steps.lanes.outputs.rust }}
       postgres: ${{ steps.lanes.outputs.postgres }}
+      shards: ${{ steps.pg_layout.outputs.shards }}
+      planner_sha: ${{ steps.pg_layout.outputs.planner_sha }}
+      affinity_sha: ${{ steps.pg_layout.outputs.affinity_sha }}
+      archives: ${{ steps.pg_layout.outputs.archives }}
+      builds: ${{ steps.pg_layout.outputs.builds }}
+      dispatch: ${{ steps.pg_layout.outputs.dispatch }}
       windows: ${{ steps.lanes.outputs.windows }}
       surface: ${{ steps.lanes.outputs.surface }}
       server_qualification: ${{ steps.lanes.outputs.server_qualification }}
@@ -329,6 +335,46 @@ jobs:
           python tools/agents/tests/test_governance_lifecycle_discovery.py
           python tools/repository/test_validate_merge_group_pg_sim.py
 
+      - name: Check out exact merge-group candidate for PostgreSQL routing
+        if: steps.lanes.outputs.rust == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Select PostgreSQL shard layout
+        id: pg_layout
+        if: steps.lanes.outputs.rust == 'true'
+        env:
+          EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+          POSTGRES: ${{ steps.lanes.outputs.postgres }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          checker=tools/repository/check_dispatch_pg_shards.py
+          if grep -q -- '--units-separate' "$checker" 2>/dev/null; then
+            shards=4
+            current_planner_sha=3883f4a5f031754cf9c1e4a7f25c17a2586baaa36e9d5f33c08d6544f8d5bc68
+            current_affinity_sha=eab145cf7e8b7757fc46acc616330218ad79ade3d8e82f842d40c0fc7a27dcf2
+            planner_sha="$current_planner_sha"
+            affinity_sha="$current_affinity_sha"
+          else
+            shards=3
+            planner_sha=0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188
+            affinity_sha=84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c
+          fi
+          printf 'shards=%s\nplanner_sha=%s\naffinity_sha=%s\n' \
+            "$shards" "$planner_sha" "$affinity_sha" >> "$GITHUB_OUTPUT"
+          archives='["e2e","lib","lib-1","lib-2","lib-3"]'
+          dispatch='[1,2,3]'
+          if [[ "$shards" == 4 ]]; then
+            archives='["e2e","lib","lib-1","lib-2","lib-3","lib-4"]'
+            dispatch='[1,2,3,4]'
+          fi
+          builds="$archives"
+          if [[ "$POSTGRES" == false ]]; then builds="${archives/,\"lib\"/}"; fi
+          printf 'archives=%s\nbuilds=%s\ndispatch=%s\n' "$archives" "$builds" "$dispatch" >> "$GITHUB_OUTPUT"
+
   dependency_review:
     name: Merge Queue / dependency review
     needs: candidate
@@ -572,9 +618,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for package in oteryn-client oteryn-game-server; do
-            cargo +1.100.0 tree --locked -p "$package" --edges normal,build > "${package}-production-tree.txt"
-          done
+          cargo +1.100.0 tree --locked -p oteryn-client --features bevy-shell --edges normal,build > oteryn-client-production-tree.txt
+          cargo +1.100.0 tree --locked -p oteryn-game-server --edges normal,build > oteryn-game-server-production-tree.txt
           python - <<'PY'
           import re
           from pathlib import Path
@@ -748,7 +793,7 @@ jobs:
       fail-fast: false
       matrix:
         # E2E verifies target custody; dispatch archives also serve the Rust unit lane.
-        archive: ${{ fromJSON(needs.candidate.outputs.postgres == 'false' && '["e2e","lib-1","lib-2","lib-3"]' || '["e2e","lib","lib-1","lib-2","lib-3"]') }}
+        archive: ${{ fromJSON(needs.candidate.outputs.builds) }}
     # Archive-specific keys are written by only one matrix leg.
     outputs:
       e2e_sha256: ${{ steps.digest.outputs.e2e_sha256 }}
@@ -756,6 +801,7 @@ jobs:
       lib_1_sha256: ${{ steps.digest.outputs.lib_1_sha256 }}
       lib_2_sha256: ${{ steps.digest.outputs.lib_2_sha256 }}
       lib_3_sha256: ${{ steps.digest.outputs.lib_3_sha256 }}
+      lib_4_sha256: ${{ steps.digest.outputs.lib_4_sha256 }}
     steps:
       - name: Check out exact merge-group candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -783,7 +829,12 @@ jobs:
 
       - name: Verify the dispatch PostgreSQL shard inventory
         if: matrix.archive == 'lib-1'
-        run: python3 tools/repository/check_dispatch_pg_shards.py 3
+        env:
+          PG_SHARDS: ${{ needs.candidate.outputs.shards }}
+        run: |
+          args=("$PG_SHARDS")
+          if [[ "$PG_SHARDS" == 4 ]]; then args+=(--units-separate); fi
+          python3 tools/repository/check_dispatch_pg_shards.py "${args[@]}"
 
       - name: Free hosted runner disk for cached and new build artifacts
         run: |
@@ -979,12 +1030,17 @@ jobs:
       - name: Archive dispatch PostgreSQL shard
         if: startsWith(matrix.archive, 'lib-')
         env:
+          PG_SHARDS: ${{ needs.candidate.outputs.shards }}
           ARCHIVE: ${{ matrix.archive }}
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
         run: |
           set -euo pipefail
-          [[ "$ARCHIVE" =~ ^lib-([1-3])$ ]]
-          export OTERYN_DISPATCH_PG_SHARD="${BASH_REMATCH[1]}/3"
+          [[ "$ARCHIVE" =~ ^lib-([1-4])$ ]]
+          shard="${BASH_REMATCH[1]}"
+          (( shard <= PG_SHARDS ))
+          export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"
+          unset OTERYN_DISPATCH_PG_UNITS
+          if [[ "$PG_SHARDS" == 4 ]]; then export OTERYN_DISPATCH_PG_UNITS=separate; fi
           mkdir -p "$RUNNER_TEMP/pg-archives"
           cargo +1.100.0 nextest archive --locked \
             --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' -p oteryn-gameplay-dispatch --features test-support --lib \
@@ -1044,13 +1100,13 @@ jobs:
     permissions:
       contents: read
     # Each partition runs a disjoint share of one archive built by durability_postgres_build;
-    # together the thirty-six run every registered E2E target and PostgreSQL-backed library test exactly once.
+    # together the fifty-five run every registered E2E target and PostgreSQL-backed library test exactly once.
     # These jobs install no toolchain and restore no cache: they cannot compile.
     strategy:
       # Every partition and leg runs to the end, so one failure does not hide the others.
       fail-fast: false
       matrix:
-        partition: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
+        partition: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55]
     services:
       postgres:
         image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
@@ -1067,7 +1123,10 @@ jobs:
           --health-retries 20
     env:
       OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
-      PG_ARCHIVES: '["e2e","lib","lib-1","lib-2","lib-3"]'
+      PG_SHARDS: ${{ needs.candidate.outputs.shards }}
+      PG_ARCHIVES: ${{ needs.candidate.outputs.archives }}
+      PG_PLANNER_SHA: ${{ needs.candidate.outputs.planner_sha }}
+      PG_AFFINITY_SHA: ${{ needs.candidate.outputs.affinity_sha }}
     steps:
       # The test binaries read repository files through their compile-time CARGO_MANIFEST_DIR, so each
       # partition checks out the same candidate at the same workspace path as the build job.
@@ -1106,7 +1165,7 @@ jobs:
           set -euo pipefail
           [[ "$JOB_INDEX" =~ ^[0-9]+$ && "$JOB_TOTAL" =~ ^[1-9][0-9]*$ ]]
           test "$LABEL" = "$((JOB_INDEX + 1))"
-          echo 'db285d452e0cb5814a95f0c8b25ab969af5ee9637fd051a1a0fdbcb8221cb64a  tools/ci/pg_archive_affinity.py' | sha256sum -c -
+          echo "$PG_AFFINITY_SHA  tools/ci/pg_archive_affinity.py" | sha256sum -c -
           python3 tools/ci/pg_archive_affinity.py route "$PG_ARCHIVES" "$JOB_INDEX" "$JOB_TOTAL"
 
       - name: Download PostgreSQL test inventories
@@ -1131,10 +1190,11 @@ jobs:
           LIB_1_SHA256: ${{ needs.durability_postgres_build.outputs.lib_1_sha256 }}
           LIB_2_SHA256: ${{ needs.durability_postgres_build.outputs.lib_2_sha256 }}
           LIB_3_SHA256: ${{ needs.durability_postgres_build.outputs.lib_3_sha256 }}
+          LIB_4_SHA256: ${{ needs.durability_postgres_build.outputs.lib_4_sha256 }}
         run: |
           set -euo pipefail
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$EXPECTED_SHA"
-          echo "0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188  tools/ci/plan_pg_partitions.py" | sha256sum -c -
+          echo "$PG_PLANNER_SHA  tools/ci/plan_pg_partitions.py" | sha256sum -c -
           python3 tools/ci/pg_archive_affinity.py verify "$RUNNER_TEMP" mq \
             "$PG_ARCHIVES" "$SELECTED_ARCHIVE" "$EXPECTED_SHA" "$GITHUB_WORKSPACE" tools/ci/plan_pg_partitions.py
 
@@ -1155,7 +1215,7 @@ jobs:
           JOB_INDEX="${ARCHIVE_INDEX:?missing archive worker index}"
           JOB_TOTAL="${ARCHIVE_TOTAL:?missing archive worker count}"
           # Verify the reviewed planner before it chooses which tests to run.
-          echo "0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188  tools/ci/plan_pg_partitions.py" | sha256sum -c -
+          echo "$PG_PLANNER_SHA  tools/ci/plan_pg_partitions.py" | sha256sum -c -
           python3 tools/ci/plan_pg_partitions.py "$plan" "$JOB_INDEX" "$JOB_TOTAL" \
             tools/ci/pg_test_durations.json --optional-archives
 
@@ -1177,7 +1237,9 @@ jobs:
           # Copy the run output to a log so a failure step can list every failed test of this partition.
           exec > >(tee -a "$RUNNER_TEMP/pg-nextest.log") 2>&1
           status=0
-          for archive in pg-lib pg-lib-{1,2,3}; do
+          archives=(pg-lib pg-lib-{1..3})
+          if [[ "$PG_SHARDS" == 4 ]]; then archives+=(pg-lib-4); fi
+          for archive in "${archives[@]}"; do
             mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"
             if (( ${#filters[@]} == 0 )); then continue; fi
             cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" \
@@ -1221,7 +1283,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.candidate.outputs.dispatch) }}
     steps:
       - name: Check out exact merge-group candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1392,6 +1454,74 @@ jobs:
         shell: pwsh
         run: cargo +1.100.0 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc
 
+  rust_linux_client:
+    name: Merge Queue / Rust Linux client release
+    needs: candidate
+    if: needs.candidate.outputs.windows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check out exact merge-group candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact merge-group SHA
+        env:
+          TARGET_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+
+      - name: Install Rust toolchain and native client dependencies
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb xauth
+
+      - name: Derive release identity
+        env:
+          TARGET_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          version=$(cargo +1.100.0 metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "oteryn-client") | .version')
+          echo "OTERYN_RELEASE_ID=$version+dev.ci.g${TARGET_SHA:0:12}" >> "$GITHUB_ENV"
+          echo "CLIENT_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and smoke production client package
+        env:
+          TARGET_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+          WGPU_BACKEND: vulkan
+        run: |
+          set -euo pipefail
+          cargo +1.100.0 build --locked --release -p oteryn-client --features bevy-shell
+          payload="$RUNNER_TEMP/oteryn-client-linux"
+          mkdir -p "$payload/licenses"
+          cp target/release/oteryn-client "$payload/"
+          cp -R apps/client/installer/ui-assets "$payload/"
+          cp apps/client/installer/client.env.dev "$payload/client.env"
+          cp apps/client/src/features/0451-personal-map-marks/caption-font-OFL.txt "$payload/licenses/"
+          jq -n --arg release_id "$OTERYN_RELEASE_ID" --arg client_version "$CLIENT_VERSION" \
+            --arg game_commit "$TARGET_SHA" \
+            '{schema:"oteryn.client.packages.v1",release:{$release_id,$client_version,channel:"dev",$game_commit,target:"x86_64-unknown-linux-gnu"},packages:[]}' \
+            > "$payload/packages.json"
+          mkdir -m 700 "$RUNNER_TEMP/oteryn-client-runtime"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/oteryn-client-runtime"
+          "$payload/oteryn-client" --check-packages
+          xvfb-run -a "$payload/oteryn-client" --smoke
+          tar -czf "$RUNNER_TEMP/oteryn-client-linux-x86_64.tar.gz" -C "$payload" .
+
+      - name: Upload Linux client package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: oteryn-client-linux-x86_64
+          path: ${{ runner.temp }}/oteryn-client-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   rust_supply_chain:
     name: Merge Queue / Rust supply chain
     needs: candidate
@@ -1490,7 +1620,7 @@ jobs:
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set pr > "$RUNNER_TEMP/shards.json"
           # Every shard boots against the reviewed Platform producer.
-          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 6d04b52a16145723eedb0c56640ad052dbd26e94
+          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 90681496a9bfcb11bb735a629a16267b20abc528
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
           printf 'build_variants=%s\n' "$variants" >> "$GITHUB_OUTPUT"
@@ -1830,12 +1960,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Oteryn/Oteryn-Platform
-          ref: 6d04b52a16145723eedb0c56640ad052dbd26e94
+          ref: 90681496a9bfcb11bb735a629a16267b20abc528
           path: _platform
           persist-credentials: false
 
       - name: Verify exact Platform revision
-        run: test "$(git -C _platform rev-parse HEAD)" = 6d04b52a16145723eedb0c56640ad052dbd26e94
+        run: test "$(git -C _platform rev-parse HEAD)" = 90681496a9bfcb11bb735a629a16267b20abc528
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
@@ -1884,7 +2014,7 @@ jobs:
   game_gate:
     name: game-gate
     if: always()
-    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_supply_chain, node_boot, server_seam]
+    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_linux_client, rust_supply_chain, node_boot, server_seam]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -1907,6 +2037,7 @@ jobs:
           PG_REQUIRED: ${{ needs.candidate.outputs.postgres }}
           DURABILITY_POSTGRES: ${{ needs.durability_postgres.result }}
           RUST_WINDOWS: ${{ needs.rust_windows.result }}
+          RUST_LINUX_CLIENT: ${{ needs.rust_linux_client.result }}
           RUST_SUPPLY_CHAIN: ${{ needs.rust_supply_chain.result }}
           SERVER_QUALIFICATION_REQUIRED: ${{ needs.candidate.outputs.server_qualification }}
           NODE_BOOT: ${{ needs.node_boot.result }}
@@ -1961,8 +2092,10 @@ jobs:
           fi
           if [[ "$WINDOWS_REQUIRED" == "true" ]]; then
             test "$RUST_WINDOWS" = success
+            test "${RUST_LINUX_CLIENT:-}" = success
           else
             [[ "$RUST_WINDOWS" == success || "$RUST_WINDOWS" == skipped ]]
+            [[ "${RUST_LINUX_CLIENT:-}" == success || "${RUST_LINUX_CLIENT:-}" == skipped ]]
           fi
           # Physical server qualifications fail closed: only an explicit false skips them.
           if [[ "${SERVER_QUALIFICATION_REQUIRED:-}" == "false" ]]; then

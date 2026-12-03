@@ -76,6 +76,10 @@ fn hireling_postgres_store_named_house_lamp_entitlement_and_replay() -> TestResu
     run_case(Case::Store)
 }
 #[test]
+fn hireling_postgres_store_lamp_claim_uses_the_placement_recovery_generation() -> TestResult {
+    run_case(Case::StoreClaimAfterRecovery)
+}
+#[test]
 fn hireling_postgres_house_position_ordered_capture_and_same_actor_resume() -> TestResult {
     run_case(Case::PositionCapture)
 }
@@ -95,4 +99,9 @@ fn hireling_postgres_house_acl_loss_gourmet_logout_and_fresh_refusal_cleanup() -
 #[test]
 fn hireling_postgres_house_fresh_restore_refuses_current_hireling_collision() -> TestResult {
     run_case(Case::PositionOccupied)
+}
+
+#[test]
+fn suspended_featherweight_refuses_hireling_stash_withdrawal() -> TestResult {
+    run_case(Case::StewardSuspendedCapacity)
 }

@@ -3,8 +3,12 @@ use super::consume_transform::HouseActionContext;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::house_scope_handoff::HouseId;
+use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
+use crate::durability::db::commit_semantic_read;
+use crate::foundation::CommandRef;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use sqlx::Row;
 
@@ -52,6 +56,11 @@ const REPLAY: &str = concat!(
     fence_args!(),
     ",$10,$11::text::numeric,$12)"
 );
+const RECOVER: &str = concat!(
+    "SELECT game_house_base_decoration_recover_fenced(",
+    fence_args!(),
+    ",$10,$11::text::numeric,$12)"
+);
 const SET: &str = concat!(
     "SELECT game_house_base_decoration_set_fenced(",
     fence_args!(),
@@ -68,7 +77,15 @@ fn query(
     node: &NodeIncarnationProof,
     context: &HouseActionContext,
 ) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    let fence = context.fence();
+    fenced_query(sql, node, context.fence(), context.house())
+}
+
+fn fenced_query(
+    sql: &'static str,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
     sqlx::query(sql)
         .bind(fence.game_session_id.as_bytes().to_vec())
         .bind(fence.character_id.as_bytes().to_vec())
@@ -77,8 +94,8 @@ fn query(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(node.fact().node_id().as_bytes().to_vec())
         .bind(node.fact().registration_revision().to_string())
-        .bind(context.house().world_id().as_bytes().to_vec())
-        .bind(context.house().house_key().to_owned())
+        .bind(house.world_id().as_bytes().to_vec())
+        .bind(house.house_key().to_owned())
 }
 fn disposition(value: &str) -> UseDisposition {
     match value {
@@ -134,7 +151,7 @@ impl DurabilityRoot {
                                 .map_err(|_| DurabilityError::InvalidStoredState)?,
                         });
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(HouseBaseDecorationSnapshot {
                         materialized,
                         entries: result,
@@ -205,7 +222,38 @@ impl DurabilityRoot {
                         .fetch_one(&mut *tx)
                         .await?;
                     let value: Option<String> = row.try_get(0)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(value.as_deref().map(disposition))
+                })
+            })
+            .await
+    }
+
+    /// Read the previous controller's receipt under the same lock as the map writer.
+    pub async fn read_house_base_decoration_receipt(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
+        bundle: [u8; 32],
+        command: CommandRef,
+        intent: &[u8],
+    ) -> Result<Option<UseDisposition>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let query = fenced_query(RECOVER, node, fence, house)
+            .bind(bundle.to_vec())
+            .bind(command.command_id().get().to_string())
+            .bind(intent.to_vec());
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let row = query.fetch_one(&mut *tx).await?;
+                    let value: Option<String> = row.try_get(0)?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(value.as_deref().map(disposition))
                 })
             })

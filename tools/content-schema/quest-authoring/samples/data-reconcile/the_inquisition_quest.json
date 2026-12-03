@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_inquisition_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The holy-water and boss callbacks combine per-grave computed storage, encounter-specific recipients and generated world objects. A complete mapping of these operands remains unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The holy-water and boss callbacks combine per-grave computed storage, encounter-specific recipients and generated world objects. A complete mapping of these operands remains unverified. The reward callback has donor variants, and the recorded level applies to the last mission only. Neither resolves the aggregate as a single quest-wide value."
+    }
+  ]
+}

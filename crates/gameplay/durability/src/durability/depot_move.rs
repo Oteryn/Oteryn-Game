@@ -31,12 +31,13 @@ pub(super) async fn plan_deposit(
     if quantity > maximum {
         return Err(DurabilityError::InvalidStoredState.into());
     }
+    // The item fence holds the Character root lock. Town selects custody, while
+    // the deposit limit counts the Character's entries across all towns.
     let count: i64 = sqlx::query_scalar(
         "SELECT COALESCE(sum(committed),0)::bigint FROM game_character_depot_box_counters \
-         WHERE character_id=encode($1,'hex')::uuid AND town_id=$2",
+         WHERE character_id=encode($1,'hex')::uuid",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(i32::from(access.town))
     .fetch_one(&mut **tx)
     .await?;
     let stash: i64 = sqlx::query_scalar(
@@ -110,7 +111,7 @@ impl DurabilityRoot {
                     LoopMoveReplay::Moved
                 } else { LoopMoveReplay::Conflicting }
             } else { LoopMoveReplay::Absent };
-            super::super::db::commit_semantic_transaction(tx,deadline).await?;
+            super::super::db::commit_semantic_read(tx,deadline).await?;
             Ok(replay)
         })).await
     }
@@ -156,7 +157,7 @@ impl DurabilityRoot {
             return Ok(Err(LoopMoveRefusal::Rejected));
         }
         self.commit_loop_with_depot(
-            permit,
+            Some(permit),
             recovery,
             node,
             fence,
@@ -171,6 +172,9 @@ impl DurabilityRoot {
             Some(access),
             None,
             slot.filter(|_| access.deposit),
+            &[],
+            None,
+            None,
         )
         .await
     }

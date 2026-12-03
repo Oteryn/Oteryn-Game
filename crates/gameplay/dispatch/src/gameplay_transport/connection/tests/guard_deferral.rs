@@ -11,12 +11,20 @@ struct GuardAuthority {
     movement: StepAuthority,
     failure: Cell<Option<fn() -> DurabilityError>>,
     activity: bool,
+    retry: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
 impl GuardAuthority {
-    fn guard(&self) -> Result<(), DurabilityError> {
-        self.failure.take().map_or(Ok(()), |failure| Err(failure()))
+    async fn guard(&self, admitted: AdmittedSession) -> Result<(), DurabilityError> {
+        let attempt = || self.failure.take().map_or(Ok(()), |failure| Err(failure()));
+        if self.retry {
+            crate::gameplay_transport::AdmissionRetryBudget::new(&admitted.game_session_id)
+                .retry_command_guard(async || attempt())
+                .await
+        } else {
+            attempt()
+        }
     }
 }
 
@@ -42,12 +50,23 @@ impl FreshAdmissionAuthority for GuardAuthority {
         Ok(Some((1, vec![1])))
     }
 
-    async fn house_transfer_input(&self, _: AdmittedSession) -> Result<(), DurabilityError> {
-        if self.activity { Ok(()) } else { self.guard() }
+    async fn house_transfer_input(&self, admitted: AdmittedSession) -> Result<(), DurabilityError> {
+        if self.activity {
+            Ok(())
+        } else {
+            self.guard(admitted).await
+        }
     }
 
-    async fn activity_transfer_input(&self, _: AdmittedSession) -> Result<(), DurabilityError> {
-        if self.activity { self.guard() } else { Ok(()) }
+    async fn activity_transfer_input(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<(), DurabilityError> {
+        if self.activity {
+            self.guard(admitted).await
+        } else {
+            Ok(())
+        }
     }
 
     async fn paced_step(
@@ -57,6 +76,72 @@ impl FreshAdmissionAuthority for GuardAuthority {
         direction: StepDirection,
     ) -> (StepOutcome, Option<std::time::Duration>) {
         self.movement.paced_step(actor, session, direction).await
+    }
+
+    async fn observe_combat_state(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<ActorCombatState> {
+        Some(ActorCombatState {
+            target: None,
+            modes: FightModes::DEFAULT,
+            in_fight: false,
+        })
+    }
+
+    async fn observe_expert_modes(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
+        use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+        Some(ExpertFightModes {
+            modes: FightModes::DEFAULT,
+            expert: ExpertMode::Dove,
+        })
+    }
+
+    async fn charm_progression_command(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: u32,
+        payload: &[u8],
+    ) -> crate::gameplay_transport::guild_intent::GuildReply {
+        assert_eq!(
+            oteryn_protocol_oteryn::charm_progression::decode_charm_progression_request(payload),
+            Ok(oteryn_protocol_oteryn::charm_progression::CharmProgressionAction::Query),
+        );
+        crate::gameplay_transport::guild_intent::GuildReply::Payload(vec![1])
+    }
+
+    async fn attack_target(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: u64,
+        _: Option<WireEntityRef>,
+    ) -> AttackIntentDisposition {
+        AttackIntentDisposition::Ok
+    }
+
+    async fn cyclopedia_character_command(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: u32,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, ()> {
+        use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, GeneralStats, TabView};
+        assert_eq!(payload, [CharacterTab::GeneralStats as u8]);
+        TabView::GeneralStats(GeneralStats::default())
+            .encode()
+            .map_err(|_| ())
+    }
+
+    async fn logout(&self, _: AdmittedSession) -> LogoutReply {
+        LogoutReply::Result(LogoutResult::Accepted)
     }
 
     async fn chat_intent_completion(
@@ -96,15 +181,32 @@ fn guard_case(
                             payload: &payload,
                         },
                     )?
+                } else if command_type == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT {
+                    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode, encode_expert_fight_modes};
+                    let payload = encode_expert_fight_modes(&ExpertFightModes {
+                        modes: FightModes::DEFAULT,
+                        expert: ExpertMode::Dove,
+                    });
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
+                    )?
                 } else {
                     command(1, 1, u64::from(command_type), StepDirection::East)
                 };
                 let mut admitted = positioned()?;
-                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                    crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
-                    capabilities,
-                )
-                .ok_or("capability selection")?;
+                let expert = command_type
+                    == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
+                let offered = if expert {
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
+                } else {
+                    crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES
+                };
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(offered, capabilities).ok_or("capability selection")?;
+                if expert {
+                    assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
+                }
                 if house {
                     use crate::foundation::{
                         ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
@@ -134,6 +236,7 @@ fn guard_case(
                         },
                         failure: Cell::new(Some(failure)),
                         activity,
+                        retry: false,
                         commands: Default::default(),
                     };
                     let (end, frames) = drive_session(
@@ -189,6 +292,13 @@ fn guard_case(
                                         disposition: ChatDisposition::Rejected,
                                         wait_seconds: 0,
                                     })
+                                );
+                            }
+                            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+                                assert_eq!(results[0].payload, &[0x08, 0x06]);
+                                assert_eq!(
+                                    oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
+                                    Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
                                 );
                             }
                             _ => assert!(results[0].payload.is_empty()),
@@ -299,4 +409,205 @@ fn house_scope_step_guard_defers_and_replay_never_executes() -> Result<(), Box<d
         &[],
         true,
     )
+}
+
+#[test]
+fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, attack, cyclopedia_character as cyclopedia,
+        house_transfer::CAPABILITY_HOUSE_TRANSFER_V1, logout, world_spatial::encode_step_intent,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let mut admitted = positioned()?;
+                let caps = [
+                    CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                    attack::CAPABILITY_ATTACK_V1,
+                    logout::CAPABILITY_LOGOUT_V1,
+                    CAPABILITY_HOUSE_TRANSFER_V1,
+                    cyclopedia::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                ];
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &caps,
+                )
+                .ok_or("capability selection")?;
+                assert_eq!(admitted.continuity.selected_capabilities.as_slice(), caps);
+                admitted.continuity.house_input_pending = Some(false);
+                let authority = GuardAuthority {
+                    movement: StepAuthority {
+                        steps: RefCell::new(Vec::new()),
+                        tutorial_notices: Default::default(),
+                    },
+                    failure: Cell::new(Some(|| DurabilityError::RootUnavailable)),
+                    activity: false,
+                    retry: false,
+                    commands: Default::default(),
+                };
+                let commands = [
+                    (
+                        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                        encode_step_intent(StepDirection::East),
+                    ),
+                    (
+                        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                        attack::encode_attack_target_intent(None).map_err(|e| format!("{e:?}"))?,
+                    ),
+                    (
+                        cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                        vec![cyclopedia::CharacterTab::GeneralStats as u8],
+                    ),
+                    (
+                        logout::COMMAND_TYPE_LOGOUT_INTENT,
+                        logout::encode_logout_intent(),
+                    ),
+                ];
+                let frames = commands
+                    .iter()
+                    .zip(1..)
+                    .map(|((command_type, payload), command_id)| {
+                        oteryn_protocol_oteryn::encode_client_command(
+                            admitted.continuity.connection_generation,
+                            &ClientCommandValue {
+                                command_id,
+                                command_type: *command_type,
+                                payload,
+                            },
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let (_, replies) = drive_session(&authority, admitted, &frames).await?;
+                let mut results = Vec::new();
+                for reply in &replies {
+                    let envelope = decode_wire_envelope(reply)?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let result =
+                            oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                        results.push((result.command_id, result.status));
+                    }
+                }
+                assert_eq!(
+                    results,
+                    [
+                        (1, CommandStatus::Accepted),
+                        (2, CommandStatus::Accepted),
+                        (3, CommandStatus::Accepted),
+                        (4, CommandStatus::Accepted),
+                    ]
+                );
+                assert_eq!(*authority.movement.steps.borrow(), [StepDirection::East]);
+                assert!(authority.failure.get().is_some(), "busy guard was called");
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "guard test thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::{attack::CAPABILITY_ATTACK_V1, pvp_expert::*};
+    guard_case(
+        || DurabilityError::RootUnavailable,
+        true,
+        COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        &[
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_ATTACK_V1,
+            CAPABILITY_PVP_EXPERT_V1,
+        ],
+        false,
+    )
+}
+
+#[test]
+fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::charm_progression as wire;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            for (activity, stage, error, failure) in [
+                (
+                    false,
+                    "house_transfer_input",
+                    "RootUnavailable",
+                    (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+                ),
+                (
+                    true,
+                    "activity_transfer_input",
+                    "RootPassDeadlineExceeded",
+                    || DurabilityError::RootPassDeadlineExceeded,
+                ),
+            ] {
+                let mut result = Ok(());
+                let lines = oteryn_error_codes::capture(|| {
+                    result = run(super::super::with_connection_trace([0x53; 16], async {
+                        let mut admitted = positioned()?;
+                        let capability = wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1;
+                        let offered =
+                            crate::gameplay_transport::charm_progression::offered(&[], true);
+                        admitted.continuity.selected_capabilities =
+                            SelectedCapabilities::select(&offered, &[capability])
+                                .ok_or("Charm capability")?;
+                        let authority = GuardAuthority {
+                            movement: StepAuthority {
+                                steps: RefCell::new(Vec::new()),
+                                tutorial_notices: Default::default(),
+                            },
+                            failure: Cell::new(Some(failure)),
+                            activity,
+                            retry: true,
+                            commands: Default::default(),
+                        };
+                        let payload = wire::encode_charm_progression_request(
+                            &wire::CharmProgressionAction::Query,
+                        )
+                        .map_err(|error| format!("{error:?}"))?;
+                        let frame = oteryn_protocol_oteryn::encode_client_command(
+                            admitted.continuity.connection_generation,
+                            &oteryn_protocol_oteryn::ClientCommandValue {
+                                command_id: 1,
+                                command_type: wire::COMMAND_TYPE_CHARM_PROGRESSION,
+                                payload: &payload,
+                            },
+                        )?;
+                        let (_, frames) = drive_session(&authority, admitted, &[frame]).await?;
+                        let mut receipts = Vec::new();
+                        for frame in &frames {
+                            let envelope = decode_wire_envelope(frame)?;
+                            if envelope.message_type() == MessageType::CommandResult {
+                                let result = oteryn_protocol_oteryn::decode_command_result(
+                                    envelope.payload(),
+                                )?;
+                                receipts.push((result.command_id, result.status));
+                            }
+                        }
+                        assert_eq!(receipts, [(1, CommandStatus::Accepted)]);
+                        Ok(())
+                    }));
+                });
+                result.map_err(|error| error.to_string())?;
+                let recovered: Vec<_> = lines
+                    .iter()
+                    .filter(|line| line.contains("event=charm_guard_recovered "))
+                    .collect();
+                assert_eq!(recovered.len(), 1, "{lines:?}");
+                let line = recovered[0];
+                assert!(line.contains("session=53535353-5353-5353-5353-535353535353"));
+                assert!(line.contains(&format!("stage={stage}")));
+                assert!(line.contains(&format!("error={error}")));
+                assert!(line.contains("attempts=2"));
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Charm guard scenario thread panicked")?
+        .map_err(Into::into)
 }

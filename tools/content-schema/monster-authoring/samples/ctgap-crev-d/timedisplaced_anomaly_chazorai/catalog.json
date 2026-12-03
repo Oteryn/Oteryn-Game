@@ -1,0 +1,10 @@
+{
+  "definitions": [
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.werelion",
+      "revision": "definition-r1"
+    }
+  ],
+  "assets": []
+}

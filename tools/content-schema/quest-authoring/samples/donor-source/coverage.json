@@ -198,11 +198,11 @@
   "outputs": [
     {
       "path": "npc.json.gz",
-      "sha256": "f9ceabede19c97800226a51ce867f8e035865c03badbffe0a26471722d8b6c8d"
+      "sha256": "0d8dc2b3c5258cb45e26ca756432faab39707fcce6a5086979c8fc0f99d1f772"
     },
     {
       "path": "npc-index.json",
-      "sha256": "0cae1fb1083a3342f9074fe5f3ed10002235c5f710897857cb6122a42a3dd10b"
+      "sha256": "939e61eda56b43b2c9cdba9cc45cb0ef65845b8c36be75a6cef454692486cd00"
     },
     {
       "path": "rewards.json.gz",
@@ -210,7 +210,7 @@
     },
     {
       "path": "npc-dependencies.json",
-      "sha256": "92de92aaf136cf947be396de4f962b9f108c6018cf010916ba89e15eb678f6fb"
+      "sha256": "e1a5a4484d788b8f68874edf681e42c639b8505ed8e02b93cbf5192e4c10a1f7"
     },
     {
       "path": "gap-triage.json",
@@ -274,15 +274,15 @@
     },
     {
       "path": "components248/crosswalk.json",
-      "sha256": "c193b374811d7a3863b29f28fe9e0d970bde35145f41b241c4235de682f1145b"
+      "sha256": "334922a6e9ce7b36af7c390399f78e88b797ba3561b88a86d5ceab1ea8114bbe"
     },
     {
       "path": "components248/dialogue.json.gz",
-      "sha256": "80f0e255d36e5093a6d4868b6672d0e6a388babed20efadd4d25790f855c5a3e"
+      "sha256": "70100c6c2b97df78032240b18d2d14e7f2e4f88fd5d1840458092f44545c9abb"
     },
     {
       "path": "components248/summary.json",
-      "sha256": "bcf30416a043043de8703eb1918536b03d94d02e181c941c6b3a504253435a7d"
+      "sha256": "206cc7e943250db86825bade0bb82589fab113b2cac9b03b487c2e72d012a7bb"
     },
     {
       "path": "refinements/conditions.json",
@@ -310,11 +310,11 @@
     },
     {
       "path": "refinements/dialogue.json.gz",
-      "sha256": "0e4145f77363c0df0c1ee052a760110aaf9fc90ce3bec64c8bf5866d8d5a2c22"
+      "sha256": "c8b289e8e3571d9cf3035ac71d9f38685dc608edf02a6bd5f14df052ab6c8edc"
     },
     {
       "path": "refinements/summary.json",
-      "sha256": "43c846dcab62dcba41ec65f47560fd025d793899be1477758a8bcaea15a7055f"
+      "sha256": "c1167cf77ecf7d24442d5ee5aa5d8883de14d2d57bc640116dcebfce02ab7a6f"
     }
   ],
   "quest_refinements": {
@@ -900,7 +900,7 @@
       },
       {
         "path": "dialogue.json.gz",
-        "sha256": "0e4145f77363c0df0c1ee052a760110aaf9fc90ce3bec64c8bf5866d8d5a2c22"
+        "sha256": "c8b289e8e3571d9cf3035ac71d9f38685dc608edf02a6bd5f14df052ab6c8edc"
       }
     ],
     "schema": "OTERYN_QUEST_DONOR_REFINEMENT_COVERAGE/v1",

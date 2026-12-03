@@ -16,6 +16,7 @@ pub(super) enum Case {
     DepotSearch,
     Hireling,
     HotkeyEquip,
+    HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
     ItemForge,
     Store,
@@ -38,7 +39,26 @@ pub(super) fn scenario_with_admin(case: Case, admin: String) -> TestResult {
     let result = std::thread::Builder::new()
         .name(format!("client-e2e-{case:?}"))
         .stack_size(256 << 20)
-        .spawn(move || body(case, admin).map_err(|error| error.to_string()))?
+        .spawn(move || {
+            if !matches!(case, Case::HotkeyEquipOpenPvp) {
+                return body(case, admin).map_err(|error| error.to_string());
+            }
+            let mut result = Ok(());
+            let lines = oteryn_error_codes::capture(|| {
+                result = body(case, admin).map_err(|error| error.to_string());
+            });
+            result?;
+            assert!(
+                lines.iter().any(|line| {
+                    line.contains("event=hotkey_equip_rejected")
+                        && line.contains("stage=payload")
+                        && line.contains("command_id=2")
+                }),
+                "the rejected command emits its operator event"
+            );
+            eprintln!("POSTGRES_CASE_COMPLETED hotkey_equip_open_pvp");
+            Ok(())
+        })?
         .join()
         .unwrap_or_else(|_| Err("CLIENT-E2E-1 scenario panicked".to_owned()));
     eprintln!(
@@ -206,7 +226,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DailyBoost => 151,
             Case::DepotSearch => 153,
             Case::Hireling => 165,
-            Case::HotkeyEquip => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
+            Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
+                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
+            }
             Case::HotkeyEquipOpenPvp => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
             }
@@ -243,6 +265,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
+            Case::HotkeyEquipLeatherHelmet => {
+                super::hotkey_equip::exercise_leather_helmet(&h, &owner, admitted).await?;
+            }
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }

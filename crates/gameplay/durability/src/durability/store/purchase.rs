@@ -1,11 +1,221 @@
-use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::super::character_progression::{
+    CurrentCharacterGameplayFence, assert_gameplay_fence, assert_item_only_fence,
+};
+use super::super::db::{
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
+};
+use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::{MAX_ANSWER_BYTES, PurchaseRequest, StoreValidationError, uuid_string, uuid_v7};
 use super::purchase_history::StorePurchaseHistoryEntry;
-use super::storage::{PurchaseRequestState, StoreDurabilityError};
+use super::storage::{PurchaseRequestState, StoreDurabilityError, account_matches};
 use sqlx::Row;
 
 impl DurabilityRoot {
+    /// Find an accepted ordinary purchase that has no Game delivery receipt.
+    pub async fn pending_paid_store_item(
+        &self,
+        account: [u8; 16],
+        offer: String,
+        world: [u8; 16],
+    ) -> Result<Option<super::PendingStorePurchase>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let row: Option<(sqlx::types::Uuid, sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
+                "SELECT p.purchase_request_id,p.character_id,p.binding_digest
+                 FROM game_store_purchase_history h JOIN store_purchase_requests p USING(purchase_request_id)
+                 JOIN game_character_roots c ON c.character_id=p.character_id
+                 WHERE c.world_id=encode($3,'hex')::uuid AND h.account_id=encode($1,'hex')::uuid AND h.offer_key=$2 AND h.currency='TIBIA_COIN' AND p.state=2
+                   AND NOT EXISTS(SELECT 1 FROM store_delivery_receipts r
+                       WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
+                   AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
+                       WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
+                 ORDER BY h.purchased_at_ms,h.purchase_request_id LIMIT 1",
+            ).bind(account.as_slice()).bind(offer).bind(world.as_slice()).fetch_optional(&mut *tx).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(row.map(|(purchase_id, character_id, binding_digest)| super::PendingStorePurchase {
+                purchase_id: *purchase_id.as_bytes(),
+                character_id: *character_id.as_bytes(),
+                world_id: world,
+                binding_digest,
+            })))
+        })).await?
+    }
+
+    /// Page legacy accepted journals whose offer is identifiable only by the buyer's quote binding.
+    pub async fn pending_legacy_paid_store_items(
+        &self,
+        account: [u8; 16],
+        world: [u8; 16],
+        after: Option<[u8; 16]>,
+    ) -> Result<Vec<super::PendingStorePurchase>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let rows: Vec<(sqlx::types::Uuid, sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
+                "SELECT p.purchase_request_id,p.character_id,p.binding_digest
+                 FROM store_purchase_requests p JOIN game_character_roots c USING(character_id)
+                 WHERE p.account_id=encode($1,'hex')::uuid AND c.world_id=encode($2,'hex')::uuid
+                   AND p.state=2 AND game_store_accepted_operation(p.answer) IS NOT NULL
+                   AND ($3::uuid IS NULL OR p.purchase_request_id>$3)
+                   AND NOT EXISTS(SELECT 1 FROM game_store_purchase_history h
+                                  WHERE h.purchase_request_id=p.purchase_request_id)
+                   AND NOT EXISTS(SELECT 1 FROM store_delivery_receipts r
+                                  WHERE r.operation_id=game_store_accepted_operation(p.answer))
+                   AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
+                                  WHERE conflict.operation_id=game_store_accepted_operation(p.answer))
+                 ORDER BY p.purchase_request_id LIMIT 20",
+            ).bind(account.as_slice()).bind(world.as_slice()).bind(after.map(sqlx::types::Uuid::from_bytes))
+                .fetch_all(&mut *tx).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(rows.into_iter().map(|(purchase_id, character_id, binding_digest)| super::PendingStorePurchase {
+                purchase_id: *purchase_id.as_bytes(),
+                character_id: *character_id.as_bytes(),
+                world_id: world,
+                binding_digest,
+            }).collect()))
+        })).await?
+    }
+
+    /// Select unfinished purchases, including legacy journals identified by an exact quote.
+    /// Paid journals without a receipt require one of the supplied exact quote bindings.
+    /// Removed-offer recovery also limits unanswered journals to those bindings.
+    pub async fn pending_store_item_purchases(
+        &self,
+        account: [u8; 16],
+        character: [u8; 16],
+        world: [u8; 16],
+        legacy_bindings: Vec<Vec<u8>>,
+        removed_only: bool,
+    ) -> Result<Vec<super::PendingStorePurchase>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let rows: Vec<(sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
+                "SELECT p.purchase_request_id,p.binding_digest
+                 FROM store_purchase_requests p JOIN game_character_roots c USING(character_id)
+                 WHERE p.account_id=encode($1,'hex')::uuid AND p.character_id=encode($2,'hex')::uuid
+                   AND c.world_id=encode($3,'hex')::uuid
+                   AND (
+                     (p.state=1 AND (p.binding_digest=ANY($4::bytea[]) OR (NOT $5 AND EXISTS (
+                         SELECT 1 FROM game_store_item_reservations r
+                         WHERE r.purchase_request_id=p.purchase_request_id AND r.character_id=p.character_id
+                     ))))
+                     OR (p.state=2 AND p.binding_digest=ANY($4::bytea[])
+                         AND convert_from(p.answer,'UTF8')::jsonb ->> 'result' = 'ACCEPTED'
+                         AND NOT EXISTS (SELECT 1 FROM store_delivery_receipts r
+                             WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
+                         AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
+                       WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid))
+                   )
+                   AND NOT EXISTS(SELECT 1 FROM game_store_purchase_retries r WHERE r.retry_id=p.purchase_request_id)
+                 ORDER BY (p.binding_digest=ANY($4::bytea[])) DESC,p.created_at,p.purchase_request_id LIMIT 20",
+            ).bind(account.as_slice()).bind(character.as_slice()).bind(world.as_slice()).bind(legacy_bindings).bind(removed_only)
+                .fetch_all(&mut *tx).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(rows.into_iter().map(|(purchase_id, binding_digest)| super::PendingStorePurchase {
+                purchase_id: *purchase_id.as_bytes(),
+                character_id: character,
+                world_id: world,
+                binding_digest,
+            }).collect()))
+        })).await?
+    }
+
+    pub async fn read_store_purchase_retry(
+        &self,
+        retry: PurchaseRequest,
+    ) -> Result<Option<super::PendingStorePurchase>, StoreDurabilityError> {
+        retry.validate()?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let row: Option<(sqlx::types::Uuid, sqlx::types::Uuid, sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
+                "SELECT original.purchase_request_id,original.character_id,retry.world_id,original.binding_digest
+                 FROM game_store_purchase_retries retry
+                 JOIN store_purchase_requests request ON request.purchase_request_id=retry.retry_id
+                 JOIN store_purchase_requests original ON original.purchase_request_id=retry.original_id
+                 WHERE retry.retry_id=encode($1,'hex')::uuid
+                   AND request.account_id=encode($2,'hex')::uuid AND original.account_id=request.account_id
+                   AND request.character_id=encode($3,'hex')::uuid AND request.binding_digest=$4",
+            ).bind(retry.purchase_request_id.as_slice()).bind(retry.account_id.as_slice())
+                .bind(retry.character_id.as_slice()).bind(retry.binding_digest().as_slice())
+                .fetch_optional(&mut *tx).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(row.map(|(purchase_id, character_id, world_id, binding_digest)| super::PendingStorePurchase {
+                purchase_id: *purchase_id.as_bytes(), character_id: *character_id.as_bytes(),
+                world_id: *world_id.as_bytes(), binding_digest,
+            })))
+        })).await?
+    }
+
+    /// Link a replacement request id to its retained original under the current session
+    /// fence, in the same transaction: a replaced session cannot commit the journal or link.
+    pub async fn record_store_purchase_retry(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        retry: PurchaseRequest,
+        original: [u8; 16],
+        world: [u8; 16],
+    ) -> Result<(), StoreDurabilityError> {
+        retry.validate()?;
+        if retry.character_id != *fence.character_id.as_bytes() {
+            return Err(StoreDurabilityError::AuthorityRejected);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                // Store purchases take the request lock before the character row; keep that order.
+                lock_request(&mut tx, &retry).await?;
+                if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                }
+                let linked = link_retry(&mut tx, &retry, original, world).await;
+                if linked.is_ok() {
+                    commit_semantic_transaction(tx, deadline).await?;
+                }
+                Ok(linked)
+            })
+        }).await?
+    }
+
+    /// Read a terminal reply for the same immutable binding without creating a journal row.
+    pub async fn read_store_purchase_answer(
+        &self,
+        request: PurchaseRequest,
+    ) -> Result<Option<Vec<u8>>, StoreDurabilityError> {
+        request.validate()?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let answer = sqlx::query_scalar(
+                        "SELECT answer FROM store_purchase_requests WHERE state=2 \
+                         AND purchase_request_id=encode($1,'hex')::uuid \
+                         AND account_id=encode($2,'hex')::uuid AND character_id=encode($3,'hex')::uuid \
+                         AND binding_digest=$4",
+                    )
+                    .bind(request.purchase_request_id.as_slice())
+                    .bind(request.account_id.as_slice())
+                    .bind(request.character_id.as_slice())
+                    .bind(request.binding_digest().as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(answer))
+                })
+            })
+            .await?
+    }
+
     /// Read-only restore gate. Existence permits only the normal retry path, which still
     /// checks the immutable binding before reconciliation; this never creates a request.
     pub async fn has_store_purchase_request(
@@ -24,7 +234,7 @@ impl DurabilityRoot {
                      AND account_id=encode($2,'hex')::uuid AND character_id=encode($3,'hex')::uuid)"
                 ).bind(purchase_request_id.as_slice()).bind(account_id.as_slice())
                     .bind(character_id.as_slice()).fetch_one(&mut *tx).await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(retained))
                 })
             })
@@ -69,6 +279,43 @@ impl DurabilityRoot {
         answer: Vec<u8>,
         history: Option<StorePurchaseHistoryEntry>,
     ) -> Result<Vec<u8>, StoreDurabilityError> {
+        self.retain_store_answer(request, answer, history, None)
+            .await
+    }
+
+    /// Retain a recovery answer only while the recovering controller still owns the Character.
+    pub async fn record_fenced_store_answer_with_history(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: PurchaseRequest,
+        answer: Vec<u8>,
+        history: Option<StorePurchaseHistoryEntry>,
+    ) -> Result<Vec<u8>, StoreDurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        self.retain_store_answer(
+            request,
+            answer,
+            history,
+            Some((recovery, node.clone(), fence)),
+        )
+        .await
+    }
+
+    async fn retain_store_answer(
+        &self,
+        request: PurchaseRequest,
+        answer: Vec<u8>,
+        history: Option<StorePurchaseHistoryEntry>,
+        authority: Option<(
+            CharacterRecoveryFenceV1,
+            NodeIncarnationProof,
+            CurrentCharacterGameplayFence,
+        )>,
+    ) -> Result<Vec<u8>, StoreDurabilityError> {
         request.validate()?;
         if answer.is_empty() || answer.len() > MAX_ANSWER_BYTES {
             return Err(StoreValidationError::InvalidBytes.into());
@@ -89,6 +336,24 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    if let Some((recovery, node, fence)) = authority {
+                        assert_recovery_fence(&mut tx, &recovery).await?;
+                        lock_admission_relations(&mut tx).await?;
+                        lock_request(&mut tx, &request).await?;
+                        if !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                            return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                        }
+                    } else {
+                        // Serialize the service check with the first reservation insert.
+                        lock_request(&mut tx, &request).await?;
+                        let character_service: bool = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM game_store_character_service_reservations
+                                           WHERE purchase_request_id=encode($1,'hex')::uuid)",
+                        ).bind(request.purchase_request_id.as_slice()).fetch_one(&mut *tx).await?;
+                        if character_service {
+                            return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                        }
+                    }
                     match record_request(&mut tx, &request).await {
                         Ok(PurchaseRequestState::Answered(stored)) if stored != answer => {
                             return Ok(Err(StoreDurabilityError::ConflictingBinding));
@@ -127,6 +392,30 @@ impl DurabilityRoot {
                         Err(error) => return Ok(Err(error)),
                     }
                     if let Err(error) = super::hireling_reservation::release_refused(&mut tx, &request, &answer).await { return Ok(Err(error)); }
+                    if refused(&answer) {
+                        sqlx::query(
+                            "UPDATE game_store_character_service_reservations SET state=3
+                             WHERE purchase_request_id=encode($1,'hex')::uuid AND state=1",
+                        ).bind(request.purchase_request_id.as_slice()).execute(&mut *tx).await?;
+                        for sql in [
+                            "DELETE FROM game_store_item_reservations WHERE purchase_request_id=encode($1,'hex')::uuid",
+                            "DELETE FROM game_character_store_cosmetics WHERE purchase_id=encode($1,'hex')::uuid AND operation_id IS NULL",
+                        ] {
+                            sqlx::query(sql).bind(request.purchase_request_id.as_slice()).execute(&mut *tx).await?;
+                        }
+                    }
+                    // Release entitlement reservations with the definitive refusal itself, so
+                    // a crash before the separate release cannot leave a stale debit pending.
+                    // The later release stays an idempotent no-op.
+                    if super::prey_purchase::definitive_refusal(&answer) {
+                        for sql in [
+                            "DELETE FROM game_prey_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+                            "DELETE FROM game_charm_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+                        ] {
+                            sqlx::query(sql).bind(request.purchase_request_id.as_slice())
+                                .bind(request.character_id.as_slice()).execute(&mut *tx).await?;
+                        }
+                    }
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(answer))
                 })
@@ -135,10 +424,64 @@ impl DurabilityRoot {
     }
 }
 
+/// Link a replacement request id to its original journal row inside the caller's transaction.
+async fn link_retry(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    retry: &PurchaseRequest,
+    original: [u8; 16],
+    world: [u8; 16],
+) -> Result<(), StoreDurabilityError> {
+    if record_request(tx, retry).await? != PurchaseRequestState::Sent {
+        return Err(StoreDurabilityError::ConflictingBinding);
+    }
+    sqlx::query(
+        "INSERT INTO game_store_purchase_retries(retry_id,original_id,world_id)
+         SELECT encode($1,'hex')::uuid,p.purchase_request_id,encode($4,'hex')::uuid
+         FROM store_purchase_requests p
+         WHERE p.purchase_request_id=encode($2,'hex')::uuid AND p.account_id=encode($3,'hex')::uuid
+           AND p.character_id=encode($5,'hex')::uuid
+         ON CONFLICT(retry_id) DO NOTHING",
+    ).bind(retry.purchase_request_id.as_slice()).bind(original.as_slice())
+        .bind(retry.account_id.as_slice()).bind(world.as_slice())
+        .bind(retry.character_id.as_slice()).execute(&mut **tx).await?;
+    let matches: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_store_purchase_retries r
+         JOIN store_purchase_requests p ON p.purchase_request_id=r.original_id
+         WHERE r.retry_id=encode($1,'hex')::uuid AND r.original_id=encode($2,'hex')::uuid
+           AND r.world_id=encode($3,'hex')::uuid AND p.character_id=encode($4,'hex')::uuid)",
+    ).bind(retry.purchase_request_id.as_slice()).bind(original.as_slice())
+        .bind(world.as_slice()).bind(retry.character_id.as_slice()).fetch_one(&mut **tx).await?;
+    if matches { Ok(()) } else { Err(StoreDurabilityError::ConflictingBinding) }
+}
+
+/// The Store journal and reservation release are session-owned, independent of XP.
+pub(super) async fn assert_character_purchase_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterGameplayFence,
+    request: &PurchaseRequest,
+) -> Result<bool, DurabilityError> {
+    Ok(request.character_id == *fence.character_id.as_bytes()
+        && assert_item_only_fence(tx, &fence.item_fence(), node).await?.is_ok()
+        && account_matches(tx, fence, &request.account_id).await?)
+}
+
 pub(super) async fn record_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,
 ) -> Result<PurchaseRequestState, StoreDurabilityError> {
+    lock_request(tx, request).await?;
+    if let Some(state) = read_request(tx, request).await? {
+        return Ok(state);
+    }
+    insert_request(tx, request).await?;
+    Ok(PurchaseRequestState::Sent)
+}
+
+pub(super) async fn lock_request(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+) -> Result<(), DurabilityError> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
          'oteryn:store-purchase:'||encode($1,'hex'),0))",
@@ -146,6 +489,14 @@ pub(super) async fn record_request(
     .bind(request.purchase_request_id.as_slice())
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// Read an exact binding while the caller holds the purchase advisory lock.
+pub(super) async fn read_request(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+) -> Result<Option<PurchaseRequestState>, StoreDurabilityError> {
     let digest = request.binding_digest();
     if let Some(row) = sqlx::query(
         "SELECT account_id::text,character_id::text,binding_digest,state,answer \
@@ -162,21 +513,50 @@ pub(super) async fn record_request(
             return Err(StoreDurabilityError::ConflictingBinding);
         }
         return match row.try_get::<i16, _>("state")? {
-            1 => Ok(PurchaseRequestState::Sent),
-            2 => Ok(PurchaseRequestState::Answered(row.try_get("answer")?)),
+            1 => Ok(Some(PurchaseRequestState::Sent)),
+            2 => Ok(Some(PurchaseRequestState::Answered(row.try_get("answer")?))),
             _ => Err(DurabilityError::InvalidStoredState.into()),
         };
     }
+    Ok(None)
+}
+
+/// Insert only after checking the binding under the purchase advisory lock.
+pub(super) async fn insert_request(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+) -> Result<(), StoreDurabilityError> {
+    insert_request_with_checkout_world(tx, request, None)
+        .await
+        .map_err(Into::into)
+}
+
+pub(super) async fn insert_request_with_checkout_world(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+    checkout_world: Option<sqlx::types::Uuid>,
+) -> Result<(), DurabilityError> {
+    let digest = request.binding_digest();
     sqlx::query(
         "INSERT INTO store_purchase_requests \
-         (purchase_request_id,account_id,character_id,binding_digest,state) \
-         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,1)",
+         (purchase_request_id,account_id,character_id,binding_digest,state,checkout_world_id) \
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,1,$5)",
     )
     .bind(request.purchase_request_id.as_slice())
     .bind(request.account_id.as_slice())
     .bind(request.character_id.as_slice())
     .bind(digest.as_slice())
+    .bind(checkout_world)
     .execute(&mut **tx)
     .await?;
-    Ok(PurchaseRequestState::Sent)
+    Ok(())
+}
+
+pub(super) fn refused(answer: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(answer).is_ok_and(|value| {
+        matches!(value["result"].as_str(), Some(
+            "STALE_QUOTE" | "OFFER_UNAVAILABLE" | "PURCHASE_DISABLED" |
+            "INSUFFICIENT_BALANCE" | "ACCOUNT_RESTRICTED"
+        ))
+    })
 }

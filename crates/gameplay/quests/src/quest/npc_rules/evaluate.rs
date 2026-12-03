@@ -6,6 +6,28 @@ use super::{
     NpcRuleProgram, NpcTrackChange, NpcTrackDefinition, keyword,
 };
 
+#[path = "renown.rs"]
+mod renown;
+
+fn remaining_time(seconds: u64) -> String {
+    let mut parts = Vec::new();
+    for (unit, amount) in [
+        ("day", seconds / 86_400),
+        ("hour", seconds / 3600 % 24),
+        ("minute", seconds / 60 % 60),
+        ("second", seconds % 60),
+    ] {
+        if amount > 0 {
+            let plural = if amount == 1 { "" } else { "s" };
+            parts.push(format!("{amount} {unit}{plural}"));
+        }
+    }
+    if parts.is_empty() {
+        return "0 seconds".into();
+    }
+    parts.join(", ")
+}
+
 struct Staged<'a> {
     definitions: BTreeMap<&'a str, &'a NpcTrackDefinition>,
     original: &'a BTreeMap<String, i64>,
@@ -54,7 +76,10 @@ impl<'a> Staged<'a> {
             )));
         }
         self.observed.entry(key.to_owned()).or_insert(original);
-        Ok(self.tracks.get(key).copied().unwrap_or(original))
+        Ok(crate::quest::spike_visits::observed(
+            key,
+            self.tracks.get(key).copied().unwrap_or(original),
+        ))
     }
 
     fn set_track(&mut self, key: &str, value: i64) -> Result<(), NpcRuleError> {
@@ -63,6 +88,7 @@ impl<'a> Staged<'a> {
             .definitions
             .get(key)
             .ok_or_else(|| NpcRuleError::MissingTrack(key.to_owned()))?;
+        let value = crate::quest::spike_visits::record(key, value);
         if !(definition.min..=definition.max).contains(&value) {
             return Err(NpcRuleError::Invalid(format!(
                 "write outside bounds: {key}"
@@ -109,6 +135,14 @@ impl<'a> Staged<'a> {
                     .map_err(|_| NpcRuleError::Arithmetic("item count".into()))?;
                 op.holds(actual, i64::from(*count), None)
             }
+            NpcRuleGuard::ItemTotal {
+                items: [first, second],
+                minimum,
+            } => {
+                item_count(&self.inventory, first, None)?
+                    + item_count(&self.inventory, second, None)?
+                    >= u64::from(*minimum)
+            }
             NpcRuleGuard::Money {
                 amount,
                 include_bank,
@@ -144,7 +178,10 @@ impl<'a> Staged<'a> {
     /// `false` means an optional source removeItem failed and made no change.
     fn effect(&mut self, effect: &NpcRuleEffect, now: i64) -> Result<bool, NpcRuleError> {
         match effect {
-            NpcRuleEffect::BigfootMatchmakerTarget | NpcRuleEffect::BigfootSoulMelody => {
+            NpcRuleEffect::GnomallyRenown { .. }
+            | NpcRuleEffect::BigfootMatchmakerTarget
+            | NpcRuleEffect::BigfootSoulMelody
+            | NpcRuleEffect::TakeAllItems { .. } => {
                 return Err(NpcRuleError::MissingNativeResolution(
                     "unresolved native effect".into(),
                 ));
@@ -385,7 +422,20 @@ fn plan_with_teleport(
             if !eligible {
                 continue;
             }
-            for effect in &rule.effects {
+            let renown;
+            let (rule_effects, rule_reply) =
+                if let [NpcRuleEffect::GnomallyRenown { action }] = rule.effects.as_slice() {
+                    let Some(resolved) =
+                        renown::resolve(*action, rule, input, &mut state, storage_only)?
+                    else {
+                        continue;
+                    };
+                    renown = resolved;
+                    (renown.0.as_slice(), renown.1.as_slice())
+                } else {
+                    (rule.effects.as_slice(), rule.reply.as_slice())
+                };
+            for effect in rule_effects {
                 if storage_only
                     && !(allow_teleport
                         && matches!(
@@ -406,7 +456,23 @@ fn plan_with_teleport(
                 {
                     return Err(NpcRuleError::MissingNativeResolution(rule.key.clone()));
                 }
+                let all_items;
                 let concrete = match effect {
+                    NpcRuleEffect::TakeAllItems { items } => {
+                        all_items = state
+                            .inventory
+                            .items
+                            .iter()
+                            .filter(|(key, count)| items.contains(&key.item) && **count > 0)
+                            .map(|(key, count)| NpcRuleEffect::TakeItem {
+                                item: key.item.clone(),
+                                count: *count,
+                                subtype: key.subtype,
+                                optional: false,
+                            })
+                            .collect::<Vec<_>>();
+                        all_items.as_slice()
+                    }
                     NpcRuleEffect::BigfootMatchmakerTarget | NpcRuleEffect::BigfootSoulMelody => {
                         resolve_native(effect, &rule.key, resolutions)?
                     }
@@ -423,7 +489,25 @@ fn plan_with_teleport(
             }
             completes |= rule.completes;
             selected_rule_keys.push(rule.key.clone());
-            reply.extend_from_slice(&rule.reply);
+            let first_line = reply.len();
+            reply.extend_from_slice(rule_reply);
+            if let Some(track) = &rule.reply_count_track {
+                let count = state.track(track)?.to_string();
+                for line in &mut reply[first_line..] {
+                    *line = line.replace("$count", &count);
+                }
+            }
+            if let Some(track) = &rule.reply_remaining_track {
+                let deadline = state.track(track)?;
+                let duration = remaining_time(
+                    deadline
+                        .max(input.now_epoch_seconds)
+                        .abs_diff(input.now_epoch_seconds),
+                );
+                for line in &mut reply[first_line..] {
+                    *line = line.replace("$remaining", &duration);
+                }
+            }
             if reply.len() > 32 {
                 return Err(NpcRuleError::LimitExceeded);
             }

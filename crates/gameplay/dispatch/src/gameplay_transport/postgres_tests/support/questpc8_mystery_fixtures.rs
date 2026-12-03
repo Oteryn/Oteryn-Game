@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -9,6 +9,8 @@ use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTr
 
 use crate::foundation::{CommandId, CommandRef};
 
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
 const STAGE: &str = "oteryn:quest-progress/chosen/mystery-of-the-valley/stage";
 
 pub(super) async fn exercise_intro(
@@ -16,33 +18,72 @@ pub(super) async fn exercise_intro(
     admitted: &mut AdmittedSession,
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
-) -> TestResult {
+) -> TestResult<EntityRef> {
     eprintln!("POSTGRES_CASE_STARTED questpc8_mystery_lai after PostgreSQL fixture initialization");
-    let [lai] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.lai"]).await?;
+    let [lai] = if owner
+        .bundle_map()
+        .is_some_and(|map| map.overlay.base().tile(33834, 32352, -4).is_some())
+    {
+        super::classic_quests_fixtures::install_positions(
+            owner,
+            admitted,
+            ["oteryn:npc.lai"],
+            [oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: 33834,
+                y: 32352,
+                floor: -4,
+            }],
+        )
+        .await?
+    } else {
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.lai"]).await?
+    };
     talk(owner, admitted, lai, 5100, "hi").await?;
     talk(owner, admitted, lai, 5101, "statue").await?;
     assert_eq!(progress(h).await?, -1);
-    // These are prior-quest fixture events through their existing durable transitions;
-    // no Mystery progress or quest item is seeded.
+    // These are the Ice Islands prerequisites, through their durable transitions.
     for (command, key) in [
         (
             5110,
             "oteryn:quest-transition/quest/u8_0/the_ice_islands/mission06/npc_1",
         ),
         (
-            5111,
-            "oteryn:quest-transition/quest/u8_54/the_new_frontier/mission07/hidden_note/action_1",
-        ),
-        (
-            5112,
-            "oteryn:quest-transition/quest/u8_54/the_new_frontier/questline/action_2",
-        ),
-        (
             5113,
             "oteryn:quest-transition/quest/u8_0/the_ice_islands/mission06/npc_8",
         ),
     ] {
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "fence")?
+            .ok_or("fence")?;
         if command == 5113 {
+            // The New Frontier's physical quest owner now guards the prison
+            // route. Import its donor snapshot for this Lai-only scenario.
+            let mut seed = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *seed)
+                .await?;
+            let seeded = sqlx::query(
+                "INSERT INTO game_character_quest_tracks
+                    (character_id, track_key, quest_key, value, committed_character_revision)
+                 SELECT character_id, prereq.track, 'oteryn:quest.the_new_frontier_quest',
+                        prereq.value, character_revision
+                 FROM game_character_roots
+                 CROSS JOIN (VALUES
+                    ('oteryn:quest-progress/quest/u8_54/the_new_frontier/mission07/hidden_note', 1),
+                    ('oteryn:quest-progress/quest/u8_54/the_new_frontier/questline', 23)
+                 ) AS prereq(track, value)
+                 WHERE character_id = encode($1,'hex')::uuid",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .execute(&mut *seed)
+            .await?;
+            assert_eq!(seeded.rows_affected(), 2);
+            seed.commit().await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
             owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
             talk(owner, admitted, lai, 5107, "statue").await?;
             assert_eq!(
@@ -51,11 +92,6 @@ pub(super) async fn exercise_intro(
                 "accepting the cure task does not unlock the sled"
             );
         }
-        let fence = owner
-            .current_quest_fence(admitted.game_session_id)
-            .await
-            .map_err(|()| "fence")?
-            .ok_or("fence")?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let outcome = slot
             .commit_quest_transition(
@@ -113,6 +149,36 @@ pub(super) async fn exercise_intro(
         .fetch_one(&h.pool).await?;
     assert_eq!(before, after);
     assert_eq!(progress(h).await?, 1);
+    let before_hint = revision(owner, admitted, h).await?;
+    assert_lai_reply(
+        owner,
+        admitted,
+        lai,
+        5120,
+        "fragment of a statue",
+        "ice and snow",
+    )
+    .await?;
+    assert_lai_reply(owner, admitted, lai, 5121, "legend", "three dragons").await?;
+    assert_lai_reply(owner, admitted, lai, 5122, "yes", "snow and ice").await?;
+    assert_eq!(revision(owner, admitted, h).await?, before_hint);
+    Ok(lai)
+}
+
+pub(super) async fn assert_lai_reply(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    lai: EntityRef,
+    command: u64,
+    text: &str,
+    expected: &str,
+) -> TestResult {
+    let result = talk(owner, admitted, lai, command, text).await?;
+    let lines = result.conversation.ok_or("Lai conversation")?.lines;
+    assert!(
+        lines.iter().any(|line| line.contains(expected)),
+        "{text}: {lines:?}"
+    );
     Ok(())
 }
 
@@ -126,13 +192,13 @@ async fn progress(h: &Harness) -> TestResult<i64> {
     )
 }
 
-async fn talk(
+pub(super) async fn talk(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
-    npc: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    npc: EntityRef,
     command_id: u64,
     text: &str,
-) -> TestResult {
+) -> TestResult<crate::gameplay_transport::npc_command::NpcTalkOutcome> {
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -162,7 +228,7 @@ async fn talk(
             oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok
         );
     }
-    Ok(())
+    Ok(result)
 }
 
 async fn revision(

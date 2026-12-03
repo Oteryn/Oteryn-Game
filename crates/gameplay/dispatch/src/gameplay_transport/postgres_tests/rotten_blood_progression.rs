@@ -670,7 +670,8 @@ async fn kill_key(
         _ => None,
     };
     let private_loot_entries = match creature_key {
-        "oteryn:creature.bakragore" => 26,
+        // T2 Loot completion adds the figurine of Bakragore (43963).
+        "oteryn:creature.bakragore" => 27,
         "oteryn:creature.murcion" => 22,
         "oteryn:creature.ichgahal" | "oteryn:creature.vemiath" => 24,
         "oteryn:creature.chagorz" => 25,

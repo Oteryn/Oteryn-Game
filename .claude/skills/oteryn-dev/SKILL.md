@@ -1,6 +1,6 @@
 ---
 name: oteryn-dev
-description: Router for landing a change in Oteryn-Game - the path from task card to merge, the rules that hold at every step, claiming migration/capability/command numbers, building a mechanic's file set, local checks, pins, CI, conflicts, batches and merging, and which other oteryn skill to load. Load first for any change to this repository, including a red game-gate, a pin-check failure, a number clash or a conflicted PR.
+description: Router for landing a change in Oteryn-Game - the path from task card to merge, the rules that hold at every step, claiming migration/capability/command numbers, building a mechanic's file set, local checks, pins, CI, conflicts, content trains, red main and merging, and which other oteryn skill to load. Load first for any change to this repository, including a red game-gate, a pin-check failure, a number clash or a conflicted PR.
 ---
 
 # Landing work in Oteryn-Game
@@ -20,20 +20,20 @@ they disagree, fix this skill in the same change.
 | `oteryn-debugging` | something fails or misbehaves, before a fix |
 | `oteryn-review` | before landing or marking ready; when review findings arrive |
 | `oteryn-verify` | before any claim: done, fixed, green, mergeable |
-| `oteryn-waves` | planning more than one change, delegating, landing a batch |
+| `oteryn-waves` | planning more than one change, delegating, landing a content train |
 
 ## The path of one change
 
 | Step | What | Read |
 |---|---|---|
 | 0 | Find the code: locate with `rg`, read line ranges, delegate wide searches | `references/navigation.md` |
-| 1 | Task card, nearest `AGENTS.md`, reference rules | `references/content-world.md` (*Reference sources*) |
+| 1 | Task card, nearest `AGENTS.md`, reference rules; subsystem lane and consumer map; a risk class gets a reviewed plan before code | `references/content-world.md` (*Reference sources*), `docs/architecture/subsystems/README.md`, `oteryn-coding` (*Risk classes*) |
 | 2 | Claim migration / capability / command / offer numbers against `main` **and open PRs** | `references/mechanic.md`, `scripts/next-free-numbers.py` |
 | 3 | Write the check that goes red, then the code; capability file set, migrations, tests in mounted dirs | `oteryn-coding`, `references/mechanic.md` |
 | 4 | Content, imports or pins touched: regenerate, pin-check, integration counts | `references/content-world.md` |
-| 5 | Local checks for the changed paths, including jobs CI runs only after the merge | `references/local-checks.md` |
+| 5 | Local checks for the changed paths, including jobs CI runs only after the merge, and the pre-push list | `references/local-checks.md`, `oteryn-coding` (*Before you push*) |
 | 6 | Review your own diff; PR from the template with a parity table; DONE or a named PARTIAL | `oteryn-review`, `references/mechanic.md` (*The PR*) |
-| 7 | One push; CI, red checks, conflicts, `heavy-tests`, batch, merge | `references/ci-merge.md` |
+| 7 | One push; CI, red checks, conflicts, `heavy-tests`, content train, merge, red `main` | `references/ci-merge.md` |
 
 Read only the reference for the step you are on. Step 5 is never skipped:
 a push without it usually costs a full CI cycle and a second push.
@@ -46,6 +46,22 @@ to the coordinator.
 
 The references point here instead of repeating these.
 
+- Code is written by Codex Cloud (owner 2026-12-02). Claude sessions plan,
+  write packets, review, integrate and push. They do not write product code,
+  tests or content themselves unless it is truly needed: a Codex Cloud
+  provisioning outage, a merge-conflict resolution, a generator run or a
+  one-line mechanical edit. Codex Cloud runs light checks only. The required
+  pre-push checks stay with the lane's owning session: for a game-server change
+  into `staging`, its PostgreSQL partitions on the PC's staging checkout
+  (`references/ci-merge.md`, *The staging integration branch*).
+- Review first, CI last (owner 2026-12-02). The `-rv` branch is the same
+  candidate, not a second authoring branch: the lane's one authoring branch
+  freezes its head by pushing it to `<branch>-rv` (no PR, so no CI) and sends
+  READY with that SHA; the Codex review runs on it. A repair returns to
+  AUTHORING, is pushed to `-rv` as a new frozen head, and gets a delta review
+  of that repair, repeated until a review finds no P0/P1 (owner 2026-12-02;
+  a cosmetic or metadata-only repair gets none). The PR branch then receives that exact SHA,
+  or the PR opens on it, so CI runs once on a reviewed head.
 - A mechanic is DONE as the mechanics ledger defines it (the file
   `docs/agents/tasks/MECHANICS_STATUS.md` points to); anything less is
   "slice done" / PARTIAL. Report progress from the ledger's totals. Mechanic
@@ -53,6 +69,15 @@ The references point here instead of repeating these.
   decision, 2026-10-29; `references/mechanic.md`).
 - One mechanic = one branch = one PR, merged when DONE; the one exception is
   an `a`/`b` split (`references/mechanic.md`).
+- Work in progress is limited (owner 2026-11-25): finish and merge before
+  starting new work; at most one content train in CI plus one in build.
+- A change that touches another subsystem's crate needs that owner's review of
+  the consumer map before code (`docs/architecture/subsystems/README.md`).
+- Main red: revert the culprit PR at once. The revert tree must equal the last
+  green `main` tree, or, when independent PRs merged after the culprit, the
+  revert must be the culprit's exact inverse. A forward fix only when a revert is impossible, the fix
+  is already green, or it meets the hotfix conditions, which merge it before
+  its CI finishes (`references/ci-merge.md`, *Red `main`*).
 - Tests stay as strict as they were: a red test is fixed, not skipped,
   ignored, quarantined, loosened or deleted.
 - Generated pins, digests and derived registries are regenerated by their

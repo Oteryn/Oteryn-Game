@@ -47,6 +47,11 @@ def append(add, state, callbacks, offers, inputs, pin):
                                  ('marid', 'bo_ques', 'Are you interested?')]:
         other = 'marid' if faction == 'efreet' else 'efreet'
         exclusive = [requirement(other, 'start', 0)]
+        if faction == 'marid':
+            exclusive += [
+                {'track': ROOT + 'faction/marid_door', 'minimum': 1, 'maximum': 1},
+                {'track': ROOT + 'faction/efreet_door', 'minimum': 0, 'maximum': 0},
+            ]
         pending = [s(faction, 'start', 0), s(faction, 'mission01', 0)]
         offer(faction, npc, ['mission'], 1, pending, needle, exclusive)
         grant('enlist', faction, npc, ['yes'],
@@ -76,10 +81,10 @@ def append(add, state, callbacks, offers, inputs, pin):
     grant('spy-mission', 'marid', 'fa_hradin', ['mission', 'spy report'],
           [s('marid', 'mission02', 0, 1), s('marid', 'door_to_efreet_territory', 0, 1)],
           'The password is {PIEDPIPER}', requires=[requirement('marid', 'mission01', 2)])
-    grant('cheese-request', 'marid', 'rata_mari', ['spyreport', 'mission'],
+    grant('cheese-request', 'marid', 'rata_mari', ['spyreport', 'mission', 'spy report'],
           [s('marid', 'rata_mari', 0, 1)], 'I need some cheese!',
           requires=[requirement('marid', 'mission02', 1)])
-    offer('marid', 'rata_mari', ['spyreport', 'mission'], 1, [s('marid', 'rata_mari', 1)],
+    offer('marid', 'rata_mari', ['spyreport', 'mission', 'spy report'], 1, [s('marid', 'rata_mari', 1)],
           'have you brought me the cheese', [requirement('marid', 'mission02', 1)])
     grant('spy-report-issue', 'marid', 'rata_mari', ['yes'], [s('marid', 'rata_mari', 1, 2)],
           'Here is the spyreport', topic=1, take=[(3607, 1)], give=(3232, 1),
@@ -95,9 +100,11 @@ def append(add, state, callbacks, offers, inputs, pin):
             ('marid', 'gabel', 2, 'door_to_efreet_territory')]:
         offer(faction, npc, ['mission'], 1, [s(faction, 'mission03', 0)],
               'Are you prepared to', [requirement(faction, 'mission02', prior)])
+        offers[-1].update(msg_contains=True, any_topic=True)
         grant('lamp-mission', faction, npc, ['yes'], [s(faction, 'mission03', 0, 1)],
               'Once you have' if faction == 'efreet' else 'Once you have acquired', topic=1,
               requires=[requirement(faction, 'mission02', prior)])
+        callbacks[-1].update(msg_contains=True, exclude_keywords=["mission"])
         # The source has one global ReceivedLamp flag; exclusive faction starts
         # make the active faction's exact DoorToLamp flag an equivalent once key.
         lamp_topic = 31 if faction == 'efreet' else 32
@@ -107,11 +114,13 @@ def append(add, state, callbacks, offers, inputs, pin):
               [s(faction, 'door_to_lamp', 0, 1)], 'Take the lamp', topic=lamp_topic,
               requires=[requirement(faction, 'mission03', 1)], give=(3231, 1))
         offer(faction, npc, ['mission'], 2, [s(faction, 'mission03', 2)], 'Have you found')
+        offers[-1].update(msg_contains=True, any_topic=True)
         grant('finish', faction, npc, ['yes'],
               [s(faction, 'mission03', 2, 3), s(faction, enemy_door, 1)],
               'permission to trade' if faction == 'efreet' else 'welcome to trade', topic=2,
               requires=[requirement(faction, 'start', 1)],
               achievement=f'oteryn:achievement/{faction}_ally')
+        callbacks[-1].update(msg_contains=True, exclude_keywords=["mission"])
         _, achievement_witness = text(npc, faction.capitalize() + ' Ally')
         callbacks[-1]['sources'].append(achievement_witness)
 

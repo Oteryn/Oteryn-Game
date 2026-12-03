@@ -5,6 +5,7 @@ use super::starter;
 use super::*;
 use bots::{Bot, attack_target, party};
 use oteryn_dev_client::{SessionEvent, client_ui::cyclopedia_character as panel};
+use oteryn_gameplay_world::movement::interest::{VisibilityPosition, VisibilitySettings};
 use oteryn_protocol_oteryn::{
     attack::FightMode, cyclopedia_character as character, party_skull, pvp_expert,
 };
@@ -362,24 +363,8 @@ async fn snapshots(
 }
 
 async fn pvp_status(bot: &mut Bot<'_, '_>) -> TestResult<party_skull::PvpStatus> {
-    let reply = bot
-        .client()?
-        .session_mut()
-        .gated_command(
-            party_skull::CAPABILITY_PARTY_SKULL_V1,
-            party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
-            &[8, 1],
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "PvP status={:?};source:crates/protocol-oteryn/src/party_skull/status.rs:1",
-            reply.status
-        )
-        .into());
-    }
-    party_skull::PvpStatus::decode(&reply.payload)
-        .map_err(|e| format!("PvP status decode:{e:?}").into())
+    let payload = bots::party_skull_query(bot, &[8, 1]).await?;
+    party_skull::PvpStatus::decode(&payload).map_err(|e| format!("PvP status decode:{e:?}").into())
 }
 
 async fn verify_pvp_state(bot: &mut Bot<'_, '_>) -> TestResult {
@@ -430,6 +415,47 @@ fn expert_update(events: &[SessionEvent], after: u64) -> Option<pvp_expert::Expe
     })
 }
 
+async fn set_expert_modes(
+    bot: &mut Bot<'_, '_>,
+    requested: &pvp_expert::ExpertFightModes,
+) -> TestResult {
+    use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, decode_attack_intent_result};
+
+    let client = bot.client()?;
+    let payload = pvp_expert::encode_expert_fight_modes(requested);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    tokio::time::timeout_at(deadline, async {
+        loop {
+            let reply = client
+                .session_mut()
+                .gated_command(
+                    pvp_expert::CAPABILITY_PVP_EXPERT_V1,
+                    pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+                    &payload,
+                )
+                .await?;
+            if reply.status == CommandStatus::Rejected
+                && decode_attack_intent_result(&reply.payload)
+                    == Ok(AttackIntentDisposition::Rejected)
+            {
+                client.service_liveness(Duration::from_millis(50)).await?;
+                continue;
+            }
+            if reply.status != CommandStatus::Accepted {
+                return Err(format!("expert modes refused: {reply:?}").into());
+            }
+            let disposition = decode_attack_intent_result(&reply.payload)
+                .map_err(|error| format!("expert mode decode:{error:?};reply={reply:?}"))?;
+            if disposition != AttackIntentDisposition::Ok {
+                return Err(format!("expert modes disposition={disposition:?}").into());
+            }
+            return Ok(());
+        }
+    })
+    .await
+    .map_err(|_| "expert modes exchange deadline")?
+}
+
 /// The node-boot World is no-PvP (`tools/qualification/node_boot/run.sh:1021`, `world_type=1`), so
 /// the server pins every expert mode to Dove (`pvp_expert.rs:83-92` set, `:121-131` observe).
 async fn nopvp_expert(bots: &mut [Bot<'_, '_>]) -> TestResult {
@@ -441,22 +467,7 @@ async fn nopvp_expert(bots: &mut [Bot<'_, '_>]) -> TestResult {
         expert: pvp_expert::ExpertMode::RedFist,
     };
     let after = bots[0].client()?.last_server_sequence();
-    let reply = bots[0]
-        .client()?
-        .session_mut()
-        .gated_command(
-            pvp_expert::CAPABILITY_PVP_EXPERT_V1,
-            pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
-            &pvp_expert::encode_expert_fight_modes(&requested),
-        )
-        .await?;
-    let disposition = oteryn_protocol_oteryn::attack::decode_attack_intent_result(&reply.payload)
-        .map_err(|error| format!("expert mode decode:{error:?};status={:?};source:crates/protocol-oteryn/src/attack.rs:300", reply.status))?;
-    if reply.status != CommandStatus::Accepted
-        || disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-    {
-        return Err(format!("expert modes status={:?};disposition={disposition:?};source:crates/gameplay/dispatch/src/gameplay_transport/pvp_expert.rs:83", reply.status).into());
-    }
+    set_expert_modes(&mut bots[0], &requested).await?;
     bots::wait_observation(bots, tokio::time::Instant::now() + Duration::from_secs(5), "expert fight mode update", |_, events| {
         if let Some(served) = expert_update(&events[0], after) {
             if served.expert != pvp_expert::ExpertMode::Dove {
@@ -789,6 +800,45 @@ async fn latest_death(bot: &Bot<'_, '_>) -> TestResult<Option<DeathReceipt>> {
         .transpose()
 }
 
+async fn remove_victim_equipment(bots: &mut [Bot<'_, '_>]) -> TestResult {
+    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
+    use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
+
+    let equipment = bots[1]
+        .client()?
+        .inventory()
+        .ok_or("MP01 victim has no inventory view")?
+        .equipment
+        .clone();
+    for entry in equipment {
+        let moved = bots[1]
+            .client()?
+            .session_mut()
+            .move_item_counted(MoveRequest {
+                source: entry.item.handle,
+                destination: ItemMoveDestination::MainBackpack,
+                count: None,
+            })
+            .await?;
+        if moved.outcome != ItemMoveOutcome::Moved {
+            return Err(format!("MP01 victim could not stow {:?}: {moved:?}", entry.slot).into());
+        }
+    }
+    bots::wait_observation(
+        bots,
+        tokio::time::Instant::now() + Duration::from_secs(5),
+        "MP01 victim equipment is empty",
+        |bots, _| {
+            Ok(bots[1]
+                .session
+                .as_ref()
+                .and_then(|client| client.inventory())
+                .is_some_and(|inventory| inventory.equipment.is_empty()))
+        },
+    )
+    .await
+}
+
 /// A's attack, B's damage, death and temple respawn, the durable death receipt, A's frag
 /// points and white skull, checked in both clients and PostgreSQL.
 async fn pvp_journey(
@@ -797,6 +847,10 @@ async fn pvp_journey(
     towns: &oteryn_world_bundle::subarea::Table,
     cells: &crate::content::NativeEntryMovementCells,
 ) -> TestResult {
+    // The durable PvP admission rule gives the attacker ten seconds after login.
+    // Starting the clock after the joined profile is stronger than the server's
+    // authorization-decision timestamp and requires no synthetic clock advance.
+    let attack_ready_at = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut database = sqlx::PgConnection::connect(bots[1].pair.url).await?;
     let home: Option<i32> = sqlx::query_scalar(
         "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
@@ -828,66 +882,11 @@ async fn pvp_journey(
     let old_death = latest_death(&bots[1]).await?;
     let old_kills = history(&mut bots[0], character::CharacterTab::RecentPvpKills).await?;
     let old_deaths = history(&mut bots[1], character::CharacterTab::RecentDeaths).await?;
-    // Equip through A's own protocol. MP provisioning (bots.rs provision_current) only mints the
-    // axe into the backpack; it does not wield it, so an axe already worn is the only skip.
-    let definitions = provisioning::item_index()?;
-    let axe = provisioning::item_reference(&definitions, 3276)?;
-    let wielded = bots[0].client()?.inventory().is_some_and(|inventory| {
-        inventory
-            .equipment
-            .iter()
-            .any(|entry| entry.item.item_definition_ref == axe)
-    });
-    if !wielded {
-        let carried = bots[0].client()?.inventory().is_some_and(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .any(|entry| entry.item_definition_ref == axe)
-        });
-        if !carried {
-            return Err("Open PvP knight provisioning did not publish a carried axe".into());
-        }
-        let equipped = bots[0]
-            .client()?
-            .session_mut()
-            .equip_item_definition(axe)
-            .await?;
-        if equipped.status != CommandStatus::Accepted
-            || equipped.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
-        {
-            let detail = bots[0].client()?.session_mut().last_refusal_detail();
-            let observed = bots[0].client()?.inventory().map(|inventory| {
-                let carried = inventory
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.item_definition_ref == axe)
-                    .map(|entry| entry.count.get())
-                    .collect::<Vec<_>>();
-                format!(
-                    "equipment={:?};backpack={:?};axe_ref={axe};axe_direct_counts={carried:?}",
-                    inventory.equipment, inventory.main_backpack,
-                )
-            });
-            return Err(format!(
-                "axe equip refused:{equipped:?};refusal_detail={detail:?};observed_inventory={observed:?};source:apps/game-server/src/qualification/client_phases/mp/bots.rs:197"
-            )
-            .into());
-        }
-        let published = bots[0].client()?.inventory().is_some_and(|inventory| {
-            inventory
-                .equipment
-                .iter()
-                .any(|entry| entry.item.item_definition_ref == axe)
-        });
-        if !published {
-            return Err(format!(
-                "axe command {} moved the axe without publishing equipment",
-                equipped.command_id
-            )
-            .into());
-        }
-    }
+    let axe = provisioning::item_reference(&provisioning::item_index()?, 3276)?;
+    bots::equip_axe(bots, 0, axe).await?;
+    // Direct live PvP currently qualifies an unarmoured target. Changing vocation
+    // for the fixture keeps the birth equipment, so stow it through ordinary MOVE.
+    remove_victim_equipment(bots).await?;
     let combat_tile = |at: TilePos| {
         cells
             .spell_tiles()
@@ -941,22 +940,7 @@ async fn pvp_journey(
         expert: pvp_expert::ExpertMode::RedFist,
     };
     let after = bots[0].client()?.last_server_sequence();
-    let reply = bots[0]
-        .client()?
-        .session_mut()
-        .gated_command(
-            pvp_expert::CAPABILITY_PVP_EXPERT_V1,
-            pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
-            &pvp_expert::encode_expert_fight_modes(&mode),
-        )
-        .await?;
-    let disposition = oteryn_protocol_oteryn::attack::decode_attack_intent_result(&reply.payload)
-        .map_err(|error| format!("expert mode decode:{error:?};status={:?};source:crates/protocol-oteryn/src/attack.rs:300", reply.status))?;
-    if reply.status != CommandStatus::Accepted
-        || disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-    {
-        return Err(format!("expert modes status={:?};disposition={disposition:?};source:crates/gameplay/dispatch/src/gameplay_transport/pvp_expert.rs:1", reply.status).into());
-    }
+    set_expert_modes(&mut bots[0], &mode).await?;
     // An Open PvP World serves the requested Red Fist, not the no-PvP Dove.
     bots::wait_observation(bots, tokio::time::Instant::now() + Duration::from_secs(5), "expert fight mode update", |_, events| {
         if let Some(served) = expert_update(&events[0], after) {
@@ -967,6 +951,16 @@ async fn pvp_journey(
         }
         Ok(false)
     }).await?;
+    if tokio::time::Instant::now() < attack_ready_at {
+        super::observations::while_servicing_liveness(
+            tokio::time::sleep_until(attack_ready_at),
+            async || {
+                bots::pump(bots).await?;
+                Ok(())
+            },
+        )
+        .await?;
+    }
     let victim_client = bots[1].client()?;
     let temple_position = spatial_basis::current(victim_client)?.position(temple);
     let after = victim_client.last_server_sequence();
@@ -1043,23 +1037,43 @@ async fn pvp_journey(
     {
         return Err(format!("MP01 durable frag points={points:?};death={}", death.id).into());
     }
-    // B has already proved its temple respawn; bring its new incarnation back into interest.
-    bots::approach(bots, 1, 0, world, true).await?;
+    // The frag blocks the attacker from entering protection zones. Move only
+    // the attacker along legal tiles into the victim's temple view.
+    let temple_view =
+        VisibilityPosition::new(temple.x.into(), temple.y.into(), temple.floor.into())?;
+    let positions = bots::positions(bots)?;
+    let path = route_avoiding(
+        world,
+        positions[0],
+        |at| {
+            VisibilityPosition::new(at.x.into(), at.y.into(), at.floor.into())
+                .is_ok_and(|at| VisibilitySettings::REFERENCE.can_see(temple_view, at))
+        },
+        |at| {
+            bots::tile_available(&positions, 0, at)
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|t| !t.protection_zone())
+        },
+    )
+    .ok_or("no legal attacker route into the temple view")?;
+    bots::walk_bot(bots, 0, world, &path).await?;
+    bots::wait_observation(
+        bots,
+        tokio::time::Instant::now() + Duration::from_secs(15),
+        "MP01 attacker visible to the victim at the temple",
+        |bots, _| {
+            Ok(bots[1]
+                .session
+                .as_ref()
+                .and_then(|client| client.world_entities())
+                .is_some_and(|entities| entities.get(&attacker).is_some()))
+        },
+    )
+    .await?;
     for bot in bots.iter_mut() {
-        let reply = bot
-            .client()?
-            .session_mut()
-            .gated_command(
-                party_skull::CAPABILITY_PARTY_SKULL_V1,
-                party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
-                &[],
-            )
-            .await?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("skull icons status={:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:85", reply.status).into());
-        }
-        let icons = party_skull::decode_party_icons(&reply.payload)
-            .map_err(|e| format!("skull icons:{e:?}"))?;
+        let icons = bots::party_icons(bot).await?;
         if !icons
             .iter()
             .any(|icon| icon.entity == attacker && icon.skull == 3)
@@ -1074,6 +1088,10 @@ async fn pvp_journey(
             "MP_CHECK MP01 attacker-skull-view PASS participant={} A_skull=white",
             bot.name
         ));
+    }
+    let victim_position = bots[1].client()?.world_spatial().actor_position;
+    if victim_position != temple_position {
+        return Err(format!("MP01 victim left temple during skull observation;expected={temple_position:?};observed={victim_position:?}").into());
     }
     let awarded = pvp_status(&mut bots[0]).await?;
     let increment = oteryn_gameplay_combat_rules::pvp::skull::contributor_points(

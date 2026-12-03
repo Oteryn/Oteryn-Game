@@ -39,7 +39,9 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
             available
                 || !matches!(
                     capability.id,
-                    wire::CAPABILITY_TASK_BOARD_V1 | wire::full::CAPABILITY_WEEKLY_RESULTS_V1
+                    wire::CAPABILITY_TASK_BOARD_V1
+                        | wire::full::CAPABILITY_WEEKLY_RESULTS_V1
+                        | wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1
                 )
         })
         .collect()
@@ -72,6 +74,7 @@ fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
             17 => TaskBoardAction::BuyTalisman,
             18 => TaskBoardAction::UpgradeTalisman { path: slot },
             19 => TaskBoardAction::SetElite { enabled: slot == 1 },
+            wire::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN => TaskBoardAction::ClaimDailyBountyToken,
             _ => return None,
         };
         return Some((action, false));
@@ -91,12 +94,35 @@ fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
     Some((action, true))
 }
 
+pub(super) struct CachedCatalogue {
+    native_digest: [u8; 32],
+    catalogue: Arc<TaskBoardCatalogue>,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn task_board_catalogue(&self) -> Option<TaskBoardCatalogue> {
         let mut catalogue =
             TaskBoardCatalogue::try_from(self.active_generation?.native_gameplay()?).ok()?;
         catalogue.gameplay_content_revision =
             self.quest_catalogue.as_ref()?.content_revision().to_owned();
+        Some(catalogue)
+    }
+
+    pub(super) fn shared_task_board_catalogue(&self) -> Option<Arc<TaskBoardCatalogue>> {
+        let native_digest = self.active_generation?.native_gameplay()?.source_digest();
+        let revision = self.quest_catalogue.as_ref()?.content_revision();
+        let mut cached = self.states.task_board_catalogue.lock().ok()?;
+        if let Some(entry) = cached.as_ref()
+            && entry.native_digest == native_digest
+            && entry.catalogue.gameplay_content_revision == revision
+        {
+            return Some(Arc::clone(&entry.catalogue));
+        }
+        let catalogue = Arc::new(self.task_board_catalogue()?);
+        *cached = Some(CachedCatalogue {
+            native_digest,
+            catalogue: Arc::clone(&catalogue),
+        });
         Some(catalogue)
     }
 
@@ -126,7 +152,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let results_query = kind == wire::full::COMMAND_WEEKLY_RESULTS;
         let elite_command = kind == wire::full::COMMAND_ELITE_BOUNTY;
-        if (kind != wire::COMMAND_TYPE_TASK_BOARD && !results_query && !elite_command)
+        let daily_command = kind == wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN;
+        let daily_capability = admitted.continuity.selected_capabilities
+            .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1);
+        if daily_command != (action == TaskBoardAction::ClaimDailyBountyToken)
+            || (daily_command && !daily_capability)
+        {
+            return TaskBoardReply::Rejected;
+        }
+        if (kind != wire::COMMAND_TYPE_TASK_BOARD && !results_query && !elite_command && !daily_command)
             || (results_query
                 && (legacy
                     || action != TaskBoardAction::Query
@@ -157,9 +191,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command) = CommandId::new(id) else {
             return TaskBoardReply::Rejected;
         };
-        if self.quest_catalogue.is_none() || self.task_board_catalogue().is_none() {
+        let Some(catalogue) = self.shared_task_board_catalogue() else {
             return TaskBoardReply::Rejected;
-        }
+        };
         {
             let runtime = self.runtime.lock().await;
             let binding = runtime.binding();
@@ -275,6 +309,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .continuity
                     .selected_capabilities
                     .contains(wire::full::CAPABILITY_WEEKLY_RESULTS_V1),
+                daily_capability.then_some(&catalogue.items),
             )
             .and_then(|reply| wire::full::encode_reply(&reply).ok())
         };
@@ -288,22 +323,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: Option<&SpellLanePermit>,
     ) -> Result<TaskBoardCommit, crate::durability::character_progression::CharacterProgressionError>
     {
-        let catalogue = Arc::new(match self.task_board_catalogue() {
+        let catalogue = match self.shared_task_board_catalogue() {
             Some(catalogue) => catalogue,
             None if matches!(request.action, TaskBoardAction::CreditKill { .. }) => {
-                TaskBoardCatalogue {
+                Arc::new(TaskBoardCatalogue {
                     creatures: Vec::new(),
                     content_revision: String::new(),
                     items: std::collections::BTreeMap::new(),
                     cosmetics: None,
                     gameplay_content_revision: String::new(),
                     progression: None,
-                }
+                })
             }
             None => return Err(
                 crate::durability::character_progression::CharacterProgressionError::InvalidInput,
             ),
-        });
+        };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let result = slot
             .commit_task_board(
@@ -356,13 +391,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload_binding: Vec::new(),
             fee_change: None,
         };
-        if self.commit_task_board(fence, request, None).await.is_ok() {
-            self.refresh_quest_session(session, false).await;
-            true
-        } else {
+        let Ok(commit) = self.commit_task_board(fence, request, None).await else {
             self.schedule_quest_refresh(session);
-            false
+            return false;
+        };
+        if commit.replayed || commit.transition.is_some() {
+            self.refresh_quest_session(session, false).await;
+        } else {
+            // XP and other owners can advance the character before a no-op credit.
+            // Keep callbacks current without consuming the owner cadence's pending work.
+            self.reload_quest_copy(session).await;
         }
+        true
     }
 }
 
@@ -378,7 +418,7 @@ pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
         fn task_board_available(&self) -> bool {
-            self.task_board_catalogue().is_some()
+            self.shared_task_board_catalogue().is_some()
         }
         async fn task_board_command(
             &self,
@@ -393,6 +433,6 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "task_board_tests.rs"]
 mod tests;

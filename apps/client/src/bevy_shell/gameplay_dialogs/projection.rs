@@ -211,7 +211,7 @@ const ATTACK: &str = "Alt";
 
 /// The popup rows of a context menu in Tibia Global order, each with the choice it makes.
 /// Items and ground: Look, Use, Use with, Open, then Rotate, Wrap/Unwrap, Browse Field and
-/// Trade with. Creatures and players: Attack, Look, Message to, Add to VIP list, Ignore,
+/// Trade with. Creatures and players: Attack, Follow, Look, Message to, Add to VIP list, Ignore,
 /// Invite to Party, then Inspect, Report and Copy Name.
 pub(super) fn context_items(
     content: &Content,
@@ -227,9 +227,11 @@ pub(super) fn context_items(
         report,
         trade,
         browse,
+        marker,
         npc,
         player,
         attack,
+        follow,
     } = content
     else {
         return Vec::new();
@@ -255,6 +257,9 @@ pub(super) fn context_items(
             "Attack"
         };
         first.push((Item::shortcut(label, ATTACK), Choice::Attack));
+    }
+    if follow.is_some() {
+        first.push((Item::entry("Follow"), Choice::Follow));
     }
     if let Some(choice) = find(Action::Look) {
         first.push((Item::shortcut("Look", LOOK), choice));
@@ -293,6 +298,9 @@ pub(super) fn context_items(
     }
     if browse.is_some() {
         world.push((Item::entry("Browse Field"), Choice::Browse));
+    }
+    if marker.is_some() {
+        world.push((Item::entry("Add marker on this tile"), Choice::MarkTile));
     }
     if npc.is_some() {
         world.push((Item::entry("Talk"), Choice::Talk));

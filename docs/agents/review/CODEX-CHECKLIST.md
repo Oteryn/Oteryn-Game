@@ -5,6 +5,32 @@
 Run this on your full diff (`git diff origin/main...HEAD`) BEFORE the single push. Fix every hit in the same push.
 Every item below is a class that Codex has actually flagged on Oteryn PRs (P1/P2).
 
+## Severity rubric (owner decision 2026-11-25)
+
+Every reviewer (Codex sol and astra, Claude review, a person) grades with this
+table. The grade follows the effect on a real caller, not the size of the code.
+
+| Grade | What it is | Examples |
+| --- | --- | --- |
+| P0 | Security, value or save damage, broken `main` | auth or permission bypass; gold or items lost or duplicated; corrupted or unfenced character save; a red `main` build or gate |
+| P1 | A real caller reaches a wrong result: a player flow, or a tool, workflow, gate or agent definition the repository runs | quest or dialogue cannot be finished or gets stuck; reward not granted, or a non-value reward (outfit, addon, flag) granted twice; action rolled back; server hang or blocked channel; migration or guard that rejects valid play; a gate that passes a PR it must hold; an agent or workflow file that does not parse |
+| P2 | Content fidelity or a contained defect; behaviour still works | text differs from the source; item profile bonus missing or too small; wrong number in a description; NPC on the wrong tile nearby; a label such as "Unknown modifier"; stale docs or counts; a test that reads a retired file |
+| P3 | Style and hygiene | naming, duplicated check, readability |
+
+A reward of gold or items granted twice is value duplication, so P0.
+
+Hard rule: a finding that does not name the `path:line` of a real caller (a
+player, an admin or staff path, a tool, workflow, gate or agent the
+repository runs, or CI for a broken `main`) that reaches a wrong result is at
+most P2. A content-fidelity gap is P2 even when it is certain and real. The
+grade follows the effect, not the file: a `content/*.json` error that makes a
+quest unfinishable, drops a callback or blocks an offer is P1.
+
+P2 content-fidelity findings are real gaps, not noise: the review owner lists
+them (PR, `file:line`, finding, cited source) in one comment on the reviewed
+PR, and the packet of the next content train carries that list and fixes them
+as one group. They never block the PR under review.
+
 ## Persistence / SQL / migrations
 1. **Unbounded reads.** Every SELECT/collect over players, worlds, rows, history, or a table cut needs a LIMIT, a page, or a proven small bound. (#2168 highscore_snapshot World cut)
 2. **Role privileges in migrations.** A job or service role must be NOINHERIT with exactly the listed grants. Migrations must REJECT a pre-existing role that has extra direct privileges or memberships. Check both directions: grants made directly to the role and grants it reaches through a role membership. (#2168 0097)
@@ -18,6 +44,7 @@ Every item below is a class that Codex has actually flagged on Oteryn PRs (P1/P2
 10. **Indexes for paged twins.** A keyset or paged query and its count/next-page twin both use an index that matches their WHERE and ORDER BY.
 11. **NULL in aggregates.** SUM, MAX and COUNT over an empty or all-NULL set: the code handles the NULL result (COALESCE, or an explicit None branch).
 12. **Limits enforced atomically.** A cap (slots, stack, depot, offers) is counted and enforced in the same transaction or statement that writes the row, never in a read-then-write gap.
+13. **Value conversion and grant-once.** Commit the input debit and output credit across persisted structures in one atomic write. Key login, migration and backfill grants to a durable grant-once identity. Grade P0 when a crash, relog, race or rerun can duplicate value.
 
 ## Session / transport
 13. **Deadlines.** Every DB or presence write on the connection path runs inside the existing deadline (e.g. 10 s) or a bounded timeout, never unbounded. (#2164 connection.rs)

@@ -1,3 +1,9 @@
+#[path = "../0590-player-trade-artwork/protocol.rs"]
+mod artwork;
+#[path = "../0590-player-trade-artwork/view.rs"]
+mod artwork_view;
+pub use artwork::apply_projection;
+pub use artwork_view::offer_artwork;
 pub use oteryn_client_runtime::player_trade::*;
 use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
 
@@ -93,6 +99,7 @@ mod tests {
                     generation: 1,
                 }),
                 own: Some(player_trade::Offer {
+                    appearance_id: None,
                     definition: 10,
                     count: 1,
                     sub_type: 0,

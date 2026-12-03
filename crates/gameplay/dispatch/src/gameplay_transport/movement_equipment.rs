@@ -1,9 +1,12 @@
 //! Movement reads the actual initialized Character equipment owner without a
 //! cast command. Detached SQL data is rechecked against the current actor turn.
 use super::super::ComposedFreshAdmission;
+use super::super::equipment_move::equipment_effects_owner::{
+    WornEquipmentSpeed, speed_term_with_imbuements,
+};
 use super::ChannelSpellStates;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
+use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
@@ -19,9 +22,22 @@ pub(in crate::gameplay_transport) struct MovementEquipmentRead {
     position: MovementPositionSnapshot,
     before: PlayerSpellState,
     read: MovementEquipmentSnapshot,
-    delta: i32,
+    delta: WornEquipmentSpeed,
 }
 impl MovementEquipmentRead {
+    pub(in crate::gameplay_transport) fn observed_delta(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<i32> {
+        if self.read.fence() != &fence {
+            return None;
+        }
+        self.current_delta(runtime, states, actor, fence.game_session_id)
+    }
+
     /// Call under runtime -> states locks, before movement admission. A buffered
     /// wake obtains a new read; its predecessor includes the existing buffer.
     pub(in crate::gameplay_transport) fn current_delta(
@@ -50,15 +66,24 @@ impl MovementEquipmentRead {
         {
             return None;
         }
-        Some(self.delta)
+        i32::try_from(self.delta.current()).ok()
     }
 }
 
-fn equipment_delta(equipment: &EquipmentSnapshot, source: &NativeGameplayState) -> Option<i32> {
-    super::super::equipment_move::equipment_effects_owner::speed_term(equipment, source)
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
+    fn equipment_delta(
+        &self,
+        read: &MovementEquipmentSnapshot,
+        source: &NativeGameplayState,
+    ) -> Option<WornEquipmentSpeed> {
+        speed_term_with_imbuements(
+            read.equipment(),
+            source,
+            read.imbuements(),
+            self.imbuement_availability(Some(read.fence().game_session_id)),
+        )
+    }
+
     pub(in crate::gameplay_transport) async fn read_movement_equipment(
         &self,
         actor: ExactActorRef,
@@ -114,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .observe_movement_equipment(self.character, self.holder, session, digest)
                 .await
                 .ok()?;
-            let delta = equipment_delta(read.equipment(), source)?;
+            let delta = self.equipment_delta(&read, source)?;
             return Some(MovementEquipmentRead {
                 actor,
                 session,
@@ -190,7 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(Rejected);
                 }
-                let delta = equipment_delta(read.equipment(), source).ok_or(Rejected)?;
+                let delta = self.equipment_delta(&read, source).ok_or(Rejected)?;
                 Ok((read, delta))
             })
             .await

@@ -53,7 +53,26 @@ pub(super) async fn settle(
     let Ok(occurrence) = ExperienceRewardOccurrence::from_bytes(entry.facts.occurrence) else {
         return false;
     };
-    for recipient in &frozen.native {
+    let principal = entry.facts.principal;
+    let needs_peer_admission = |recipient: &Recipient| {
+        &recipient.character != principal.character.as_bytes()
+            && oteryn_gameplay_quests::quest::source_deaths::rule(&recipient.death.transition)
+                .is_some_and(|rule| rule.top_damage_party)
+    };
+    if frozen.native.iter().any(needs_peer_admission)
+        && !resolve_source_party(owner, entry, frozen).await
+    {
+        return false;
+    }
+    for (index, recipient) in frozen.native.iter().enumerate() {
+        if needs_peer_admission(recipient)
+            && !frozen
+                .source_party
+                .get()
+                .is_some_and(|roster| roster.contains(&recipient.character))
+        {
+            continue;
+        }
         let fence = match owner.current_quest_fence(recipient.session).await {
             Ok(Some(fence)) => fence,
             Ok(None) => continue,
@@ -91,6 +110,66 @@ pub(super) async fn settle(
             )
             .await;
         drop(slot);
+        if let Ok(QuestTransitionOutcome::Committed(receipt)) = &outcome
+            && let Some((species, npc)) =
+                oteryn_gameplay_quests::quest::native_kills::spike_task(&receipt.transition_key)
+            && let Some(counter) =
+                oteryn_gameplay_quests::quest::native_kills::counter(&receipt.transition_key)
+            && let Some(change) = receipt
+                .changes
+                .iter()
+                .find(|change| change.track == counter.track)
+        {
+            owner.states.chat.push_quest_feedback(
+                recipient.session,
+                &format!("You have slayed {} out of 7 {species}.", change.after),
+            );
+            if change.after == counter.maximum {
+                owner
+                    .states
+                    .chat
+                    .push_quest_feedback(recipient.session, &format!("Report the task to {npc}."));
+            }
+        }
+        if let Ok(
+            QuestTransitionOutcome::Committed(receipt)
+            | QuestTransitionOutcome::AlreadyCommitted(receipt),
+        ) = &outcome
+            && let Some(hunt) =
+                oteryn_gameplay_quests::quest::kill_objectives::party_hunt(&receipt.transition_key)
+            && let Some((track, maximum)) = hunt.counter
+            && let Some(change) = receipt.changes.iter().find(|change| change.track == track)
+        {
+            // A later recipient or ordinary reward can retry this same queued death.
+            let feedback = frozen.spike_feedback.get_or_init(|| {
+                frozen
+                    .native
+                    .iter()
+                    .map(|_| std::sync::OnceLock::new())
+                    .collect()
+            });
+            feedback[index].get_or_init(|| {
+                let (species, npc) = match hunt.creature {
+                    "oteryn:creature.demon_skeleton" => ("Demon Skeletons", "Gnomilly"),
+                    "oteryn:creature.crystalcrusher" => ("Crystalcrushers", "Gnombold"),
+                    "oteryn:creature.drillworm" => ("Drillworms", "Gnomargery"),
+                    _ => unreachable!("known Spike hunt"),
+                };
+                owner.states.chat.push_quest_feedback(
+                    recipient.session,
+                    &format!(
+                        "You have slayed {} out of {maximum} {species}.",
+                        change.after
+                    ),
+                );
+                if change.after == maximum {
+                    owner.states.chat.push_quest_feedback(
+                        recipient.session,
+                        &format!("Report the task to {npc}."),
+                    );
+                }
+            });
+        }
         match outcome {
             Ok(
                 QuestTransitionOutcome::Committed(receipt)
@@ -125,6 +204,46 @@ pub(super) async fn settle(
             }
             Err(error) => super::operator_event(&format!("quest_kill_refused reason={error:?}")),
         }
+    }
+    true
+}
+
+pub(super) async fn resolve_source_party(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    entry: &PendingKillSettlement,
+    frozen: &super::grizzly_kills::FrozenGrizzlyDeath,
+) -> bool {
+    let principal = entry.facts.principal;
+    if frozen.source_party.get().is_none()
+        && let Some(party_at_death) = frozen.source_party_at_death
+    {
+        let party = match owner.current_quest_fence(principal.session).await {
+            Ok(Some(fence))
+                if fence.character_id.as_bytes() == principal.character.as_bytes()
+                    && fence.character_lease_generation == principal.lease_generation
+                    && fence.runtime_scope == entry.facts.death.runtime_scope()
+                    && fence.scope_ownership_generation
+                        == entry.facts.death.scope_ownership_generation() =>
+            {
+                let Ok(party) = owner
+                    .root
+                    .read_source_death_party(
+                        owner.character,
+                        owner.holder,
+                        fence.item_fence(),
+                        entry.facts.died_at_unix_ms,
+                        party_at_death,
+                    )
+                    .await
+                else {
+                    return false;
+                };
+                party
+            }
+            Ok(_) => Vec::new(),
+            Err(()) => return false,
+        };
+        let _ = frozen.source_party.set(party);
     }
     true
 }

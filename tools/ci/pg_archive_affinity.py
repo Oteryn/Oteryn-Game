@@ -12,10 +12,9 @@ import shutil
 import tempfile
 
 
-# Calibrated from the hosted 36-worker PostgreSQL runs. Single-archive workers
-# keep their four nextest threads, so each lane needs enough parallel workers
-# even when the duration table underestimates its short cases.
-SLOTS = {"lib-1": 15, "lib-2": 7, "lib-3": 7, "e2e": 5, "lib": 2}
+# Keep the 55-worker budget and the existing E2E and shared library allocations.
+# Give the three balanced family archives equal shares and reserve slots for the unit archive.
+SLOTS = {"lib-1": 4, "lib-2": 14, "lib-3": 14, "lib-4": 14, "e2e": 6, "lib": 3}
 TOTAL = sum(SLOTS.values())
 
 

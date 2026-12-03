@@ -550,10 +550,12 @@ impl CandidateSessionPublisher {
 #[path = "ambient_sounds.rs"]
 pub(super) mod ambient_sounds;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "spell_presentation_publisher_tests.rs"]
 mod tests;
 
+// Retain the historical candidate's unit coverage without compiling its probe logic into the server.
+#[cfg(test)]
 #[path = "spell_presentation_cooldowns.rs"]
 mod cooldowns;
 

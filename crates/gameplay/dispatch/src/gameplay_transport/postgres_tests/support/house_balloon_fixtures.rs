@@ -160,12 +160,22 @@ const INVENTORY_OFFERS: &[OfferedCapability] = &[
         id: 511,
         requires: &[4, 115],
     },
+    OfferedCapability {
+        id: 596,
+        requires: &[511],
+    },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
     Placed,
     Carried,
+    Lantern {
+        equipped: bool,
+        placed: bool,
+        definition: bool,
+        source: u32,
+    },
     ResidentTick,
     ResidentExpiryTick,
     ResidentLetter,
@@ -189,6 +199,26 @@ pub(super) enum Case {
     ContainerMove,
     ContainerCapacity,
     CarpetTile { other: u32, removed: bool },
+    CarpetWire {
+        other: u32,
+        neighbor: CarpetNeighbor,
+        result: CarpetResult,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CarpetNeighbor {
+    SameTile,
+    Adjacent,
+    Diagonal,
+    TiedWithBase,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CarpetResult {
+    Refused,
+    Folded,
+    Removed,
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {

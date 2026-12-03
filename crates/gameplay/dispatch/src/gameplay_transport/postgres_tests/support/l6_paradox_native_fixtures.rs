@@ -50,7 +50,10 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6, 11, 15, 18],
+            &[
+                4, 6, 11, 15, 18,
+                oteryn_protocol_oteryn::world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
+            ],
         )
         .ok_or("native map capabilities")?;
     if name.ends_with("-first") {
@@ -298,7 +301,7 @@ pub(super) async fn at(
     })
 }
 
-async fn step(
+pub(super) async fn step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     dx: i32,
@@ -310,6 +313,7 @@ async fn step(
         (1, 0) => StepDirection::East,
         (0, 1) => StepDirection::South,
         (-1, 0) => StepDirection::West,
+        (-1, -1) => StepDirection::NorthWest,
         _ => return Err("one source step".into()),
     };
     owner.clock_origin = owner
@@ -366,7 +370,7 @@ async fn sql_state(h: &Harness) -> TestResult<serde_json::Value> {
     Ok(sqlx::query_scalar("SELECT jsonb_build_object('roots',(SELECT jsonb_agg(to_jsonb(r)) FROM game_character_roots r),'states',(SELECT jsonb_agg(to_jsonb(s) ORDER BY quest_key) FROM game_character_quest_states s),'tracks',(SELECT jsonb_agg(to_jsonb(t) ORDER BY track_key) FROM game_character_quest_tracks t),'receipts',(SELECT count(*) FROM game_character_quest_receipts),'sources',(SELECT count(*) FROM game_quest_reward_sources),'mints',(SELECT count(*) FROM game_reward_claim_mint_receipts),'consumptions',(SELECT count(*) FROM game_quest_callback_consumptions),'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i))").fetch_one(&h.pool).await?)
 }
 
-async fn second(
+pub(super) async fn second(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
@@ -466,11 +470,12 @@ async fn second(
     Ok(())
 }
 
-async fn first(
+pub(super) async fn first(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    let personal_before = receipt_counts(h).await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -498,11 +503,18 @@ async fn first(
     );
     assert_eq!(appearance(owner, position(32478, 31907, 7), 1)?, 1633);
     walk(owner, admitted, position(32478, 31907, 7)).await?;
+    cut_grass(owner, admitted, position(32478, 31906, 7)).await?;
+    walk(owner, admitted, position(32478, 31906, 7)).await?;
+    cut_grass(owner, admitted, position(32477, 31906, 7)).await?;
+    walk(owner, admitted, position(32477, 31906, 7)).await?;
+    // The two orthogonal carvings return the player to the entrance. Clear
+    // their grass for diagonal clearance, then step directly onto the corridor.
+    for (x, y) in [(32477, 31905), (32476, 31906), (32476, 31905)] {
+        cut_grass(owner, admitted, position(x, y, 7)).await?;
+    }
+    step(owner, admitted, -1, -1).await?;
+    assert_eq!(at(owner, admitted).await?, position(32476, 31905, 7));
     let entry = [
-        (32478, 31906),
-        (32478, 31905),
-        (32477, 31905),
-        (32476, 31905),
         (32476, 31904),
         (32476, 31903),
         (32476, 31902),
@@ -574,13 +586,20 @@ async fn first(
         after, tool,
         "retained Machete identity/quantity/custody are unchanged"
     );
-    let personal:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_character_quest_receipts),(SELECT count(*) FROM game_quest_reward_sources),(SELECT count(*) FROM game_quest_callback_consumptions)").fetch_one(&h.pool).await?;
     assert_eq!(
-        personal,
-        (0, 0, 0),
+        receipt_counts(h).await?,
+        personal_before,
         "physical grass/stair puzzle neither charges quest inputs nor grants personal value"
     );
     Ok(())
+}
+
+async fn receipt_counts(h: &Harness) -> TestResult<(i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_character_quest_receipts),          (SELECT count(*) FROM game_quest_reward_sources),          (SELECT count(*) FROM game_quest_callback_consumptions)",
+    )
+    .fetch_one(&h.pool)
+    .await?)
 }
 
 async fn cut_grass(
@@ -898,7 +917,7 @@ async fn third(
     Ok(())
 }
 
-fn set_clock(owner: &ComposedFreshAdmission<'_, '_, '_>, micros: u64) -> TestResult {
+pub(super) fn set_clock(owner: &ComposedFreshAdmission<'_, '_, '_>, micros: u64) -> TestResult {
     assert!(
         micros >= owner.owner_now().get(),
         "fixture semantic clock never rewinds"

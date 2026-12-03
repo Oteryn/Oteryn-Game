@@ -170,6 +170,47 @@
       "requires_premium": true
     },
     {
+      "key": "oteryn:quest-reward/chosen/trader/replace-cheese",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.miraia",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i169",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here it is."
+      ],
+      "sources": [
+        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/miraia.lua",
+        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once.",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/miraia.lua#L121-L169"
+      ],
+      "fee": {
+        "gold": 100,
+        "include_bank": true
+      },
+      "requires_premium": true,
+      "repeatable": true
+    },
+    {
       "key": "oteryn:quest-reward/chosen/trader/cheese",
       "quest": "oteryn:quest.the_travelling_trader_quest",
       "npc": "oteryn:npc.rashid",
@@ -1097,10 +1138,28 @@
           "set": 0
         },
         {
-          "track": "oteryn:quest-progress/chosen/wrath/nobles",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
           "minimum": -1,
-          "maximum": -1,
+          "maximum": 23,
+          "set": 23
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
+          "minimum": -1,
+          "maximum": 0,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission05",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/zlak",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
         }
       ],
       "take": [],
@@ -1109,36 +1168,138 @@
       "achievement": null,
       "requires_premium": true,
       "reply": [
-        "Eliminate four magistrati and six imperial nobles, then report your imperial hunt."
+        "Eliminate four Lizard Magistratus and report your mission to me."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
-        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771",
-        "OTERYN_AUTHORED_APPROXIMATION: selected recipe s6 preserves four magistrati and six nobles in one stage; present principal native deaths in a bounded source imperial quarter. The recipe omits potion minigames; successful report readies the existing source dream without minting a potion or any reward."
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
       ]
     },
     {
-      "key": "oteryn:quest-reward/chosen/wrath/imperial-report",
+      "key": "oteryn:quest-reward/chosen/wrath/office-report",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "npc": "oteryn:npc.zlak",
       "keywords": [
-        "imperial report"
+        "mission",
+        "office report"
       ],
       "topic": 0,
       "next_topic": 0,
       "storage": [
-        {
-          "track": "oteryn:quest-progress/chosen/wrath/stage",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 6
-        },
         {
           "track": "oteryn:quest-progress/chosen/wrath/magistrati",
           "minimum": 4,
           "maximum": 4,
           "set": 4,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission07",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/nobles",
+          "minimum": -1,
+          "maximum": 6,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Eliminate six imperial nobles and report your mission to me."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/noble-hunt-confirm",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 45,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission07",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/nobles",
+          "minimum": -1,
+          "maximum": 6,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Eliminate six imperial nobles and report your mission to me."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/imperial-report",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "mission",
+        "imperial report"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
         },
         {
           "track": "oteryn:quest-progress/chosen/wrath/nobles",
@@ -1148,20 +1309,172 @@
           "preserve": true
         },
         {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission07",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 6
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Word of your deeds is spreading. Your next mission will be a strike into the heart of the empire."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 24,
+          "maximum": 24
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/uninvited-guests",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission08",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Take the old escape tunnel from the abandoned basement north of the ministry. Follow it to the palace lift and report your mission to Zizzle underground."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/noble-hunt",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission07",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/nobles",
+          "minimum": -1,
+          "maximum": 6,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Eliminate six imperial nobles and report your mission to me."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
+          "minimum": 5,
+          "maximum": 5
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/magistrati",
+          "minimum": -1,
+          "maximum": 3
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/resume-imperial-hunt",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "imperial hunt"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/magistrati",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
           "minimum": -1,
-          "maximum": 27,
-          "set": 27
+          "maximum": 22,
+          "set": 23
         },
         {
-          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09",
-          "minimum": -1,
-          "maximum": 1,
-          "set": 1
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission05",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 3
         },
         {
-          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/interdimensional_potion",
-          "minimum": -1,
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/zlak",
+          "minimum": 0,
           "maximum": 1,
           "set": 1
         }
@@ -1172,13 +1485,231 @@
       "achievement": null,
       "requires_premium": true,
       "reply": [
-        "Your imperial hunt is recorded. Free the sleeping dragon from its dream. The dream-opening word is SOLOSARASATIQUARIUM."
+        "Your previous kills still count. Report your mission once four Magistratus have fallen."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
-        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771",
-        "OTERYN_AUTHORED_APPROXIMATION: selected recipe s6 preserves four magistrati and six nobles in one stage; present principal native deaths in a bounded source imperial quarter. The recipe omits potion minigames; successful report readies the existing source dream without minting a potion or any reward."
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/palace-report",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zizzle",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 25,
+          "maximum": 25,
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/zizzle",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "You made it! Ask me about your next mission when you are ready."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zizzle.lua"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/dream-supplies",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zizzle",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 27
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/sleeping_dragon",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i11372",
+        "count": 1,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i11426",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Take this potion and formula sheet. Drink the potion and say SOLOSARASATIQUARIUM to the Sleeping Dragon."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zizzle.lua"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/drink-potion",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zizzle",
+      "keywords": [
+        "drink potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/interdimensional_potion",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i11372",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": false,
+      "reply": [
+        "You are ready to enter the dragon's dream."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zizzle.lua",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/wrath_of_the_emperor/actions_mission09_the_sleeping_dragon_mixture.lua"
+      ],
+      "carried_item": "oteryn:item.tibia.i11372",
+      "msg_contains": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE",
+          "target": "player"
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/machinery-war-plans-request",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "npc": "oteryn:npc.baxter",
+      "keywords": [
+        "war plans"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/machinery-of-war/war-plans",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "minimum_level": 50,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Study the chalk board in the Orc Fortress and tell me what the orcs are planning."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=25591&oldid=898558",
+        "https://www.tibiawiki.com.br/wiki/Machinery_of_War_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/machinery-war-plans-report",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "npc": "oteryn:npc.baxter",
+      "keywords": [
+        "war plans"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/machinery-of-war/war-plans",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Great job. I must discuss their plans with the king."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=25591&oldid=898558"
+      ],
+      "experience": 1000
     }
   ],
   "offers": [
@@ -1213,7 +1744,7 @@
         {
           "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
           "minimum": 5,
-          "maximum": 5,
+          "maximum": 6,
           "set": 5,
           "preserve": true
         }
@@ -1261,6 +1792,31 @@
       "reply": [
         "I can make the crimson sword for three iron ores and 250 gold. Agreed?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.zizzle",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 1,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 6,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 26,
+          "maximum": 26
+        }
+      ],
+      "reply": [
+        "The emperor has bound the dragon in an eternal slumber. Are you prepared to enter its dreams?"
+      ],
+      "msg_contains": true
     }
   ],
   "greetings": [
@@ -1390,7 +1946,16 @@
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
         "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771",
-        "OTERYN_AUTHORED_APPROXIMATION: selected recipe s6 preserves four magistrati and six nobles in one stage; present principal native deaths in a bounded source imperial quarter. The recipe omits potion minigames; successful report readies the existing source dream without minting a potion or any reward."
+        "OTERYN_AUTHORED_APPROXIMATION: selected recipe s6 preserves four magistrati and six nobles in one stage; present principal native deaths in a bounded source imperial quarter. The noble report leads to Uninvited Guests, where the player must enter the palace."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zizzle",
+      "greet": "You made it, |PLAYERNAME|! Report your mission.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zizzle.lua"
       ]
     }
   ],
@@ -1521,7 +2086,7 @@
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
         "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771",
-        "OTERYN_AUTHORED_APPROXIMATION: selected recipe s6 preserves four magistrati and six nobles in one stage; present principal native deaths in a bounded source imperial quarter. The recipe omits potion minigames; successful report readies the existing source dream without minting a potion or any reward."
+        "Current Global Office Job and A Noble Cause are sequential. Four Magistratus deaths qualify the Office Job report. Accepting A Noble Cause opens the six-noble counter."
       ]
     },
     {
@@ -1534,7 +2099,7 @@
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
         "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771",
-        "OTERYN_AUTHORED_APPROXIMATION: selected recipe s6 preserves four magistrati and six nobles in one stage; present principal native deaths in a bounded source imperial quarter. The recipe omits potion minigames; successful report readies the existing source dream without minting a potion or any reward."
+        "Current Global Office Job and A Noble Cause are sequential. Four Magistratus deaths qualify the Office Job report. Accepting A Noble Cause opens the six-noble counter."
       ]
     },
     {

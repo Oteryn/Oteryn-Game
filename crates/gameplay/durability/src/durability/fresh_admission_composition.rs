@@ -19,6 +19,7 @@
 //! durable commit (`DurabilityRoot::commit_composed_fresh_admission`) re-locks every guard, so a
 //! snapshot never outlives a concurrent owner change.
 
+use crate::durability::db::commit_semantic_read;
 use super::admission_authority_guards::{
     AdmissionGuardStore, GuardPublicationDisposition, encode_guard,
 };
@@ -309,6 +310,60 @@ impl AdmissionAuthorityOwningPublisherV1 for Resolved {
     }
 }
 
+/// Rebind an offline Character after the service locks its portfolio and root.
+pub(super) async fn rebind_offline_world(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    account: &str,
+    character: &str,
+    worlds: (&str, &str),
+    now: i64,
+) -> Result<()> {
+    use super::character_authority::uuid_text;
+    let character = CharacterId::decode(&uuid_text(character)?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let (from, to) = worlds;
+    let from = WorldId::decode(&uuid_text(from)?).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let to = WorldId::decode(&uuid_text(to)?).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let key = AdmissionAuthorityGuardKeyV1::Character(character);
+    let store = AdmissionGuardStore::from_root(root.clone());
+    let Some(old) = store.load_locked(tx, &key).await? else {
+        // An uninitialized guard will bootstrap from the new root at admission.
+        return Ok(());
+    };
+    let AdmissionAuthorityGuardStateV1::Character {
+        account_id, world_id, eligible, lease_generation, holder: None,
+    } = &old.state else {
+        return Err(DurabilityError::Unavailable);
+    };
+    if account_id != account || *world_id != from {
+        return Err(DurabilityError::Unavailable);
+    }
+    let (precondition, publication_revision) = successor_precondition(Some(&old))?;
+    let change = AdmissionAuthorityPublicationChangeV1 {
+        key,
+        precondition,
+        publication_revision,
+        source: composition_source(old.source.purpose, Some(&old), "world-transfer", now)?,
+        state: AdmissionAuthorityGuardStateV1::Character {
+            account_id: account.to_owned(),
+            world_id: to,
+            eligible: *eligible,
+            lease_generation: next_revision(*lease_generation)?,
+            holder: None,
+        },
+    };
+    let prepared = AdmissionAuthorityPublicationV1::prepare(
+        &Resolved(vec![change]), now.max(old.source.source_observed_at),
+    ).map_err(|_| DurabilityError::Unavailable)?;
+    let current = [Some(old)];
+    if !store.successor_history_available(tx, prepared.changes(), &current).await? {
+        return Err(DurabilityError::Unavailable);
+    }
+    let encoded = encode_guard(&prepared.changes()[0], MAX_ADMISSION_GUARD_BYTES)?;
+    store.persist_locked(tx, prepared.changes(), &current, &[encoded]).await
+}
+
 /// HOUSE-TRANSFER-1: move the existing composition-owned claims after the
 /// transfer's source/destination fences have been proven in this transaction.
 /// This preserves the publisher, CAS, encoded mirrors and immutable history.
@@ -581,7 +636,7 @@ impl DurabilityRoot {
                             });
                             current.push(None);
                         }
-                        // Character ownership/world are immutable in this slice.
+                        // Ownership services must reconcile the guard before admission.
                         Some(AdmissionAuthorityGuardStateV1::Character {
                             account_id,
                             world_id,
@@ -689,7 +744,7 @@ impl DurabilityRoot {
                     let store = AdmissionGuardStore::from_root(root);
                     let composition =
                         resolve_current(&mut tx, &store, &recovery, &holder, subject).await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(composition)
                 })
             })

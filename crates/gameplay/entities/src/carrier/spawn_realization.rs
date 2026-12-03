@@ -1,4 +1,10 @@
 use super::*;
+use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
+use oteryn_simulation_determinism::{
+    DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+};
+use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 mod world_projection;
 pub use world_projection::WorldSpawnProjection;
@@ -22,6 +28,8 @@ pub struct SpawnDefinition {
     /// length as `placement_cells`). An authored source may mix creatures and respawn delays
     /// across its points, so these are per point, and the source stays one runtime source.
     points: Vec<SpawnPointDefinition>,
+    /// Weighted choices by cell ordinal. Each set feeds the cell's existing live slot and timer.
+    weighted: BTreeMap<usize, Vec<WeightedSpawnCreature>>,
     /// D115: 5,000,000 (5 s).
     occupancy_retry_interval_micros: u64,
     /// Only the full-pin Content XML qualifier can select source warning phases.
@@ -37,7 +45,6 @@ struct SpawnPointDefinition {
     base_creature: String,
     enabled: bool,
     world_change: Option<(String, u64)>,
-    /// Oteryn default, not Reference-qualified: standalone area factor (no event composition).
     /// Assigned only by the admitted map owner.
     cyclopedia_improved: bool,
     /// D115: 60,000,000 (60 s, in the owner clock's microsecond unit).
@@ -49,6 +56,16 @@ struct SpawnPointDefinition {
     /// point because a source may mix blockable and non-blockable creatures (Codex P2 on
     /// #2002). The uniform fixture source is not blockable; only a test definition sets it.
     blockable: bool,
+    eligibility: Option<ProjectV2SpawnEligibility>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WeightedSpawnCreature {
+    creature: String,
+    initial_health: i64,
+    blockable: bool,
+    eligibility: Option<ProjectV2SpawnEligibility>,
+    weight: NonZeroU32,
 }
 
 /// SPAWN-1b: one point of a source being built: its placement cell and what it spawns.
@@ -90,6 +107,7 @@ impl SpawnDefinition {
                             creature_target_identity: creature_target_identity.clone(),
                             creature_initial_health,
                             blockable: false,
+                            eligibility: None,
                         },
                     )
                 })
@@ -121,6 +139,7 @@ impl SpawnDefinition {
             placement_cells,
             population,
             points: definitions,
+            weighted: BTreeMap::new(),
             occupancy_retry_interval_micros,
             xml_source: None,
         })
@@ -146,33 +165,141 @@ impl SpawnDefinition {
     /// SPAWN-1b: one activated source of mixed points as a definition, in its authored point
     /// order; nothing is defaulted here.
     pub(super) fn from_activation_source(
-        facts: ActivationSpawnSourceFacts,
+        facts: (Vec<impl Into<ActivationSpawnPoint>>, u64),
     ) -> Result<Self, CarrierError> {
         let (points, occupancy_retry_interval_ms) = facts;
         if points.len() > CREATUREAI0_SPAWN_POINTS_PER_SOURCE_MAX {
             return Err(CarrierError::InvalidSpawnDefinition);
         }
-        let points = points
-            .into_iter()
-            .map(
-                |(cell, respawn_delay_ms, creature, initial_health, blockable)| {
-                    Ok((
-                        cell,
-                        SpawnPointDefinition {
-                            base_creature: creature.clone(),
-                            enabled: true,
-                            world_change: None,
-                            cyclopedia_improved: false,
-                            respawn_delay_micros: activation_micros(respawn_delay_ms)?,
-                            creature_target_identity: creature,
-                            creature_initial_health: activation_health(initial_health)?,
-                            blockable,
-                        },
-                    ))
+        let mut cells: Vec<SpawnPointBuild> = Vec::with_capacity(points.len());
+        let mut weighted = BTreeMap::<usize, Vec<WeightedSpawnCreature>>::new();
+        for point in points {
+            let ActivationSpawnPoint {
+                position,
+                weight,
+                respawn_ms,
+                creature,
+                initial_health,
+                blockable,
+                eligibility,
+            } = point.into();
+            let respawn_delay_micros = activation_micros(respawn_ms)?;
+            let initial_health = activation_health(initial_health)?;
+            let ordinal = cells.len();
+            if let Some(weight) = weight {
+                let cell_ordinal = cells
+                    .iter()
+                    .position(|(cell, _)| *cell == position)
+                    .unwrap_or(ordinal);
+                if cell_ordinal != ordinal && !weighted.contains_key(&cell_ordinal) {
+                    return Err(CarrierError::InvalidSpawnDefinition);
+                }
+                let choices = weighted.entry(cell_ordinal).or_default();
+                if choices.iter().any(|choice| choice.creature == creature) {
+                    return Err(CarrierError::InvalidSpawnDefinition);
+                }
+                choices.push(WeightedSpawnCreature {
+                    creature: creature.clone(),
+                    initial_health,
+                    blockable,
+                    eligibility,
+                    weight,
+                });
+                if cell_ordinal != ordinal {
+                    // Crystal assigns the timer from the last row belonging to this cell.
+                    let shared = &mut cells[cell_ordinal].1;
+                    shared.respawn_delay_micros = respawn_delay_micros;
+                    shared.base_creature = creature;
+                    continue;
+                }
+            } else if weighted.keys().any(|&index| cells[index].0 == position) {
+                return Err(CarrierError::InvalidSpawnDefinition);
+            }
+            cells.push((
+                position,
+                SpawnPointDefinition {
+                    base_creature: creature.clone(),
+                    enabled: true,
+                    world_change: None,
+                    cyclopedia_improved: false,
+                    respawn_delay_micros,
+                    creature_target_identity: creature,
+                    creature_initial_health: initial_health,
+                    blockable,
+                    eligibility,
                 },
-            )
-            .collect::<Result<Vec<_>, CarrierError>>()?;
-        Self::with_points(points, activation_micros(occupancy_retry_interval_ms)?)
+            ));
+        }
+        if weighted.values().any(|choices| choices.len() < 2) {
+            return Err(CarrierError::InvalidSpawnDefinition);
+        }
+        let mut definition =
+            Self::with_points(cells, activation_micros(occupancy_retry_interval_ms)?)?;
+        definition.weighted = weighted;
+        Ok(definition)
+    }
+
+    fn select_weighted(
+        &mut self,
+        continuity: &NamespaceContinuityGuard,
+        point: spawn::SpawnPoint,
+        deadline: u64,
+    ) -> Result<(), CarrierError> {
+        let ordinal = usize::from(point.ordinal);
+        let Some(choices) = self.weighted.get(&ordinal) else {
+            return Ok(());
+        };
+        let (kind, id) = match continuity.runtime_scope {
+            RuntimeScopeRefV1::Channel { channel_id, .. } => (0, *channel_id.as_bytes()),
+            RuntimeScopeRefV1::Instance { instance_id, .. } => (1, instance_id),
+        };
+        let mut seed = [0; 32];
+        seed[..16].copy_from_slice(&id);
+        seed[16..24].copy_from_slice(&continuity.current_generation.get().to_be_bytes());
+        seed[24] = kind;
+        let root = GameplayDecisionRoot::from_bytes(seed);
+        let mut occurrence = [0; 16];
+        occurrence[..8].copy_from_slice(&deadline.to_be_bytes());
+        occurrence[8..10].copy_from_slice(&point.source.to_be_bytes());
+        occurrence[10] = point.ordinal;
+        let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
+
+        // The per-source row limit and nonzero u32 weights bound the sum.
+        let total: u64 = choices
+            .iter()
+            .map(|choice| u64::from(choice.weight.get()))
+            .sum();
+        let threshold = total.wrapping_neg() % total;
+        let mut index = 0u64;
+        let mut draw = loop {
+            let value =
+                deterministic_decision_u64(&root, occurrence, "weighted-world-spawn", index)
+                    .map_err(|_| CarrierError::InvalidSpawnDefinition)?;
+            if value >= threshold {
+                break value % total;
+            }
+            index = index
+                .checked_add(1)
+                .ok_or(CarrierError::CapacityArithmeticOverflow)?;
+        };
+
+        let choice = choices
+            .iter()
+            .find(|choice| {
+                let weight = u64::from(choice.weight.get());
+                let selected = draw < weight;
+                draw = draw.saturating_sub(weight);
+                selected
+            })
+            .ok_or(CarrierError::InvalidSpawnDefinition)?;
+        let selected = &mut self.points[ordinal];
+        selected
+            .creature_target_identity
+            .clone_from(&choice.creature);
+        selected.creature_initial_health = choice.initial_health;
+        selected.blockable = choice.blockable;
+        selected.eligibility = choice.eligibility;
+        Ok(())
     }
 
     /// Every point of this source blockable or not.
@@ -189,6 +316,24 @@ impl SpawnDefinition {
         self.points
             .get(ordinal)
             .ok_or(CarrierError::UnknownSpawnCell)
+    }
+
+    fn period_allows(&self, ordinal: usize, is_day: Option<bool>) -> Result<bool, CarrierError> {
+        let Some(eligibility) = self.point(ordinal)?.eligibility else {
+            return Ok(true);
+        };
+        // Crystal monsters.cpp:43–52. The carrier stores Tibian z, increasing underground.
+        const SURFACE_Z: i16 = 7;
+        Ok(match eligibility.period {
+            ProjectV2SpawnPeriod::All => true,
+            _ if eligibility.ignore_period_underground
+                && self.placement_cells[ordinal].floor > SURFACE_Z =>
+            {
+                true
+            }
+            ProjectV2SpawnPeriod::Day => is_day == Some(true),
+            ProjectV2SpawnPeriod::Night => is_day == Some(false),
+        })
     }
 
     /// The respawn timing of point `ordinal`.
@@ -254,6 +399,34 @@ pub type ActivationSpawnPointFacts = ((i32, i32, i16), u64, String, u64, bool);
 /// its occupancy retry interval (ms). It is one runtime source, so it counts once against
 /// `CREATUREAI0-RL-02` and its point ordinals run `0..points` without a reset.
 pub type ActivationSpawnSourceFacts = (Vec<ActivationSpawnPointFacts>, u64);
+
+/// A mixed-source point, with optional source day/night eligibility.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivationSpawnPoint {
+    pub position: (i32, i32, i16),
+    pub weight: Option<NonZeroU32>,
+    pub respawn_ms: u64,
+    pub creature: String,
+    pub initial_health: u64,
+    pub blockable: bool,
+    pub eligibility: Option<ProjectV2SpawnEligibility>,
+}
+
+impl From<ActivationSpawnPointFacts> for ActivationSpawnPoint {
+    fn from(
+        (position, respawn_ms, creature, initial_health, blockable): ActivationSpawnPointFacts,
+    ) -> Self {
+        Self {
+            position,
+            weight: None,
+            respawn_ms,
+            creature,
+            initial_health,
+            blockable,
+            eligibility: None,
+        }
+    }
+}
 
 /// SPAWN-1a: what one respawn drive did, in run order. The warning is reported, not
 /// broadcast: no client effect exists for it yet.
@@ -521,8 +694,9 @@ impl ChannelRuntimeV1 {
         Ok(total_points)
     }
     /// Realizes the next owner window of `activation`'s plan: each point in canonical order
-    /// admits its creature (a source is recorded at its point 0, so a source may span two
-    /// windows). The window's creatures are then bound to their Creature policies. Returns the
+    /// admits its creature regardless of its respawn period (Crystal spawn_monster.cpp:328–339).
+    /// A source is recorded at its point 0, so a source may span two
+    /// windows. The window's creatures are then bound to their Creature policies. Returns the
     /// creatures realized; on a refusal the caller undoes the activation.
     pub(super) fn realize_activation_window(
         &mut self,
@@ -725,6 +899,39 @@ impl ChannelRuntimeV1 {
             .map(|index| &self.carrier.spawns[index])
             .ok_or(CarrierError::UnknownSpawnSource)
     }
+    /// Source policy from the same active artifact used for bundle health and blockability.
+    pub fn bundle_spawn_eligibility(&self, key: &str) -> Option<ProjectV2SpawnEligibility> {
+        let policies = self.companion_policies.as_ref()?;
+        if policies.source_digest() != self.content.server_artifact_digest() {
+            return None;
+        }
+        policies.spawn_eligibility(key)
+    }
+
+    pub(super) fn select_weighted_respawn(
+        &mut self,
+        point: spawn::SpawnPoint,
+        deadline: u64,
+    ) -> Result<(), CarrierError> {
+        let source = self
+            .carrier
+            .spawn_index(SpawnSourceId(point.source))
+            .ok_or(CarrierError::UnknownSpawnSource)?;
+        self.carrier.spawns[source]
+            .definition
+            .select_weighted(&self.continuity, point, deadline)
+    }
+
+    pub(super) fn spawn_period_allows(
+        &self,
+        point: spawn::SpawnPoint,
+        is_day: Option<bool>,
+    ) -> Result<bool, CarrierError> {
+        self.spawn_realization(point)?
+            .definition
+            .period_allows(usize::from(point.ordinal), is_day)
+    }
+
     /// Install a bounded durable World projection before admitting its native deaths.
     /// The live runtime cannot move backwards or cross into another save epoch.
     pub fn install_world_change_cycles(
@@ -783,13 +990,19 @@ impl ChannelRuntimeV1 {
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
         for source in &mut self.carrier.spawns {
-            for (cell, point) in source
+            for (ordinal, (cell, point)) in source
                 .definition
                 .placement_cells
                 .iter()
                 .zip(&mut source.definition.points)
+                .enumerate()
             {
-                point.cyclopedia_improved = improved(*cell, &point.creature_target_identity);
+                let key = if source.definition.weighted.contains_key(&ordinal) {
+                    &point.base_creature
+                } else {
+                    &point.creature_target_identity
+                };
+                point.cyclopedia_improved = improved(*cell, key);
             }
         }
         Ok(())
@@ -801,18 +1014,33 @@ impl ChannelRuntimeV1 {
         let definition = &self.spawn_realization(point)?.definition;
         let ordinal = usize::from(point.ordinal);
         let mut timing = definition.timing(ordinal)?;
-        if self.daily_boost.as_ref().is_some_and(|choice| {
-            choice.creature == definition.points[ordinal].creature_target_identity
-        }) {
-            // Canary spawn_monster.cpp:26,381-389 @47dfd51f: boost rate 2,
-            // with the same one-second minimum after applying rates.
-            timing.respawn_delay_micros = (timing.respawn_delay_micros / 2).max(1_000_000);
+        use oteryn_gameplay_foundation::scheduled_events;
+        let mut rate = scheduled_events::current_rates().spawn;
+        let definition_point = definition.point(ordinal)?;
+        // A World change can project a reward boss onto an existing home point.
+        if rate > scheduled_events::NEUTRAL_RATE
+            && definition_point.world_change.is_some()
+            && self
+                .companion_policy(&definition_point.creature_target_identity)
+                .is_ok_and(|policy| policy.reward_boss == Some(true))
+        {
+            timing.respawn_delay_micros = definition_point.respawn_delay_micros;
+            return Ok(timing);
+        }
+        let creature = if definition.weighted.contains_key(&ordinal) {
+            &definition_point.base_creature
+        } else {
+            &definition_point.creature_target_identity
+        };
+        if self
+            .daily_boost
+            .as_ref()
+            .is_some_and(|choice| choice.creature == *creature)
+        {
+            rate = rate.saturating_add(100);
         }
         timing.respawn_delay_micros =
-            oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                timing.respawn_delay_micros,
-                oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-            );
+            scheduled_events::scale_respawn_delay_micros(timing.respawn_delay_micros, rate);
         Ok(timing)
     }
     pub(super) fn spawn_cell(
@@ -1041,7 +1269,10 @@ impl ChannelActorCarrier {
         let index = self
             .spawn_index(source)
             .ok_or(CarrierError::UnknownSpawnSource)?;
-        let realization = &self.spawns[index];
+        let realization = &mut self.spawns[index];
+        realization
+            .definition
+            .select_weighted(continuity, point, 0)?;
         let ordinal = usize::from(point.ordinal);
         if realization.cells.len() != ordinal {
             return Err(CarrierError::PlanConflict);
@@ -1081,6 +1312,9 @@ impl ChannelActorCarrier {
         cell: LocalPosition,
         mut admits_occupant: impl FnMut(&Slot) -> bool,
     ) -> bool {
+        if self.house_exit_reserves(cell, None) {
+            return true;
+        }
         self.slots
             .iter()
             .filter(|slot| match slot {

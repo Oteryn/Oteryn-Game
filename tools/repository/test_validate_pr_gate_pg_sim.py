@@ -138,7 +138,7 @@ class QualificationPlacementTests(unittest.TestCase):
             "fromJSON('[\"self-hosted\",\"linux\",\"x64\",\"oteryn-molehill\"]') "
             "|| 'ubuntu-24.04' }}"
         )
-        self.assertIn("    needs: [scope, lanes, runner_route]\n", clippy)
+        self.assertIn("    needs: [scope, runner_route]\n", clippy)
         self.assertIn("    steps: *rust_fast_steps\n", clippy)
         self.assertIn("    steps: &rust_fast_steps\n", job)
         self.assertIn("    runs-on: ubuntu-24.04\n", job)
@@ -169,7 +169,7 @@ class QualificationPlacementTests(unittest.TestCase):
                     "&& steps.jr_hit.outputs.hit != 'true'\n",
                     self.rust_fast_step(name),
                 )
-        self.assertIn("    needs: [scope, lanes, runner_route, rust_fast_build]\n", job)
+        self.assertIn("    needs: [scope, runner_route, rust_fast_build]\n", job)
         self.assertIn('nextest archive --locked "${package_args[@]}" "${target_args[@]}"', build)
         self.assertIn('"nextest", "run", "--archive-file", str(artifact / "unit-tests.tar.zst")', self.worker_source)
         self.assertIn('"--workspace-remap", ".", "--extract-to", str(extract)', self.worker_source)
@@ -227,7 +227,7 @@ sudo() { echo "sudo $*"; }
           if [[ "$3" == list ]]; then
             printf '{"test-count":1,"rust-suites":{"dispatch":{}}}\\n'
           else
-            printf "%s\\n" "${OTERYN_DISPATCH_TEST_ARCHIVE-unset}" "${OTERYN_DISPATCH_PG_SHARD-unset}" "$@"
+            printf "%s\\n" "${OTERYN_DISPATCH_TEST_ARCHIVE-unset}" "${OTERYN_DISPATCH_PG_SHARD-unset}" "${OTERYN_DISPATCH_PG_UNITS-unset}" "$@"
           fi
         }
         """
@@ -240,16 +240,26 @@ sudo() { echo "sudo $*"; }
                 ("lib-1", "unset", "1/3", ["--lib"]),
                 ("lib-2", "unset", "2/3", ["--lib", "-E", dispatch]),
                 ("lib-3", "unset", "3/3", ["--lib", "-E", dispatch]),
+                ("lib-1", "unset", "1/4", ["--lib"]),
+                ("lib-2", "unset", "2/4", ["--lib", "-E", dispatch]),
+                ("lib-3", "unset", "3/4", ["--lib", "-E", dispatch]),
+                ("lib-4", "unset", "4/4", ["--lib", "-E", dispatch]),
                 ("lib", "common", "unset", ["--lib", "-E", f"not {dispatch}"]),
                 ("dispatch-1", "dedicated", "1/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-2", "dedicated", "2/3", ["--test", "oteryn-gameplay-dispatch"]),
                 ("dispatch-3", "dedicated", "3/3", ["--test", "oteryn-gameplay-dispatch"]),
             ):
-                with self.subTest(mode=mode, role=role), tempfile.TemporaryDirectory() as directory:
+                with self.subTest(mode=mode, role=role, shard=shard), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     (root / "nextest-bin").mkdir()
                     (root / "nextest-bin/cargo-nextest").touch()
+                    separate = shard.endswith("/4")
+                    if separate:
+                        checker = root / "tools/repository/check_dispatch_pg_shards.py"
+                        checker.parent.mkdir(parents=True)
+                        checker.write_text("--units-separate")
                     env = dict(os.environ, ARCHIVE=role, OTERYN_DISPATCH_PG_SHARD="9/9",
+                               OTERYN_DISPATCH_PG_UNITS="stale",
                                OTERYN_DISPATCH_TEST_ARCHIVE="stale",
                                RUNNER_TEMP=directory, RUNNER_OS="Linux", RUNNER_ARCH="X64",
                                RUST_SELECTION=json.dumps(dict(mode=mode, packages=["first", "second"])))
@@ -258,7 +268,7 @@ sudo() { echo "sudo $*"; }
                     result = subprocess.check_output(["bash", "-c", script], cwd=root, env=env, text=True)
                     archive = root / "rust-fast-archive" / role / "unit-tests.tar.zst"
                     self.assertEqual(result.splitlines(), [
-                        scope, shard, "+1.100.0", "nextest", "archive", "--locked", *packages, *args,
+                        scope, shard, "separate" if separate else "unset", "+1.100.0", "nextest", "archive", "--locked", *packages, *args,
                         "--archive-file", str(archive), "--zstd-level", "1",
                     ])
         for role in ("dispatch-1", "dispatch-2", "dispatch-3"):
@@ -267,13 +277,25 @@ sudo() { echo "sudo $*"; }
                 helper = root / "tools/ci/shared_dispatch_archive.py"
                 helper.parent.mkdir(parents=True)
                 helper.touch()
-                shared_script = 'python3() { printf "%s\\n" "$@"; }\n' + self.step_script(step)
+                # The build runs under a 25 min stall guard; the mock checks its arguments.
+                shared_script = ('python3() { printf "%s\\n" "$@"; }\n'
+                                 'timeout() { [[ "$1" == --kill-after=60s && "$2" == 25m ]] || return 99; '
+                                 'shift 2; "$@"; }\n' + self.step_script(step))
                 env = dict(os.environ, ARCHIVE=role, RUNNER_TEMP=directory,
                            RUST_SELECTION='{"mode":"packages","packages":["first","second"]}')
                 result = subprocess.run(["bash", "-c", shared_script], cwd=root, env=env,
                                         check=True, text=True, capture_output=True)
-                self.assertEqual(result.stdout.splitlines(), [str(helper.relative_to(root)), "build",
+                # The shard-layout guard runs first and receives only the role.
+                self.assertEqual(result.stdout.splitlines(), ["-", role, str(helper.relative_to(root)), "build",
                     str(root / "rust-fast-archive" / role), role])
+                # A head whose helper builds another shard count fails before the build.
+                rejecting = ('python3() { [[ "$1" == - ]] && return 1; printf "%s\\n" "$@"; }\n'
+                             + shared_script.split("\n", 1)[1])
+                rejected = subprocess.run(["bash", "-c", rejecting], cwd=root, env=env,
+                                          text=True, capture_output=True)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("Dispatch shard layout mismatch", rejected.stdout)
+                self.assertNotIn("build", rejected.stdout.splitlines())
 
     def test_archive_matrix_preserves_older_heads_and_selected_targets(self):
         step = self.pr.split("      - name: Select changed workspace crates\n", 1)[1]
@@ -287,6 +309,7 @@ sudo() { echo "sudo $*"; }
             ("none", "workspace", [], ["all"]),
             ("legacy", "workspace", [], [*old_roles, "bins"]),
             ("legacy", "packages", [dispatch], old_roles),
+            ("separate", "packages", [dispatch], [*old_roles, "lib-4"]),
             ("dedicated", "workspace", [], ["lib", *new_roles, "bins"]),
             ("dedicated", "packages", [dispatch], new_roles),
             ("dedicated", "packages", [dispatch, "binary"], [*new_roles, "bins"]),
@@ -302,6 +325,8 @@ sudo() { echo "sudo $*"; }
                         path = root / name
                         path.parent.mkdir(parents=True)
                         path.touch()
+                    if support == "separate":
+                        path.write_text("--units-separate")
                 dispatch_targets = [{"kind": ["lib"], "test": True}]
                 if support == "dedicated":
                     target = root / target_path

@@ -37,13 +37,30 @@ pub(super) async fn talk(
     command_id: u64,
     text: &str,
 ) -> TestResult<crate::gameplay_transport::npc_command::NpcTalkOutcome> {
+    let result = dispatch_talk(owner, dependencies, npc, command_id, text).await?;
+    assert_eq!(
+        result.disposition,
+        NpcIntentDisposition::Ok,
+        "command {command_id} {text}: {}",
+        line(&result)
+    );
+    Ok(result)
+}
+
+async fn dispatch_talk(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+    npc: EntityRef,
+    command_id: u64,
+    text: &str,
+) -> TestResult<crate::gameplay_transport::npc_command::NpcTalkOutcome> {
     let fence = owner
         .current_quest_fence(dependencies.admitted.game_session_id)
         .await
         .map_err(|_| "current fence")?
         .ok_or("live session")?
         .item_fence();
-    let result = owner
+    Ok(owner
         .npc_talk(
             dependencies.actor,
             UseCommand {
@@ -56,17 +73,10 @@ pub(super) async fn talk(
                 text: text.into(),
             },
         )
-        .await;
-    assert_eq!(
-        result.disposition,
-        NpcIntentDisposition::Ok,
-        "{text}: {}",
-        line(&result)
-    );
-    Ok(result)
+        .await)
 }
 
-fn line(outcome: &crate::gameplay_transport::npc_command::NpcTalkOutcome) -> String {
+pub(super) fn line(outcome: &crate::gameplay_transport::npc_command::NpcTalkOutcome) -> String {
     outcome
         .conversation
         .as_ref()
@@ -79,6 +89,10 @@ pub(super) fn scenario_with_reward_callback() -> TestResult {
 }
 
 pub(super) fn scenario(reward_fixture: bool) -> TestResult {
+    scenario_with_tour_pin(reward_fixture, false)
+}
+
+pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(
@@ -96,6 +110,10 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
         prepare_current_session(&h).await?;
         let achievement_key = "oteryn:achievement/ship_s_kobold";
         super::achievement_granters::seed_progress(&h, achievement_key, 1248).await?;
+        let high_flyer = "oteryn:achievement/high_flyer";
+        super::achievement_granters::seed_progress(&h, high_flyer, 999).await?;
+        let steampunked = "oteryn:achievement/steampunked";
+        super::achievement_granters::seed_progress(&h, steampunked, 99).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -129,7 +147,7 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
             base_room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
-        // One player, the original three NPCs and ten S10T captains.
+        // One player plus each NPC placed by this scenario.
         let mut runtime = crate::foundation::ChannelRuntimeV1::from_committed_assignment(
             world,
             dependencies.admitted.channel_id,
@@ -138,7 +156,7 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
             1,
             1,
             "runtime-scope-assignment:1",
-            14,
+            4 + S10T_CAPTAINS.len(),
             channel_pin,
         )
         .map_err(debug)?;
@@ -230,10 +248,11 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
         )
         .map_err(debug)?;
         let model = catalogue.service_model_for_project().map_err(debug)?;
+        let book = NpcTalkBook::from_model(&model);
         owner
             .states
             .chat
-            .install_npc_talk(Arc::new(NpcTalkBook::from_model(&model)));
+            .install_npc_talk(Arc::new(book));
         let session = dependencies.admitted.game_session_id;
         owner
             .states
@@ -287,8 +306,8 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
                                     key: format!("oteryn:npc.{key}"),
                                     placements: vec![NpcPlacement {
                                         floor: -i8::try_from(spot.floor)?,
-                                        x: u16::try_from(spot.x + i32::try_from(index % 5)? - 2)?,
-                                        y: u16::try_from(spot.y + i32::try_from(index / 5)? + 1)?,
+                                        x: u16::try_from(spot.x + i32::try_from(index % 7)? - 3)?,
+                                        y: u16::try_from(spot.y + i32::try_from(index / 7)? + 1)?,
                                         direction: MovementFacing::South,
                                     }],
                                 });
@@ -316,7 +335,17 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
             owner.refresh_quest_session(session, true).await;
         }
         talk(&owner, &dependencies, npc, 1, "hi").await?;
-        assert!(line(&talk(&owner, &dependencies, npc, 2, "venore").await?).contains("170 gold"));
+        let (destination, expected) = if reward_fixture {
+            ("venore", "Do you seek a passage to Venore for 170 gold?")
+        } else {
+            ("edron", "Do you seek a passage to Edron for 160 gold?")
+        };
+        let quote = talk(&owner, &dependencies, npc, 2, destination).await?;
+        assert_eq!(line(&quote), expected);
+        assert_eq!(
+            quote.conversation.and_then(|reply| reply.open),
+            Some((npc, oteryn_protocol_oteryn::npc_service::NpcConversationState::Confirming))
+        );
         if reward_fixture {
             super::engnpc_paid_confirmation_fixtures::assert_quote_scope(&mut owner, &dependencies, npc)
                 .await?;
@@ -669,6 +698,19 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
             first_achievement.as_ref().map(|fact| fact.1.as_slice()),
             Some(occurrence.as_slice())
         );
+        let carpet_award = super::achievement_granters::assert_progress(
+            &h,
+            high_flyer,
+            1000,
+            true,
+            "oteryn:npc-travel",
+        )
+        .await?;
+        assert_eq!(
+            carpet_award.as_ref().map(|fact| fact.1.as_slice()),
+            Some(occurrence.as_slice()),
+            "only the placed carpet arrival qualifies"
+        );
         // Arrival consumption releases the travel hold back to the ordinary Movement owner.
         // Exercise that production handoff rather than only inspecting the relocated snapshot.
         // Movement uses the owner clock; travel exhaustion uses PostgreSQL time.
@@ -829,34 +871,87 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
         sqlx::query("UPDATE game_character_quest_tracks SET value=0 WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/ab_dendriel'")
             .bind(id(41).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
-        for (index, (captain, destination, fare, tile)) in S10T_PASSAGES.iter().enumerate() {
-            sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'").execute(&h.pool).await?;
-            let captain_key = format!("oteryn:npc.{captain}");
-            let npc = {
-                let mut runtime = dependencies.runtime.lock().await;
-                runtime
-                    .place_admitted_respawn(
-                        dependencies.actor,
-                        session,
-                        Some(crate::foundation::MovementLocalPosition {
-                            x: 32310,
-                            y: 32210,
-                            floor: 6,
-                        }),
-                        |_| true,
-                    )
-                    .map_err(debug)?;
-                let placed = runtime
-                    .visible_entities()
-                    .npcs
-                    .into_iter()
-                    .find(|npc| runtime.npc_key(npc.actor) == Some(captain_key.as_str()))
-                    .ok_or("S10T captain")?;
-                EntityRef {
+        let mission = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01'",
+            ).bind(id(41).as_slice()).fetch_one(&h.pool).await
+        };
+        let at_start = |stem: &str| {
+            let key = format!("oteryn:npc.{stem}");
+            let runtime = &dependencies.runtime;
+            let actor = dependencies.actor;
+            async move {
+                let mut runtime = runtime.lock().await;
+                runtime.place_admitted_respawn(
+                    actor, session, Some(crate::foundation::MovementLocalPosition {
+                        x: 32310, y: 32210, floor: 6,
+                    }), |_| true,
+                ).map_err(debug)?;
+                let placed = runtime.visible_entities().npcs.into_iter()
+                    .find(|npc| runtime.npc_key(npc.actor) == Some(key.as_str()))
+                    .ok_or("placed travel contact")?;
+                Ok::<_, Box<dyn std::error::Error>>(EntityRef {
                     identity: placed.actor.placement_identity(),
                     generation: placed.generation,
-                }
-            };
+                })
+            }
+        };
+        if !reward_fixture {
+            dependencies.initialize(&owner).await;
+            let fence = owner.current_quest_fence(session).await
+                .map_err(|()| "current fence")?.ok_or("live session")?;
+            dependencies.runtime.lock().await.bind_attacker_lease(
+                dependencies.actor,
+                session,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                    fence.character_lease_generation,
+                ).map_err(debug)?,
+            ).map_err(debug)?;
+            owner.quest_catalogue = Some(Arc::new(
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?.catalogue().clone(),
+            ));
+            owner.refresh_quest_session(session, true).await;
+            let kevin = at_start("kevin").await?;
+            for (index, text) in ["hi", "yes", "mission", "yes", "yes", "yes", "yes", "yes", "yes", "yes"].into_iter().enumerate() {
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                talk(&owner, &dependencies, kevin, 300 + u64::try_from(index)?, text).await?;
+            }
+            assert_eq!(mission().await?, 1);
+        }
+        let mut decline_failures = Vec::new();
+        let all_passages = S10T_PASSAGES.iter().chain(POSTMAN_TOUR.iter().filter(|_| !reward_fixture));
+        for (index, (captain, destination, fare, tile)) in all_passages.enumerate() {
+            let free_sea_route = matches!(
+                (*captain, *destination),
+                ("captain_bluebear" | "captain_fearless" | "captain_greyhound" | "captain_sinbeard", "yalahar")
+                    | ("karith", "ab'dendriel")
+            );
+            owner.premium_coordinator = Some(if free_sea_route || index >= S10T_PASSAGES.len() {
+                &free
+            } else {
+                &coordinator
+            });
+            let tour_stage = POSTMAN_TOUR.iter().position(|(npc, dest, ..)| npc == captain && dest == destination)
+                .map(|stage| i64::try_from(stage).map(|stage| stage + 1)).transpose()?;
+            if let Some(stage) = tour_stage.filter(|_| foreign_pin) {
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+                sqlx::query(
+                    "UPDATE game_character_quest_states SET definition_hash=sha256('unrecognized Postman pin')
+                     WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.the_postman_missions_quest'",
+                ).bind(id(41).as_slice()).execute(&mut *tx).await?;
+                sqlx::query(
+                    "UPDATE game_character_quest_tracks SET value=$2
+                     WHERE character_id=encode($1,'hex')::uuid
+                       AND track_key='oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01'",
+                ).bind(id(41).as_slice()).bind(stage).execute(&mut *tx).await?;
+                tx.commit().await?;
+            }
+            sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'").execute(&h.pool).await?;
+            let captain_key = format!("oteryn:npc.{captain}");
+            let npc = at_start(captain).await?;
             let route = crate::content::npc_catalogue::travel::resolve(
                 &model,
                 &captain_key,
@@ -871,16 +966,28 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
             .into_iter()
             .find(|route| route.keyword == *destination)
             .ok_or("S10T route")?;
-            let command_id = 100 + u64::try_from(index)? * 10;
+            let command_id = 400 + u64::try_from(index)? * 12;
             owner.clock_origin -= std::time::Duration::from_secs(1);
             talk(&owner, &dependencies, npc, command_id, "hi").await?;
+            if matches!(*captain, "captain_jack" | "ferryman_kamil" | "ferryman_kamil_meluna"
+                | "harlow_vengoth" | "hawkhurst" | "hawkhurst_ingol" | "tonar")
+            {
+                let before = gold(&h).await?;
+                let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")
+                    .fetch_one(&h.pool).await?;
+                // Opening these routes must still require a fresh quote before departure.
+                let confirmed = talk(&owner, &dependencies, npc, command_id + 1, "yes").await?;
+                assert!(!confirmed.inventory_changed);
+                assert_eq!(gold(&h).await?, before);
+                let after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(after, receipts);
+            }
             let track = route.quest_gate.clone().or_else(|| route.yalahar_town_gate.as_ref()
                 .map(|town|format!("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/{town}")));
             if let Some(track) = track {
-                assert!(
-                    line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?)
-                        .contains("don't sail there")
-                );
+                let reply = line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?);
+                assert!(reply.contains("don't sail there"), "{captain}/{destination}: {reply}");
                 let quest = if track.contains("explorer_society") {
                     "oteryn:quest.the_explorer_society_quest"
                 } else if track.contains("the_shattered_isles") {
@@ -904,10 +1011,180 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
                 sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")
                     .fetch_one(&h.pool)
                     .await?;
+            let request = if *captain == "eremo" { "pemaret" } else { destination };
+            let decline_text = match *captain {
+                "brodrosch" | "kendra" => Some("No thanks"),
+                "eremo" => Some("maybe later"),
+                "karith" => Some("no"),
+                _ => None,
+            };
+            if !reward_fixture && let Some(text) = decline_text {
+                if *captain == "karith" {
+                    owner.refresh_quest_session(session, true).await;
+                }
+                let probe = 2_000 + u64::try_from(index)? * 4;
+                assert!(
+                    line(&talk(&owner, &dependencies, npc, probe, request).await?)
+                        .contains(&format!("{fare} gold"))
+                );
+                if *captain == "karith" {
+                    assert_eq!(
+                        owner
+                            .states
+                            .npc_conversations
+                            .catalogue_topic_for_test(session),
+                        Some(11)
+                    );
+                }
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                let actual = talk(&owner, &dependencies, npc, probe + 1, text).await?;
+                let closes = owner.states.chat.engaged(session).is_none();
+                let expected = if *captain == "kendra" {
+                    model.npcs().iter()
+                        .find(|(key, _)| key.key == captain_key)
+                        .and_then(|(_, npc)| npc.bank_dialogue.as_ref())
+                        .and_then(|dialogue| dialogue.keywords.iter()
+                            .filter(|keyword| keyword.key == route.route.key
+                                || matches!(keyword.triggers.as_slice(), [word] if route.matches_keyword(word)))
+                            .flat_map(|keyword| &keyword.children)
+                            .find(|child| child.triggers == ["no"]))
+                        .ok_or("Kendra's catalogue decline")?.reply.join(" ")
+                } else {
+                    source_decline(&captain_key)?
+                };
+                if line(&actual) != expected || closes != (*captain == "eremo") {
+                    decline_failures.push(format!(
+                        "{captain} {text:?}: expected {expected:?}, got {:?}, focus closed {closes}",
+                        line(&actual)
+                    ));
+                }
+                if *captain == "karith" {
+                    owner.clock_origin -= std::time::Duration::from_secs(1);
+                    let topic = owner
+                        .states
+                        .npc_conversations
+                        .catalogue_topic_for_test(session);
+                    let result = dispatch_talk(&owner, &dependencies, npc, probe + 2, "yes").await?;
+                    let actual = line(&result);
+                    let rules: oteryn_gameplay_quests::quest::npc_rules::NpcRuleDocument =
+                        serde_json::from_str(include_str!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../../content/dialogues/quest-rules/quest-batch3-a-in_service_of_yalahar.json"
+                        )))?;
+                    let expected = rules
+                        .rules
+                        .iter()
+                        .find(|rule| rule.npc == captain_key && rule.key.ends_with("/branch-206-52-1-1"))
+                        .ok_or("Karith's default yes rule")?
+                        .reply
+                        .join(" ");
+                    if topic.is_some_and(|topic| topic != 0)
+                        || result.disposition != NpcIntentDisposition::Ok
+                        || actual != expected
+                    {
+                        decline_failures.push(format!(
+                            "Karith after decline: topic {topic:?}, expected {expected:?}, got {:?} {actual:?}",
+                            result.disposition
+                        ));
+                    }
+                }
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                if closes {
+                    talk(&owner, &dependencies, npc, probe + 3, "hi").await?;
+                }
+                assert_eq!(gold(&h).await?, before);
+            }
+            if *captain == "harlow" {
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,'oteryn:quest-progress/quest/u8_4/blood_brothers/vengoth_access','oteryn:quest.blood_brothers_quest',1,4)").bind(id(41).as_slice()).execute(&mut *tx).await?;
+                tx.commit().await?;
+                let position = dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?;
+                for (harlow_step, (word, expected)) in [
+                    ("take me to Vengoth", Some("looking for someone to take you to Vengoth?")),
+                    ("yes please", Some("100 gold")),
+                    ("no", None),
+                    ("yes", None),
+                    ("transportation please", Some("100 gold")),
+                    ("no", None),
+                    ("vengoth", Some("looking for someone to take you to Vengoth?")),
+                ].into_iter().enumerate() {
+                    owner.clock_origin -= std::time::Duration::from_secs(1);
+                    let reply = talk(&owner, &dependencies, npc, 4_000 + u64::try_from(harlow_step)?, word).await?;
+                    if let Some(expected) = expected {
+                        assert!(line(&reply).contains(expected));
+                    }
+                    assert!(!reply.inventory_changed);
+                    assert_eq!(gold(&h).await?, before);
+                    assert_eq!(dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?, position);
+                }
+            }
             assert!(
-                line(&talk(&owner, &dependencies, npc, command_id + 2, destination).await?)
+                line(&talk(&owner, &dependencies, npc, command_id + 2, if *captain == "harlow" { "yes" } else { request }).await?)
                     .contains(&format!("{fare} gold"))
             );
+            if *captain == "harlow" {
+                assert_eq!(gold(&h).await?, before);
+                let origin = dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?.position();
+                assert_eq!((origin.x, origin.y, origin.floor), (32310, 32210, 6));
+                if reward_fixture {
+                    // Exercise transportation as the first settled trip in this fixture.
+                    owner.clock_origin -= std::time::Duration::from_secs(1);
+                    talk(&owner, &dependencies, npc, 4_007, "no").await?;
+                    owner.clock_origin -= std::time::Duration::from_secs(1);
+                    assert!(line(&talk(&owner, &dependencies, npc, 4_008, "transportation").await?).contains("100 gold"));
+                }
+            }
+            // Crystal's travel children reset the topic, or ungreet for Eremo.
+            let decline = match *captain {
+                "brodrosch" => Some(("We would like to serve you some time.", false)),
+                "captain_bluebear" => Some(("We would like to serve you some time.", false)),
+                "captain_seahorse" => Some(("We would like to serve you some time.", false)),
+                "eremo" => Some(("Maybe later.", true)),
+                "kendra" => Some(("We would like to serve you some time.", false)),
+                "uzon" => Some(("You shouldn't miss the experience.", false)),
+                _ => None,
+            };
+            if let Some((reply, closes)) = decline {
+                let declined = talk(&owner, &dependencies, npc, command_id + 3, "no").await?;
+                assert_eq!(line(&declined), reply, "{captain}/{destination}");
+                assert_eq!(
+                    declined.conversation.as_ref().is_some_and(|c| c.open.is_none()),
+                    closes,
+                    "{captain}/{destination}: focus"
+                );
+                assert_eq!(owner.states.chat.engaged(session).is_none(), closes);
+                assert_eq!(gold(&h).await?, before);
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                if closes {
+                    talk(&owner, &dependencies, npc, command_id + 4, "hi").await?;
+                }
+                assert!(
+                    line(&talk(&owner, &dependencies, npc, command_id + 5, request).await?)
+                        .contains(&format!("{fare} gold"))
+                );
+            }
+            if !reward_fixture && (*captain == "eremo"
+                || POSTMAN_TOUR.iter().any(|(npc, dest, ..)| npc == captain && dest == destination))
+            {
+                let before_position = dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?;
+                let before_stage = mission().await?;
+                let invalid = talk(&owner, &dependencies, npc, command_id + 6, "yesterday").await?;
+                assert!(!invalid.unknown, "{captain}/{destination}: invalid answer attempted a departure");
+                assert_eq!(dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?, before_position);
+                assert_eq!(gold(&h).await?, before);
+                assert_eq!(mission().await?, before_stage);
+                let after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(after, receipts);
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                if owner.states.chat.engaged(session).is_none() {
+                    talk(&owner, &dependencies, npc, command_id + 7, "hi").await?;
+                }
+                assert!(line(&talk(&owner, &dependencies, npc, command_id + 8, request).await?)
+                    .contains(&format!("{fare} gold")));
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+            }
             let fence = owner
                 .current_quest_fence(session)
                 .await
@@ -917,23 +1194,31 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
             // Retain the exact production request across an injected transaction rollback,
             // then reconcile it and replay its durable receipt as in the original passage case.
             sqlx::raw_sql("CREATE FUNCTION s10t_travel_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'S10T injected arrival failure'; END; $$; CREATE TRIGGER s10t_travel_fail BEFORE INSERT ON game_character_pending_arrivals FOR EACH ROW EXECUTE FUNCTION s10t_travel_fail()").execute(&h.pool).await?;
+            let confirmation = if !reward_fixture && (*captain == "eremo" || tour_stage.is_some()) {
+                "yes please"
+            } else {
+                "yes"
+            };
             let failed = owner
                 .npc_talk(
                     dependencies.actor,
                     UseCommand {
                         game_session_id: session,
-                        command_id: command_id + 3,
+                        command_id: command_id + 9,
                         item_fence: Some(fence),
                     },
                     NpcTalkIntent {
                         npc_actor: npc,
-                        text: "yes".into(),
+                        text: confirmation.into(),
                     },
                 )
                 .await;
-            assert!(failed.unknown);
+            assert!(failed.unknown, "{captain}/{destination}: {confirmation:?} did not reach the arrival transaction, got {:?}: {:?}", failed.disposition, line(&failed));
             assert_eq!(failed.disposition, NpcIntentDisposition::Rejected);
             assert_eq!(gold(&h).await?, before);
+            if let Some(stage) = tour_stage {
+                assert_eq!(mission().await?, stage, "rolled-back {captain} trip");
+            }
             let request = {
                 let holds = owner
                     .states
@@ -954,13 +1239,16 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
                     dependencies.actor,
                     UseCommand {
                         game_session_id: session,
-                        command_id: command_id + 3,
+                        command_id: command_id + 9,
                         item_fence: Some(fence),
                     },
                 )
                 .await
                 .ok_or("S10T reconciliation")?;
-            assert!(!travelled.unknown);
+            assert!(!travelled.unknown, "{captain} {destination}: retained arrival did not finish");
+            if matches!(*captain, "harlow" | "harlow_vengoth") {
+                assert_eq!(line(&travelled), "Okay. Enjoy.");
+            }
             assert_eq!(travelled.inventory_changed, *fare > 0);
             assert_eq!(gold(&h).await?, before - fare);
             let position = dependencies
@@ -978,8 +1266,9 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
                 .await
                 .map_err(|_| "S10T replay fence")?
                 .ok_or("S10T replay session")?;
+            let request_occurrence = request.arrival.occurrence.as_bytes();
             assert_eq!(owner.revision_sequencer.acquire(current.character_id).await.commit_npc_travel(
-                &h.root, &authority, &h.node, current, request, &coordinator,
+                &h.root, &authority, &h.node, current, request, &owner.premium_coordinator,
             ).await.map_err(debug)?.map_err(debug)?,None);
             assert_eq!(gold(&h).await?, before - fare);
             let after: i64 =
@@ -987,9 +1276,80 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
                     .fetch_one(&h.pool)
                     .await?;
             assert_eq!(after, receipts + 1);
+            if *captain == "harlow" {
+                for (keyword, command) in [("vengoth", 4_010), ("transportation", 4_020)] {
+                    sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'").execute(&h.pool).await?;
+                    let npc = at_start(captain).await?;
+                    let balance = gold(&h).await?;
+                    let origin = dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?;
+                    owner.clock_origin -= std::time::Duration::from_secs(1);
+                    talk(&owner, &dependencies, npc, command, "hi").await?;
+                    let mut quote = talk(&owner, &dependencies, npc, command + 1, keyword).await?;
+                    if keyword == "vengoth" {
+                        assert!(line(&quote).contains("looking for someone to take you to Vengoth?"));
+                        owner.clock_origin -= std::time::Duration::from_secs(1);
+                        quote = talk(&owner, &dependencies, npc, command + 2, "yes").await?;
+                        assert_eq!(gold(&h).await?, balance);
+                        assert_eq!(dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?, origin);
+                    }
+                    if keyword == "transportation" {
+                        assert_eq!(line(&quote), "Want me to bring you to Vengoth again for 100 gold?");
+                    } else {
+                        assert!(line(&quote).contains("Give me 100 gold pieces"));
+                    }
+                    owner.clock_origin -= std::time::Duration::from_secs(1);
+                    let paid = talk(&owner, &dependencies, npc, command + 3, "yes").await?;
+                    assert_eq!(line(&paid), "Okay. Enjoy.");
+                    assert!(paid.inventory_changed);
+                    assert_eq!(gold(&h).await?, balance - fare);
+                    let arrival = dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?.position();
+                    assert_eq!((arrival.x, arrival.y, arrival.floor), *tile);
+                }
+            }
+            if !reward_fixture && *captain == "eremo" {
+                assert_eq!(mission().await?, 1, "Eremo is outside the Postman tour");
+            }
+            if let Some(stage) = tour_stage {
+                assert_eq!(mission().await?, stage + i64::from(!foreign_pin), "confirmed and replayed {captain} trip");
+                let receipts: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_character_quest_receipts
+                     WHERE character_id=encode($1,'hex')::uuid
+                       AND transition_key='oteryn:quest-transition/postman/complete-tour-passage'",
+                ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(receipts, if foreign_pin { 0 } else { stage }, "only compatible quest pins earn tour credit");
+            }
+            if *captain == "gurbasch" {
+                let award = super::achievement_granters::assert_progress(
+                    &h,
+                    steampunked,
+                    100,
+                    true,
+                    "oteryn:npc-travel",
+                )
+                .await?;
+                assert_eq!(
+                    award.as_ref().map(|fact| fact.1.as_slice()),
+                    Some(request_occurrence.as_slice()),
+                    "only the placed steamship arrival qualifies"
+                );
+            }
             eprintln!(
                 "POSTGRES_EXECUTED S10T {captain} {destination} fare={fare} arrival={tile:?} replay charged once"
             );
+        }
+        assert!(decline_failures.is_empty(), "{}", decline_failures.join("\n"));
+        if !reward_fixture && !foreign_pin {
+            let kevin = at_start("kevin").await?;
+            owner.clock_origin -= std::time::Duration::from_secs(1);
+            talk(&owner, &dependencies, kevin, 700, "hi").await?;
+            let report = talk(&owner, &dependencies, kevin, 701, "mission").await?;
+            assert!(line(&report).contains("You finished the route"));
+            let next = talk(&owner, &dependencies, kevin, 702, "yes").await?;
+            assert!(line(&next).contains("jammed mailbox"));
+            let mailbox: i64 = sqlx::query_scalar(
+                "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u7_24/the_postman_missions/mission02'",
+            ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(mailbox, 1);
         }
         assert_eq!(
             first_achievement,
@@ -1108,7 +1468,7 @@ pub(super) fn travel_world(
             min_y: 0,
             max_x: 65535,
             max_y: 65535,
-            floors: vec![-7, -6, -5],
+            floors: vec![-15, -7, -6, -5, -3],
         },
         palette: vec![PaletteEntry {
             key: "terrain:grass".into(),
@@ -1140,7 +1500,7 @@ pub(super) fn travel_world(
     let mut grouped = std::collections::BTreeMap::<_, Vec<Tile>>::new();
     let mut points = points.to_vec();
     points.extend_from_slice(extra_points);
-    for (_, _, _, (x, y, floor)) in S10T_PASSAGES {
+    for (_, _, _, (x, y, floor)) in S10T_PASSAGES.iter().chain(POSTMAN_TOUR) {
         let point = (
             u16::try_from(*x)?,
             u16::try_from(*y)?,
@@ -1210,16 +1570,30 @@ pub(super) fn travel_world(
 }
 
 const S10T_CAPTAINS: &[&str] = &[
+    "brodrosch",
     "captain_fearless",
     "captain_greyhound",
+    "captain_jack",
     "captain_jack_rat",
     "captain_max",
     "captain_seahorse",
     "captain_sinbeard",
     "captain_waverider",
     "charles",
+    "eremo",
+    "ferryman_kamil",
+    "ferryman_kamil_meluna",
+    "harlow_vengoth",
+    "harlow",
+    "hawkhurst",
+    "hawkhurst_ingol",
+    "gurbasch",
     "jack_fate",
     "karith",
+    "kendra",
+    "kevin",
+    "tonar",
+    "uzon",
 ];
 
 type Passage = (&'static str, &'static str, i64, (i32, i32, i16));
@@ -1237,10 +1611,38 @@ const S10T_PASSAGES: &[Passage] = &[
     ("captain_waverider", "peg leg", 50, (32346, 32625, 7)),
     ("captain_waverider", "passage", 200, (32131, 32913, 7)),
     ("captain_jack_rat", "safe", 0, (33839, 31222, 5)),
+    ("captain_jack", "tibia", 0, (32204, 31756, 6)),
+    ("eremo", "cormaya", 0, (33288, 31956, 6)),
+    ("ferryman_kamil", "meluna", 0, (32088, 32470, 7)),
+    ("ferryman_kamil_meluna", "fibula", 0, (32153, 32457, 7)),
+    ("harlow_vengoth", "yalahar", 0, (32837, 31366, 7)),
+    ("hawkhurst", "passage", 400, (33710, 32602, 6)),
+    ("hawkhurst_ingol", "passage", 400, (33356, 31983, 7)),
+    ("kendra", "thais", 180, (32259, 32262, 7)),
+    ("tonar", "passage", 0, (33070, 32916, 7)),
+    ("gurbasch", "kazordoon", 160, (32660, 31957, 15)),
+    ("harlow", "vengoth", 100, (32858, 31549, 7)),
+];
+
+const POSTMAN_TOUR: &[Passage] = &[
+    ("captain_bluebear", "carlin", 110, (32387, 31820, 6)),
+    ("uzon", "edron", 50, (33193, 31783, 3)),
+    ("captain_seahorse", "venore", 40, (32954, 32022, 6)),
+    ("brodrosch", "cormaya", 160, (33311, 31989, 15)),
 ];
 
 async fn gold(h: &Harness) -> TestResult<i64> {
     let carried:i64=sqlx::query_scalar("SELECT COALESCE(SUM(quantity * CASE definition_production_key WHEN 'oteryn:item.tibia.i3031' THEN 1 WHEN 'oteryn:item.tibia.i3035' THEN 100 WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END),0)::bigint FROM game_item_instances WHERE item_instance_id IN (SELECT item_instance_id FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid)")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     Ok(carried + bank(h).await?)
+}
+
+fn source_decline(npc: &str) -> TestResult<String> {
+    let declines: std::collections::BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../npc/src/npc_talk/travel_declines.json"
+        )))?;
+    let lines: Vec<String> = serde_json::from_value(declines[npc]["reply"].clone())?;
+    Ok(lines.join(" "))
 }

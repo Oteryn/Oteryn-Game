@@ -67,10 +67,10 @@ progress above its requirement and overlong/non-canonical race keys.
 
 The full response includes the week identity, all three balances, weekly
 progress and pending rewards, bounty offers/active progress, the historical
-`daily_reroll_at` field (always zero), preferred/unwanted lists, talisman levels/bonuses/next prices and
-shop offer data. Item identifiers in delivery/shop rows identify donor catalogue
-entries; the server resolves them against the active canonical Item catalogue
-before any custody write.
+`daily_reroll_at` field, preferred/unwanted lists, talisman levels/bonuses/next prices and shop
+offer data. Clients without capability 578 receive zero in this timestamp field
+and donor item identifiers in delivery rows. Shop identifiers continue to name
+donor catalogue entries. Custody resolves items against the active canonical Item catalogue.
 
 For an undelivered task, delivery `current` is the recorded count available from
 carried inventory, stash and depot, excluding Inbox. It may exceed `required`.
@@ -92,7 +92,7 @@ Refused commands do not spend currency or consume items.
 | 2 | Wrong board or bounty state |
 | 3 | Level below the selected difficulty's minimum |
 | 4 | Insufficient points, tokens, or other rule resources |
-| 5 | Retained legacy cooldown refusal; no new bounty reroll emits it |
+| 5 | Daily token already claimed for this reset day |
 | 6 | Progression or list limit reached |
 | 7 | Permanent offer already owned |
 | 8 | Addon requires the base outfit |
@@ -114,12 +114,10 @@ existing balances and definition pins are preserved. A reward exceeding a bound
 records arithmetic-overflow refusal atomically and returns that refusal on replay.
 
 The reroll balance uses uint64 on the wire and the existing nonnegative BIGINT
-durable owner, through `i64::MAX`. The free daily token is granted only by Daily Reward; completed
-bounties retain their earned token reward. The Winter Update 2026 client stores at most 10
+durable owner, through `i64::MAX`. The daily Bounty Task Board claim and completed bounties grant tokens. The Winter Update 2026 client stores at most 10
 tokens: every credit (daily claim or completed bounty) adds `min(requested, 10 - balance)`.
 A completed bounty claimed at 10 or more pays its XP and points and grants 0 tokens (the
-receipt's `reroll_tokens_granted` is 0); a daily claim at the cap writes a zero ledger
-entry. A historical balance above 10 is kept and only spending lowers it (migration 2760).
+receipt's `reroll_tokens_granted` is 0). Historical Daily Reward credits remain in the ledger. A historical balance above 10 is kept and only spending lowers it (migration 2760).
 Every bounty offer reroll consumes exactly one
 token; a zero balance is refusal 4 (insufficient resources), regardless of elapsed time.
 The retired free-reroll deadline in saved board JSON is ignored when loading old boards.
@@ -171,8 +169,9 @@ The server's committed reset period is the only calendar authority.
 Reference: TibiaData v4 news 8567, fetched 2026-11-09
 (`https://api.tibiadata.com/v4/news/id/8567`, `OTHER_STRUCTURED_TIBIA_DATA`),
 reports a special Monday reward window displaying rewards and choosing the next
-difficulty. News 8998 (same fetch date and source class) retires the daily-token
-claim from the Bounty Board; Daily Reward supplies it instead. The owner's T195
+difficulty. News 8998 (same fetch date and source class) retired the original
+Bounty Board daily claim in the Winter Update. Capability 578 adds the donor
+claim under a new action for Oteryn clients. The owner's T195
 request in PR #3091 (2026-11-10) also removes the timed free offer reroll.
 Earned completed-bounty tokens retain their existing rules.
 
@@ -180,26 +179,38 @@ Earned completed-bounty tokens retain their existing rules.
 
 Owner decision 2026-11-09, news 9004: command **6174** belongs to capability
 474 and accepts full action 4 (query) or 19 (selection 0/1 disables/enables Elite).
-The checkbox affects newly generated offers; it never changes a selected task or
-already displayed offers. Each generated task freezes its Elite flag and reward.
-Elite task creatures deal twice the damage to their task owner and receive half
-that owner's damage. The generated bounty XP reward doubles. Silver, Gold and
-Platinum multiply the usual task rewards by 2, 4 and 8, respectively.
+Before selecting a bounty, the checkbox updates the displayed offers and the
+preference for future rolls. It changes Elite XP and dust without a new draw or
+token. The selected task and its rewards are locked through completion and claim.
 
-The single bounded content table `content/combat/bounty_elite_v1.json` is
-`PARITY_PENDING`. The Winter Update 2026 test server (thread 560) publishes the
-caps 75%/20%/5% and the Elite dust examples Beginner 5, Silver Adept 30 and
-Platinum Master 560, so dust by difficulty is 5/15/3/70 and the caps are
-7500/2000/500 basis points (sum 10000: a creature at the caps always rolls at
-least Silver). Expert dust (3), the base weights 500/100/0 and the per-miss
-increments 100/50/10 are unpublished owner-approved provisional values, not
+The [Winter Update 2026 test-server changelog](https://www.tibia.com/news/?subtopic=newsarchive&id=9085)
+specifies that Elite task creatures deal 75% more damage to their task owner and
+receive 25% less of that owner's damage. The generated bounty XP reward doubles.
+Silver, Gold and Platinum multiply the usual task rewards by 2, 4 and 8, respectively.
+
+A completed Elite bounty pays a separate `oteryn:taskboard/bounty/elite-points`
+balance when claimed, for Free and Premium accounts. Newly rolled offers award
+1/10/30/60 Elite points at Beginner/Adept/Expert/Master. Premium accounts
+receive the same amount of dust. Silver, Gold and Platinum multiply both
+amounts by 2, 4 and 8. The completing kill settles the stored dust amount,
+including for offers rolled before the update.
+The claim owner credits Elite points in the same fenced quest receipt as the
+ordinary bounty points and XP obligation. The rolled tier determines the Elite
+points even if a player changed difficulty before selecting the offer.
+[Winter release reward table](https://www.tibiawiki.com.br/index.php?title=Bounty_Tasks&oldid=451990)
+
+The bounded table `content/combat/bounty_elite_v1.json` keeps `PARITY_PENDING`
+for rarity rolls. The caps are 7500/2000/500 basis points (sum 10000: a creature
+at the caps always rolls at least Silver). The base weights 500/100/0 and the
+per-miss increments 100/50/10 are unpublished owner-approved provisional values, not
 assertions of measured Global probabilities. Platinum base 0 means a creature
 must have been passed over at least once before it can roll Platinum. A single 1..10000 draw partitions
 Platinum, Gold, Silver, then ordinary outcomes. Selecting an improved offer resets
 that race's history; selecting an ordinary task retains its history. Other offers
-advance once on selection, or all offers advance once when rerolled. Counters
-saturate when all content-defined caps have been reached. The existing Character
-board and immutable receipts retain at most 4096 race counters, bounded by 1 MiB
+advance once on selection, or all offers advance once when rerolled. The Winter
+Update doubles the accumulated skip bonus before applying the existing probability
+caps. The stored miss count keeps its original saturation bound. The existing
+Character board and immutable receipts retain at most 4096 race counters, bounded by 1 MiB
 JSON; migration 2724 widens the existing storage checks and records the completion
 dust selection key in the existing kill receipt. No probability is
 accepted from the client. The runtime parses the content table with no fallback.
@@ -212,3 +223,30 @@ that key for replay even after another task is selected. Task reward XP
 and Bounty Points retain the existing claim owner. Dust uses the frozen difficulty
 and grade of the selected offer; account state is resolved by the existing Premium
 kill owner. Dust overflow keeps the existing dust limit/lost-amount ledger rules.
+
+## Daily bounty token and delivery references
+
+Capability **578** requires 72. Command **6319** takes only full action **20**
+(selection 0, empty race) and returns a full reply. Action 20 is valid only on
+6319. Action 12 stays retired and the codec rejects it on every command.
+
+Crystal `201189f8` `src/io/iobountytasks.cpp:353–376` grants one token and
+refuses a claim at the token cap before testing the deadline. Oteryn allows
+one successful claim per Character and World per committed reset day. Its
+calendar follows the World reset owner's 06:00 Europe/Berlin boundary,
+including daylight saving time. The durable board, command receipt, and token
+ledger update in the same fenced transaction. A capped balance yields refusal 6
+and leaves the day's claim available if the player spends a token. Replaying
+the same command returns its original response. The November 25 release adjustment makes this the sole daily token claim. The Daily Reward wall does not issue tokens or consume board eligibility.
+
+For clients selecting 578, `daily_reroll_at` is a Unix timestamp in seconds.
+It gives the start of the current committed reset day when the daily claim
+is unused, or the scheduled start of the next reset day after a claim. Only
+a committed reset renews eligibility. The token cap applies independently.
+
+Every full reply to a client selecting 578 sends the active canonical Item
+`definition_ref` (uint32) in each delivery row's field 1. Without 578 the same
+field carries the donor identifier (uint16) in its original wire format.
+Delivery slot numbers and custody lookup are unchanged. New receipts freeze
+the canonical references with their delivery availability. Older receipts
+resolve their stored donor identifiers against the active Item catalogue.

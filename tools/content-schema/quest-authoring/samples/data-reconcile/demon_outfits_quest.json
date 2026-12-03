@@ -1,0 +1,121 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.demon_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/3",
+            "semantics": {
+              "outfit_ids": [
+                541,
+                542
+              ],
+              "topic": 2,
+              "base": {
+                "keyword": "base",
+                "requires": {
+                  "TheAnnihilator.Reward": 1
+                },
+                "writes": {
+                  "TheAnnihilator.Reward": 2
+                }
+              },
+              "add_ons": [
+                {
+                  "keyword": "shield",
+                  "addon": 1,
+                  "requires": {
+                    "TheAnnihilator.Reward": 2,
+                    "DemonHelmet.Rewards.DemonHelmet": 1
+                  },
+                  "writes": {
+                    "DemonHelmet.Rewards.DemonHelmet": 2
+                  }
+                },
+                {
+                  "keyword": "helmet",
+                  "addon": 2,
+                  "requires": {
+                    "TheAnnihilator.Reward": 2,
+                    "TheDemonOak.Done": 3
+                  },
+                  "writes": {
+                    "TheDemonOak.Done": 4
+                  }
+                }
+              ],
+              "operation": "Grant the specified outfit or addon to both looktypes, apply the storage update and emit CONST_ME_MAGIC_BLUE. Unmet progress keeps the topic at 2."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 99
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 104
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 111
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 115
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 121
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/avar_tar.lua",
+                "line": 126
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/avar_tar.lua",
+        "line": 98
+      }
+    }
+  ],
+  "unresolved": []
+}

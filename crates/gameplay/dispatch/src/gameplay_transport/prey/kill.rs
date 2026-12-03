@@ -82,7 +82,7 @@ fn kill_occurrence(death: [u8; 16]) -> [u8; 16] {
     occurrence
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]
     fn prey_kill_measurement_has_stable_separate_receipt_identity() {

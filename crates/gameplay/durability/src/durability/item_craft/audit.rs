@@ -49,15 +49,22 @@ pub(in crate::durability) fn encode_with_ingredient(
     content_digest: [u8; 32],
     before: &Value,
     outputs: &[Value],
-    ingredient: Option<(&Value, i64)>,
+    ingredient: Option<(&Value, i64, Option<&Value>)>,
     transaction: &str,
     event: &str,
     occurred: i64,
     tuple: Type2EventTuple,
 ) -> Result<Vec<u8>, DurabilityError> {
+    let ingredient = ingredient.map(|(before, count, location)| {
+        let mut proof = json!({"before": before, "count": count});
+        if let Some(location) = location {
+            proof["location"] = location.clone();
+        }
+        proof
+    });
     let proof = serde_json::to_vec(&json!({"recipe": recipe, "intent": request.intent,
         "character": fence.character_id.as_bytes(), "before": before, "outputs": outputs,
-        "ingredient": ingredient.map(|(before, count)| json!({"before": before, "count": count})),
+        "ingredient": ingredient,
         "station": request.station.as_ref().map(|s| json!({"family": s.family, "key": s.production_key, "revision": s.revision_ref})),
         "scope_generation": fence.scope_ownership_generation.get(),
         "content_digest": content_digest,
@@ -91,7 +98,7 @@ pub(in crate::durability) fn encode_map_harvest(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn encode_proof(
+pub(super) fn encode_proof(
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     proof: Vec<u8>,
@@ -100,7 +107,7 @@ fn encode_proof(
     occurred: i64,
     tuple: Type2EventTuple,
 ) -> Result<Vec<u8>, DurabilityError> {
-    let (world, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let scope = fence.runtime_scope;
     let payload = mint::encode_bounded(
         &OneItemTransactionV1 {
             interpretation_revision: mint::INTERPRETATION_REVISION,
@@ -118,8 +125,9 @@ fn encode_proof(
         privacy_class: mint::RESTRICTED_PLAYER_LINKED,
         retention_profile_id: tuple.retention_profile_id().into(),
         occurred_at_unix_ms: occurred,
-        world_id: Some(world.as_bytes().to_vec()),
-        channel_id: Some(channel.as_bytes().to_vec()),
+        world_id: Some(scope.world_id().as_bytes().to_vec()),
+        channel_id: scope.channel_id().map(|id| id.as_bytes().to_vec()),
+        instance_id: scope.instance_id().map(|id| id.to_vec()),
         game_session_id: Some(fence.game_session_id.as_bytes().to_vec()),
         connection_generation: Some(fence.connection_generation.get()),
         command_id: Some(command.command_id().get()),
@@ -197,7 +205,7 @@ mod captured_ingredient_tests {
                 [1; 32],
                 &json!({"quantity":1}),
                 &[],
-                Some((&before, debit)),
+                Some((&before, debit, None)),
                 "29020304-0506-7008-800a-0b0c0d0e0f29",
                 "29020304-0506-7008-800a-0b0c0d0e0f29",
                 1,

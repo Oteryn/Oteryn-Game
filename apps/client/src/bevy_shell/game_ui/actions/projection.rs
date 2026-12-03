@@ -1,4 +1,14 @@
 use super::*;
+use crate::bevy_shell::game_ui::{
+    projection::{ItemArtwork, RenderedItem},
+    spell_art,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SlotArtwork {
+    Item(ItemArtwork),
+    Spell(u8),
+}
 use bevy::picking::hover::Hovered;
 use std::time::Duration;
 
@@ -34,6 +44,10 @@ pub(super) struct Projection<'w, 's> {
         ),
         Without<BarRow>,
     >,
+    icons: Query<'w, 's, (Entity, &'static mut SlotIcon, &'static mut ImageNode)>,
+    assets: Res<'w, AssetServer>,
+    images: Res<'w, Assets<Image>>,
+    spell_sheet: Local<'s, Option<Handle<Image>>>,
     labels: Query<
         'w,
         's,
@@ -169,6 +183,59 @@ pub(super) fn project(
             }
         }
     }
+    let action_prefs = owner.settings.preferences.action_bar;
+    let mut artwork = play
+        .link
+        .slot_items()
+        .into_iter()
+        .filter_map(|(slot, item)| {
+            let key = oteryn_client_ui::item_appearance::atlas_key(&item)?;
+            Some((
+                slot,
+                SlotArtwork::Item(ItemArtwork {
+                    key,
+                    show_count: action_prefs.amounts,
+                }),
+            ))
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    artwork.extend(
+        play.link
+            .slot_spell_cells()
+            .into_iter()
+            .filter_map(|(slot, cell)| {
+                let sheet = ui
+                    .spell_sheet
+                    .get_or_insert_with(|| ui.assets.load(spell_art::SHEET));
+                let image = ui.images.get(sheet.id())?;
+                spell_art::cell_fits(image, cell).then_some((slot, SlotArtwork::Spell(cell)))
+            }),
+    );
+    for (entity, mut icon, mut image) in &mut ui.icons {
+        let visual = artwork.get(&icon.0).copied();
+        if icon.1 == visual {
+            continue;
+        }
+        icon.1 = visual;
+        let mut entity = commands.entity(entity);
+        match visual {
+            Some(SlotArtwork::Item(item)) => {
+                entity.insert(item);
+            }
+            other => {
+                entity
+                    .remove::<(ItemArtwork, RenderedItem)>()
+                    .despawn_children();
+                *image = match other {
+                    Some(SlotArtwork::Spell(cell)) => spell_art::image(&ui.assets, cell),
+                    _ => ImageNode {
+                        color: Color::NONE,
+                        ..default()
+                    },
+                };
+            }
+        }
+    }
     for (slot, mut text) in &mut ui.labels {
         let value = labels.get(slot.0).map(String::as_str).unwrap_or("");
         let object = matches!(
@@ -176,20 +243,26 @@ pub(super) fn project(
             Some(crate::play::BarAction::Use { .. } | crate::play::BarAction::Equip { .. })
         );
         let object_caption;
-        let value = if object {
-            object_caption = value
-                .lines()
-                .find(|line| {
+        let value = match artwork.get(&slot.0) {
+            Some(SlotArtwork::Spell(_)) if action_prefs.labels => {
+                value.split_once('\n').map_or("", |(_, rest)| rest)
+            }
+            visual if object || matches!(visual, Some(SlotArtwork::Item(_))) => {
+                let cooldown = value.lines().find(|line| {
                     line.strip_suffix(" ms")
                         .is_some_and(|ms| ms.parse::<u64>().is_ok())
-                })
-                .map_or_else(
-                    || "Object".to_owned(),
-                    |cooldown| format!("Object\n{cooldown}"),
-                );
-            &object_caption
-        } else {
-            value
+                });
+                if visual.is_some() {
+                    cooldown.unwrap_or("")
+                } else {
+                    object_caption = cooldown.map_or_else(
+                        || "Object".to_owned(),
+                        |cooldown| format!("Object\n{cooldown}"),
+                    );
+                    &object_caption
+                }
+            }
+            _ => value,
         };
         let compact = value
             .lines()
@@ -270,17 +343,38 @@ pub(super) fn project(
             now.saturating_sub(*since) >= Duration::from_millis(prefs.tooltip_delay_ms.into())
         })
         .map_or_else(String::new, |(_, slot, _)| {
-            let tip = match prefs.bar_actions.0.get(&slot) {
-                Some(crate::play::BarAction::Use { .. } | crate::play::BarAction::Equip { .. }) => {
-                    "Object appearance unavailable."
-                }
-                _ => tips.get(slot).map_or("", String::as_str),
-            };
-            tip.replace('\n', "  ")
+            tips.get(slot)
+                .map_or("", String::as_str)
+                .replace('\n', "  ")
         });
     for mut text in &mut ui.hints {
         if text.0 != hint {
             text.0.clone_from(&hint);
+        }
+    }
+}
+
+pub(super) fn parameter_feedback(
+    owner: NonSend<HostOwner>,
+    mut hints: Query<(&mut Text, &mut Node), With<ActionHint>>,
+) {
+    let feedback = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.spell_parameter_feedback());
+    let max_height = if feedback.is_some() {
+        Val::Auto
+    } else {
+        px(13.)
+    };
+    for (mut text, mut node) in &mut hints {
+        if let Some(line) = &feedback
+            && text.0 != *line
+        {
+            text.0.clone_from(line);
+        }
+        if node.max_height != max_height {
+            node.max_height = max_height;
         }
     }
 }

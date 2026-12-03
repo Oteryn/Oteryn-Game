@@ -101,9 +101,11 @@ pub(super) enum Case {
     Cook,
     CookBank,
     Steward,
+    StewardSuspendedCapacity,
     Furniture,
     LampPending,
     Store,
+    StoreClaimAfterRecovery,
     PositionCapture,
     PositionRelog,
     PositionProcessLoss,
@@ -132,8 +134,9 @@ pub(super) fn run_case(case: Case) -> TestResult {
 }
 
 pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
+    let stack_mib = if matches!(case, Case::StewardSuspendedCapacity) { 64 } else { 256 };
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(stack_mib << 20)
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the
@@ -164,6 +167,17 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::EssenceUse | Case::EssenceCue) {
         super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i43501", 2)]).await?;
     }
+    let previous_generation = if matches!(case, Case::StoreClaimAfterRecovery) {
+        let previous = h.recovery.seal_current().map_err(debug)?;
+        let generation = previous.record().recovery_generation;
+        let issued_at = previous.record().issued_at + 1;
+        drop(previous);
+        let restore = h.recovery.begin_recovery(generation, id(181), issued_at).map_err(debug)?;
+        h.root.reconcile_character_recovery(&restore).await.map_err(debug)?;
+        Some(generation)
+    } else {
+        None
+    };
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -330,7 +344,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     owner.evidence = &evidence.evidence;
     owner.active_generation = Some(generation);
-    let house_store = matches!(case, Case::Store).then(|| {
+    let house_store = matches!(case, Case::Store | Case::StoreClaimAfterRecovery).then(|| {
         super::hireling_store_fixtures::install_house_store(&mut owner, deps.admitted.world_id.as_bytes())
     });
     // This fixture boots the bounded command set it will carry through the real handoff.
@@ -553,7 +567,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // As in the existing Store PostgreSQL fixture, capability154 is offered
     // only by this test producer. It is selected in the genuine source session
     // against the same boot offer already bound above, before the native handoff.
-    let offers = if matches!(case, Case::Store | Case::BedRest) {
+    let offers = if matches!(case, Case::Store | Case::StoreClaimAfterRecovery | Case::BedRest) {
         boot_offers
     } else {
         owner.offered_capabilities()
@@ -626,12 +640,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if !matches!(case, Case::Wire) {
         wire::enter_interior(&owner, &mut admitted, deps.actor).await?;
     }
-    if matches!(case, Case::Store) {
+    if matches!(case, Case::Store | Case::StoreClaimAfterRecovery) {
         return super::hireling_store_fixtures::house_scenario(
             h,
             &owner,
             admitted,
             house_store.ok_or("House Store producer")?,
+            previous_generation,
         )
         .await;
     }
@@ -915,8 +930,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::CookBank) {
         return cook::bank_only_scenario(h, &owner, admitted, deps.actor, hireling).await;
     }
-    if matches!(case, Case::Steward) {
-        return steward::scenario(h, &owner, admitted, deps.actor, hireling).await;
+    if matches!(case, Case::Steward | Case::StewardSuspendedCapacity) {
+        return steward::scenario(h, &owner, admitted, deps.actor, hireling, matches!(case, Case::StewardSuspendedCapacity)).await;
     }
     if matches!(case, Case::Furniture) {
         return furniture::scenario(h, &owner, admitted, deps.actor, hireling).await;

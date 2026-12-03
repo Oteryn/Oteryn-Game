@@ -1,0 +1,8 @@
+name=inbox_container
+commands=6467
+transport=inbox_container
+[route]
+match routing::inbox_container::route(authority, session.actor, &mut session.admitted, command, &mut session.item_view, &mut session.container_views).await {
+    Some(dispatch) => dispatch,
+    None => return Err(ServeEnd::Disconnected),
+}
