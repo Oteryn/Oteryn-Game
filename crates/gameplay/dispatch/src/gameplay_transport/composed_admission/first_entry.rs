@@ -387,12 +387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // One Channel-owner lock covers the binding comparison and the write.
         phase.set("channel_owner");
-        let Some(mut runtime) =
-            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
-                .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
+        let mut runtime = self.runtime.lock().await;
         let expected = FirstEntryExpectation {
             game_session_id,
             transport,
@@ -449,28 +444,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let admitted_rest = (outcome == FirstEntryOutcome::Positioned)
             .then(|| bed_regen::admitted_rest(placement, self.world_id))
             .flatten();
-        let Some(states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        let gourmet_created = !states
+        let gourmet_created = !self
+            .states
+            .spell_states
+            .lock()
+            .await
             .actors
             .iter()
             .any(|(present, session, _)| *present == actor && *session == game_session_id);
-        drop(states);
-        let Some(mut states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        if states
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
             .initialize_admitted(
                 &runtime,
                 actor,
@@ -485,28 +471,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return (FirstEntryOutcome::RefusedByChannel, None, None);
         }
-        drop(states);
-        let Some(mut states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        if let Some(state) = states.get_mut(&runtime, actor, game_session_id) {
+        if let Some(state) =
+            self.states
+                .spell_states
+                .lock()
+                .await
+                .get_mut(&runtime, actor, game_session_id)
+        {
             state.install_learned_spells(learned);
         }
-        drop(states);
         if gourmet_created {
-            let Some(mut states) = connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.states.spell_states.lock(),
-            )
-            .await
-            else {
-                return (FirstEntryOutcome::RefusedUnavailable, None, None);
-            };
+            let mut states = self.states.spell_states.lock().await;
             let Some(state) = states.get_mut(&runtime, actor, game_session_id) else {
                 return (FirstEntryOutcome::RefusedByChannel, None, None);
             };
@@ -536,43 +511,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return (FirstEntryOutcome::RefusedByChannel, None, None);
         }
-        let Some(mut states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        if !states.load_owned_stance(&runtime, actor, game_session_id, &stance, self.spells) {
+        if !self.states.spell_states.lock().await.load_owned_stance(
+            &runtime,
+            actor,
+            game_session_id,
+            &stance,
+            self.spells,
+        ) {
             return (FirstEntryOutcome::RefusedByChannel, None, None);
         }
-        drop(states);
-        let Some(mut states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        if !states.load_owned_build(&runtime, actor, game_session_id, &build) {
+        if !self.states.spell_states.lock().await.load_owned_build(
+            &runtime,
+            actor,
+            game_session_id,
+            &build,
+        ) {
             return (FirstEntryOutcome::RefusedByChannel, None, None);
         }
-        drop(states);
         if let Some(formula) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .and_then(|native| native.training_formula())
         {
-            let Some(mut states) = connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.states.spell_states.lock(),
-            )
-            .await
-            else {
-                return (FirstEntryOutcome::RefusedUnavailable, None, None);
-            };
+            let mut states = self.states.spell_states.lock().await;
             if states
                 .get_mut(&runtime, actor, game_session_id)
                 .is_none_or(|state| state.enable_owned_training(&build, formula).is_err())
@@ -580,22 +541,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (FirstEntryOutcome::RefusedByChannel, None, None);
             }
         }
-        let Some(mut states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        states.load_stamina_at(
+        self.states.spell_states.lock().await.load_stamina_at(
             &runtime,
             actor,
             game_session_id,
             stamina,
             self.owner_now().get(),
         );
-        drop(states);
         self.states
             .resting_areas
             .install(game_session_id, actor, daily_streak);

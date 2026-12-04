@@ -161,12 +161,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fast_proof: Option<&VerifiedGameProof>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         // OPS-SAVE-2: no session begins while the node quiesces for its shutdown save.
-        let Some(Some(permit)) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.input_gate.enter(),
-        )
-        .await
-        else {
+        let Some(permit) = self.states.input_gate.enter().await else {
             return Err(AdmissionRefusal::Unavailable);
         };
         let mut input = Some(permit);
@@ -234,11 +229,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 finished.first_entry = FirstEntryOutcome::Reconciled;
             }
             self.finish_resumed_session(finished, recovered_transfer)
-                .await
+                .await;
         };
-        if !finish.await {
-            return Err(AdmissionRefusal::Unavailable);
-        }
+        finish.await;
         admitted = finished;
         Ok(admitted)
     }
@@ -247,7 +240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         recovered_house_transfer: bool,
-    ) -> bool {
+    ) {
         if let Some(actor) = admitted.runtime_actor {
             // Finish the durable departure before rebuilding the resumed observations.
             let _ = self
@@ -256,15 +249,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // ATTACK-0 §3 Reconnect: only the target is cleared; the in-fight deadline is kept.
         if let Some(actor) = admitted.runtime_actor {
-            let Some(mut attack) = super::connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.states.attack.lock(),
-            )
-            .await
-            else {
-                return false;
-            };
-            attack.clear_target(actor, admitted.game_session_id);
+            self.states
+                .attack
+                .lock()
+                .await
+                .clear_target(actor, admitted.game_session_id);
         }
         // PREM-1b: a reconnect pulls Premium again before any Premium read, without waiting.
         if let Some(controller) = admitted.controller {
@@ -272,18 +261,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Native House recovery already restored its views and retained clocks.
         if recovered_house_transfer {
-            return true;
+            return;
         }
         let actual_house = if let Some(actor) = admitted.runtime_actor {
-            let Some(runtime) = super::connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.runtime.lock(),
-            )
-            .await
-            else {
-                return false;
-            };
-            runtime
+            self.runtime
+                .lock()
+                .await
                 .house_actor_state(actor, admitted.game_session_id)
                 .is_ok()
         } else {
@@ -292,20 +275,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if actual_house {
             // CompleteReconnect has already committed and removed its lost
             // entry. Match ordinary optional observation refresh: missing
-            // data cannot discard that current resumed controller. A bounded
-            // House lock that timed out is not missing data: refuse the resume.
-            if matches!(
-                self.restore_house_admission_views(&admitted, None).await,
-                Err(super::connection::AdmissionRefusal::Unavailable)
-            ) {
-                return false;
-            }
+            // data cannot discard that current resumed controller.
+            let _ = self.restore_house_admission_views(&admitted, None).await;
             self.publish_resumed_house_clues(&admitted).await;
         } else {
             Box::pin(super::super::store::recover_at_login(self, admitted)).await;
             self.admit_quest_session(&admitted).await;
             self.finish_recovered_terrain_use(&admitted).await;
         }
-        true
     }
 }

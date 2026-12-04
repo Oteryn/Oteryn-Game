@@ -60,9 +60,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 _ => false,
             };
-        let Some((runtime, mut states)) = self.join_runtime_with_spell_states().await else {
-            return false;
-        };
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         if generation.is_some_and(|generation| {
             !states.current_cooldown_transport(actor, session, generation)
         }) {

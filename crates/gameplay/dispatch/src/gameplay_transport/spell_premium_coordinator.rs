@@ -754,11 +754,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await
         .ok()?;
-        let runtime = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.runtime.lock(),
-        )
-        .await?;
+        let runtime = self.runtime.lock().await;
         let scope = runtime.binding().runtime_scope();
         if raw.fence.runtime_scope != scope
             || raw.fence.scope_ownership_generation != runtime.binding().scope_generation()
@@ -773,11 +769,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // A read: a retained cast attempt reserves the actor until its retry settles, and that
         // retry needs this binding for its Premium access (the transition itself is skipped).
-        let states = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await?;
+        let states = self.states.spell_states.lock().await;
         let state = states.get(&runtime, actor, session)?;
         let player_revision = state.revision();
         Some(PremiumOwnerBinding {
@@ -820,12 +812,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "Premium transition account changed",
             ));
         }
-        let (runtime, mut states) =
-            self.join_runtime_with_spell_states()
-                .await
-                .ok_or(AccessFactsError::Unavailable(
-                    "Premium transition join lock",
-                ))?;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         if let Some(budget) = budget {
             budget
                 .check_deadline()

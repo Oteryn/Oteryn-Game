@@ -732,12 +732,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(());
         }
-        let runtime = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.runtime.lock(),
-        )
-        .await
-        .ok_or(())?;
+        let runtime = self.runtime.lock().await;
         let actor = admitted.runtime_actor.ok_or(())?;
         if let Some(house) = &receipt.ack.house {
             let state = runtime

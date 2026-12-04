@@ -41,7 +41,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let generation = admitted.continuity.connection_generation;
         loop {
             let decision = {
-                let (runtime, states) = self.join_runtime_with_spell_states().await?;
+                let (runtime, states) = self.runtime_with_spell_states().await;
                 // An evicted generation entry defaults to the fresh generation.
                 // Require exact runtime custody even when that lookup agrees.
                 if states.cooldown_transport_generation(actor, session) != generation
@@ -80,9 +80,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || self
                     .prepare_channel_vitals(actor, session, Some(generation))
                     .await;
-            let Some((runtime, mut states)) = self.join_runtime_with_spell_states().await else {
-                return (None, None);
-            };
+            let (runtime, mut states) = self.runtime_with_spell_states().await;
             if states.cooldown_transport_generation(actor, session) != generation {
                 return (None, None);
             }
@@ -121,28 +119,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         generation: Option<u64>,
     ) -> bool {
-        // The Wheel helpers fold every failure into `false`; only a timed-out join leaf
-        // inside them means the maxima may be stale, and then the join is not ready.
-        let ((), expired) = super::connection::with_join_leaf_expiry(async {
-            self.load_wheel_gift_for_transport(actor, game_session_id, generation)
-                .await;
-            self.refresh_wheel_vitals_for_transport(actor, game_session_id, generation)
-                .await;
-        })
-        .await;
-        if expired {
-            return false;
-        }
-        let Some(spell_states) = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return false;
-        };
-        let restored = pvp_live::tracked(&spell_states, actor, game_session_id);
-        drop(spell_states);
+        self.load_wheel_gift_for_transport(actor, game_session_id, generation)
+            .await;
+        self.refresh_wheel_vitals_for_transport(actor, game_session_id, generation)
+            .await;
+        let restored = pvp_live::tracked(
+            &*self.states.spell_states.lock().await,
+            actor,
+            game_session_id,
+        );
         restored
             || self
                 .refresh_pvp_locks_for_transport(actor, game_session_id, generation)

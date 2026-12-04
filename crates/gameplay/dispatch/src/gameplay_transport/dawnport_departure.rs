@@ -243,27 +243,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return true;
         }
-        let Some(dead) = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        .map(|states| states.is_dead(actor)) else {
-            return false;
-        };
-        if dead {
+        if self.states.spell_states.lock().await.is_dead(actor) {
             // Death's pending respawn supersedes the landing; its own transaction owns placement.
             if let Ok(mut records) = self.states.dawnport_departures.records.lock() {
                 records.remove(&session);
             }
             return true;
         }
-        let Some(Some(_permit)) = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.spell_lane_permit(),
-        )
-        .await
-        else {
+        let Some(_permit) = self.spell_lane_permit().await else {
             return false;
         };
         self.finish_dawnport_departure(pending).await.disposition == UseDisposition::Committed
@@ -291,14 +278,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseOutcome::rejected();
         }
         {
-            let Some(runtime) = super::connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.runtime.lock(),
-            )
-            .await
-            else {
-                return UseOutcome::rejected();
-            };
+            let runtime = self.runtime.lock().await;
             if !runtime
                 .player_control_facts(pending.actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())

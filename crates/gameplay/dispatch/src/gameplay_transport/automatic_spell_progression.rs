@@ -75,12 +75,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(AdmissionRefusal::Unavailable);
                 }
-                let runtime = super::connection::join_leaf_wait(
-                    crate::durability::DB_PASS_DEADLINE,
-                    self.runtime.lock(),
-                )
-                .await
-                .ok_or(AdmissionRefusal::Unavailable)?;
+                let runtime = self.runtime.lock().await;
                 if !runtime
                     .player_control_facts(actor, admitted.game_session_id)
                     .or_else(|_| {

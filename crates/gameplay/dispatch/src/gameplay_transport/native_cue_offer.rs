@@ -101,11 +101,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         actor: crate::foundation::ExactActorRef,
         session: crate::foundation::GameSessionId,
     ) -> Option<bool> {
-        let runtime = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.runtime.lock(),
-        )
-        .await?;
+        let runtime = self.runtime.lock().await;
         let room = self.effective_rooms().gate_wire_position();
         let native_source = self
             .active_generation
@@ -120,11 +116,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn native_map_cue_source_frame(&self) -> Option<bool> {
         let active = self.active_generation?;
         let room = self.effective_rooms().gate_wire_position()?;
-        let runtime = super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.runtime.lock(),
-        )
-        .await?;
+        let runtime = self.runtime.lock().await;
         (runtime.owner_fence().is_ok() && source_available(active, room, runtime.content_pin()))
             .then_some(room.pinned_activity_source_room().is_some())
     }

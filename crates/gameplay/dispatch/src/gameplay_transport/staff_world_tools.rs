@@ -107,14 +107,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         {
-            let Some(runtime) = connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.runtime.lock(),
-            )
-            .await
-            else {
-                return false;
-            };
+            let runtime = self.runtime.lock().await;
             if !runtime
                 .player_control_facts(actor, admitted.game_session_id)
                 .or_else(|_| runtime.house_player_control_facts(actor, admitted.game_session_id))
@@ -154,14 +147,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         {
-            let Some(mut runtime) = connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.runtime.lock(),
-            )
-            .await
-            else {
-                return false;
-            };
+            let mut runtime = self.runtime.lock().await;
             // Re-prove control after the asynchronous reads before changing flags.
             if !runtime
                 .player_control_facts(actor, admitted.game_session_id)

@@ -11,12 +11,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use AdmissionRefusal::{Classified, Rejected, Unavailable};
         use FoundationProtocolError as N8;
         // OPS-SAVE-2: no session begins while the node quiesces for its shutdown save.
-        let Some(Some(_permit)) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.input_gate.enter(),
-        )
-        .await
-        else {
+        let Some(_permit) = self.states.input_gate.enter().await else {
             return Err(Unavailable);
         };
         // A player waiting to enter keeps the scheduled monster passes from retaking the
@@ -619,10 +614,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
         {
             let state = crate::durability::charm_state::CombatCharmState::new(character_id, state);
-            let Some((runtime, mut states)) = self.join_runtime_with_spell_states().await else {
-                return Err(Unavailable);
-            };
-            states.install_charm_state(&runtime, actor, admitted.game_session_id, state);
+            let runtime = self.runtime.lock().await;
+            self.states.spell_states.lock().await.install_charm_state(
+                &runtime,
+                actor,
+                admitted.game_session_id,
+                state,
+            );
         }
         // Login is the repair path for characters created before automatic acquisition and for
         // an earlier level-up whose durable projection could not be written.
@@ -723,14 +721,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.reserve_precondition().await?;
         let premium = if !self.premium_only && self.premium_coordinator.is_some() {
             {
-                let Some(mut runtime) = connection::join_leaf_wait(
-                    crate::durability::DB_PASS_DEADLINE,
-                    self.runtime.lock(),
-                )
-                .await
-                else {
-                    return Err(AdmissionRefusal::Unavailable);
-                };
+                let mut runtime = self.runtime.lock().await;
                 if let Some(reservation) = self
                     .states
                     .admission_queue
@@ -758,12 +749,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.premium_only
         };
 
-        let Some(mut runtime) =
-            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
-                .await
-        else {
-            return Err(AdmissionRefusal::Unavailable);
-        };
+        let mut runtime = self.runtime.lock().await;
         self.states
             .admission_queue
             .lock()
@@ -791,13 +777,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| Unavailable)?
             .ok_or(Rejected)?;
         let fact = self.holder.fact();
-        let Some(runtime) =
-            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
-                .await
-        else {
-            return Err(Unavailable);
-        };
-        let binding = runtime.binding();
+        let binding = self.runtime.lock().await.binding();
         if assignment.state != AssignmentState::Assigned
             || assignment.holder != Some(fact)
             || !binding.matches_committed_assignment(

@@ -406,17 +406,21 @@ fn join_snapshot_publishes_with_its_final_flush_despite_a_pause() -> Result<(), 
                 .build()
                 .map_err(|error| error.to_string())?
                 .block_on(JOIN_RECOVERY.scope(JoinRecovery::default(), async {
-                    // The fence pauses this generation in the poll that completes the final
-                    // flush; publication must already be recorded by then.
+                    // One frame: the fence pauses this generation in the poll that completes
+                    // the final flush; publication must already be recorded by then. The join
+                    // deadline only bounds the wait, so a regression fails instead of hanging.
                     let fence =
                         crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::pausing_after_write(1);
                     let mut started = false;
-                    let result = write_join_snapshot(
-                        &mut SinkPeer,
-                        fence,
-                        &[vec![1], vec![2]],
-                        &mut started,
-                        REPLY_LIVENESS,
+                    let result = crate::durability::with_holder_deadline(
+                        tokio::time::Instant::now(),
+                        write_join_snapshot(
+                            &mut SinkPeer,
+                            fence,
+                            &[vec![1]],
+                            &mut started,
+                            REPLY_LIVENESS,
+                        ),
                     )
                     .await;
                     if !matches!(result, Some(Ok(()))) {

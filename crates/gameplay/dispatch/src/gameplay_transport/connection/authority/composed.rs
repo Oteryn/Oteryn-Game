@@ -8,12 +8,7 @@ use crate::gameplay_transport::*;
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn repair_pending_spells(&self, admitted: AdmittedSession) -> bool {
-        let Some(Some(_permit)) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.input_gate.enter(),
-        )
-        .await
-        else {
+        let Some(_permit) = self.states.input_gate.enter().await else {
             return false;
         };
         self.repair_pending_spell_entry(admitted).await
@@ -62,9 +57,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         u64,
         Vec<oteryn_protocol_oteryn::presentation::PresentationEvent>,
     )> {
-        let mut runtime =
-            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
-                .await?;
+        let mut runtime = self.runtime.lock().await;
         if runtime.house_actor_state(actor, session).is_ok() {
             let states = self.states.spell_states.try_lock().ok()?;
             return states.sounds.observe(&runtime, actor, session, after, true);
@@ -81,11 +74,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             )
             .tibian_minute(now)
         });
-        let mut states = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await?;
+        let mut states = self.states.spell_states.lock().await;
         let actor_spell::ChannelSpellStates {
             presentations,
             sounds,
@@ -130,12 +119,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if current.session_state() != crate::foundation::GameSessionState::Active {
             return Vec::new();
         }
-        let Some(runtime) =
-            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
-                .await
-        else {
-            return Vec::new();
-        };
+        let runtime = self.runtime.lock().await;
         let pin = runtime.content_pin();
         if runtime.owner_fence().is_err()
             || self
@@ -483,14 +467,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let Some(actor) = admitted.runtime_actor else {
             return;
         };
-        let Some(states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return;
-        };
+        let states = self.states.spell_states.lock().await;
         if states.current_cooldown_transport(
             actor,
             admitted.game_session_id,
@@ -981,13 +958,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .with_background_operation(async {
                 // Named-House custody retains the Channel carrier's ExactActorRef.
                 // Select the reader from the actual resident, not that carrier namespace.
-                let in_house = connection::join_leaf_wait(
-                    crate::durability::DB_PASS_DEADLINE,
-                    self.runtime.lock(),
-                )
-                .await?
-                .house_actor_state(actor, game_session_id)
-                .is_ok();
+                let in_house = self
+                    .runtime
+                    .lock()
+                    .await
+                    .house_actor_state(actor, game_session_id)
+                    .is_ok();
                 if in_house {
                     equipment_move::observe_house_character_equipment(self, actor, game_session_id)
                         .await
@@ -1247,7 +1223,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn mana_shield_remaining(&self, admitted: AdmittedSession) -> Option<u32> {
         let actor = admitted.runtime_actor?;
         let session = admitted.game_session_id;
-        let (runtime, states) = self.join_runtime_with_spell_states().await?;
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
         let state = if runtime.house_actor_state(actor, session).is_ok() {
             let fence = admitted.item_fence?;
             if fence.connection_generation.get() != admitted.continuity.connection_generation {
@@ -1274,9 +1251,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn turn_actor_valid(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        let Some((runtime, states)) = self.join_runtime_with_spell_states().await else {
-            return false;
-        };
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
         !states.is_dead(actor)
             && !self.states.newhaven_travel.held(session)
             && runtime
@@ -1292,14 +1268,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         use crate::foundation::MovementFacing;
         let mut runtime = loop {
-            let Some(runtime) = connection::join_leaf_wait(
-                crate::durability::DB_PASS_DEADLINE,
-                self.runtime.lock(),
-            )
-            .await
-            else {
-                return false;
-            };
+            let runtime = self.runtime.lock().await;
             if !self.source_boss_publishing(session) {
                 break runtime;
             }
@@ -1308,14 +1277,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 return false;
             }
         };
-        let Some(states) = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.spell_states.lock(),
-        )
-        .await
-        else {
-            return false;
-        };
+        let states = self.states.spell_states.lock().await;
         if states.is_dead(actor)
             || self.states.newhaven_travel.held(session)
             || !runtime
@@ -1374,9 +1336,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         expected: crate::foundation::MovementPositionSnapshot,
     ) -> bool {
-        let Some((mut runtime, states)) = self.join_runtime_with_spell_states().await else {
-            return false;
-        };
+        let mut runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
         !states.is_dead(actor)
             && !self.states.newhaven_travel.held(session)
             && runtime
@@ -1981,9 +1942,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         admitted: AdmittedSession,
     ) -> bool {
-        let Some((runtime, states)) = self.join_runtime_with_spell_states().await else {
-            return false;
-        };
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
         runtime
             .player_control_facts(actor, admitted.game_session_id)
             .is_ok_and(|facts| facts.control_loss.is_none())
@@ -2029,7 +1989,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if fence.connection_generation.get() != admitted.continuity.connection_generation {
             return None;
         }
-        let (runtime, states) = self.join_runtime_with_spell_states().await?;
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
         let session = admitted.game_session_id;
         if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
             return None;
@@ -2043,9 +2004,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         position: oteryn_protocol_oteryn::actor_spell::SpellTargetPosition,
     ) -> Option<oteryn_protocol_oteryn::actor_spell::SpellTargetPosition> {
-        let runtime =
-            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
-                .await?;
+        let runtime = self.runtime.lock().await;
         let physical = self.wire_position_frame(&runtime)?.unproject(
             oteryn_protocol_oteryn::world_spatial::ActorPosition {
                 x: position.x,
@@ -2331,11 +2290,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn enter_input(&self, session: GameSessionId) -> Option<input_gate::InputPermit<'_>> {
-        let permit = connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.states.input_gate.enter(),
-        )
-        .await??;
+        let permit = self.states.input_gate.enter().await?;
         if !tokio::time::timeout(
             std::time::Duration::from_secs(10),
             self.reconcile_quest_callbacks(session),
@@ -2427,9 +2382,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn gameplay_idle_exemptions(&self, admitted: AdmittedSession) -> Option<(bool, bool)> {
         let actor = admitted.runtime_actor?;
-        let mut runtime =
-            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
-                .await?;
+        let mut runtime = self.runtime.lock().await;
         runtime.owner_fence().ok()?;
         let facts = runtime
             .player_control_facts(actor, admitted.game_session_id)
