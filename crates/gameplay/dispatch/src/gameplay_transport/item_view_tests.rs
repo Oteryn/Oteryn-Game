@@ -792,7 +792,7 @@ mod connection {
                                         native_appearance_id: None,
                                         item_definition_ref: NonZeroU32::MIN,
                                     },
-                                    ..channel.entities[0].clone()
+                                    ..channel.entities[0]
                                 });
                             }
                             visibility.refresh(&channel, &mut |entities| {
