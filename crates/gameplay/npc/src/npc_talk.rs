@@ -1018,7 +1018,8 @@ impl NpcTalkBook {
                     reference.key.as_str(),
                     "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge"
                 ) && let Some(dialogue) = &npc.bank_dialogue
-                    && let ([greet], [bye]) = (dialogue.greet.as_slice(), dialogue.farewell.as_slice())
+                    && let ([greet], [bye]) =
+                        (dialogue.greet.as_slice(), dialogue.farewell.as_slice())
                 {
                     greeting.clone_from(greet);
                     farewell.clone_from(bye);
