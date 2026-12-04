@@ -15,7 +15,7 @@ pub struct DeviceAttempt {
     pub(super) vault: Arc<dyn vault::Vault>,
     #[cfg(target_os = "linux")]
     pub(super) storage_notice: Arc<AtomicBool>,
-    pub(super) _lock: Option<std::fs::File>,
+    pub(super) _lock: Option<crate::atomic_file::FileLock>,
     pub(super) remembered: bool,
     pub(super) options: MiscellaneousPreferences,
     pub(super) folder: Option<PathBuf>,
@@ -244,11 +244,11 @@ impl DeviceAttempt {
         self.state.remembered = false;
     }
 
-    /// Returns true after remote revocation, or false when durable replay is queued.
+    /// Persist sign-out before clearing the local credential and revoking remotely.
     pub(super) async fn revoke_before_vault_clear(
         &mut self,
         client: &NativeLoginClient,
-    ) -> Result<bool, NativeLoginError> {
+    ) -> Result<(), SignOutError> {
         if let Some(session) = self.state.session.take() {
             self.remember_revocation(session.device_credential);
         }
@@ -285,9 +285,7 @@ impl DeviceAttempt {
             self.state.pending.clear();
             #[cfg(target_os = "linux")]
             if deferred {
-                // Credentials already have durable journal entries. Recovery
-                // can replay them after the retired clear releases its lock.
-                return Ok(false);
+                self.journal.wait_for_retired().await?;
             }
             #[cfg(not(target_os = "linux"))]
             let remote = self.journal.replay(client, &[]).await;
@@ -296,15 +294,16 @@ impl DeviceAttempt {
                 Some(family) => self.journal.replay_sign_out(client, &family).await,
                 None => self.journal.replay(client, &[]).await,
             };
-            remote.map(|()| true)
+            remote?;
         } else {
             self.revoke_pending(client).await?;
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
             let local = self.clear_remembered_vault();
-            local.map(|()| true)
+            local?;
         }
+        Ok(())
     }
 
     #[cfg(target_os = "linux")]

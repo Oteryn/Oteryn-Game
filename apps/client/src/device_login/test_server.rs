@@ -1,5 +1,6 @@
 use super::*;
 use oteryn_platform_client::{PlatformClientConfig, native_login::NativeLoginClient};
+use std::future::Future;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -13,6 +14,7 @@ pub(super) struct Server {
     pub client: NativeLoginClient,
     pub requests: Arc<std::sync::Mutex<Vec<String>>>,
     pub request_received: Arc<Notify>,
+    listening: tokio::sync::watch::Receiver<bool>,
     task: tokio::task::JoinHandle<Result<(), String>>,
 }
 impl Server {
@@ -56,10 +58,22 @@ impl Server {
         let log = requests.clone();
         let request_received = Arc::new(Notify::new());
         let signal = request_received.clone();
+        let (ready, mut listening) = tokio::sync::watch::channel(false);
         let task = tokio::spawn(async move {
+            let mut ready = Some(ready);
             let acceptor = TlsAcceptor::from(Arc::new(tls));
             for (status, mut body) in replies {
-                let (socket, _) = listener.accept().await.map_err(|_| "accept")?;
+                let accept = listener.accept();
+                tokio::pin!(accept);
+                let (socket, _) = std::future::poll_fn(|cx| {
+                    let result = accept.as_mut().poll(cx);
+                    if let Some(ready) = ready.take() {
+                        ready.send_replace(true);
+                    }
+                    result
+                })
+                .await
+                .map_err(|_| "accept")?;
                 let mut stream = acceptor.accept(socket).await.map_err(|_| "TLS")?;
                 let mut request = Vec::new();
                 let mut chunk = [0_u8; 4096];
@@ -135,18 +149,40 @@ impl Server {
                 stream.write_all(&body).await.map_err(|_| "body")?;
                 let _ = stream.shutdown().await;
             }
+            // Empty fixtures still report readiness and complete without accepting.
+            if let Some(ready) = ready {
+                ready.send_replace(true);
+            }
             Ok(())
         });
+        listening.wait_for(|ready| *ready).await?;
         Ok(Self {
             client,
             requests,
             request_received,
+            listening,
             task,
         })
     }
     pub async fn finish(self) -> TestResult {
         self.task.await?.map_err(|e| e.into())
     }
+}
+
+#[test]
+fn https_fixture_registers_accept_before_returning() -> TestResult {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let server = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
+            assert!(
+                *server.listening.borrow(),
+                "accept was not polled before startup returned"
+            );
+            server.task.abort();
+            Ok(())
+        })
 }
 
 async fn next_utc_second() -> Result<u64, String> {
@@ -261,9 +297,13 @@ impl DeviceLogin {
         observed: std::sync::mpsc::Sender<std::thread::ThreadId>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let entry = Arc::new(JournalEntry::default());
+        let key = Arc::new(JournalEntry::default());
         self.journal = Arc::new(revocation_journal::Journal::with_vault(
             self.folder.clone(),
-            Arc::new(move |_| {
+            Arc::new(move |reference| {
+                if reference == revocation_journal::reference::KEY_REFERENCE {
+                    return key.clone();
+                }
                 let _ = observed.send(std::thread::current().id());
                 entry.clone()
             }),

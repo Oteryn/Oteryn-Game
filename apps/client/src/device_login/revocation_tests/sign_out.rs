@@ -54,16 +54,14 @@ fn linux_sign_out_journals_while_retired_keyring_clear_holds_lock() -> TestResul
             assert_worker_holds_lock()?;
             // The worker signaled that it entered the clear, and we still own
             // its release gate. Sign-out must finish while it holds the lock.
-            // The 60 s deadlock guard allows for the client's 30 s request
-            // deadline and the credential lock deadline.
             let Ok(result) = tokio::time::timeout(
-                Duration::from_secs(60),
+                Duration::from_secs(2),
                 first.sign_out(&server.client),
             ).await else {
                 drop(release);
                 return Err("sign-out deadlock guard elapsed".into());
             };
-            result?;
+            assert!(matches!(result, Err(SignOutError::RetiredLockTimeout)));
             assert_worker_holds_lock()?;
             assert!(
                 vault::Vault::read(remembered.as_ref())
@@ -143,7 +141,7 @@ async fn recover_after_interrupted_sign_out(begin_first: bool) -> TestResult {
             .path()
             .join(format!(
                 "revoke-credential-sign-out-{}",
-                reference(credential)
+                legacy_reference(credential)
             ))
             .exists()
     );
@@ -209,7 +207,7 @@ fn linux_replay_acknowledges_both_slots_with_one_revoke() -> TestResult {
             );
             let credential =
                 DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
-            let digest = reference(&credential);
+            let digest = legacy_reference(&credential);
             let legacy = format!("sign-out-{digest}");
             let legacy_marker = folder.path().join(format!("revoke-credential-{legacy}"));
             vault::Vault::write(
@@ -219,7 +217,13 @@ fn linux_replay_acknowledges_both_slots_with_one_revoke() -> TestResult {
             .map_err(std::io::Error::other)?;
             std::fs::write(&legacy_marker, &legacy)?;
             // Older clients could stage the same credential in both slots.
-            login.journal.stage(&credential)?;
+            let old_marker = folder.path().join(format!("revoke-credential-{digest}"));
+            vault::Vault::write(
+                revocations.entry(&digest).as_ref(),
+                credential.expose().as_bytes(),
+            )
+            .map_err(std::io::Error::other)?;
+            std::fs::write(&old_marker, &digest)?;
 
             let rejected = Server::start(vec![(503, Vec::new())]).await?;
             assert!(login.journal.replay(&rejected.client, &[]).await.is_err());
@@ -227,16 +231,13 @@ fn linux_replay_acknowledges_both_slots_with_one_revoke() -> TestResult {
             rejected.finish().await?;
             assert!(!legacy_marker.exists());
             let canonical = marker_path(folder.path(), &credential);
-            assert_eq!(std::fs::read_to_string(&canonical)?, legacy);
+            let slot = std::fs::read_to_string(&canonical)?;
+            assert!(slot.starts_with(&format!("{}.", reference(&credential))));
+            assert!(!old_marker.exists());
             assert_eq!(
-                vault::Vault::read(revocations.entry(&legacy).as_ref())
+                vault::Vault::read(revocations.entry(&slot).as_ref())
                     .map_err(std::io::Error::other)?,
                 Some(credential.expose().as_bytes().to_vec())
-            );
-            assert!(
-                vault::Vault::read(revocations.entry(&digest).as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_none()
             );
 
             let server = server_rejecting_duplicate_revoke().await?;
@@ -293,7 +294,7 @@ fn linux_process_and_remembered_sign_out_reuse_the_existing_slot() -> TestResult
                 .path()
                 .join(format!(
                     "revoke-credential-sign-out-{}",
-                    reference(&credential)
+                    legacy_reference(&credential)
                 ))
                 .exists()
         );
@@ -315,8 +316,9 @@ fn assert_slots_cleared(
     credential: &DeviceCredential,
 ) -> TestResult {
     let digest = reference(credential);
-    let alternate = format!("sign-out-{digest}");
-    for slot in [&digest, &alternate] {
+    let legacy = legacy_reference(credential);
+    let alternate = format!("sign-out-{legacy}");
+    for slot in [&digest, &legacy, &alternate] {
         assert!(!folder.join(format!("revoke-credential-{slot}")).exists());
         assert!(
             vault::Vault::read(revocations.entry(slot).as_ref())

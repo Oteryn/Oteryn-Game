@@ -2,16 +2,40 @@ use super::{lock::JournalLock, *};
 use std::io::Read;
 
 const LEGACY_PREFIX: &str = "sign-out-";
+const RETIRED_PREFIX: &str = "retired-revocation-";
+const RETIRED_LOCK_TIMEOUT: Duration = Duration::from_secs(1);
 const INTENT_LOCK: &str = "revocation-intents";
 
 impl Journal {
+    pub(in crate::device_login) async fn wait_for_retired(&self) -> Result<(), SignOutError> {
+        let Some(folder) = &self.folder else {
+            return Ok(());
+        };
+        let deadline = tokio::time::Instant::now() + RETIRED_LOCK_TIMEOUT;
+        tokio::time::timeout_at(deadline, async {
+            let _retry = self.retired_retry.lock().await;
+            loop {
+                match publication_lock(folder) {
+                    Ok(_) => return Ok(()),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    Err(_) => return Err(storage_error().into()),
+                }
+            }
+        })
+        .await
+        .map_err(|_| SignOutError::RetiredLockTimeout)?
+    }
+
     pub(super) fn publish_sign_out(
         &self,
         folder: &Path,
         credential: &DeviceCredential,
         process_only: bool,
     ) -> Result<bool, NativeLoginError> {
-        let digest = credential_reference(credential.expose());
+        let digest = self.keyed_reference(folder, credential.expose())?;
+        let old_digest = legacy_reference(credential.expose());
         let bytes = credential.expose().as_bytes();
         let previous = current_slot(folder, &digest)?;
         // A healthy canonical intent can be reused. If readback fails, the
@@ -25,6 +49,7 @@ impl Journal {
                 return Ok(false);
             };
             if current_slot(folder, &digest)?.as_deref() == Some(slot) {
+                retire_old_markers(folder, &old_digest)?;
                 sync_directory(folder)?;
                 return Ok(true);
             }
@@ -32,9 +57,7 @@ impl Journal {
 
         // A retired clear may still target the old keyring item for this same
         // digest. A fresh item can be written independently of that clear.
-        let mut nonce = [0; 16];
-        oteryn_platform_client::native_login::secure_random(&mut nonce)?;
-        let slot = format!("{digest}.{:032x}", u128::from_be_bytes(nonce));
+        let slot = new_slot(&digest)?;
         let vault = (self.resolve)(&slot);
         if process_only {
             if !vault.write_process(bytes).map_err(|_| storage_error())? {
@@ -43,18 +66,18 @@ impl Journal {
         } else {
             vault.write(bytes).map_err(|_| storage_error())?;
         }
-        let retired = {
+        {
             let Some(_intent) = publication_intent_lock(folder, process_only)? else {
-                self.queue_retired(&slot);
+                queue_retired(folder, &slot)?;
                 return Ok(false);
             };
-            let replaced = current_slot(folder, &digest)?;
+            if let Some(replaced) = current_slot(folder, &digest)? {
+                queue_retired(folder, &replaced)?;
+            }
             crate::atomic_file::publish_durable(&marker(folder, &digest), slot.as_bytes())
                 .map_err(|_| storage_error())?;
-            let legacy = remove_legacy_marker(folder, &digest)?;
-            (replaced, legacy)
-        };
-        self.retire_slots(folder, retired);
+            retire_old_markers(folder, &old_digest)?;
+        }
         Ok(true)
     }
 
@@ -81,7 +104,7 @@ impl Journal {
                 .ok_or_else(storage_error)?;
             let raw = std::str::from_utf8(&stored).map_err(|_| storage_error())?;
             let credential = DeviceCredential::parse(raw)?;
-            if credential_reference(credential.expose()) != digest {
+            if legacy_reference(credential.expose()) != digest {
                 return Err(storage_error());
             }
         }
@@ -89,7 +112,7 @@ impl Journal {
             let _intent = lock_intents(folder).map_err(|_| storage_error())?;
             let current = current_slot(folder, digest)?;
             if let Some(slot) = current.as_ref().filter(|slot| *slot != digest) {
-                let retired = remove_legacy_marker(folder, digest)?.filter(|old| old != slot);
+                let retired = remove_legacy_marker(folder, digest, *slot == legacy)?;
                 (slot.clone(), (None, retired))
             } else if prefer_legacy
                 && marker(folder, &legacy)
@@ -98,9 +121,12 @@ impl Journal {
             {
                 // Publish the canonical pointer to the existing secret before
                 // retiring its legacy name. Either side of a crash is readable.
+                if let Some(old) = current.as_deref() {
+                    queue_retired(folder, old)?;
+                }
                 crate::atomic_file::publish_durable(&marker(folder, digest), legacy.as_bytes())
                     .map_err(|_| storage_error())?;
-                remove_legacy_marker(folder, digest)?;
+                remove_legacy_marker(folder, digest, true)?;
                 (legacy, (current, None))
             } else {
                 return Ok(current);
@@ -110,6 +136,40 @@ impl Journal {
         Ok(Some(slot))
     }
 
+    pub(super) fn migrate_v2(
+        &self,
+        folder: &Path,
+        old_digest: &str,
+        old_slot: &str,
+        digest: &str,
+        bytes: &[u8],
+    ) -> Result<bool, NativeLoginError> {
+        let _rotation = publication_lock(folder).map_err(|_| storage_error())?;
+        let _intent = lock_intents(folder).map_err(|_| storage_error())?;
+        if current_slot(folder, old_digest)?.as_deref() != Some(old_slot) {
+            return Ok(false);
+        }
+        let current = current_slot(folder, digest)?;
+        // An unconditional revoke takes precedence over a rotation predecessor.
+        if current.is_none() || (current.as_deref() == Some(digest) && old_slot != old_digest) {
+            let slot = if old_slot == old_digest {
+                digest.to_owned()
+            } else {
+                new_slot(digest)?
+            };
+            (self.resolve)(&slot)
+                .write(bytes)
+                .map_err(|_| storage_error())?;
+            if let Some(old) = current {
+                queue_retired(folder, &old)?;
+            }
+            crate::atomic_file::publish_durable(&marker(folder, digest), slot.as_bytes())
+                .map_err(|_| storage_error())?;
+        }
+        retire_old_markers(folder, old_digest)?;
+        Ok(true)
+    }
+
     pub(super) fn acknowledge_slots(&self, digest: &str) -> Result<(), NativeLoginError> {
         let Some(folder) = &self.folder else {
             return Ok(());
@@ -117,7 +177,8 @@ impl Journal {
         let retired = {
             let _intent = lock_intents(folder).map_err(|_| storage_error())?;
             let current = current_slot(folder, digest)?;
-            if current.is_some() {
+            if let Some(slot) = current.as_deref() {
+                queue_retired(folder, slot)?;
                 std::fs::remove_file(marker(folder, digest)).map_err(|_| storage_error())?;
                 sync_directory(folder)?;
             }
@@ -136,7 +197,7 @@ impl Journal {
         let _intent = lock_intents(folder).map_err(|_| storage_error())?;
         if current_slot(folder, digest)?.is_some_and(|slot| slot != digest) {
             // A concurrent explicit sign-out already owns this digest.
-            self.queue_retired(digest);
+            queue_retired(folder, digest)?;
             return Ok(false);
         }
         crate::atomic_file::publish_durable(&marker(folder, digest), digest.as_bytes())
@@ -152,12 +213,13 @@ impl Journal {
     ) -> Result<(), NativeLoginError> {
         let digest = reference_digest(reference);
         let fixed = reference == digest;
-        // Only old rotation items are reused. Their retirement is serialized
-        // with rotation writes, independently of the intent lock.
+        // Rotation reuses a fixed vault name. Serialize its retirement with
+        // rotation writes, independently of the intent lock.
         let _rotation = fixed
             .then(|| publication_lock(folder))
             .transpose()
             .map_err(|_| storage_error())?;
+        let pending = folder.join(format!("{RETIRED_PREFIX}{reference}"));
         {
             let _intent = lock_intents(folder).map_err(|_| storage_error())?;
             let active = current_slot(folder, digest)?.as_deref() == Some(reference)
@@ -165,33 +227,81 @@ impl Journal {
                     && marker(folder, reference)
                         .try_exists()
                         .map_err(|_| storage_error())?);
-            if active == clear_only_unmarked {
-                return Ok(());
+            if active && clear_only_unmarked {
+                return remove_retirement(folder, &pending);
             }
             if active {
+                queue_retired(folder, reference)?;
                 std::fs::remove_file(marker(folder, digest)).map_err(|_| storage_error())?;
                 sync_directory(folder)?;
+            } else if !clear_only_unmarked || !pending.try_exists().map_err(|_| storage_error())? {
+                return Ok(());
             }
         }
         (self.resolve)(reference)
             .clear()
-            .map_err(|_| storage_error())
+            .map_err(|_| storage_error())?;
+        remove_retirement(folder, &pending)
     }
 
     fn retire_slots(&self, folder: &Path, (first, second): (Option<String>, Option<String>)) {
         let second = second.filter(|slot| Some(slot) != first.as_ref());
         for slot in first.into_iter().chain(second) {
-            if self.retire_reference(folder, &slot, true).is_err() {
-                self.queue_retired(&slot);
-            }
+            let _ = self.retire_reference(folder, &slot, true);
         }
     }
 
-    pub(super) fn queue_retired(&self, reference: &str) {
-        self.retired_items
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(reference.to_owned());
+    pub(super) fn replay_retired(
+        &self,
+        replay: &tokio::sync::oneshot::Sender<()>,
+    ) -> Result<(), NativeLoginError> {
+        let Some(folder) = &self.folder else {
+            return Ok(());
+        };
+        let entries = match std::fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(storage_error()),
+        };
+        for entry in entries {
+            if replay.is_closed() {
+                break;
+            }
+            let entry = entry.map_err(|_| storage_error())?;
+            let name = entry.file_name();
+            let Some(reference) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(RETIRED_PREFIX))
+            else {
+                continue;
+            };
+            let digest = reference_digest(reference);
+            if !valid_reference(digest)
+                || (reference != digest
+                    && reference != legacy_slot(digest)
+                    && !nonce_slot(digest, reference))
+            {
+                return Err(storage_error());
+            }
+            let _ = self.retire_reference(folder, reference, true);
+        }
+        Ok(())
+    }
+}
+
+fn queue_retired(folder: &Path, reference: &str) -> Result<(), NativeLoginError> {
+    crate::atomic_file::publish_durable(
+        &folder.join(format!("{RETIRED_PREFIX}{reference}")),
+        b"delete\n",
+    )
+    .map_err(|_| storage_error())
+}
+
+fn remove_retirement(folder: &Path, path: &Path) -> Result<(), NativeLoginError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => sync_directory(folder),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(storage_error()),
     }
 }
 
@@ -208,7 +318,7 @@ fn publication_intent_lock(
 }
 
 fn lock_intents(folder: &Path) -> std::io::Result<JournalLock> {
-    JournalLock::acquire(&folder.join(INTENT_LOCK))
+    crate::atomic_file::lock(&folder.join(INTENT_LOCK))
 }
 
 pub(super) fn reference_digest(reference: &str) -> &str {
@@ -251,16 +361,31 @@ pub(super) fn current_slot(
     // exact, digest-bound pointer to a new item or a migrated legacy item.
     let slot = std::str::from_utf8(&bytes)
         .ok()
-        .filter(|slot| {
-            *slot == legacy_slot(digest)
-                || slot.split_once('.').is_some_and(|(owner, nonce)| {
-                    owner == digest
-                        && nonce.len() == 32
-                        && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
-                })
-        })
+        .filter(|slot| *slot == legacy_slot(digest) || nonce_slot(digest, slot))
         .unwrap_or(digest);
     Ok(Some(slot.to_owned()))
+}
+
+fn nonce_slot(digest: &str, slot: &str) -> bool {
+    slot.split_once('.').is_some_and(|(owner, nonce)| {
+        owner == digest && nonce.len() == 32 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
+fn new_slot(digest: &str) -> Result<String, NativeLoginError> {
+    let mut nonce = [0; 16];
+    oteryn_platform_client::native_login::secure_random(&mut nonce)?;
+    Ok(format!("{digest}.{:032x}", u128::from_be_bytes(nonce)))
+}
+
+fn retire_old_markers(folder: &Path, digest: &str) -> Result<(), NativeLoginError> {
+    if let Some(slot) = current_slot(folder, digest)? {
+        queue_retired(folder, &slot)?;
+        std::fs::remove_file(marker(folder, digest)).map_err(|_| storage_error())?;
+        sync_directory(folder)?;
+    }
+    remove_legacy_marker(folder, digest, false)?;
+    Ok(())
 }
 
 fn legacy_slot(digest: &str) -> String {
@@ -271,9 +396,17 @@ fn marker(folder: &Path, reference: &str) -> PathBuf {
     folder.join(format!("{PREFIX}{reference}"))
 }
 
-fn remove_legacy_marker(folder: &Path, digest: &str) -> Result<Option<String>, NativeLoginError> {
+fn remove_legacy_marker(
+    folder: &Path,
+    digest: &str,
+    keep_vault: bool,
+) -> Result<Option<String>, NativeLoginError> {
     let legacy = legacy_slot(digest);
-    match std::fs::remove_file(marker(folder, &legacy)) {
+    let path = marker(folder, &legacy);
+    if !keep_vault && path.try_exists().map_err(|_| storage_error())? {
+        queue_retired(folder, &legacy)?;
+    }
+    match std::fs::remove_file(path) {
         Ok(()) => {
             sync_directory(folder)?;
             Ok(Some(legacy))
@@ -301,10 +434,10 @@ mod tests {
                 lock_intents(folder.path())?,
             ),
         ] {
-            let inherited = guard.0.try_clone()?;
+            let inherited = guard.try_clone()?;
             drop(guard);
 
-            let next = JournalLock::try_acquire(&path)?;
+            let next = crate::atomic_file::try_lock(&path)?;
             drop(next);
             drop(inherited);
         }
