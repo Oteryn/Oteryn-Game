@@ -531,7 +531,7 @@ pub(super) async fn framed_talk(
         {}
         let first = before.continuity.next_command_id;
         let greeting = (npc_actor.is_some()
-            && matches!(text, "quest" | "iriana" | "lantern" | "report"))
+            && matches!(text, "quest" | "iriana" | "lantern" | "report" | "survey"))
         .then_some("hi");
         for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
             let command_id = first + u64::try_from(offset)?;
@@ -577,7 +577,14 @@ pub(super) async fn framed_talk(
             while !acknowledged || (!is_subject || expected.is_some()) && !found_line {
                 let frame = read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                if envelope.message_type() == MessageType::CommandResult {
+                if envelope.message_type() == MessageType::LivenessProbe {
+                    super::qengine_rewards_fixtures::acknowledge_probe(
+                        &mut client,
+                        before.continuity.connection_generation,
+                        envelope.payload(),
+                    )
+                    .await?;
+                } else if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, command_id);
                     assert_eq!(result.status, status, "{words}");
@@ -608,7 +615,17 @@ pub(super) async fn framed_talk(
                     {
                         let dialogue = decode_npc_conversation(delta.payload).map_err(debug)?;
                         found_line |= match expected {
-                            Some(line) => dialogue.lines.iter().any(|actual| actual == line),
+                            Some(line) => {
+                                let matches = dialogue.lines.iter().any(|actual| actual == line);
+                                if disposition == NpcIntentDisposition::Rejected {
+                                    assert!(
+                                        matches,
+                                        "NPC_TALK {text:?} returned {:?}, expected {line:?}",
+                                        dialogue.lines
+                                    );
+                                }
+                                matches
+                            }
                             None => dialogue.open.is_some_and(|(actor, _)| actor == npc_actor),
                         };
                     }

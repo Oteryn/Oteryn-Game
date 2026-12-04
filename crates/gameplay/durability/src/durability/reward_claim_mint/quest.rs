@@ -612,6 +612,17 @@ pub(crate) async fn apply(
         match mint_npc(tx, tuple, node, fence, command, callback, reward, admission).await? {
             Ok(transaction) => Some(transaction),
             Err(reason) if equipment_exchange => return Ok(Err(reason)),
+            Err(reason @ (QuestRefusal::RewardInventoryFull | QuestRefusal::RewardTooHeavy))
+                if admission.carried_use.is_none()
+                    && callback.world_claim.is_none()
+                    && catalogue.authored_bindings().is_some_and(|bindings| {
+                        bindings
+                            .reward_callbacks()
+                            .any(|authored| authored.key == callback.key)
+                    }) =>
+            {
+                return Ok(Err(reason));
+            }
             Err(_) => return Ok(Err(QuestRefusal::StageMismatch)),
         }
     } else {

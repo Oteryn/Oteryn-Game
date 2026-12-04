@@ -15,7 +15,7 @@ fn m38_hoaxette_requires_the_frozen_april_calendar_and_retires_only_its_actor() 
         )
         .expect("other occurrence");
     let mut timed = TimedNpcSpawns::from_boot(Some(&boot))
-        .with_seasonal(Some(&boot), &[], |_| true)
+        .with_seasonal(Some(&boot), &[], |_| true, None)
         .with_calendar(Some((4, 30)));
     timed
         .reconcile(&mut runtime, 720)
@@ -59,7 +59,7 @@ fn m38_hoaxette_refuses_absent_calendar_unadmitted_catalogue_and_bad_anchor() {
     ] {
         let mut runtime = channel_runtime_with(4);
         let mut timed = TimedNpcSpawns::from_boot(source)
-            .with_seasonal(source, &[], |_| enterable)
+            .with_seasonal(source, &[], |_| enterable, None)
             .with_calendar(calendar);
         timed
             .reconcile(&mut runtime, 720)
@@ -84,7 +84,7 @@ fn m38_hoaxette_return_defers_an_occupied_anchor_and_retries_next_tick() {
         )
         .expect("occupied source anchor");
     let mut timed = TimedNpcSpawns::from_boot(Some(&boot))
-        .with_seasonal(Some(&boot), &[], |_| true)
+        .with_seasonal(Some(&boot), &[], |_| true, None)
         .with_calendar(Some((4, 1)));
     timed
         .reconcile(&mut runtime, 720)
@@ -120,7 +120,7 @@ pub(crate) fn m38_hoaxette_postgres_case() -> crate::bestiary_postgres_harness::
                 let mut channel = channel_runtime_with(8);
                 let world = channel.binding().runtime_scope().world_id();
                 let mut timed = TimedNpcSpawns::from_boot(Some(&boot))
-                    .with_seasonal(Some(&boot), &[], |_| true);
+                    .with_seasonal(Some(&boot), &[], |_| true, None);
                 let mut april_actor = None;
                 for (epoch, month, day, present) in [(1u64, 3u8, 31u8, false), (2, 4, 1, true), (3, 4, 30, true), (4, 5, 1, false)] {
                     let timestamp = format!("2026-{month:02}-{day:02} 06:00:00+00");
