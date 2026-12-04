@@ -311,7 +311,15 @@ fn write_text_ground_real_dispatch_movement_closes_external_views() -> TestResul
 #[test]
 fn suspended_featherweight_refuses_stash_withdrawal() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("stash-suspended", || {
-        scenario_with_premium(true, false, false, false, false, None, Mode::StashSuspendedCapacity)
+        scenario_with_premium(
+            true,
+            false,
+            false,
+            false,
+            false,
+            None,
+            Mode::StashSuspendedCapacity,
+        )
     })
 }
 
@@ -361,10 +369,23 @@ fn run_stash_actions(case: stash_cases::ActionCase) -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    std::thread::Builder::new().stack_size(256 << 20)
-        .spawn(move || scenario_with_premium(true,false,false,false,false,None,Mode::StashActions(case))
-            .map_err(|error| error.to_string()))?
-        .join().map_err(|_| "stash action thread panicked")?.map_err(Into::into)
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            scenario_with_premium(
+                true,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Mode::StashActions(case),
+            )
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "stash action thread panicked")?
+        .map_err(Into::into)
 }
 
 fn scenario(
@@ -407,7 +428,10 @@ fn scenario_with_premium(
             | Mode::List
     );
     let retrieve = mode == Mode::Retrieve;
-    let two_towns = matches!(mode, Mode::CrossTown | Mode::CrossTownFull | Mode::StashEligibility);
+    let two_towns = matches!(
+        mode,
+        Mode::CrossTown | Mode::CrossTownFull | Mode::StashEligibility
+    );
     let managed = matches!(mode, Mode::ManagedContainerMove | Mode::ManagedArmor);
     let batch = mode == Mode::StashContainer || managed;
     run(async |admin| {
@@ -417,7 +441,14 @@ fn scenario_with_premium(
         super::reset();
         let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         assert_eq!(harness.root.active_world_reset_epoch(world_id).await?, None);
-        prepare_current_session(&harness).await?;
+        let recovery = if mode == Mode::Mail {
+            let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&harness).await?;
+            None
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -491,7 +522,12 @@ fn scenario_with_premium(
         let remote_locker = two_towns.then(|| locker.clone());
         if mail {
             // An authored mailbox (Canary items.xml 3501) beside the start and one out of reach.
-            let mut entry = bundle.manifest.palette.get(3).ok_or("item palette")?.clone();
+            let mut entry = bundle
+                .manifest
+                .palette
+                .get(3)
+                .ok_or("item palette")?
+                .clone();
             entry.key = "oteryn:item.tibia.i3501".into();
             entry.id = index
                 .definition_ref("Item", &entry.key, "definition-r1")
@@ -678,6 +714,9 @@ fn scenario_with_premium(
                 Some(harness.root.clone()),
             );
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         let session = deps.admitted.game_session_id;
@@ -687,9 +726,15 @@ fn scenario_with_premium(
         .current_session_at(session)
         .await?
         .0;
-        deps.runtime.lock().await.bind_attacker_lease(
-            deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
-        ).map_err(debug)?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                deps.admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         let command_ref = |n| -> TestResult<CommandRef> {
             Ok(CommandRef::new(session, CommandId::new(n).map_err(debug)?))
@@ -736,23 +781,29 @@ fn scenario_with_premium(
         }
         let contents = mode == Mode::StashActions(stash_cases::ActionCase::Contents);
         let sapphire = if contents {
-            let reference = index.definition_ref("Item","oteryn:item.tibia.i3029","definition-r1")
+            let reference = index
+                .definition_ref("Item", "oteryn:item.tibia.i3029", "definition-r1")
                 .ok_or("sapphire reference")?;
-            let definition = crate::gameplay_transport::item_look::typed_definition(index,reference)
-                .ok_or("sapphire definition")?;
+            let definition =
+                crate::gameplay_transport::item_look::typed_definition(index, reference)
+                    .ok_or("sapphire definition")?;
             let facts = generation_item_facts(native, &definition).map_err(debug)?;
             Some((definition, facts))
         } else {
             None
         };
         let armor = if matches!(mode, Mode::ManagedArmor | Mode::StashEligibility) {
-            let reference = index.definition_ref("Item", "oteryn:item.tibia.i811", "definition-r1")
+            let reference = index
+                .definition_ref("Item", "oteryn:item.tibia.i811", "definition-r1")
                 .ok_or("armor reference")?;
-            let definition = crate::gameplay_transport::item_look::typed_definition(index, reference)
-                .ok_or("armor definition")?;
+            let definition =
+                crate::gameplay_transport::item_look::typed_definition(index, reference)
+                    .ok_or("armor definition")?;
             let facts = generation_item_facts(native, &definition).map_err(debug)?;
             Some((definition, facts))
-        } else { None };
+        } else {
+            None
+        };
         let mut first_page_item = None;
         let seeded: u32 = if managed {
             4
@@ -770,10 +821,15 @@ fn scenario_with_premium(
             1
         };
         for ordinal in 0..=seeded {
-            let special_item = ordinal.checked_sub(1)
+            let special_item = ordinal
+                .checked_sub(1)
                 .and_then(|n| mail_items.get(usize::try_from(n).ok()?))
-                .or(if ordinal == 3 {sapphire.as_ref()} else {None})
-                .or(if ordinal >= 3 {armor.as_ref()} else {None});
+                .or(if ordinal == 3 {
+                    sapphire.as_ref()
+                } else {
+                    None
+                })
+                .or(if ordinal >= 3 { armor.as_ref() } else { None });
             let bag = ordinal == 0
                 || (ground_container && ordinal <= 2)
                 || (contents && ordinal == 2)
@@ -982,7 +1038,10 @@ fn scenario_with_premium(
         .map_err(debug)?;
         if let Mode::StashActions(case) = mode {
             let selected = if contents { stacks[1] } else { stacks[0] };
-            let handle = view.table().handle(&ItemKey::Instance(selected)).ok_or("action handle")?;
+            let handle = view
+                .table()
+                .handle(&ItemKey::Instance(selected))
+                .ok_or("action handle")?;
             stash_cases::actions(&owner, admitted, handle, &stacks, &harness.pool, case).await?;
             drop(owner);
             drop(authority);
@@ -1009,7 +1068,8 @@ fn scenario_with_premium(
                     &harness.pool,
                     handle,
                     carried.ok_or("source")?,
-                ).await?;
+                )
+                .await?;
             } else {
                 let nonstackable = view
                     .table()
@@ -1042,7 +1102,13 @@ fn scenario_with_premium(
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             manual_sort_cases::exercise(&owner, admitted, &harness.pool, &handles).await?;
-            Box::pin(manual_sort_cases::stale_withdrawal(&owner, admitted, &harness.pool, &handles)).await?;
+            Box::pin(manual_sort_cases::stale_withdrawal(
+                &owner,
+                admitted,
+                &harness.pool,
+                &handles,
+            ))
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1121,16 +1187,8 @@ fn scenario_with_premium(
                     .collect::<TestResult<Vec<_>>>()?;
                 admitted = depot_list::prepare(&owner, admitted, &extras).await?;
             }
-            mail_cases::exercise(
-                &owner,
-                admitted,
-                &harness.pool,
-                letter,
-                parcel,
-                label,
-                mode,
-            )
-            .await?;
+            mail_cases::exercise(&owner, admitted, &harness.pool, letter, parcel, label, mode)
+                .await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1186,8 +1244,19 @@ fn scenario_with_premium(
             );
             if batch {
                 let main = main_bag.ok_or("batch fixture main bag")?;
-                let handle = view.table().handle(&ItemKey::Instance(main)).ok_or("main bag handle")?;
-                container_batch_cases::exercise(&owner, admitted, &harness.pool, handle, &stacks, mode).await?;
+                let handle = view
+                    .table()
+                    .handle(&ItemKey::Instance(main))
+                    .ok_or("main bag handle")?;
+                container_batch_cases::exercise(
+                    &owner,
+                    admitted,
+                    &harness.pool,
+                    handle,
+                    &stacks,
+                    mode,
+                )
+                .await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);
@@ -1348,7 +1417,8 @@ fn scenario_with_premium(
             input.extend(frame);
         }
         let (end, output) =
-            super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input).await?;
+            super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input)
+                .await?;
         let mut replies = Vec::new();
         let mut search_replies = Vec::new();
         let mut cursor = output.as_slice();

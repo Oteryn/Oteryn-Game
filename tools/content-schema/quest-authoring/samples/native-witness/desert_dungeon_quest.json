@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.desert_dungeon_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.desert2",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/desert2"
+      },
+      "recipe_digest": "sha256:af11037678800862f2fa3ee02d93e42a3b1213d31ac1e3e76cf55e9aac5ee07c",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.desert2"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.desert2"
+      },
+      "pg_case": "quest_catalogue_chests_full_charge_rewards_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

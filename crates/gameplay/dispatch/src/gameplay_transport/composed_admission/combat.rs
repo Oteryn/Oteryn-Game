@@ -14,7 +14,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
         let permit = if target.is_some() {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = crate::gameplay_transport::flag_lane_checkout(
+                self.try_spell_lane_permit().await.checkout_outcome(),
+            ) else {
                 return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
             };
             Some(permit)

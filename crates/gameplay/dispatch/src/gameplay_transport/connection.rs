@@ -154,7 +154,7 @@ fn enable_connection_trace() {
 use super::actor_spell::{
     ActorVitals, DELTA_TYPE_ACTOR_VITALS_V1, SNAPSHOT_TYPE_ACTOR_VITALS_V1,
     STATE_DOMAIN_ACTOR_VITALS, SpellCastDisposition, SpellCastIntent, SpellCastOutcome,
-    decode_spell_cast_intent, encode_actor_vitals, encode_spell_cast_result,
+    encode_actor_vitals, encode_spell_cast_result,
 };
 use super::attack::{COMBAT_REFRESH, CombatContinuity};
 use super::capabilities::{

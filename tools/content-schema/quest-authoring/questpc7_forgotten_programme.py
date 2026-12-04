@@ -1,6 +1,8 @@
 """Finite chosen Halls of Hope route; original source form/party state is separate."""
 import hashlib
 import json
+
+from quest_native_witness import source_shard_digest
 QUEST='oteryn:quest.forgotten_knowledge_quest'
 TRACK='oteryn:quest-progress/questpc7/forgotten/programme'
 FATHER='oteryn:quest-progress/questpc7/forgotten/father'
@@ -17,7 +19,7 @@ def build(root,inputs,pin):
     index,d=next((i,r['definition']) for i,r in enumerate(json.loads(raw)['records']) if r['definition']['identity']['key']==QUEST)
     stages=d['oteryn_recipe']['payload']['recipe']['stages']
     if [(s['kind'],s['count']) for s in stages]!=[(k,1) for k in ['talk','collect','kill','kill','use','kill','talk','kill','kill','kill','complete']]:raise ValueError('QUESTPC7_FORGOTTEN_RECIPE_DRIFT')
-    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}'
+    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}'
     def sources(p):
         region=f'content/world/placements/region-z{-p[2]:02}-x{p[0]//256}-y{p[1]//256}.b3'
         return [canonical,region+':1:sha256:'+hashlib.sha256((root/region).read_bytes()).hexdigest(),f'crystal:{pin}:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907']

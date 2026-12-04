@@ -465,14 +465,31 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 None
             };
-            let guard_deferred = replay.is_none()
-                && permit.is_some()
-                && !crate::gameplay_transport::within_operation(
+            let guard_deferred = if replay.is_none() && permit.is_some() {
+                match crate::gameplay_transport::within_operation(
                     deadline,
-                    Box::pin(super::command::guards(authority, &mut admitted, command)),
+                    Box::pin(crate::gameplay_transport::detect_parked_command(
+                        super::command::guards(authority, &mut admitted, command),
+                    )),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)??;
+                .map_err(|_| ServeEnd::Disconnected)?
+                {
+                    Ok(result) => !result?,
+                    Err(busy) => {
+                        queue.park(super::command::park_retry(
+                            &mut commands,
+                            frame,
+                            generation,
+                            received_at,
+                            busy,
+                        )?);
+                        continue;
+                    }
+                }
+            } else {
+                false
+            };
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION

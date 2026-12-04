@@ -40,7 +40,7 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
         let Some(step) = item_move::replay(authority, actor, command, view).await else {
             return Ok(None);
         };
-        if matches!(step, ItemMoveStep::Retry) && retry_sql_until(deadline).await {
+        if matches!(step, ItemMoveStep::RetryReceiptSql) && retry_sql_until(deadline).await {
             continue;
         }
         return finish(authority, actor, admitted, view, container_views, step)
@@ -65,6 +65,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             crate::foundation::CommandId::new(command.command_id).ok()?,
         );
         ledger.remember_use_wire(reference, command.payload)?;
+        ledger.set_use_receipt(
+            reference,
+            Some(transport::session_ingress::UseReceipt::ItemMutation(
+                std::sync::Arc::new(transport::session_ingress::ItemMutationReceipt::Move),
+            )),
+        );
     }
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
@@ -141,7 +147,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                                 break result;
                             }
                         }
-                        ItemMoveStep::Retry if retry_sql_until(sql_retry_until).await => {}
+                        ItemMoveStep::RetryPrecommitSql | ItemMoveStep::RetryReceiptSql
+                            if retry_sql_until(sql_retry_until).await => {}
                         _ => break result,
                     }
                 };
@@ -176,7 +183,10 @@ async fn finish<A: FreshAdmissionAuthority>(
             transport::park_command(busy);
             return None;
         }
-        ItemMoveStep::Retry => return None,
+        ItemMoveStep::RetryPrecommitSql => {
+            Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
+        }
+        ItemMoveStep::RetryReceiptSql => return None,
         ItemMoveStep::Disconnect => return None,
     })
 }

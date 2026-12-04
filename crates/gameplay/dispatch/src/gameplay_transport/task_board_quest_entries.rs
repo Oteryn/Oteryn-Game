@@ -50,5 +50,5 @@ pub(super) async fn after_acceptance(
             .collect()
     };
     // Root independently verifies this exact command's immutable native receipt.
-    super::super::quest_stage_events::commit_keys(owner, actor, command, keys).await;
+    super::super::quest_stage_events::commit_keys(owner, actor, command, keys, false).await;
 }

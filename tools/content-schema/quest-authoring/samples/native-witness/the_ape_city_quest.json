@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_ape_city_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.the_ape_city_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:5d10091a31f17316f608855990e52c7d588419b23533a5b870c19e1e94688781",
+      "native": {
+        "path": "content/quests/authored-bindings/the-ape-city.json",
+        "entry": "report"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-reward/ape-city/report"
+      },
+      "pg_case": "ape_city_full_journey_earns_banuta_and_shaman",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

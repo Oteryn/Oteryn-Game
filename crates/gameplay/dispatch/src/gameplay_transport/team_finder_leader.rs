@@ -50,24 +50,9 @@ pub(super) async fn execute(
     }
     let fence = admitted.item_fence?;
     let content = owner.active_generation?.native_gameplay()?;
-    let permit = owner.spell_lane_permit().await?;
+    let permit = super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    // A background read can own the single ready holder. Retry only checkout;
-    // once a transaction starts, its unknown outcome must never be re-executed.
-    let retry = super::AdmissionRetryBudget::for_command(owner.root);
-    let pass = retry
-        .retry_unavailable(async || {
-            match owner.root.checkout_semantic_pass().checkout_outcome() {
-                super::CheckoutOutcome::Acquired(pass) => Ok(pass),
-                super::CheckoutOutcome::Busy(_) => Err(super::connection::AdmissionRefusal::Unavailable),
-                super::CheckoutOutcome::Failed(error) => {
-                    super::report_checkout_failure(&error);
-                    Err(super::connection::AdmissionRefusal::Rejected)
-                }
-            }
-        })
-        .await
-        .ok()?;
+    let pass = super::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let mut context = owner;
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, owner| {
         Box::pin(async move {

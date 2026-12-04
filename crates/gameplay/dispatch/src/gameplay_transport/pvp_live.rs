@@ -253,7 +253,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<PvpSwingTarget>, DurabilityError> {
         let Some(fence) = self
             .current_quest_fence_durable(command.game_session_id())
-            .await?
+            .await
+            .inspect_err(|error| {
+                if let Some(busy) = super::checkout_outcome(error) {
+                    super::flag_busy(busy);
+                }
+            })?
         else {
             return Ok(None);
         };

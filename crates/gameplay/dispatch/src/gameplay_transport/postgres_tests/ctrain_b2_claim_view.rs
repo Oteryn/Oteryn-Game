@@ -38,11 +38,17 @@ fn committed_store_claim_survives_contention_after_commit() -> TestResult {
     claim_view_case(ClaimViewCase::Contended)
 }
 
+#[test]
+fn store_inbox_page_and_claim_park_on_busy_holder() -> TestResult {
+    claim_view_case(ClaimViewCase::BusyBeforeClaim)
+}
+
 #[derive(Clone, Copy)]
 enum ClaimViewCase {
     Regular,
     LegacyPage,
     Contended,
+    BusyBeforeClaim,
 }
 
 fn claim_view_case(case: ClaimViewCase) -> TestResult {
@@ -223,6 +229,18 @@ async fn observe_claim(
             claim_id =
                 page_legacy_inbox(&mut client, admitted, harness, delivery, claim_id).await?;
         }
+        if matches!(case, ClaimViewCase::BusyBeforeClaim) {
+            let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
+            send(&mut client, admitted, claim_id, wire::COMMAND_TYPE_STORE_INBOX_CLAIM, wire::STORE_INBOX_QUERY).await?;
+            let mut page = std::pin::pin!(inbox_result(&mut client, claim_id));
+            assert!(tokio::time::timeout(Duration::from_millis(200), &mut page).await.is_err(), "a busy holder must not terminalize the Inbox query");
+            held.return_to_pool_observed_until(std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE).await;
+            let (status, bytes) = page.await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let entries = wire::decode_inbox_entries(&bytes).map_err(debug)?;
+            assert!(entries.iter().any(|entry| entry.fulfilment_unit_id == delivery));
+            claim_id += 1;
+        }
         let barrier = if matches!(case, ClaimViewCase::Contended) {
             Some(block_claim_commit(harness).await?)
         } else {
@@ -232,6 +250,11 @@ async fn observe_claim(
             fulfilment_unit_id: uuid(&delivery),
         })
         .map_err(debug)?;
+        let held = if matches!(case, ClaimViewCase::BusyBeforeClaim) {
+            Some(crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?)
+        } else {
+            None
+        };
         send(
             &mut client,
             admitted,
@@ -244,7 +267,7 @@ async fn observe_claim(
         let mut saw_item = false;
         let (receipt_seen, release) = tokio::sync::oneshot::channel();
         let mut receipt_seen = Some(receipt_seen);
-        let receive = async {
+        let mut receive = Box::pin(async {
             while !saw_item {
                 let frame = read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -279,7 +302,11 @@ async fn observe_claim(
                 }
             }
             Ok::<_, Box<dyn std::error::Error>>(())
-        };
+        });
+        if let Some(mut held) = held {
+            assert!(tokio::time::timeout(Duration::from_millis(200), &mut receive).await.is_err(), "a busy holder must not terminalize the Inbox claim");
+            held.return_to_pool_observed_until(std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE).await;
+        }
         let contender = async {
             let Some((barrier, pid)) = barrier else {
                 return Ok::<_, Box<dyn std::error::Error>>(());
@@ -309,9 +336,10 @@ async fn observe_claim(
             .await
         };
         let observed = tokio::time::timeout(Duration::from_secs(4), async {
-            tokio::try_join!(receive, contender).map(|_| ())
+            tokio::try_join!(receive.as_mut(), contender).map(|_| ())
         })
         .await;
+        drop(receive);
         assert!(committed, "command 186 must commit the real claim");
         assert!(
             observed.is_ok(),

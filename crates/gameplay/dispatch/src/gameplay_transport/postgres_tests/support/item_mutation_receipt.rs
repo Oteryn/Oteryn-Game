@@ -68,3 +68,158 @@ pub(super) async fn recover(
         Ok((lost, result.payload.to_vec()))
     }
 }
+
+/// Resume the owner on a replacement transport and resend the original Command 9 bytes.
+pub(super) async fn resume_replay_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    reference: CommandRef,
+    wire: &[u8],
+    last_applied_server_sequence: u64,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
+    use crate::gameplay_transport::{
+        connection::{
+            ConnectionEnd, ConnectionIdentifiers, IDLE_LIVENESS, admit_frame, serve_admitted,
+        },
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, encode_client_command,
+        item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        recovery::{ClientResumeValue, encode_client_resume},
+    };
+    use tokio::io::AsyncWriteExt;
+
+    struct Replacement(AuthenticatedTransportRefV1);
+    impl ConnectionIdentifiers for Replacement {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            None
+        }
+
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            Some(self.0)
+        }
+    }
+
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(lost.game_session_id, reference.game_session_id());
+    assert!(last_applied_server_sequence <= lost.continuity.server_sequence);
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
+    let encode_resume = |material| {
+        encode_client_resume(&ClientResumeValue {
+            game_session_id: lost.game_session_id,
+            reconnect_material: material,
+            last_applied_server_sequence,
+            schema_revision: 1,
+            client_build_id: "item-mutation-receipt",
+            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        })
+        .map_err(debug)
+    };
+    let invalid = super::house_transfer_fixtures::RecoverySource::token(72)?;
+    let (claims, signature) = invalid.rsplit_once('.').ok_or("recovery token signature")?;
+    let replacement = if signature.starts_with('A') { 'B' } else { 'A' };
+    let invalid = format!("{claims}.{replacement}{}", &signature[1..]);
+    let invalid_transport =
+        Replacement(AuthenticatedTransportRefV1::decode(&[72; 16]).map_err(debug)?);
+    let (mut rejected, _peer) = tokio::io::duplex(1 << 20);
+    assert!(matches!(
+        admit_frame(
+            &mut rejected,
+            &encode_resume(invalid.as_bytes())?,
+            owner,
+            &invalid_transport,
+        )
+        .await,
+        Err(ConnectionEnd::ResumeUnavailable)
+    ));
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference),
+        "invalid recovery credentials must leave the original Move pending"
+    );
+
+    super::maintain_ready(owner.root).await?;
+    let token = super::house_transfer_fixtures::RecoverySource::token(71)?;
+    let new_transport = Replacement(AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?);
+    let resume = encode_resume(token.as_bytes())?;
+    let original_id = reference.command_id().get();
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        let frame = read_frame(&mut server).await?;
+        let resumed = admit_frame(&mut server, &frame, owner, &new_transport)
+            .await
+            .map_err(|error| format!("replacement transport admission: {error:?}"))?;
+        assert_eq!(resumed.game_session_id, lost.game_session_id);
+        assert_eq!(resumed.runtime_actor, lost.runtime_actor);
+        assert_eq!(
+            resumed.continuity.connection_generation,
+            lost.continuity.connection_generation + 1
+        );
+        assert_eq!(
+            resumed.continuity.selected_capabilities,
+            lost.continuity.selected_capabilities
+        );
+        assert_eq!(resumed.continuity.next_command_id, original_id + 1);
+        let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
+        let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
+            return Err(format!("replacement Move connection ended with {end:?}").into());
+        };
+        assert_eq!(current.continuity.next_command_id, original_id + 1);
+        Ok::<_, Box<dyn std::error::Error>>(current)
+    };
+    let driving = async {
+        write_frame(&mut client, &resume).await?;
+        let accepted = read_frame(&mut client).await?;
+        assert_eq!(
+            decode_wire_envelope(&accepted)
+                .map_err(debug)?
+                .message_type(),
+            MessageType::ServerResumeAccepted
+        );
+        let generation = loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break envelope.connection_generation();
+            }
+        };
+        assert_eq!(generation, lost.continuity.connection_generation + 1);
+        let duplicate = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id: original_id,
+                command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                payload: wire,
+            },
+        )
+        .map_err(debug)?;
+        write_frame(&mut client, &duplicate).await?;
+        let reply = loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                assert_eq!(envelope.connection_generation(), generation);
+                let reply = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(reply.command_id, original_id);
+                assert_eq!(reply.status, CommandStatus::DuplicateReplay);
+                break reply.payload.to_vec();
+            }
+        };
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(reply)
+    };
+    let (resumed, reply) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    Ok((resumed?, reply?))
+}

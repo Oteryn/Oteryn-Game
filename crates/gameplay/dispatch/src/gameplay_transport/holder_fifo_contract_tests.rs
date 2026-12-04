@@ -231,10 +231,10 @@ fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
     // return the existing retry/busy outcome. It may never become the terminal
     // transport outcomes named here. Limit inspection to the arm body so
     // unrelated validation refusals in the same function are not allow-listed.
-    for marker in [
-        "CheckoutOutcome::Busy",
-        "HolderBusy(",
-        "ItemMoveStep::Retry",
+    for (marker, allows_sql_rejection) in [
+        ("CheckoutOutcome::Busy", false),
+        ("HolderBusy(", false),
+        ("ItemMoveStep::RetryPrecommitSql", true),
     ] {
         for (offset, _) in code.match_indices(marker) {
             let tail = &code[offset..];
@@ -266,7 +266,8 @@ fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
             .unwrap_or(body.len());
             let arm = &body[..end];
             if arm.contains("Disconnect")
-                || (!arm.contains("park_command(")
+                || (!allows_sql_rejection
+                    && !arm.contains("park_command(")
                     && (arm.contains("Rejected") || arm.contains("rejected()")))
             {
                 violations.push(format!(
@@ -755,10 +756,14 @@ fn holder_fifo_source_guard_detects_checkout_error_erasures() {
 
 #[test]
 fn holder_fifo_source_guard_distinguishes_retry_from_disconnect() {
-    let retry = "match step { ItemMoveStep::Retry => { retry() } _ => Dispatch::Disconnect }";
-    let fatal = "match step { ItemMoveStep::Retry => { Dispatch::Disconnect } _ => retry() }";
+    let retry =
+        "match step { ItemMoveStep::RetryPrecommitSql => { retry() } _ => Dispatch::Disconnect }";
+    let fatal =
+        "match step { ItemMoveStep::RetryPrecommitSql => { Dispatch::Disconnect } _ => retry() }";
     assert!(fifo_source_violations("retry.rs", retry).is_empty());
     assert_eq!(fifo_source_violations("fatal.rs", fatal).len(), 1);
+    let sql_rejected = "match step { ItemMoveStep::RetryPrecommitSql => Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None), _ => retry() }";
+    assert!(fifo_source_violations("sql_rejected.rs", sql_rejected).is_empty());
     let distinct = "match step { CheckoutOutcome::Busy(busy) => ItemMoveStep::HolderBusy(busy), CheckoutOutcome::Failed(_) => Dispatch::Disconnect }";
     assert!(fifo_source_violations("distinct.rs", distinct).is_empty());
     let parked = "match checkout { CheckoutOutcome::Busy(busy) => { park_command(busy); return StepOutcome::rejected(); } _ => accept() }";

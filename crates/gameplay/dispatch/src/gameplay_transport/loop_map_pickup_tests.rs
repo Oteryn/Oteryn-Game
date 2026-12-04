@@ -3,14 +3,27 @@
 //! Reuses the existing fresh-session Harness, Dependencies and activated production generation.
 
 #[test]
+fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
+    let route = include_str!("connection/routing/item_move.rs");
+    assert!(route.split_whitespace().collect::<String>().contains(
+        "ItemMoveStep::RetryPrecommitSql=>{Dispatch::ItemMove(ItemMoveOutcome::Rejected"
+    ));
+    assert!(route.contains("ItemMoveStep::RetryReceiptSql => return None"));
+    assert!(route.contains("ItemMoveStep::Disconnect => return None"));
+}
+
+#[test]
 fn non_mint_command_9_only_parks_for_holder_contention() {
     let route = include_str!("connection/routing/item_move.rs");
     assert!(route.contains(
         "ItemMoveStep::HolderBusy(busy) => {\n            transport::park_command(busy);"
     ));
-    assert!(route.contains("ItemMoveStep::Retry if retry_sql_until(sql_retry_until).await"));
-    assert!(!route.contains("ItemMoveStep::Retry => Dispatch::Retry"));
-    assert!(!route.contains("ItemMoveStep::Retry | ItemMoveStep::Disconnect"));
+    let compact: String = route.split_whitespace().collect();
+    assert!(compact.contains(
+        "ItemMoveStep::RetryPrecommitSql|ItemMoveStep::RetryReceiptSqlifretry_sql_until(sql_retry_until).await"
+    ));
+    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::Retry"));
+    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql|ItemMoveStep::Disconnect"));
 }
 
 #[test]

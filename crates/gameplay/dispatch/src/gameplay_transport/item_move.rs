@@ -201,8 +201,10 @@ pub(super) enum ItemMoveStep {
     /// detail reaches only a session that selected capability 66.
     Refused(ItemMoveOutcome, RefusalDetail),
     HolderBusy(super::HolderBusy),
-    /// The same command can be tried again without sequencing it.
-    Retry,
+    /// Retry within the SQL budget; no item move was committed by this attempt.
+    RetryPrecommitSql,
+    /// Retry within the SQL budget; reading the prior outcome did not succeed.
+    RetryReceiptSql,
     /// The outcome is unknown or a committed view cannot be shown: end the connection without
     /// sequencing the CommandId.
     Disconnect,
@@ -408,7 +410,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
                 return Some(ItemMoveStep::HolderBusy(busy));
             }
             if super::loop_move::retryable_move_error(&error) {
-                return Some(ItemMoveStep::Retry);
+                return Some(ItemMoveStep::RetryReceiptSql);
             }
             return Some(ItemMoveStep::Disconnect);
         }
@@ -616,7 +618,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
         LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
-        LoopMoveResult::Retry => ItemMoveStep::Retry,
+        LoopMoveResult::Retry => ItemMoveStep::RetryPrecommitSql,
         LoopMoveResult::Refused(refusal) => refused(
             admitted(loop_outcome(refusal), selection),
             loop_detail(refusal),
@@ -687,27 +689,44 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
     command: UseCommand,
     view: &mut SessionItemView,
 ) -> Vec<ItemViewDelta> {
-    let mut deltas = Vec::new();
-    let projection = super::detect_parked_command(async {
-        let inventory = observe_inventory(authority, actor, command.game_session_id, view).await?;
-        let inventory_delta = view.inventory_committed(inventory).ok()?;
-        if let Some(corpse) = view.continuity().open_corpse {
-            let observation = authority.observe_item_target(actor, corpse).await;
-            if let Ok(delta) = view.open_corpse_committed(observation) {
-                deltas.extend(delta);
-            } else {
-                super::operator_event("event=item_move_projection_failed stage=corpse");
-            }
-        }
-        deltas.extend(inventory_delta);
-        Some(())
-    })
-    .await;
-    if !matches!(projection, Ok(Some(()))) {
+    view.corpse_refresh_pending = view.continuity().open_corpse.is_some();
+    let Ok(Some(inventory)) = super::detect_parked_command(observe_inventory(
+        authority,
+        actor,
+        command.game_session_id,
+        view,
+    ))
+    .await
+    else {
         view.inventory_refresh_pending = true;
         super::operator_event("event=item_move_projection_failed stage=inventory");
+        return Vec::new();
+    };
+    let Ok(inventory_delta) = view.inventory_committed(inventory) else {
+        view.inventory_refresh_pending = true;
+        super::operator_event("event=item_move_projection_failed stage=inventory");
+        return Vec::new();
+    };
+    let corpse_delta = refresh_corpse_projection(authority, actor, view).await;
+    corpse_delta.into_iter().chain(inventory_delta).collect()
+}
+
+pub(super) async fn refresh_corpse_projection<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    view: &mut SessionItemView,
+) -> Option<ItemViewDelta> {
+    view.corpse_refresh_pending = false;
+    let corpse = view.continuity().open_corpse?;
+    match super::detect_parked_command(authority.observe_item_target(actor, corpse)).await {
+        Ok(observation) => match view.open_corpse_committed(observation) {
+            Ok(delta) => return delta,
+            Err(_) => view.corpse_refresh_pending = true,
+        },
+        Err(_) => view.corpse_refresh_pending = true,
     }
-    deltas
+    super::operator_event("event=item_move_projection_failed stage=corpse");
+    None
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

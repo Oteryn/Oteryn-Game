@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.berserker_treasure_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u6_4.berserker_treasure.rewards.white_pearls",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u6_4/berserker_treasure/rewards/white_pearls"
+      },
+      "recipe_digest": "sha256:85e49ab6693701183909438920ae5dbaaa67e6b712f9dee5b9f9c53f5b0dde5d",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u6_4.berserker_treasure.rewards.white_pearls"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u6_4.berserker_treasure.rewards.white_pearls"
+      },
+      "pg_case": "r4_c03_berserker_treasure_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

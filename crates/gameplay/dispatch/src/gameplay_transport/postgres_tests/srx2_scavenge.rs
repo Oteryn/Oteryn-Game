@@ -1442,10 +1442,11 @@ async fn exercise_rabbit(
         use_with_map_item: Some(MapUseTarget::Item(body_handle)),
         ..intent.clone()
     };
-    for (phase, fail_projection) in [("fresh with failed projection", true), ("retry after losing feedback", false)] {
+    for (phase, failures) in [("fresh with failed projection", usize::MAX), ("retry after losing feedback", 1)] {
+        let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         assert_eq!(
             crate::gameplay_transport::item_craft::FAIL_SKINNING_PROJECTION.scope(
-                fail_projection,
+                (failures, std::sync::Arc::clone(&attempts)),
                 crate::gameplay_transport::item_craft::dispatch(
                     owner, actor, command, nested_use.clone(), Some(&view)
                 ),
@@ -1456,6 +1457,7 @@ async fn exercise_rabbit(
             UseDisposition::Committed,
             "Crystal's kitchen knife action can skin a mature rabbit"
         );
+        assert!(attempts.load(std::sync::atomic::Ordering::Relaxed) >= 2, "{phase}");
         assert_eq!(body(corpse).await?, "oteryn:item.tibia.i4302");
         // Drain and discard the first delivery to simulate losing it before the retry.
         let lines = owner.states.chat.drain(session);

@@ -4,10 +4,11 @@ use super::*;
 use crate::durability::item_craft::{SkinningOutcome, SkinningRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::gameplay_transport::{detect_parked_command, within_operation};
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static FAIL_SKINNING_PROJECTION: bool;
+    pub(in crate::gameplay_transport) static FAIL_SKINNING_PROJECTION: (usize, std::sync::Arc<std::sync::atomic::AtomicUsize>);
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -295,9 +296,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> UseOutcome {
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
-            self.refresh_skinning_projection(fence, result.corpse).await;
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let refreshed = detect_parked_command(within_operation(
+                budget.deadline,
+                self.refresh_skinning_projection(permit, fence, result.corpse, &budget),
+            ))
+            .await;
+            let error = match refreshed {
+                Ok(Ok(Ok(()))) => None,
+                Ok(Ok(Err(error))) => Some(error),
+                Ok(Err(_)) | Err(_) => Some("holder_busy".to_owned()),
+            };
+            if let Some(error) = error {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=skinning_projection_failed error={error}"
+                ));
+            }
+        } else {
+            drop(permit);
         }
-        drop(permit);
         if let Some(feet) = result.rabbit_feet {
             let message = match feet {
                 0 => {
@@ -317,39 +334,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Read the exact committed corpse even when older Ground exceeds the admission cap.
-    /// The caller retains its item lane across this read and runtime update, including replay.
+    /// Keep a successful read and publication in the same lane; queue outside it on busy.
     async fn refresh_skinning_projection(
         &self,
+        permit: SpellLanePermit,
         fence: CurrentCharacterItemFence,
         item: Option<[u8; 16]>,
-    ) {
-        let checkout = self
-            .root
-            .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
-            .await
-            .checkout_outcome();
-        #[cfg(test)]
-        let checkout = if FAIL_SKINNING_PROJECTION
-            .try_with(|fail| *fail)
-            .unwrap_or(false)
-        {
-            CheckoutOutcome::Busy(super::super::HolderBusy)
-        } else {
-            checkout
-        };
-        let schedule = match checkout {
-            CheckoutOutcome::Acquired(schedule) => schedule,
-            CheckoutOutcome::Busy(super::super::HolderBusy) => {
-                crate::gameplay_transport::operator_event(
-                    "event=skinning_projection_failed error=holder_busy",
-                );
-                return;
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), String> {
+        let mut first_permit = Some(permit);
+        let (schedule, _permit) = loop {
+            let permit = match first_permit.take() {
+                Some(permit) => permit,
+                None => match self.try_spell_lane_permit().await.checkout_outcome() {
+                    CheckoutOutcome::Acquired(permit) => permit,
+                    CheckoutOutcome::Failed(error) => return Err(error.to_string()),
+                    CheckoutOutcome::Busy(_) => {
+                        if budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                        {
+                            continue;
+                        }
+                        return Err("holder_busy".to_owned());
+                    }
+                },
+            };
+            #[cfg(test)]
+            let injected = FAIL_SKINNING_PROJECTION
+                .try_with(|(failures, attempts)| {
+                    attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < *failures
+                })
+                .unwrap_or(false);
+            #[cfg(not(test))]
+            let injected = false;
+            let checkout = if injected {
+                CheckoutOutcome::Busy(super::super::HolderBusy)
+            } else {
+                self.root
+                    .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
+                    .await
+                    .checkout_outcome()
+            };
+            match checkout {
+                CheckoutOutcome::Acquired(schedule) => break (schedule, permit),
+                CheckoutOutcome::Failed(error) => return Err(error.to_string()),
+                CheckoutOutcome::Busy(_) => drop(permit),
             }
-            CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::operator_event(&format!(
-                    "event=skinning_projection_failed error={error}"
-                ));
-                return;
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                return Err("holder_busy".to_owned());
             }
         };
         let mut runtime = self.runtime.lock().await;
@@ -358,7 +394,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .owner_fence()
                 .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
         {
-            return;
+            return Ok(());
         }
         for corpse in &schedule.corpses {
             let _ = runtime.refresh_corpse_item(
@@ -368,5 +404,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &corpse.definition.revision_ref,
             );
         }
+        Ok(())
     }
 }

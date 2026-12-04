@@ -29,7 +29,7 @@ pub(super) async fn execute(
         )
     };
     let platform = owner.store.as_ref()?;
-    let (delivery, operation, item) = if let Some(binding) = read().await.ok()? {
+    let (delivery, operation, item) = if let Some(binding) = read().await.inspect_err(super::flag_claim_checkout).ok()? {
         binding
     } else {
         // The outbox worker discovers claims across all pages. A command can
@@ -65,25 +65,25 @@ pub(super) async fn execute(
         .await
         .ok()??;
         receipt_outbox::remember_claim(owner.root, &intent).await?;
-        read().await.ok()??
+        read().await.inspect_err(super::flag_claim_checkout).ok()??
     };
     if owner
         .root
         .has_store_restore_conflict(operation)
         .await
+        .inspect_err(super::flag_claim_checkout)
         .ok()?
     {
         return None;
     }
 
-    let (receipt, unit) = if let Some(source) =
-        owner.root.read_store_claim_source(delivery).await.ok()?
-    {
+    let source = owner.root.read_store_claim_source(delivery).await.inspect_err(super::flag_claim_checkout).ok()?;
+    let (receipt, unit) = if let Some(source) = source {
         source
     } else {
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
         let native = owner.active_generation?.native_gameplay()?;
-        let permit = owner.spell_lane_permit().await?;
+        let permit = super::super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
         owner
             .root
             .commit_store_inbox_retrieval(
@@ -97,6 +97,7 @@ pub(super) async fn execute(
                 delivery,
             )
             .await
+            .inspect_err(super::super::flag_checkout_ref)
             .ok()?
             .ok()??
     };

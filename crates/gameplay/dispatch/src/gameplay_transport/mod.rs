@@ -1681,7 +1681,11 @@ fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
 /// holder flags the enclosing attempt, which then retries
 /// outside the lane through the holder FIFO instead of reading it as absent.
 pub(super) fn flag_checkout(error: crate::durability::DurabilityError) {
-    if let Some(busy) = checkout_outcome(&error) {
+    flag_checkout_ref(&error);
+}
+
+fn flag_checkout_ref(error: &crate::durability::DurabilityError) {
+    if let Some(busy) = checkout_outcome(error) {
         flag_busy(busy);
     }
 }

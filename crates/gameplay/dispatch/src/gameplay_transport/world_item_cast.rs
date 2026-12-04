@@ -80,7 +80,7 @@ fn denied<T>() -> Result<T, SpellCastDisposition> {
 fn source_intent(intent: &SpellCastIntent) -> serde_json::Value {
     json!({"index":intent.spell.get(),"target":match intent.target{
         SpellTarget::None=>json!(["none"]),SpellTarget::AttackTarget=>json!(["attack"]),
-        SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},"aim":intent.aim_at_target})
+        SpellTarget::SelfOrigin=>json!(["self_origin"]),SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},"aim":intent.aim_at_target})
 }
 
 fn current_facts_match(

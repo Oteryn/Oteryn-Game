@@ -212,11 +212,20 @@ pub(super) async fn observe_item_target(
             .await
         {
             Ok(entries) => break entries,
-            Err(ItemTransferError::Unavailable(
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
-            )) if retry
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await => {}
+            Err(ItemTransferError::Unavailable(error)) => {
+                let busy = super::checkout_outcome(&error);
+                if (busy.is_some() || matches!(error, DurabilityError::RootPassDeadlineExceeded))
+                    && retry
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                {
+                    continue;
+                }
+                if let Some(busy) = busy {
+                    super::park_command(busy);
+                }
+                return None;
+            }
             Err(_) => return None,
         }
     };

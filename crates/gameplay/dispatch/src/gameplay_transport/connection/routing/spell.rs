@@ -1,9 +1,6 @@
 //! Spell command body; predicate and connection control flow stay in `connection.rs`.
 
-use super::super::{
-    AdmittedSession, ExactActorRef, FreshAdmissionAuthority, SpellCastOutcome,
-    decode_spell_cast_intent,
-};
+use super::super::{AdmittedSession, ExactActorRef, FreshAdmissionAuthority, SpellCastOutcome};
 use super::Dispatch;
 use oteryn_protocol_oteryn::{
     ClientCommandView, CommandStatus, actor_spell, actor_spell_v2 as parameters,
@@ -18,16 +15,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if command.command_type == parameters::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2 {
         return route_parameter(authority, actor, admitted, command).await;
     }
-    // WU26-14: `SPELL_AIM_MODE_V1` adds field 5 `aim_mode`, resolved into the old fields.
-    let decoded = if admitted
-        .continuity
-        .selected_capabilities
-        .contains(actor_spell::CAPABILITY_SPELL_AIM_MODE_V1)
-    {
-        actor_spell::decode_aimed_spell_cast_intent(command.payload).map(|aimed| aimed.resolved())
-    } else {
-        decode_spell_cast_intent(command.payload)
-    };
+    let decoded = actor_spell::decode_spell_cast_intent_selected(
+        admitted.continuity.selected_capabilities.as_slice(),
+        command.payload,
+    );
     Some({
         match decoded {
             Ok(mut intent) => {

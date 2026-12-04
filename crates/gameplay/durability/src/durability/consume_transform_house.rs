@@ -36,6 +36,28 @@ pub struct HouseDecorationBaseItem {
     pub definition: TypedDefinitionRef,
 }
 
+/// Native named-House custody for a receipt read during control loss.
+pub struct HouseReceiptContext(HouseActionContext);
+
+impl HouseReceiptContext {
+    pub fn from_native_owner(
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Self, &'static str> {
+        HouseActionContext::from_native_resident(runtime, actor, session, fence).map(Self)
+    }
+
+    pub fn house(&self) -> &HouseId {
+        self.0.house()
+    }
+
+    pub(in crate::durability) fn context(&self) -> &HouseActionContext {
+        &self.0
+    }
+}
+
 impl HouseActionContext {
     pub fn is_bed_kit(key: &str) -> Result<bool, DurabilityError> {
         decorations::is_bed_kit(key)
@@ -53,6 +75,15 @@ impl HouseActionContext {
         {
             return Err("House actor control is lost");
         }
+        Self::from_native_resident(runtime, actor, session, fence)
+    }
+
+    fn from_native_resident(
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Self, &'static str> {
         let state = runtime
             .house_actor_state(actor, session)
             .map_err(|_| "House actor missing")?;
@@ -351,9 +382,13 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx =
                         crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
-                    let current =
-                        house_action_current_in_transaction(&mut tx, &node, context.fence, &context.house)
-                            .await?;
+                    let current = house_action_current_in_transaction(
+                        &mut tx,
+                        &node,
+                        context.fence,
+                        &context.house,
+                    )
+                    .await?;
                     crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(current)
                 })

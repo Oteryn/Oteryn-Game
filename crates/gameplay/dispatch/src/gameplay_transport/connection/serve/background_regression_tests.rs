@@ -1,16 +1,21 @@
 use super::*;
+use crate::durability::item_transfer::{CommittedItemTransfer, ItemTransferOutcome, TransferShape};
 use crate::gameplay_transport::container_view::ContainerPlan;
+use crate::gameplay_transport::item_move::CorpsePickupError;
+use crate::gameplay_transport::item_view::UseItemTarget;
 use oteryn_protocol_oteryn::item_view::{
     COMMAND_TYPE_ITEM_MOVE_INTENT, ItemMoveDestination, ItemMoveIntent, encode_item_move_intent,
 };
+use std::cell::RefCell;
 use std::num::NonZeroU32;
 
 #[derive(Default)]
 struct MoveOwner {
     holder: Option<crate::durability::DurabilityRoot>,
     holder_released: Cell<bool>,
+    guard_busy: Cell<bool>,
     guard_reads: Cell<usize>,
-    step_claimed: Cell<bool>,
+    pacing: RefCell<crate::gameplay_transport::attack::ChannelAttackStates>,
     step_calls: Cell<usize>,
     step_busy: Cell<bool>,
     hotkey_calls: Cell<usize>,
@@ -21,6 +26,8 @@ struct MoveOwner {
     moved: Cell<bool>,
     purchases: Cell<u8>,
     inventory_busy: Cell<bool>,
+    corpse_busy: Cell<bool>,
+    corpse_reads: Cell<usize>,
     refused: Cell<bool>,
     reads: Cell<usize>,
     background_operations: Cell<usize>,
@@ -36,34 +43,59 @@ fn item(tag: u8) -> ViewItem {
     }
 }
 
+const CORPSE: ItemKey =
+    ItemKey::Entity([7; oteryn_protocol_oteryn::world_spatial_entities::ENTITY_IDENTITY_BYTES]);
+
+fn corpse_observation(moved: bool) -> ItemTargetObservation {
+    let position = observation().actor_position;
+    ItemTargetObservation {
+        actor: position,
+        target: UseItemTarget::Corpse {
+            position,
+            contents: if moved { Vec::new() } else { vec![item(3)] },
+        },
+    }
+}
+
 impl FreshAdmissionAuthority for MoveOwner {
     async fn begin_actor_step(
         &self,
-        _: ExactActorRef,
-        _: &std::sync::Arc<()>,
+        actor: ExactActorRef,
+        holder: &std::sync::Arc<()>,
     ) -> Option<tokio::time::Instant> {
-        self.step_claimed
-            .replace(true)
-            .then(|| tokio::time::Instant::now() + std::time::Duration::from_secs(1))
+        self.pacing
+            .borrow_mut()
+            .begin_step(actor, holder, tokio::time::Instant::now())
     }
 
     async fn record_actor_step_deadline(
         &self,
-        _: ExactActorRef,
-        _: &std::sync::Arc<()>,
-        _: Option<tokio::time::Instant>,
+        actor: ExactActorRef,
+        holder: &std::sync::Arc<()>,
+        due: Option<tokio::time::Instant>,
     ) {
-        assert!(self.step_claimed.replace(false));
+        self.pacing.borrow_mut().record_step_deadline(
+            actor,
+            holder,
+            tokio::time::Instant::now(),
+            due,
+        );
     }
 
     async fn paced_step(
         &self,
-        _: ExactActorRef,
+        actor: ExactActorRef,
         _: GameSessionId,
         _: StepDirection,
     ) -> (StepOutcome, Option<std::time::Duration>) {
         self.step_calls.set(self.step_calls.get() + 1);
         if self.step_busy.get() {
+            assert!(
+                self.pacing
+                    .borrow()
+                    .step_deadline(actor, tokio::time::Instant::now())
+                    .is_some()
+            );
             crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
         }
         (StepOutcome::rejected(), None)
@@ -80,6 +112,10 @@ impl FreshAdmissionAuthority for MoveOwner {
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
         self.guard_reads.set(self.guard_reads.get() + 1);
+        if self.guard_busy.get() {
+            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            return Err(crate::durability::DurabilityError::RootUnavailable);
+        }
         if self.holder_released.get() {
             return Err(crate::durability::DurabilityError::RootPassDeadlineExceeded);
         }
@@ -155,6 +191,44 @@ impl FreshAdmissionAuthority for MoveOwner {
             entries,
             equipment: Vec::new(),
         })
+    }
+
+    async fn observe_item_target(
+        &self,
+        _: ExactActorRef,
+        target: ItemKey,
+    ) -> Option<ItemTargetObservation> {
+        assert_eq!(target, CORPSE);
+        self.corpse_reads.set(self.corpse_reads.get() + 1);
+        if self.moved.get() && self.corpse_busy.get() {
+            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            return None;
+        }
+        Some(corpse_observation(self.moved.get()))
+    }
+
+    async fn take_corpse_entry(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        corpse: ItemKey,
+        entry: ItemKey,
+    ) -> Result<ItemTransferOutcome, CorpsePickupError> {
+        assert_eq!(corpse, CORPSE);
+        assert_eq!(entry, item(3).key);
+        assert!(!self.moved.replace(true));
+        Ok(ItemTransferOutcome::Committed(CommittedItemTransfer {
+            transaction_id: [1; 16],
+            event_id: [2; 16],
+            occurred_at_unix_ms: 0,
+            envelope_sha256: [3; 32],
+            shape: TransferShape::NewEntry,
+            source_item_instance_id: [3; 16],
+            source_quantity_before: 1,
+            source_quantity_after: 0,
+            receiver: None,
+            destination: None,
+        }))
     }
 
     async fn npc_trade_with_delivery(
@@ -246,6 +320,98 @@ fn holder_fifo_exhaustion_replays_committed_command_nine_before_guards() -> Test
 #[test]
 fn command_nine_expired_sql_retry_never_enters_holder_queue() -> TestResult {
     command_nine_container_move(false, true, false)
+}
+
+#[test]
+fn corpse_pickup_busy_guard_and_projection_retry() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let authority = MoveOwner::default();
+                    authority.guard_busy.set(true);
+                    authority.corpse_busy.set(true);
+                    let (mut stream, _client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[
+                            oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                            oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                        ],
+                    )
+                    .ok_or("select corpse capabilities")?;
+                    let actor = admitted.runtime_actor.ok_or("actor")?;
+                    let mut session = setup::prepare(
+                        &mut stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "setup")?;
+                    let view = session.item_view.as_mut().ok_or("item view")?;
+                    view.open(CORPSE, corpse_observation(false))
+                        .map_err(|error| format!("{error:?}"))?;
+                    let revision = view.continuity().container_revision;
+                    let source = view.table().handle(&item(3).key).ok_or("corpse entry")?;
+                    let payload = encode_item_move_intent(&ItemMoveIntent {
+                        source,
+                        destination: ItemMoveDestination::MainBackpack,
+                    })
+                    .map_err(|error| format!("{error:?}"))?;
+                    let frame = command_frame(1, COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?;
+                    let input = receive(
+                        &mut stream,
+                        &authority,
+                        &mut session,
+                        Next::Held(frame, false, tokio::time::Instant::now()),
+                    )
+                    .await
+                    .map_err(|_| "receive pickup")?
+                    .ok_or("pickup input")?;
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "park guarded pickup")?;
+                    assert!(!authority.moved.get());
+                    assert!(session.buffered.is_some());
+                    authority.guard_busy.set(false);
+                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue)
+                        .await
+                        .map_err(|_| "receive guarded pickup retry")?
+                        .ok_or("guarded pickup retry input")?;
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "execute pickup")?;
+                    assert!(authority.moved.get());
+                    assert!(session.buffered.is_none());
+                    let view = session.item_view.as_ref().ok_or("item view")?;
+                    assert!(view.corpse_refresh_pending);
+                    assert_eq!(view.continuity().open_corpse, Some(CORPSE));
+                    assert_eq!(view.continuity().container_revision, revision);
+                    let reads = authority.corpse_reads.get();
+                    authority.corpse_busy.set(false);
+                    receive(&mut stream, &authority, &mut session, Next::Visibility)
+                        .await
+                        .map_err(|_| "corpse retry tick")?;
+                    assert_eq!(authority.corpse_reads.get(), reads + 1);
+                    let view = session.item_view.as_ref().ok_or("item view")?;
+                    assert!(!view.corpse_refresh_pending);
+                    assert_eq!(view.continuity().open_corpse, Some(CORPSE));
+                    assert_eq!(view.continuity().container_revision, revision + 1);
+                    assert_eq!(view.open_corpse_of(&item(3).key), None);
+                    assert_move_replay(session, &authority, ItemMoveOutcome::Moved)
+                })
+        })?
+        .join()
+        .map_err(|_| "corpse retry test thread panicked")?
 }
 
 #[test]
@@ -379,7 +545,19 @@ fn holder_parked_step(retry: bool) -> TestResult {
                     .await
                     .map_err(|_| "step dispatch")?;
                     assert!(session.buffered.as_ref().is_some_and(|step| step.paced));
-                    assert!(!authority.step_claimed.get());
+                    let contender = std::sync::Arc::new(());
+                    let now = tokio::time::Instant::now();
+                    assert_eq!(
+                        authority
+                            .pacing
+                            .borrow_mut()
+                            .begin_step(actor, &contender, now),
+                        None
+                    );
+                    authority
+                        .pacing
+                        .borrow_mut()
+                        .record_step_deadline(actor, &contender, now, None);
                     if retry {
                         authority.step_busy.set(false);
                         let input = receive(&mut stream, &authority, &mut session, Next::StepDue)
@@ -503,15 +681,17 @@ fn command_nine_container_move(
                         command::execute(&mut stream, &authority, &mut session, input),
                     ))
                     .await;
+                    execution.map_err(|_| "execute move")?;
                     if let Some(attempts) = &authority.sql_attempts {
-                        assert!(matches!(execution, Err(ServeEnd::Disconnected)));
                         assert!(session.buffered.is_none());
                         assert_eq!(attempts.get(), 1);
                         assert_eq!(tokio::time::Instant::now(), started);
                         assert!(tokio::time::timeout(std::time::Duration::ZERO, registered.notified()).await.is_err());
+                        assert_eq!(session.commands.next_command_id(), next_command + 1);
+                        assert_move_replay(session, &authority, ItemMoveOutcome::Rejected)?;
+                        assert_eq!(attempts.get(), 1);
                         return Ok(());
                     }
-                    execution.map_err(|_| "execute move")?;
                     if holder_busy {
                         let queued = tokio::time::timeout(std::time::Duration::ZERO, registered.notified());
                         assert!(queued.await.is_ok(), "command did not register a FIFO ticket");
@@ -532,22 +712,7 @@ fn command_nine_container_move(
                         assert_eq!(authority.guard_reads.get(), guard_reads);
                         assert!(!authority.moved.get(), "receipt replay must not write again");
                         assert!(session.buffered.is_none());
-                        let mut resumed = session.admitted;
-                        drop(session);
-                        authority.commands.recover_trade_continuity(&mut resumed).ok_or("recover committed command")?;
-                        let mut commands = crate::gameplay_transport::session_ingress::SessionCommandStream::open(Some(&authority.commands), &resumed).ok_or("reopen command stream")?;
-                        let crate::gameplay_transport::session_ingress::CommandAction::Replay(reply) = commands.begin(1, resumed.continuity.connection_generation, resumed.continuity.server_sequence, false).map_err(|error| format!("{error:?}"))? else {
-                            return Err("commit missing from resumed stream".into());
-                        };
-                        let reply = decode_wire_envelope(&reply)?;
-                        let reply = oteryn_protocol_oteryn::decode_command_result(reply.payload())?;
-                        assert_eq!(reply.status, CommandStatus::DuplicateReplay);
-                        assert_eq!(
-                            oteryn_protocol_oteryn::item_view::decode_item_move_result(reply.payload)
-                                .map_err(|error| format!("{error:?}"))?,
-                            ItemMoveOutcome::Moved,
-                        );
-                        return Ok(());
+                        return assert_move_replay(session, &authority, ItemMoveOutcome::Moved);
                     }
                     assert!(
                         authority.moved.get(),
@@ -600,6 +765,43 @@ fn command_nine_container_move(
         })?
         .join()
         .map_err(|_| "container retry test thread panicked")?
+}
+
+fn assert_move_replay(
+    session: ServeState,
+    authority: &MoveOwner,
+    expected: ItemMoveOutcome,
+) -> TestResult {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+
+    let mut resumed = session.admitted;
+    drop(session);
+    authority
+        .commands
+        .recover_trade_continuity(&mut resumed)
+        .ok_or("recover command result")?;
+    let mut commands = SessionCommandStream::open(Some(&authority.commands), &resumed)
+        .ok_or("reopen command stream")?;
+    let CommandAction::Replay(reply) = commands
+        .begin(
+            1,
+            resumed.continuity.connection_generation,
+            resumed.continuity.server_sequence,
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?
+    else {
+        return Err("result missing from resumed stream".into());
+    };
+    let reply = decode_wire_envelope(&reply)?;
+    let reply = oteryn_protocol_oteryn::decode_command_result(reply.payload())?;
+    assert_eq!(reply.status, CommandStatus::DuplicateReplay);
+    assert_eq!(
+        oteryn_protocol_oteryn::item_view::decode_item_move_result(reply.payload)
+            .map_err(|error| format!("{error:?}"))?,
+        expected,
+    );
+    Ok(())
 }
 
 #[test]

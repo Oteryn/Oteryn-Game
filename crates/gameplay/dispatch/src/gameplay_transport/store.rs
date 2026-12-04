@@ -15,6 +15,7 @@ use crate::durability::store::PreyStoreProduct;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};
 use super::{ComposedFreshAdmission, FreshAdmissionStore};
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_inbox::{RewardClaimInboxMintOutput, RewardClaimInboxMintRequest};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -1275,6 +1276,12 @@ async fn publish(owner:&ComposedFreshAdmission<'_, '_, '_>,platform:&StorePlatfo
     Some(())
 }
 
+fn flag_claim_checkout(error: &crate::durability::store::StoreDurabilityError) {
+    if let crate::durability::store::StoreDurabilityError::Unavailable(error) = error {
+        super::flag_checkout_ref(error);
+    }
+}
+
 /// The current gameplay fence of an Active session whose item fence is still current.
 async fn gameplay_fence(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -1284,6 +1291,7 @@ async fn gameplay_fence(
     let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
         .current_session_at(admitted.game_session_id)
         .await
+        .inspect_err(super::flag_checkout_ref)
         .ok()?;
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(expected)
@@ -1294,6 +1302,11 @@ async fn gameplay_fence(
         .root
         .read_current_character(owner.character, expected.character_id)
         .await
+        .inspect_err(|error| {
+            if let CharacterAuthorityError::Unavailable(error) = error {
+                super::flag_checkout_ref(error);
+            }
+        })
         .ok()?
         .revision;
     Some(CurrentCharacterGameplayFence {

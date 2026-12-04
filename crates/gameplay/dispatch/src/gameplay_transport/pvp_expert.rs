@@ -31,7 +31,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(unavailable)?;
         let fence = self
             .current_quest_fence_durable(session)
-            .await?
+            .await
+            .inspect_err(|error| {
+                if let Some(busy) = super::checkout_outcome(error) {
+                    super::flag_busy(busy);
+                }
+            })?
             .ok_or(DurabilityError::Unavailable)?;
         let command = CommandRef::new(
             session,
@@ -81,7 +86,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         mut modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
-        let permit = self.queued_spell_lane().await?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::flag_busy(busy);
+                return Err(DurabilityError::RootUnavailable);
+            }
+            super::CheckoutOutcome::Failed(error) => return Err(error),
+        };
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         if states.get(&runtime, actor, session).is_none() {

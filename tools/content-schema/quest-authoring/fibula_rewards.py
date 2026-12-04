@@ -4,6 +4,8 @@ import re
 import json
 from pathlib import Path
 
+from quest_native_witness import source_shard_digest
+
 ROOT = Path(__file__).resolve().parents[3]
 
 PHASE = 'oteryn:quest-progress/fibula/supplement'
@@ -53,7 +55,7 @@ def append(callbacks, offers, inputs):
     if len(claims)!=6 or any(c['family']!='RewardClaim' for c in claims):
         raise ValueError('Fibula original six claim contract drift')
     sources=[f'owner:questpc6:chosen-recipe:{recipe_path}:6863-7011:sha256:{hashlib.sha256(raw_recipe).hexdigest()}',
-             f'game:{definition_path}:1#/records/20/definition/claims:sha256:{hashlib.sha256(raw_definition).hexdigest()}']
+             f'game:{definition_path}:1#/records/20/definition/claims:sha256:{source_shard_digest(raw_definition)}']
     callbacks.append(dict(key='oteryn:quest-reward/fibula-complete',quest='oteryn:quest.deeper_fibula_quest',
         npc='oteryn:npc.dermot',keywords=['yes'],topic=3,next_topic=0,
         storage=[dict(track=PHASE,minimum=0,maximum=0,set=1),

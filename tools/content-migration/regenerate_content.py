@@ -1278,15 +1278,14 @@ def main() -> int:
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.
-    run(
-        [
-            "python3",
-            "tools/content-schema/quest-authoring/quest_tree_authoring.py",
-            "content",
-            "--source-packet",
-            "tools/content-schema/quest-authoring/samples/migration/quest-source-packet.json",
-        ]
-    )
+    quest_tree = [
+        "python3",
+        "tools/content-schema/quest-authoring/quest_tree_authoring.py",
+        "content",
+        "--source-packet",
+        "tools/content-schema/quest-authoring/samples/migration/quest-source-packet.json",
+    ]
+    run(quest_tree)
     run(
         [
             "python3",
@@ -1368,6 +1367,7 @@ def main() -> int:
             "tools/content-schema/reward-claim-authoring/reward_claim_variant_migration.py",
         ]
     )
+    run(quest_tree)
     for script in (
         "quest_rollout_authoring",
         "quest_binding_authoring",
