@@ -1285,6 +1285,18 @@ mod tests {
                 Some("Reduces energy damage by 15%.".into()),
             ]
         );
+        assert_eq!(
+            inspection_profile_attributes([53_769, 51_742, 51_462], "Imbuement Effect")?,
+            [
+                "+5% critical extra damage, +5% critical hit chance",
+                "+15% critical extra damage, +5% critical hit chance",
+                "+40% critical extra damage, +5% critical hit chance",
+            ].map(|value| Some(value.to_owned()))
+        );
+        assert_eq!(
+            inspection_profile_attributes([53_759, 51_732, 51_452], "Imbuement Effect")?,
+            ["+3% capacity", "+8% capacity", "+15% capacity"].map(|value| Some(value.to_owned()))
+        );
         Ok(())
     }
 

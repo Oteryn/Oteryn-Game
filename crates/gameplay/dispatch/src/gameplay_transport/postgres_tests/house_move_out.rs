@@ -1,6 +1,7 @@
 //! HOUSE-1b: admitted connection bytes, native mutation, World job and durable reload.
 use super::fixture::{self, Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
+use crate::durability::{house_disposition::HouseDispositionError, sqlstate_codes::SqlstateKind};
 use crate::foundation::{MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -558,7 +559,12 @@ fn dr710_reclaim_keeps_custody_for_retired_transfer_locked_and_wrong_world_recip
                 .fetch_one(&h.pool)
                 .await?;
                 let inbox = dr710_delivered_ids(&h, recipient).await?;
-                if world != WORLD || delivery.is_err() || state == 2 {
+                if world != WORLD {
+                    assert!(
+                        matches!(&delivery, Err(HouseDispositionError::Unavailable(error))
+                            if error.sqlstate() == Some(SqlstateKind::InboxWorldMismatch)),
+                        "{label}: expected InboxWorldMismatch, got {delivery:?}"
+                    );
                     assert_eq!(state, 2, "{label}: the operation must remain pending");
                     assert_eq!(dr710_house_snapshot(&h).await?, original, "{label}");
                     assert!(inbox.is_empty(), "{label}");
@@ -568,12 +574,14 @@ fn dr710_reclaim_keeps_custody_for_retired_transfer_locked_and_wrong_world_recip
                             .await?;
                     assert_eq!(steps, 0, "{label}");
                 } else {
+                    delivery.map_err(debug)?;
                     assert_eq!(state, 3, "{label}");
                     assert!(dr710_house_snapshot(&h).await?.is_empty(), "{label}");
                     assert_eq!(inbox, [original[0].0.clone()], "{label}");
                 }
                 drop(owner);
                 drop(authority);
+                drop(seal);
                 h.cleanup().await?;
             }
             Ok(())
@@ -636,10 +644,12 @@ fn dr710_nested_house_evacuation_conserves_ids_across_abort_and_retry() -> TestR
                 .map_err(debug)?;
 
             sqlx::raw_sql("
+                CREATE SEQUENCE dr710_second_delivery_attempt;
                 CREATE FUNCTION dr710_abort_second_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM game_character_inbox_deliveries
                         WHERE cause_kind='HOUSE_DISPOSITION' AND cause_ref=NEW.cause_ref) THEN
+                        PERFORM nextval('dr710_second_delivery_attempt');
                         RAISE EXCEPTION 'DR710 second delivery refused' USING ERRCODE='23514';
                     END IF;
                     RETURN NEW;
@@ -648,6 +658,10 @@ fn dr710_nested_house_evacuation_conserves_ids_across_abort_and_retry() -> TestR
                     FOR EACH ROW EXECUTE FUNCTION dr710_abort_second_delivery();
             ").execute(&h.pool).await?;
             assert!(owner.drain_source_house_dispositions().await.is_err());
+            // Sequence state survives a transaction rollback and only the deliberate refusal advances it.
+            assert!(sqlx::query_scalar::<_, bool>(
+                "SELECT is_called FROM dr710_second_delivery_attempt",
+            ).fetch_one(&h.pool).await?);
             assert_eq!(dr710_house_snapshot(&h).await?, original);
             assert!(dr710_delivered_ids(&h, id(41)).await?.is_empty());
             let retained: (i16, i64) = sqlx::query_as(
@@ -674,6 +688,7 @@ fn dr710_nested_house_evacuation_conserves_ids_across_abort_and_retry() -> TestR
             assert_eq!(done, (3, 4, 4));
             drop(owner);
             drop(authority);
+            drop(seal);
             h.cleanup().await
         })
     })
