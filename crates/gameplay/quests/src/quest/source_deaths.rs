@@ -71,6 +71,8 @@ pub struct Rule {
     #[serde(default)]
     pub top_damage_party: bool,
     define_transition: bool,
+    #[serde(default)]
+    completes: bool,
     /// Only mission-start guards are revision predecessors for cumulative counters.
     /// Counter increments from earlier queued deaths must not invalidate later ones.
     pub epoch_tracks: Option<Vec<String>>,
@@ -136,7 +138,7 @@ impl Rule {
                     })
                 })
                 .collect::<Result<_, String>>()?,
-            completes: false,
+            completes: self.completes,
             experience: None,
             world_change: None,
         })
@@ -174,6 +176,7 @@ const ROOKIE_GUARD_RAT_DEATH: &str =
     "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
 
 const DOCUMENTS: &[&[u8]] = &[
+    include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),
@@ -254,6 +257,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
+                completes: false,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -290,6 +294,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             top_damage_only: false,
             top_damage_party: false,
             define_transition: false,
+            completes: false,
             epoch_tracks: None,
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -335,6 +340,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             top_damage_only: false,
             top_damage_party: true,
             define_transition: true,
+            completes: false,
             epoch_tracks: Some(vec![ROOKIE_GUARD_MISSION.into()]),
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -388,6 +394,7 @@ fn dark_trails_deaths() -> Document {
             top_damage_only: false,
             top_damage_party: party,
             define_transition: true,
+            completes: false,
             epoch_tracks: None,
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -435,6 +442,7 @@ fn feaster_of_souls_deaths() -> Document {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
+                completes: false,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -484,6 +492,7 @@ fn kilmaresh_demon_deaths() -> Document {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: false,
+                completes: false,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -537,6 +546,7 @@ fn liquid_black_deaths() -> Document {
                     top_damage_only: false,
                     top_damage_party: false,
                     define_transition: true,
+                    completes: false,
                     // Another boss can raise the shared stage while this death is queued.
                     epoch_tracks: Some(vec![flag]),
                     _sources: IgnoredAny,
@@ -609,6 +619,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        completes: false,
         epoch_tracks: None,
         _sources: IgnoredAny,
         _chosen_stage: IgnoredAny,
@@ -661,6 +672,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        completes: false,
         epoch_tracks: Some(vec![DOOR.into()]),
         _sources: IgnoredAny,
         _chosen_stage: IgnoredAny,

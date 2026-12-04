@@ -186,6 +186,11 @@ const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
         look: 1165,
     },
     SourceMountGrant {
+        mount: "oteryn:content.mount.mutated_abomination_mount",
+        grant: "oteryn:content.mount.mutated_abomination_mount/quest-grant",
+        look: 1599,
+    },
+    SourceMountGrant {
         mount: "oteryn:content.mount.rift_runner",
         grant: "oteryn:content.mount.rift_runner/quest-grant",
         look: 848,

@@ -78,13 +78,18 @@ pub(super) fn run(route: &'static str) -> TestResult {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run(route, move || {
-        super::quest_world_callbacks_fixtures::scenario(
-            &format!("classic-native-{route}"),
-            start(route)?,
-            false,
-        )
-    })?;
+    // The stateless STEP portal path runs deeper than the 64 MiB default.
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        route,
+        256 << 20,
+        move || {
+            super::quest_world_callbacks_fixtures::scenario(
+                &format!("classic-native-{route}"),
+                start(route)?,
+                false,
+            )
+        },
+    )?;
     println!(
         "POSTGRES_CASE_COMPLETED classic-native-{route} duration={:?}",
         started.elapsed()
@@ -1221,19 +1226,15 @@ async fn waterfall_pool(
     step(owner, admitted, StepDirection::South).await?;
     let splash = p(32968, 32630, 7);
     assert_eq!(at(owner, admitted).await?, splash);
+    // The blocked cave-entry source is a stateless STEP portal to the cave landing.
     expect_step(
         owner,
         admitted,
         StepDirection::North,
-        StepDisposition::Blocked,
+        StepDisposition::Moved,
     )
     .await?;
-    assert_eq!(at(owner, admitted).await?, splash);
-
-    // The separate waterfall_access case exercises the cave-entry callback.
-    // Its source trigger is blocked here, so start the cave segment at its landing.
     let cave_landing = p(32968, 32631, 8);
-    relocate(owner, admitted, cave_landing).await?;
     assert_eq!(at(owner, admitted).await?, cave_landing);
 
     let chest = p(32970, 32646, 8);

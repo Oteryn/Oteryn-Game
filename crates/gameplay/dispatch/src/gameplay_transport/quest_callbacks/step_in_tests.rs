@@ -132,6 +132,7 @@ fn exercise_native_step(
             inner: &doors,
             map: Some(map),
             callbacks,
+            blocked_stateless: None,
         };
         let before = runtime.read_actor_position(actor)?;
         let proof = prepare_bundle_step(
@@ -221,6 +222,7 @@ fn qstep_read_only_refusal_relocates_to_occupied_landing() -> TestResult {
         before,
         false,
         &doors,
+        false,
     )
     .ok_or("forced refusal")?;
     assert_eq!(refused.position(), local(landing));

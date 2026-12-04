@@ -11,7 +11,7 @@ pub const ITEM_DESCRIPTION_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-description-promotion-v1.json"
 );
 pub const ITEM_DESCRIPTION_PACKET_SHA256: &str =
-    "8074ecdead8dc8bc45ae60c424434827bf75798e132f3932e24fcd7bda077dcf";
+    "ba5cc578ff5fc17cbfd0ca8451ba52ccdf1df3d868976ca6edec6e89b8d24060";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,
