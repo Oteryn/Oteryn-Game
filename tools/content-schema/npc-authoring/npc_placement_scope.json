@@ -88,6 +88,7 @@
     "oteryn:npc.angus",
     "oteryn:npc.anna",
     "oteryn:npc.appaloosa",
+    "oteryn:npc.arden_cole",
     "oteryn:npc.ariella",
     "oteryn:npc.arito",
     "oteryn:npc.arkarra",
@@ -569,6 +570,7 @@
     "oteryn:npc.miles_the_guard",
     "oteryn:npc.milos",
     "oteryn:npc.minzy",
+    "oteryn:npc.mira_sedge",
     "oteryn:npc.miraia",
     "oteryn:npc.moe",
     "oteryn:npc.morax",
@@ -594,6 +596,7 @@
     "oteryn:npc.narsai",
     "oteryn:npc.nelliem",
     "oteryn:npc.nelly",
+    "oteryn:npc.neris_vale",
     "oteryn:npc.nezil",
     "oteryn:npc.nicholas",
     "oteryn:npc.nielson",
@@ -883,6 +886,7 @@
     "oteryn:npc.zarifan",
     "oteryn:npc.zebron",
     "oteryn:npc.zedrulon_the_fallen",
+    "oteryn:npc.zella_fenwick",
     "oteryn:npc.zerbrus",
     "oteryn:npc.zeronex",
     "oteryn:npc.zethra",
@@ -1482,6 +1486,70 @@
     }
   },
   "authored_placements": {
+    "oteryn:npc.arden_cole": {
+      "basis": "CHOSEN_OTERYN_APPROXIMATION",
+      "recipe_path": "content/quests/authored-recipes/radiant-expedition.json",
+      "recipe_sha256": "6d8d5661485c6225c882cbb40fb3c83c03f03f6f84f82995692d6209c07cb6f5",
+      "recipe_title": "Radiant Expedition",
+      "placements": [
+        {
+          "position": {
+            "x": 32312,
+            "y": 32211,
+            "z": 6
+          },
+          "direction": "NORTH"
+        }
+      ]
+    },
+    "oteryn:npc.mira_sedge": {
+      "basis": "CHOSEN_OTERYN_APPROXIMATION",
+      "recipe_path": "content/quests/authored-recipes/radiant-expedition.json",
+      "recipe_sha256": "6d8d5661485c6225c882cbb40fb3c83c03f03f6f84f82995692d6209c07cb6f5",
+      "recipe_title": "Radiant Expedition",
+      "placements": [
+        {
+          "position": {
+            "x": 33991,
+            "y": 32639,
+            "z": 4
+          },
+          "direction": "NORTH"
+        }
+      ]
+    },
+    "oteryn:npc.neris_vale": {
+      "basis": "ORIGINAL_OTERYN",
+      "placements": [
+        {
+          "direction": "SOUTH",
+          "position": {
+            "x": 32403,
+            "y": 31051,
+            "z": 7
+          }
+        }
+      ],
+      "recipe_path": "content/quests/original-definitions/drift-watch.json",
+      "recipe_sha256": "76ec16cde034f700bb1f0785e10f1c374b67e757c6e2c97dbc70307996093669",
+      "recipe_title": "Drift Watch"
+    },
+    "oteryn:npc.zella_fenwick": {
+      "basis": "CHOSEN_OTERYN_APPROXIMATION",
+      "recipe_path": "content/quests/authored-recipes/lantern-standard.json",
+      "recipe_sha256": "884b0acb53ea1dfd72a8f6de26e1ad0eb37e34b7cadab6d061ee8c66c8a2993f",
+      "recipe_title": "The Lantern Standard",
+      "placements": [
+        {
+          "position": {
+            "x": 32559,
+            "y": 32489,
+            "z": 7
+          },
+          "direction": "WEST"
+        }
+      ]
+    },
     "oteryn:npc.domizian": {
       "basis": "CHOSEN_OTERYN_APPROXIMATION",
       "recipe_path": "tools/content-schema/quest-authoring/samples/completion242/recipes.json",

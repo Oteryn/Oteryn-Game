@@ -429,6 +429,9 @@ impl Bindings {
         if base.authored_bindings.is_some() {
             return Err("compose all authored bindings in one immutable set".into());
         }
+        for callback in self.reward_callbacks() {
+            super::reward_callbacks::validate_receipt_predicates(&catalogue, callback)?;
+        }
         catalogue.npc_legacy = base.npc_legacy.clone();
         catalogue.native_recipe_evidence = base.native_recipe_evidence.clone();
         catalogue.predecessors = base.predecessors.clone();

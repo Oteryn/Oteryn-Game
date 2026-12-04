@@ -308,7 +308,9 @@ async fn issue_snapshot_pass<T, F: Future<Output = ()>>(
             return result;
         }
         let now = Instant::now();
-        if now >= deadline {
+        // A wait forbidden to this owner returns at once; retrying would spin without
+        // yielding until the deadline and starve every future polled beside it.
+        if now >= deadline || super::db::holder_wait_forbidden() {
             return result;
         }
         wait(

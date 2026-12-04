@@ -39,6 +39,86 @@ fn closed_binding_document_rejects_unknown_fields_and_foreign_storage() -> Resul
 }
 
 #[test]
+fn native_attach_validates_reward_receipt_ownership() -> Result<(), String> {
+    use crate::quest::reward_callbacks::ReceiptPredicate;
+
+    const PHASE: &str = "oteryn:quest-progress/authored-engine/phase";
+    const START: &str = "oteryn:quest-reward/authored-engine-start";
+    const FOREIGN: &str = "oteryn:quest-reward/authored-engine-foreign";
+
+    let base = QuestStateCatalogue::empty("engine-fixture-r1").ok_or("base")?;
+    let mut binding = fixture()?;
+    let quest = &mut binding.quests[0];
+    quest.tracks[0].maximum = 2;
+    let mut start = quest.stages[0].clone();
+    start.key = "start".into();
+    start.completes = false;
+    let Trigger::NpcDialogue { callback, .. } = &mut start.trigger else {
+        return Err("start callback".into());
+    };
+    callback.key = START.into();
+    quest.stages.insert(0, start);
+    let Trigger::NpcDialogue { callback, .. } = &mut quest.stages[1].trigger else {
+        return Err("delivery callback".into());
+    };
+    callback.storage[0].minimum = 1;
+    callback.storage[0].maximum = 1;
+    callback.storage[0].set = 2;
+
+    // An ordinary authored callback needs no receipt prerequisites.
+    binding.attach(&base)?;
+
+    let add_predicate = |binding: &mut Bindings, transition: &str, track: &str, value| {
+        let quest = binding
+            .quests
+            .last_mut()
+            .ok_or_else(|| "receiver quest".to_owned())?;
+        let Trigger::NpcDialogue { callback, .. } = &mut quest.stages[1].trigger else {
+            return Err("delivery callback".to_owned());
+        };
+        callback.required_receipts = vec![ReceiptPredicate {
+            transition: transition.into(),
+            track: track.into(),
+            value,
+        }];
+        Ok(())
+    };
+    add_predicate(&mut binding, START, PHASE, 1)?;
+    binding.attach(&base)?;
+
+    let mut foreign_quest = fixture()?.quests.remove(0);
+    foreign_quest.quest = "oteryn:quest.authored.foreign_fixture".into();
+    const FOREIGN_PHASE: &str = "oteryn:quest-progress/authored-engine/foreign";
+    foreign_quest.tracks[0].key = FOREIGN_PHASE.into();
+    let Trigger::NpcDialogue { callback, .. } = &mut foreign_quest.stages[0].trigger else {
+        return Err("foreign callback".into());
+    };
+    callback.key = FOREIGN.into();
+    callback.quest.clone_from(&foreign_quest.quest);
+    callback.storage[0].track = FOREIGN_PHASE.into();
+    binding.quests.insert(0, foreign_quest);
+
+    // Check an unknown key, a transition owned by another quest, a track
+    // owned by another quest, and an impossible value on the correct track.
+    for (transition, track, value) in [
+        ("oteryn:quest-reward/authored-engine-missing", PHASE, 1),
+        (FOREIGN, PHASE, 1),
+        (START, FOREIGN_PHASE, 1),
+        (START, PHASE, 3),
+    ] {
+        let mut candidate = binding.clone();
+        add_predicate(&mut candidate, transition, track, value)?;
+        assert!(
+            candidate
+                .attach(&base)
+                .is_err_and(|error| error.contains("invalid receipt predicate")),
+            "{transition} {track} {value}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn native_binding_identity_and_recipe_digest_are_part_of_definition_hash() -> Result<(), String> {
     let base = QuestStateCatalogue::empty("engine-fixture-r1").ok_or("base")?;
     let binding = fixture()?;
@@ -215,6 +295,123 @@ fn attached_stage_completion_matches_the_durable_callback_plan() -> Result<(), S
     assert_eq!(
         attached.attach(&base)?.definition_hash(QUEST),
         catalogue.definition_hash(QUEST)
+    );
+    Ok(())
+}
+
+#[test]
+fn drift_watch_progress_and_reward_require_each_prior_stage_once() -> Result<(), String> {
+    use crate::quest::{QuestRefusal, loader::load_embedded_quest_state, reward_callbacks};
+    use std::collections::BTreeMap;
+
+    const QUEST: &str = "oteryn:quest.authored.drift_watch";
+    const WHISTLE: &str = "oteryn:item.tibia.i5786";
+    const NERIS: &str = "oteryn:npc.neris_vale";
+    let loaded = load_embedded_quest_state("drift-watch-test").map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = reward_callbacks::resolved_callbacks(catalogue)?;
+    let [start, observe, report] = ["start", "observe", "report"].map(|stage| {
+        let key = format!("oteryn:quest-reward/drift-watch-{stage}");
+        callbacks.iter().find(|callback| callback.key == key)
+    });
+    let (start, observe, report) = (
+        start.ok_or("start")?,
+        observe.ok_or("observation")?,
+        report.ok_or("report")?,
+    );
+    assert!(native_dialogue_npcs()?.iter().any(|key| key == NERIS));
+    assert_eq!(start.npc, NERIS);
+    assert_eq!(start.keywords, ["survey"]);
+    assert_eq!(
+        start
+            .give
+            .as_ref()
+            .map(|reward| (reward.item.as_str(), reward.count)),
+        Some((WHISTLE, 1))
+    );
+    assert_eq!(observe.carried_item.as_deref(), Some(WHISTLE));
+    assert_eq!(
+        observe.creature_target.as_deref(),
+        Some("oteryn:creature.rat")
+    );
+    assert!(!observe.fresh_corpse);
+    assert!(!observe.capture_creature);
+    assert_eq!(observe.take.len(), 1);
+    assert_eq!(observe.take[0].item, WHISTLE);
+    assert_eq!(observe.take[0].count, 1);
+    assert_eq!(
+        callbacks
+            .iter()
+            .filter(|callback| callback.carried_item.as_deref() == Some(WHISTLE))
+            .count(),
+        1
+    );
+    assert_eq!(report.npc, NERIS);
+    assert_eq!(report.keywords, ["survey report"]);
+    assert_eq!(
+        report
+            .give
+            .as_ref()
+            .map(|reward| (reward.item.as_str(), reward.count)),
+        Some(("oteryn:item.tibia.i3031", 12))
+    );
+    assert!(catalogue.definition_hash(QUEST).is_some());
+
+    let log = crate::quest::log::loader::load_embedded_quest_log(&loaded)?;
+    let journal = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|quest| quest.key == QUEST)
+        .ok_or("Drift Watch journal")?;
+    assert_eq!(journal.title, "Drift Watch");
+    assert_eq!(
+        journal.start,
+        Some(("oteryn:quest-progress/drift-watch/phase".into(), 1))
+    );
+    assert!(!journal.hide_when_completed);
+    let [mission] = journal.missions.as_slice() else {
+        return Err("Drift Watch mission".into());
+    };
+    assert_eq!(mission.end_value, 3);
+    let crate::quest::log::QuestJournal::PerStage(lines) = &mission.journal else {
+        return Err("Drift Watch stage text".into());
+    };
+    assert_eq!(lines.keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
+
+    let transitions = [start, observe, report].map(|callback| catalogue.transition(&callback.key));
+    let [Some(start), Some(observe), Some(report)] = transitions else {
+        return Err("unregistered Drift Watch transition".into());
+    };
+    let mut stored = BTreeMap::new();
+    for (phase, transition) in [start, observe, report].into_iter().enumerate() {
+        for other in [start, observe, report]
+            .into_iter()
+            .filter(|other| other.key != transition.key)
+        {
+            assert_eq!(
+                catalogue.evaluate(other, &stored, 0),
+                Err(QuestRefusal::StageMismatch)
+            );
+        }
+        assert_eq!(transition.completes, phase == 2);
+        let changes = catalogue
+            .evaluate(transition, &stored, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        let [change] = changes.as_slice() else {
+            return Err("expected one phase write".into());
+        };
+        assert_eq!(change.after - change.before, 1);
+        stored.insert(change.track.clone(), change.after);
+        assert_eq!(
+            catalogue.evaluate(transition, &stored, 0),
+            Err(QuestRefusal::StageMismatch)
+        );
+    }
+    assert_eq!(
+        stored.get("oteryn:quest-progress/drift-watch/phase"),
+        Some(&3)
     );
     Ok(())
 }

@@ -56,7 +56,6 @@ pub(in crate::gameplay_transport) enum HouseJoinStage {
 
 #[derive(Default)]
 pub(in crate::gameplay_transport) struct JoinRecovery {
-    deadline: Option<tokio::time::Instant>,
     pub(super) fast_acceptance:
         std::sync::Mutex<Option<super::fast_reconnect_exchange::AcceptanceReplay>>,
     fresh_selection: std::sync::Mutex<Option<SelectedCapabilities>>,
@@ -76,11 +75,8 @@ tokio::task_local! {
 }
 
 impl JoinRecovery {
-    pub(in crate::gameplay_transport) fn by(deadline: tokio::time::Instant) -> Self {
-        Self {
-            deadline: Some(deadline),
-            ..Self::default()
-        }
+    pub(in crate::gameplay_transport) fn by(_deadline: tokio::time::Instant) -> Self {
+        Self::default()
     }
 
     pub(in crate::gameplay_transport) fn take_pending(&self) -> Option<Box<UnpublishedJoin>> {
@@ -91,13 +87,6 @@ impl JoinRecovery {
     pub(in crate::gameplay_transport) fn published(&self) -> bool {
         self.published.load(std::sync::atomic::Ordering::Relaxed)
     }
-}
-
-pub(super) fn join_deadline() -> Option<tokio::time::Instant> {
-    JOIN_RECOVERY
-        .try_with(|join| join.deadline.filter(|_| !join.published()))
-        .ok()
-        .flatten()
 }
 
 pub(super) fn retain_fresh_selection(selected: SelectedCapabilities) {

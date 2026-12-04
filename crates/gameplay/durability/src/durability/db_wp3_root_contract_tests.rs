@@ -419,11 +419,15 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
     let demand = root.foreground_demand()?;
     let now = Instant::now();
     assert_eq!(
-        clone.holder_priority.background(now, ROOT_RECOVERY_WINDOW, || Some(())),
+        clone
+            .holder_priority
+            .background(now, ROOT_RECOVERY_WINDOW, || Some(())),
         None
     );
     assert_eq!(
-        other.holder_priority.background(now, ROOT_RECOVERY_WINDOW, || Some(())),
+        other
+            .holder_priority
+            .background(now, ROOT_RECOVERY_WINDOW, || Some(())),
         Some(())
     );
     assert!(matches!(
@@ -437,8 +441,15 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
         clone.try_issue_background_semantic_pass(),
         Err(DurabilityError::RootUnavailable)
     ));
-    assert!(root.has_ready_demand(), "a real ready miss must request recovery");
-    assert_eq!(root.pool.size(), 0, "neither admission creates a connection");
+    assert!(
+        root.has_ready_demand(),
+        "a real ready miss must request recovery"
+    );
+    assert_eq!(
+        root.pool.size(),
+        0,
+        "neither admission creates a connection"
+    );
     Ok(())
 }
 
@@ -462,7 +473,8 @@ fn no_demand_maintenance_is_a_noop_and_never_connects() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn budgeted_pass_never_outlives_its_outer_budget() -> Result<(), Box<dyn std::error::Error>> {
+fn explicit_pass_budget_bounds_the_pass_and_expired_budget_refuses_start()
+-> Result<(), Box<dyn std::error::Error>> {
     let now = TokioInstant::now();
     let pass = DB_PASS_DEADLINE;
     assert_eq!(
@@ -481,6 +493,62 @@ fn budgeted_pass_never_outlives_its_outer_budget() -> Result<(), Box<dyn std::er
         Err(DurabilityError::RootPassDeadlineExceeded)
     ));
     assert!(!root.ready_demand.load(Ordering::Acquire));
+    Ok(())
+}
+
+#[test]
+fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn std::error::Error>> {
+    let Ok(database_url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let root = DurabilityRoot::connect_test_runtime(&database_url)?;
+        let holder = root.pool.acquire().await?;
+        drop(holder);
+        while root.pool.num_idle() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let join_deadline = TokioInstant::now();
+        with_holder_deadline(join_deadline, async {
+            let issued =
+                root.try_issue_semantic_pass_by(TokioInstant::now() + Duration::from_secs(1))?;
+            assert!(issued.deadline > join_deadline);
+            Ok::<(), DurabilityError>(())
+        })
+        .await
+    })?;
+    Ok(())
+}
+
+#[test]
+fn join_sql_leaf_deadline_uses_later_of_join_and_pass_floor() {
+    let now = TokioInstant::now();
+    let expired = now - Duration::from_secs(1);
+    let later = now + DB_PASS_DEADLINE + Duration::from_secs(1);
+    assert_eq!(join_leaf_deadline_from(Some(expired), now), now + DB_PASS_DEADLINE);
+    assert_eq!(join_leaf_deadline_from(Some(later), now), later);
+    assert_eq!(join_leaf_deadline_from(None, now), now + DB_PASS_DEADLINE);
+}
+
+#[test]
+fn postgres_lock_timeout_uses_pass_bound_after_expired_join_and_never_disables()
+-> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let now = TokioInstant::now();
+        let pass = now + Duration::from_secs(2);
+        with_holder_deadline(now, async {
+            assert_eq!(postgres_lock_timeout_millis(pass, now)?, 2_000);
+            assert_eq!(postgres_lock_timeout_millis(now, now)?, 1);
+            Ok::<(), DurabilityError>(())
+        })
+        .await
+    })?;
     Ok(())
 }
 

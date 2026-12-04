@@ -237,7 +237,7 @@ fn write_outputs(
         // before the caller can box it. Keep return/`?` inside the Result boundary.
         writeln!(
             routes,
-            "{pattern} => Box::pin(async move {{\nOk({{\n{}\n}})\n}}).await,",
+            "{pattern} => start_registered(|| async move {{\nOk({{\n{}\n}})\n}}).await,",
             mechanic.route
         )?;
         for command in &mechanic.commands {

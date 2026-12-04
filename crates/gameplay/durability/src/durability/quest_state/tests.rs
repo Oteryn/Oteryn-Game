@@ -66,6 +66,61 @@ fn request(cause: QuestCause, key: &str) -> QuestTransitionRequest {
 }
 
 #[test]
+fn authored_area_kill_requires_matching_victim_cell_at_the_writer()
+-> std::result::Result<(), String> {
+    use super::native_kills::{NativeDeathSource, NativeQuestDeath};
+    use oteryn_gameplay_quests::quest::{loader, native_kills};
+
+    let loaded = loader::load_embedded_quest_state("area-writer-test")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let transition = "oteryn:quest-transition/native-kills/qn5-grimvale-werewolves";
+    let counter = native_kills::counter_for(catalogue, transition).ok_or("area counter")?;
+    let source = Arc::new(crate::foundation::PartySnapshot {
+        world: id(1),
+        character: id(2),
+        party_id: None,
+        revision: None,
+        leader: None,
+        shared_xp_enabled: false,
+        members: Vec::new(),
+        observed_database_micros: 1_000_000,
+    });
+    let request = request(
+        QuestCause::CreatureDeath(
+            ExperienceRewardOccurrence::from_bytes(id(3)).map_err(|error| format!("{error:?}"))?,
+        ),
+        transition,
+    );
+    let mut death = NativeQuestDeath {
+        transition: transition.into(),
+        creature: counter.creature.into(),
+        observed_revision: 10,
+        definition_hash: Some(
+            catalogue
+                .definition_hash(counter.quest)
+                .ok_or("quest hash")?,
+        ),
+        source: NativeDeathSource::Party(Arc::clone(&source)),
+    };
+    assert!(!death.valid(&request, catalogue), "missing victim cell");
+    for (position, expected) in [
+        ((33385, 31532, -10), true),
+        ((33492, 31619, -11), true),
+        ((33384, 31532, -10), false),
+        ((33385, 31532, -9), false),
+    ] {
+        death.source = NativeDeathSource::PositionedParty {
+            source: Arc::clone(&source),
+            position,
+            hunt_at: None,
+        };
+        assert_eq!(death.valid(&request, catalogue), expected, "{position:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn the_quest_state_api_is_linked() {
     // Standalone durability suites path-load this module without quest cases.
     let _ = DurabilityRoot::commit_character_quest_transition;

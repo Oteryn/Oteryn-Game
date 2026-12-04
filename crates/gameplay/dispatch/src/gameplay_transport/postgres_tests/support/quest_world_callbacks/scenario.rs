@@ -236,8 +236,11 @@ fn scenario_case(
     let hunter_hymn = name == "hunter-hymn-piano";
     use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
+    use super::super::lantern_standard_fixtures as lantern;
+    let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
-    let native_crop = make_believe
+    let native_crop = lantern_standard
+        || make_believe
         || spike_pad
         || courtyard_sightline
         || classic_native.is_some()
@@ -363,6 +366,8 @@ fn scenario_case(
         }
     } else if super::super::qc_lizard_sanctuary_fixtures::matches_world(name) {
         super::super::qc_lizard_sanctuary_fixtures::START
+    } else if lantern_standard {
+        lantern::START
     } else if city_story {
         super::super::qh_authored_cases_fixtures::city_start()
     } else if super::super::qh_authored_cases_fixtures::is_dig(name) {
@@ -1236,6 +1241,7 @@ fn scenario_case(
     };
     run(async |admin| {
         let h = if twenty_miles
+            || lantern_standard
             || shared_rewards
             || qengine_reward
             || outfit_world
@@ -1363,6 +1369,14 @@ fn scenario_case(
                 generation
                     .native_gameplay()
                     .ok_or("Bigfoot native content")?,
+            )?
+        } else if lantern_standard {
+            super::super::qc_pinned_world::crop(
+                generation
+                    .native_gameplay()
+                    .ok_or("Lantern Standard native policies")?,
+                start,
+                &[trigger, lantern::CONTACT],
             )?
         } else if make_believe {
             super::super::qc_pinned_world::world_near(
@@ -2341,6 +2355,7 @@ fn scenario_case(
             || alawars_vault
             || (frontier && !recover_bait)
             || make_believe
+            || lantern_standard
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2582,6 +2597,8 @@ fn scenario_case(
         owner.admit_quest_session(&admitted).await;
         if courtyard_sightline {
             pin_scenario_future!(courtyard::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if lantern_standard {
+            pin_scenario_future!(lantern::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if let Some(route) = classic_native {
             pin_scenario_future!(super::super::classic_quest_native_fixtures::exercise(
                 &mut owner,
@@ -3577,7 +3594,10 @@ fn scenario_case(
                 super::super::token_exchanges_fixtures::seed_unfinished_exchanges(&h, variant)
                     .await?;
             }
-            super::super::token_exchanges_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            pin_scenario_future!(super::super::token_exchanges_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            ))
+            .await?;
         } else if hot_cuisine_books {
             super::super::m42_hot_cuisine_fixtures::exercise_books(&mut owner, &mut admitted, &h)
                 .await?;

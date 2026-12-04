@@ -17,11 +17,15 @@ pub(super) async fn snapshot<A: FreshAdmissionAuthority>(
     {
         return Ok(());
     }
-    let deadlines = feed
-        .ok_or(ServeEnd::Disconnected)?
-        .take_snapshot()
-        .await
-        .ok_or(ServeEnd::Disconnected)?;
+    // Decision A: the native-House recovery decision this waits on keeps its
+    // transport-decision bound (as in vitals) before the socket fence starts.
+    let deadlines = crate::gameplay_transport::connection::join_leaf_wait(
+        crate::durability::ROOT_RECOVERY_WINDOW,
+        feed.ok_or(ServeEnd::Disconnected)?.take_snapshot(),
+    )
+    .await
+    .flatten()
+    .ok_or(ServeEnd::Disconnected)?;
     let row = rows
         .iter_mut()
         .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
