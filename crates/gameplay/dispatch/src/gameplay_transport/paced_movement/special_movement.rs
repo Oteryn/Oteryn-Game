@@ -1023,6 +1023,7 @@ pub(in crate::gameplay_transport) struct DepartedDoorway {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::gameplay_transport) enum DoorClose {
+    Busy(crate::gameplay_transport::HolderBusy),
     Done,
     Parked,
     RetrySql,
@@ -1090,7 +1091,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 .close_departed_door_once(permit, actor, session, doorway, movement_revision)
                 .await;
             parked = outcome == DoorClose::Parked;
-            Ok(outcome)
+            match outcome {
+                DoorClose::Busy(busy) => Err(busy),
+                outcome => Ok(outcome),
+            }
         })
         .await;
         if parked {
@@ -1198,12 +1202,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        // A busy holder already flagged this guarded close.
-        let Ok(ground) =
-            loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await
-        else {
-            return DoorClose::Done;
-        };
+        let ground =
+            match loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await {
+                Ok(ground) => ground,
+                Err(loop_move::LaneGroundError::HolderBusy(busy)) => return DoorClose::Busy(busy),
+                Err(loop_move::LaneGroundError::Unavailable) => return DoorClose::Done,
+            };
         let mut items = Vec::new();
         for (key, facts) in &entries.entries {
             if map.facts.doors().contains(*key) || !movable(facts) {

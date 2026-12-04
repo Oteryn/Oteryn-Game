@@ -544,7 +544,12 @@ fn holder_parked_step(retry: bool) -> TestResult {
                     )
                     .await
                     .map_err(|_| "step dispatch")?;
-                    assert!(session.buffered.as_ref().is_some_and(|step| step.paced));
+                    assert!(
+                        session
+                            .buffered
+                            .as_ref()
+                            .is_some_and(|step| { !step.paced && step.eof_recovery })
+                    );
                     let contender = std::sync::Arc::new(());
                     let now = tokio::time::Instant::now();
                     assert_eq!(

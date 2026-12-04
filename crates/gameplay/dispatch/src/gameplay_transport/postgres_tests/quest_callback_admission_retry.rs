@@ -34,7 +34,8 @@ fn fresh_quest_callback_admission_retries_busy_grizzly_lookup_postgres() -> Test
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| {
+    let started = std::time::Instant::now();
+    let result = super::item_look_fixtures::large_stack(|| {
         run(async |admin| {
             let harness = Harness::create_with_admission_seed(
                 admin,
@@ -88,5 +89,9 @@ fn fresh_quest_callback_admission_retries_busy_grizzly_lookup_postgres() -> Test
             assert_eq!(playable, Some(true), "fresh admission must be playable");
             Ok(())
         })
-    })
+    });
+    if result.is_ok() {
+        eprintln!("PG_CASE_RAN quest_callback_admission_retry {}", started.elapsed().as_millis());
+    }
+    result
 }

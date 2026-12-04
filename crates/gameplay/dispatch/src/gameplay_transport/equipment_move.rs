@@ -827,10 +827,12 @@ async fn move_equipment_inner(
             apply_noxious_claw_equip(admission, actor, session, &receipt).await;
             match refreshed {
                 super::CheckoutOutcome::Acquired(()) => EquipmentMoveResult::Committed,
-                super::CheckoutOutcome::Busy(busy) => EquipmentMoveResult::Busy(busy),
+                // The move receipt is already durable.  A refused reconciliation read is
+                // owed by `equipment_move_refresh_pending`; it cannot erase the known reply.
+                super::CheckoutOutcome::Busy(_) => EquipmentMoveResult::Committed,
                 super::CheckoutOutcome::Failed(error) => {
                     error.report();
-                    EquipmentMoveResult::Unknown
+                    EquipmentMoveResult::Committed
                 }
             }
         }
@@ -892,7 +894,7 @@ async fn settle_equipment_move(
         CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
     };
     let mut clocks = admission.states.timed_items.sessions.lock().await;
-    if matches!(refreshed, CheckoutOutcome::Busy(_)) {
+    if !matches!(refreshed, CheckoutOutcome::Acquired(())) {
         clocks
             .entry(session)
             .or_default()

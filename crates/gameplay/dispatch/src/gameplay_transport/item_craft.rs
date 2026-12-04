@@ -308,6 +308,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
+                super::park_command(super::HolderBusy);
                 return None;
             }
         }

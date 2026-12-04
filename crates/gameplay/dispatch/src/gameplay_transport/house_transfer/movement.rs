@@ -190,6 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
+                crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
                 return None;
             }
         }
@@ -321,6 +322,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // holder queue so a Channel command can use the next turn.
                 let delay = crate::gameplay_transport::HOLDER_RETRY_FLOOR;
                 if tokio::time::Instant::now() + delay >= retry.deadline {
+                    crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
                     return context.2;
                 }
                 tokio::time::sleep(delay).await;
@@ -331,6 +333,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
+                crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
                 return context.2;
             }
         }

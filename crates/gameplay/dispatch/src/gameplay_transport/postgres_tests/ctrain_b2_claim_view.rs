@@ -55,7 +55,8 @@ fn claim_view_case(case: ClaimViewCase) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-live-view", move || {
+    let started = std::time::Instant::now();
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-live-view", move || {
         run(async |admin| {
             let harness =
                 Harness::create_with_admission_seed(admin, "store_claim_live_view", true, false)
@@ -150,7 +151,11 @@ fn claim_view_case(case: ClaimViewCase) -> TestResult {
             drop(seal);
             harness.cleanup().await
         })
-    })
+    });
+    if result.is_ok() {
+        eprintln!("PG_CASE_RAN ctrain_b2_claim_view {}", started.elapsed().as_millis());
+    }
+    result
 }
 
 async fn observe_claim(

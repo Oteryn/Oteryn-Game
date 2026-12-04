@@ -1359,6 +1359,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .await
                             {
                                 Ok(DoorClose::Done) => {}
+                                Ok(DoorClose::Busy(busy)) => {
+                                    super::flag_busy(busy);
+                                    return None;
+                                }
                                 Ok(DoorClose::Parked) => {
                                     parked = true;
                                     return None;

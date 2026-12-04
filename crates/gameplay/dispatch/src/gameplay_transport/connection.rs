@@ -652,6 +652,9 @@ struct BufferedStep {
     due: tokio::time::Instant,
     received_at: tokio::time::Instant,
     paced: bool,
+    /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
+    /// This is independent of `paced`: holder parking did not consume a pacing turn.
+    eof_recovery: bool,
 }
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;

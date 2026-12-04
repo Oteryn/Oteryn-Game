@@ -198,6 +198,7 @@ impl Queue {
             due,
             received_at,
             paced,
+            eof_recovery: paced,
         });
     }
 

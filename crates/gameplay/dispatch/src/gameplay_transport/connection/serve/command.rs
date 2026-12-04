@@ -27,8 +27,8 @@ pub(super) fn park_retry(
     let command = decode_wire_envelope(&frame)
         .and_then(|envelope| envelope.client_command(generation))
         .map_err(|_| ServeEnd::Disconnected)?;
-    let paced = command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
-    if paced {
+    let eof_recovery = command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
+    if eof_recovery {
         commands
             .buffer_step(command)
             .ok_or(ServeEnd::Disconnected)?;
@@ -37,7 +37,8 @@ pub(super) fn park_retry(
         frame,
         due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
         received_at,
-        paced,
+        paced: false,
+        eof_recovery,
     })
 }
 
@@ -503,6 +504,7 @@ where
                     due,
                     received_at,
                     paced: true,
+                    eof_recovery: true,
                 });
                 authority.observe_gameplay_idle(session.admitted);
                 return Ok(());
