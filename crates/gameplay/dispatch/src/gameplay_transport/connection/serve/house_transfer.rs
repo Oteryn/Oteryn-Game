@@ -212,7 +212,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
         Some(Err(_)) | None if join_deadline.is_some() && !snapshot_started => {
             return Err(Box::new(
-                join_unavailable(stream, admitted, generation).await,
+                join_unavailable_by(stream, admitted, generation, join_deadline).await,
             ));
         }
         Some(Err(end)) => return Err(Box::new(end.finish(admitted))),

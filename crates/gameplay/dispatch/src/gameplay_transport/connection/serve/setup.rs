@@ -77,7 +77,7 @@ where
                     "event=join_preparation_refused reason_code={} cause={cause}",
                     FoundationProtocolError::SessionJoinUnavailable.code(),
                 ));
-                send_join_unavailable(stream, generation).await;
+                send_join_unavailable(stream, generation, deadline).await;
             }
             Err(end)
         }

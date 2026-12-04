@@ -107,8 +107,16 @@ where
             // Preserve outstanding probe IDs and partial frame bytes across promotion.
             Ok((frames, liveness, cadence))
         }
-        Ok(Err(ServeEnd::Closed(error))) => Err(close(stream, *admitted, error).await),
+        Ok(Err(ServeEnd::Closed(error))) => {
+            Err(close_by(stream, *admitted, error, join_deadline).await)
+        }
         Ok(Err(end)) => Err(end),
-        Err(_) => Err(close(stream, *admitted, FoundationProtocolError::NotSupported).await),
+        Err(_) => Err(close_by(
+            stream,
+            *admitted,
+            FoundationProtocolError::NotSupported,
+            join_deadline,
+        )
+        .await),
     }
 }

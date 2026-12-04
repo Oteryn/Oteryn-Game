@@ -266,7 +266,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Unavailable);
         }
-        let (mut runtime, mut states) = self.runtime_with_spell_states().await;
+        let (mut runtime, mut states) = self
+            .join_runtime_with_spell_states()
+            .await
+            .ok_or(Unavailable)?;
         let movement = runtime
             .read_house_movement(actor, admitted.game_session_id)
             .map_err(|_| Unavailable)?;

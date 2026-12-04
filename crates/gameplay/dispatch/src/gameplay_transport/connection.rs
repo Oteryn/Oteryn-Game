@@ -983,7 +983,8 @@ where
                         _ => None,
                     };
                     if let Some(code) = code {
-                        let _ = join_leaf_wait(
+                        let _ = bounded_leaf_wait(
+                            None,
                             ADMISSION_REFUSAL_WRITE_BOUND,
                             send_error(stream, code, 0),
                         )
@@ -1145,22 +1146,34 @@ where
             if let AdmissionRefusal::Classified(error) = refusal {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
-                let _ = join_leaf_wait(ADMISSION_REFUSAL_WRITE_BOUND, send_error(stream, error, 0))
-                    .await;
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
+                    send_error(stream, error, 0),
+                )
+                .await;
             }
             if let AdmissionRefusal::ChannelSwitch(status) = refusal
                 && status.lock == oteryn_protocol_oteryn::channel_switch::SwitchLock::ChannelFull
             {
                 let frame = oteryn_protocol_oteryn::admission_queue::encode_channel_full();
-                let _ = join_leaf_wait(ADMISSION_REFUSAL_WRITE_BOUND, write_frame(stream, &frame))
-                    .await;
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
+                    write_frame(stream, &frame),
+                )
+                .await;
             }
             if let AdmissionRefusal::Queued(queue) = refusal
                 && let Ok(frame) =
                     oteryn_protocol_oteryn::admission_queue::encode_queue_refusal(queue)
             {
-                let _ = join_leaf_wait(ADMISSION_REFUSAL_WRITE_BOUND, write_frame(stream, &frame))
-                    .await;
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
+                    write_frame(stream, &frame),
+                )
+                .await;
             }
             return Err(ConnectionEnd::AdmissionRefused(refusal));
         }
@@ -1841,7 +1854,11 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     error: FoundationProtocolError,
 ) -> ConnectionEnd {
-    let _ = send_error(stream, error, admitted.continuity.connection_generation).await;
+    let _ = join_leaf_wait(
+        ADMISSION_REFUSAL_WRITE_BOUND,
+        send_error(stream, error, admitted.continuity.connection_generation),
+    )
+    .await;
     ConnectionEnd::AdmittedThenClosed(admitted, error)
 }
 
@@ -1856,7 +1873,8 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
     generation: u64,
 ) -> Result<(), ConnectionEnd> {
     let mut started = false;
-    match join_leaf_wait(
+    match bounded_leaf_wait(
+        None,
         ADMISSION_REFUSAL_WRITE_BOUND,
         write_frame_with_progress(stream, frame, &mut started),
     )
@@ -1949,6 +1967,20 @@ pub(super) fn join_leaf_deadline(leaf_bound: std::time::Duration) -> Option<toki
         .map(|join| join.max(tokio::time::Instant::now() + leaf_bound))
 }
 
+/// Bounds a wait that already had `leaf_bound` before decision A: outside a join it keeps that
+/// bound; inside one (task-local or the explicit `join`) it takes the later of the two.
+pub(super) async fn bounded_leaf_wait<T>(
+    join: Option<tokio::time::Instant>,
+    leaf_bound: std::time::Duration,
+    wait: impl Future<Output = T>,
+) -> Option<T> {
+    let floor = tokio::time::Instant::now() + leaf_bound;
+    let deadline = join
+        .or_else(crate::durability::holder_deadline)
+        .map_or(floor, |join| join.max(floor));
+    tokio::time::timeout_at(deadline, wait).await.ok()
+}
+
 /// Bounds one join-path leaf wait while leaving the same wait unbounded outside a join.
 pub(super) async fn join_leaf_wait<T>(
     leaf_bound: std::time::Duration,
@@ -1964,8 +1996,13 @@ pub(super) async fn join_leaf_wait<T>(
 /// prepared or sent reports `SESSION_JOIN_UNAVAILABLE` once before the transport closes, at
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
-async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
-    let _ = join_leaf_wait(
+async fn send_join_unavailable<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    generation: u64,
+    join: Option<tokio::time::Instant>,
+) {
+    let _ = bounded_leaf_wait(
+        join,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
             stream,
@@ -1982,8 +2019,19 @@ fn join_unavailable<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     generation: u64,
 ) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
+    join_unavailable_by(stream, admitted, generation, None)
+}
+
+/// [`join_unavailable`] for a caller outside the task-local join scope that holds the join
+/// deadline itself.
+fn join_unavailable_by<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    generation: u64,
+    join: Option<tokio::time::Instant>,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
     Box::pin(async move {
-        send_join_unavailable(stream, generation).await;
+        send_join_unavailable(stream, generation, join).await;
         ConnectionEnd::AdmittedThenDisconnected(admitted)
     })
 }

@@ -2466,6 +2466,15 @@ impl<T> SemanticPassReturn<T> {
 }
 
 impl IssuedSemanticPass {
+    /// Decision A: a join deadline may extend this pass's existing deadline,
+    /// never shorten it; the outer timer and the SQL timeouts both use it.
+    pub(crate) fn extended_to_join(mut self, join: Option<TokioInstant>) -> Self {
+        if let Some(join) = join {
+            self.deadline = self.deadline.max(join);
+        }
+        self
+    }
+
     /// Give one atomic Market expiry time for the deferred custody checks at
     /// the supported escrow item limit.
     pub(super) fn with_market_expiry_budget(mut self, end: TokioInstant) -> Self {

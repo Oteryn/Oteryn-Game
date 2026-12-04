@@ -40,6 +40,7 @@ const ACTIVATION_BACKOFF: Duration = Duration::from_millis(10);
 /// The two fixed durable NSRC-PENDING-PUBLICATION slots.
 const PUBLICATION_SLOTS: usize = 2;
 /// NSRC-QUEUE-WAIT bound for the node's single publication lane.
+const PUBLICATION_QUEUE_WAIT: Duration = Duration::from_millis(1_000);
 /// NSRC-PUBLISH: one publication operation, database acquisition included.
 /// After an acceptance, the slot clear is that operation; its acquisition
 /// waits for the caller's read of the accepted evidence, so hold and clear
@@ -438,12 +439,13 @@ impl FreshEvidenceSource {
     }
 
     async fn enter_publication_lane(&self) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
-        super::connection::join_leaf_wait(
-            crate::durability::DB_PASS_DEADLINE,
-            self.publication.clone().lock_owned(),
-        )
-        .await
-        .ok_or_else(|| EvidenceUnavailable::new("lane", "queue_wait"))
+        // Decision A: a join keeps the pass floor; outside a join (live House refresh) the
+        // lane keeps its NSRC-QUEUE-WAIT bound. Never an unbounded queue wait.
+        let deadline = super::connection::join_leaf_deadline(crate::durability::DB_PASS_DEADLINE)
+            .unwrap_or_else(|| tokio::time::Instant::now() + PUBLICATION_QUEUE_WAIT);
+        tokio::time::timeout_at(deadline, self.publication.clone().lock_owned())
+            .await
+            .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
     }
 
     async fn activate(&self) -> Result<QueuePermit<'_>, EvidenceUnavailable> {

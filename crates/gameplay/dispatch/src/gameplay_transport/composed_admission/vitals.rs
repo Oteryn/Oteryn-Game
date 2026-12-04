@@ -55,7 +55,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 decision
             };
-            super::connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, decision)
+            super::connection::join_leaf_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision)
                 .await?;
         }
     }
@@ -89,9 +89,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(decision) = states.transport_view_pause(actor, session, generation) {
                 drop(states);
                 drop(runtime);
-                if super::connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, decision)
-                    .await
-                    .is_none()
+                if super::connection::join_leaf_wait(
+                    crate::durability::ROOT_RECOVERY_WINDOW,
+                    decision,
+                )
+                .await
+                .is_none()
                 {
                     return (None, None);
                 }
@@ -122,11 +125,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.refresh_wheel_vitals_for_transport(actor, game_session_id, generation)
             .await;
-        let restored = pvp_live::tracked(
-            &*self.states.spell_states.lock().await,
-            actor,
-            game_session_id,
-        );
+        let Some(spell_states) = super::connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
+            self.states.spell_states.lock(),
+        )
+        .await
+        else {
+            return false;
+        };
+        let restored = pvp_live::tracked(&spell_states, actor, game_session_id);
+        drop(spell_states);
         restored
             || self
                 .refresh_pvp_locks_for_transport(actor, game_session_id, generation)
