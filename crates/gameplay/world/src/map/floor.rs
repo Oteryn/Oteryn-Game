@@ -54,6 +54,7 @@ pub use platform::prepare_quest_platform_rider;
 pub use quest_callback::{
     prepare_quest_callback_teleport, prepare_quest_callback_teleport_facing,
     prepare_quest_encounter_ejection, prepare_quest_encounter_member, prepare_quest_step_refusal,
+    prepare_quest_step_return,
 };
 pub use quest_callback_scene::{PreparedSceneRelocations, prepare_scene_relocations};
 pub use rope::{

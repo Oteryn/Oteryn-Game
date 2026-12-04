@@ -3131,13 +3131,25 @@ fn commit_quest_step_refusal(
     closed: &dyn crate::map::floor::CellBlocker,
     force_return: bool,
 ) -> Option<MovementPositionSnapshot> {
-    use crate::map::floor::{prepare_quest_callback_teleport_facing, prepare_quest_step_refusal};
-    let destination = if force_return {
-        origin.position()
-    } else {
-        callback.failure_teleport.map_or(origin.position(), local)
+    use crate::map::floor::{
+        prepare_quest_callback_teleport, prepare_quest_step_refusal, prepare_quest_step_return,
     };
-    if !force_return && callback.effects.force_failure_teleport {
+    if force_return {
+        let proof = prepare_quest_step_return(
+            runtime,
+            cells,
+            actor,
+            session,
+            entered,
+            origin.position(),
+            closed,
+            origin.facing(),
+        )
+        .ok()?;
+        return runtime.commit_source_step(proof).ok();
+    }
+    let destination = callback.failure_teleport.map_or(origin.position(), local);
+    if callback.effects.force_failure_teleport {
         let mut relocate = |destination| {
             let proof = prepare_quest_step_refusal(
                 runtime,
@@ -3154,7 +3166,7 @@ fn commit_quest_step_refusal(
         };
         return relocate(destination).or_else(|| relocate(origin.position()));
     }
-    let proof = prepare_quest_callback_teleport_facing(
+    let proof = prepare_quest_callback_teleport(
         runtime,
         cells,
         actor,
@@ -3163,7 +3175,6 @@ fn commit_quest_step_refusal(
         destination,
         pz_blocked,
         closed,
-        if force_return { origin.facing() } else { None },
     )
     .ok()?;
     runtime.commit_source_step(proof).ok()

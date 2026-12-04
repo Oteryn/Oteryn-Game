@@ -25,6 +25,7 @@ enum Case {
     BlockedLanding,
     Control,
     BusyResume,
+    BusyResumeOccupied,
 }
 
 #[test]
@@ -35,6 +36,11 @@ fn train5_stateless_step_portal_waterfall_route() -> TestResult {
 #[test]
 fn train5_stateless_step_portal_busy_drain_resume_leaves_no_actor_on_the_source() -> TestResult {
     scenario(Case::BusyResume)
+}
+
+#[test]
+fn train5_stateless_step_portal_busy_resume_returns_onto_an_occupied_splash() -> TestResult {
+    scenario(Case::BusyResumeOccupied)
 }
 
 #[test]
@@ -193,8 +199,9 @@ fn scenario(case: Case) -> TestResult {
                 .ok_or("Waterfall movement and use capabilities")?;
             if matches!(case, Case::Route) {
                 journey(&mut owner, &mut admitted, &h).await?;
-            } else if matches!(case, Case::BusyResume) {
-                busy_resume(&mut owner, &mut admitted, deps.actor).await?;
+            } else if matches!(case, Case::BusyResume | Case::BusyResumeOccupied) {
+                let occupied = matches!(case, Case::BusyResumeOccupied);
+                busy_resume(&mut owner, &mut admitted, deps.actor, occupied).await?;
             } else {
                 reject_changed(&mut owner, &mut admitted, origin, case).await?;
             }
@@ -379,35 +386,97 @@ async fn journey(
     .await
 }
 
-/// A busy holder defers the cave-entry callback of a committed STEP; the same session then
-/// resumes on a new transport before any drain. The actor ends at the cave landing or back on
-/// the splash tile, never on the blocked source.
+/// A busy holder taken after the STEP translated defers the cave-entry callback; the
+/// session then loses control and resumes on a new transport before any drain. With
+/// `occupied`, a second player stands on the vacated splash tile when the session resumes.
+/// The actor ends back on the splash tile or at the cave landing, never on the blocked source.
 async fn busy_resume(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     actor: crate::foundation::ExactActorRef,
+    occupied: bool,
 ) -> TestResult {
+    use crate::gameplay_transport::paced_movement::{STEP_CALLBACK_BARRIER, StepCallback};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::sync::Notify;
+    use tokio::time::timeout;
+
+    const BOUND: Duration = Duration::from_secs(30);
     let splash = source("waterfall-splash")?;
     let cave = source("waterfall-cave-entry")?;
-    assert_eq!(at(owner, admitted).await?, splash);
-    let holder = owner.root.issue_ready_semantic_pass().await?;
-    owner.clock_origin -= std::time::Duration::from_secs(2);
-    let _ = wire(
-        owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        1,
-        encode_step_intent(StepDirection::North),
-    )
-    .await?;
     let session = admitted.game_session_id;
+    assert_eq!(at(owner, admitted).await?, splash);
+    owner.clock_origin -= Duration::from_secs(2);
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let step = STEP_CALLBACK_BARRIER.scope(
+        (StepCallback::Quest, Arc::clone(&barrier)),
+        owner.paced_step(actor, session, StepDirection::North),
+    );
+    tokio::pin!(step);
+    tokio::select! {
+        () = barrier.0.notified() => {}
+        result = &mut step => {
+            return Err(format!("STEP ended before its quest callback: {result:?}").into());
+        }
+        () = tokio::time::sleep(BOUND) => return Err("STEP never reached its quest callback".into()),
+    }
     assert_eq!(
         at(owner, admitted).await?,
         cave,
-        "the busy drain deferred the callback with the STEP on the blocked source"
+        "the STEP translated onto the blocked source before its callback"
+    );
+    // The contention starts only now, after the translation, so STEP's own preflight ran free.
+    let holder = timeout(BOUND, owner.root.issue_ready_semantic_pass()).await??;
+    barrier.1.notify_one();
+    let (outcome, _) = timeout(BOUND, step).await?;
+    assert_eq!(outcome.disposition, StepDisposition::Moved);
+    assert_eq!(
+        at(owner, admitted).await?,
+        cave,
+        "the busy holder deferred the callback with the actor on the blocked source"
     );
     assert!(owner.states.step_publications.contains(actor, session));
-    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .record_control_loss(
+            actor,
+            session,
+            crate::foundation::ControlLossMark {
+                epoch: 1,
+                grace_deadline: i64::MAX,
+            },
+        )
+        .map_err(debug)?;
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(actor, session)
+            .map_err(debug)?
+            .control_loss
+            .is_some(),
+        "the session lost control before it resumed"
+    );
+    timeout(BOUND, holder.run(|_, _| Box::pin(async { Ok(()) }))).await??;
+    if occupied {
+        let mut runtime = owner.runtime.lock().await;
+        let bystander = crate::foundation::GameSessionId::decode(&id(111)).map_err(debug)?;
+        let reservation = runtime.reserve_fresh_session(bystander).map_err(debug)?;
+        let other = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(other, local(splash))
+            .map_err(debug)?;
+        assert!(
+            runtime
+                .position_occupied_by_other(actor, local(splash))
+                .map_err(debug)?,
+            "a second player stands on the splash tile"
+        );
+    }
     let predecessor = owner
         .states
         .spell_states
@@ -430,7 +499,7 @@ async fn busy_resume(
         cave,
         "the resumed actor stayed on the blocked source"
     );
-    assert!(owner.settle_step_publications(actor, session).await);
+    assert!(timeout(BOUND, owner.settle_step_publications(actor, session)).await?);
     let settled = at(owner, admitted).await?;
     assert!(
         settled == splash || settled == landing("waterfall-cave-entry")?,
@@ -525,7 +594,7 @@ async fn reject_changed(
             )
             .await;
         }
-        Case::Route | Case::BusyResume => return Err("expected a changed-source case".into()),
+        Case::Route | Case::BusyResume | Case::BusyResumeOccupied => return Err("expected a changed-source case".into()),
     };
     assert!(owner.states.quest_callbacks.fixture.set(overrides).is_ok());
     step(
