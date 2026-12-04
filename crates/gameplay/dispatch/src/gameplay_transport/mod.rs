@@ -1817,6 +1817,10 @@ impl<'r> AdmissionRetryBudget<'r> {
         if refusal == AdmissionRefusal::Unavailable {
             let guarded_attempt = NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true)).is_ok();
             if guarded_attempt || crate::durability::holder_wait_forbidden() {
+                operator_event(&format!(
+                    "DBG-seam retry guarded={guarded_attempt} forbidden={}",
+                    crate::durability::holder_wait_forbidden()
+                ));
                 return false;
             }
         }
@@ -1827,6 +1831,11 @@ impl<'r> AdmissionRetryBudget<'r> {
             || now >= self.deadline
             || (!join_budget && now + self.backoff >= self.deadline)
         {
+            operator_event(&format!(
+                "DBG-seam retry gaveup retry_holder={} refusal={refusal:?} past={} join_budget={join_budget}",
+                self.retry_holder,
+                now >= self.deadline
+            ));
             // A given-up owner holds no later owner back.
             if let Some(Some(waiter)) = self.waiter.get() {
                 waiter.stop_waiting();
@@ -1839,6 +1848,7 @@ impl<'r> AdmissionRetryBudget<'r> {
                     .waiter
                     .get_or_init(|| root.holder_waiter_by(self.deadline));
                 if waiter.is_none() && !root.has_holder_waiter() {
+                    operator_event("DBG-seam retry no_waiter");
                     return false;
                 }
                 #[cfg(test)]
