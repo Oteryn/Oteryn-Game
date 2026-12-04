@@ -164,6 +164,17 @@ pub fn holder_deadline() -> Option<TokioInstant> {
     HOLDER_DEADLINE.try_with(|deadline| *deadline).ok().flatten()
 }
 
+/// Selects the SQL leaf deadline without allowing an expired join to shorten
+/// the existing database-pass bound.
+pub(crate) fn join_leaf_deadline_from(
+    join: Option<TokioInstant>,
+    now: TokioInstant,
+) -> TokioInstant {
+    join.map_or(now + DB_PASS_DEADLINE, |deadline| {
+        deadline.max(now + DB_PASS_DEADLINE)
+    })
+}
+
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
 /// the root tasks it spawns (LOGDBG-C).
 pub async fn with_holder_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {

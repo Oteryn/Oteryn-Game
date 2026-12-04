@@ -501,13 +501,16 @@ fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn st
     let Ok(database_url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    let root = DurabilityRoot::connect_test_runtime(&database_url)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
+        let root = DurabilityRoot::connect_test_runtime(&database_url)?;
         let holder = root.pool.acquire().await?;
         drop(holder);
+        while root.pool.num_idle() == 0 {
+            tokio::task::yield_now().await;
+        }
         let join_deadline = TokioInstant::now();
         with_holder_deadline(join_deadline, async {
             let issued =
@@ -518,6 +521,16 @@ fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn st
         .await
     })?;
     Ok(())
+}
+
+#[test]
+fn join_sql_leaf_deadline_uses_later_of_join_and_pass_floor() {
+    let now = TokioInstant::now();
+    let expired = now - Duration::from_secs(1);
+    let later = now + DB_PASS_DEADLINE + Duration::from_secs(1);
+    assert_eq!(join_leaf_deadline_from(Some(expired), now), now + DB_PASS_DEADLINE);
+    assert_eq!(join_leaf_deadline_from(Some(later), now), later);
+    assert_eq!(join_leaf_deadline_from(None, now), now + DB_PASS_DEADLINE);
 }
 
 #[test]

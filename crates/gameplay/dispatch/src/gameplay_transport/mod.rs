@@ -1963,9 +1963,11 @@ impl<'r> AdmissionRetryBudget<'r> {
         {
             return false;
         }
-        if connection::join_wait(std::time::Duration::ZERO, tokio::time::sleep(self.backoff))
+        if connection::join_leaf_wait(std::time::Duration::ZERO, tokio::time::sleep(self.backoff))
             .await
             .is_none()
+            || crate::durability::holder_deadline()
+                .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         {
             return false;
         }

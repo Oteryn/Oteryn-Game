@@ -41,7 +41,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let generation = admitted.continuity.connection_generation;
         loop {
             let decision = {
-                let (runtime, states) = self.runtime_with_spell_states().await;
+                let (runtime, states) = self.join_runtime_with_spell_states().await?;
                 // An evicted generation entry defaults to the fresh generation.
                 // Require exact runtime custody even when that lookup agrees.
                 if states.cooldown_transport_generation(actor, session) != generation
@@ -55,7 +55,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 decision
             };
-            super::connection::join_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision).await?;
+            super::connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, decision)
+                .await?;
         }
     }
 
@@ -79,14 +80,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || self
                     .prepare_channel_vitals(actor, session, Some(generation))
                     .await;
-            let (runtime, mut states) = self.runtime_with_spell_states().await;
+            let Some((runtime, mut states)) = self.join_runtime_with_spell_states().await else {
+                return (None, None);
+            };
             if states.cooldown_transport_generation(actor, session) != generation {
                 return (None, None);
             }
             if let Some(decision) = states.transport_view_pause(actor, session, generation) {
                 drop(states);
                 drop(runtime);
-                if super::connection::join_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision)
+                if super::connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, decision)
                     .await
                     .is_none()
                 {

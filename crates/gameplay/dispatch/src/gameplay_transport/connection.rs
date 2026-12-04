@@ -969,16 +969,11 @@ where
                         _ => None,
                     };
                     if let Some(code) = code {
-                        let refusal_deadline =
-                            tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND;
-                        let refusal_deadline = if game_proof {
-                            refusal_deadline
-                        } else {
-                            deadline.min(refusal_deadline)
-                        };
-                        let _ =
-                            tokio::time::timeout_at(refusal_deadline, send_error(stream, code, 0))
-                                .await;
+                        let _ = join_leaf_wait(
+                            ADMISSION_REFUSAL_WRITE_BOUND,
+                            send_error(stream, code, 0),
+                        )
+                        .await;
                         return Err(ConnectionEnd::AdmissionRefused(refusal));
                     }
                     report_admission_refusal(refusal);
@@ -1035,7 +1030,7 @@ where
             else {
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
-            write_join_frame(stream, &accepted, resumed, 0, deadline).await?;
+            write_join_frame(stream, &accepted, resumed, 0).await?;
             if let Some(confirmation) = fast_proof {
                 fast_reconnect_exchange::retain_acceptance(confirmation, resumed, accepted);
             }
@@ -1067,7 +1062,7 @@ where
                 }) else {
                     return Err(join_unavailable(stream, resumed, generation).await);
                 };
-                write_join_frame(stream, &ack, resumed, generation, deadline).await?;
+                write_join_frame(stream, &ack, resumed, generation).await?;
                 let mut resumed = resumed;
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
@@ -1136,31 +1131,22 @@ where
             if let AdmissionRefusal::Classified(error) = refusal {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
-                let _ = tokio::time::timeout_at(
-                    deadline.min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
-                    send_error(stream, error, 0),
-                )
-                .await;
+                let _ = join_leaf_wait(ADMISSION_REFUSAL_WRITE_BOUND, send_error(stream, error, 0))
+                    .await;
             }
             if let AdmissionRefusal::ChannelSwitch(status) = refusal
                 && status.lock == oteryn_protocol_oteryn::channel_switch::SwitchLock::ChannelFull
             {
                 let frame = oteryn_protocol_oteryn::admission_queue::encode_channel_full();
-                let _ = tokio::time::timeout_at(
-                    deadline.min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
-                    write_frame(stream, &frame),
-                )
-                .await;
+                let _ = join_leaf_wait(ADMISSION_REFUSAL_WRITE_BOUND, write_frame(stream, &frame))
+                    .await;
             }
             if let AdmissionRefusal::Queued(queue) = refusal
                 && let Ok(frame) =
                     oteryn_protocol_oteryn::admission_queue::encode_queue_refusal(queue)
             {
-                let _ = tokio::time::timeout_at(
-                    deadline.min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
-                    write_frame(stream, &frame),
-                )
-                .await;
+                let _ = join_leaf_wait(ADMISSION_REFUSAL_WRITE_BOUND, write_frame(stream, &frame))
+                    .await;
             }
             return Err(ConnectionEnd::AdmissionRefused(refusal));
         }
@@ -1203,7 +1189,7 @@ where
         } else {
             accepted
         };
-    write_join_frame(stream, &accepted, admitted, 0, deadline).await?;
+    write_join_frame(stream, &accepted, admitted, 0).await?;
     Ok(admitted)
 }
 
@@ -1279,7 +1265,11 @@ where
         }
         Ok(_) => FoundationProtocolError::UnknownMessageType,
     };
-    let _ = send_error(stream, error, admitted.continuity.connection_generation).await;
+    let _ = join_leaf_wait(
+        ADMISSION_REFUSAL_WRITE_BOUND,
+        send_error(stream, error, admitted.continuity.connection_generation),
+    )
+    .await;
     ConnectionEnd::AdmittedThenClosed(admitted, error)
 }
 
@@ -1850,19 +1840,17 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
     frame: &[u8],
     admitted: AdmittedSession,
     generation: u64,
-    deadline: tokio::time::Instant,
 ) -> Result<(), ConnectionEnd> {
-    // The deadline bounds only a write that waits for the peer; a ready write still runs.
     let mut started = false;
-    match tokio::time::timeout_at(
-        deadline,
+    match join_leaf_wait(
+        ADMISSION_REFUSAL_WRITE_BOUND,
         write_frame_with_progress(stream, frame, &mut started),
     )
     .await
     {
-        Ok(Ok(())) => Ok(()),
-        Err(_) if !started => Err(join_unavailable(stream, admitted, generation).await),
-        Ok(Err(_)) | Err(_) => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        Some(Ok(())) => Ok(()),
+        None if !started => Err(join_unavailable(stream, admitted, generation).await),
+        Some(Err(_)) | None => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
     }
 }
 
@@ -1940,18 +1928,20 @@ pub(super) async fn join_stage<T>(
     }
 }
 
-/// Bounds a single join wait without turning the shared deadline into a cap on
-/// productive work. `timeout_at` polls first, so an immediately ready wait is
-/// still accepted after the deadline.
-pub(super) async fn join_wait<T>(
-    floor: std::time::Duration,
+/// Selects the leaf deadline required by decision A: a join may extend an
+/// existing wait bound, but an expired join can never shorten that bound.
+pub(super) fn join_leaf_deadline(leaf_bound: std::time::Duration) -> Option<tokio::time::Instant> {
+    crate::durability::holder_deadline()
+        .map(|join| join.max(tokio::time::Instant::now() + leaf_bound))
+}
+
+/// Bounds one join-path leaf wait while leaving the same wait unbounded outside a join.
+pub(super) async fn join_leaf_wait<T>(
+    leaf_bound: std::time::Duration,
     wait: impl Future<Output = T>,
 ) -> Option<T> {
-    match crate::durability::holder_deadline() {
-        Some(deadline) => {
-            let deadline = deadline.max(tokio::time::Instant::now() + floor);
-            tokio::time::timeout_at(deadline, wait).await.ok()
-        }
+    match join_leaf_deadline(leaf_bound) {
+        Some(deadline) => tokio::time::timeout_at(deadline, wait).await.ok(),
         None => Some(wait.await),
     }
 }
@@ -1961,12 +1951,8 @@ pub(super) async fn join_wait<T>(
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
 async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
-    let ordinary = tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND;
-    let deadline = join_recovery::join_deadline()
-        .or_else(crate::durability::holder_deadline)
-        .map_or(ordinary, |deadline| ordinary.min(deadline));
-    let _ = tokio::time::timeout_at(
-        deadline,
+    let _ = join_leaf_wait(
+        ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
             stream,
             FoundationProtocolError::SessionJoinUnavailable,

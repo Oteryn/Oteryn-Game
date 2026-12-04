@@ -126,10 +126,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Err(());
         }
-        let runtime =
-            super::connection::join_wait(crate::durability::DB_PASS_DEADLINE, owner.runtime.lock())
-                .await
-                .ok_or(())?;
+        let runtime = super::connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
+            owner.runtime.lock(),
+        )
+        .await
+        .ok_or(())?;
         runtime.owner_fence().map_err(|_| ())?;
         let control = runtime
             .player_control_facts(actor, admitted.game_session_id)

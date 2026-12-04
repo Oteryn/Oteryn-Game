@@ -40,7 +40,6 @@ const ACTIVATION_BACKOFF: Duration = Duration::from_millis(10);
 /// The two fixed durable NSRC-PENDING-PUBLICATION slots.
 const PUBLICATION_SLOTS: usize = 2;
 /// NSRC-QUEUE-WAIT bound for the node's single publication lane.
-const PUBLICATION_QUEUE_WAIT: Duration = Duration::from_millis(1_000);
 /// NSRC-PUBLISH: one publication operation, database acquisition included.
 /// After an acceptance, the slot clear is that operation; its acquisition
 /// waits for the caller's read of the accepted evidence, so hold and clear
@@ -439,12 +438,12 @@ impl FreshEvidenceSource {
     }
 
     async fn enter_publication_lane(&self) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
-        tokio::time::timeout(
-            PUBLICATION_QUEUE_WAIT,
+        super::connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
             self.publication.clone().lock_owned(),
         )
         .await
-        .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
+        .ok_or_else(|| EvidenceUnavailable::new("lane", "queue_wait"))
     }
 
     async fn activate(&self) -> Result<QueuePermit<'_>, EvidenceUnavailable> {
@@ -457,12 +456,17 @@ impl FreshEvidenceSource {
                 return Ok(permit);
             }
             if attempt + 1 < ACTIVATION_ATTEMPTS {
-                super::connection::join_wait(
+                super::connection::join_leaf_wait(
                     std::time::Duration::ZERO,
                     tokio::time::sleep(ACTIVATION_BACKOFF),
                 )
                 .await
                 .ok_or_else(|| EvidenceUnavailable::new("activate", "join_wait"))?;
+                if crate::durability::holder_deadline()
+                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+                {
+                    return Err(EvidenceUnavailable::new("activate", "join_deadline"));
+                }
             }
         }
         Err(EvidenceUnavailable::new("activate", "no_active_slot"))

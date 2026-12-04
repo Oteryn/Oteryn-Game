@@ -465,7 +465,7 @@ impl FreshAdmissionAuthority for HandoffBootstrap {
             .transport_view_pause(actor, session, generation);
         if let Some(decision) = decision {
             self.reached.notify_one();
-            if join_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision)
+            if join_leaf_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision)
                 .await
                 .is_none()
             {

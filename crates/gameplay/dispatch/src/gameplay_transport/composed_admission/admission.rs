@@ -874,12 +874,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if storage_failures >= RECONCILE_ATTEMPTS {
                         return ReconciliationDisposition::Unknown;
                     }
-                    if connection::join_wait(
+                    if connection::join_leaf_wait(
                         std::time::Duration::ZERO,
                         tokio::time::sleep(RECONCILE_BACKOFF),
                     )
                     .await
                     .is_none()
+                        || crate::durability::holder_deadline()
+                            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
                     {
                         return ReconciliationDisposition::Unknown;
                     }

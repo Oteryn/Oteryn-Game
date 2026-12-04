@@ -55,8 +55,13 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.clone();
-        self.try_issue_semantic_pass()?.run_with_context(owner, move |holder, deadline, owner| {
+        let join_deadline = super::super::db::holder_deadline();
+        self.try_issue_semantic_pass()?.run_with_context(owner, move |holder, _deadline, owner| {
             Box::pin(async move {
+                let deadline = super::super::db::join_leaf_deadline_from(
+                    join_deadline,
+                    tokio::time::Instant::now(),
+                );
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
                 lock_admission_relations(&mut tx).await?;

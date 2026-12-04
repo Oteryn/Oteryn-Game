@@ -83,4 +83,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+
+    /// Join-path variant: each mutex leaf retains the existing database-pass
+    /// floor even when the shared join deadline has already expired.
+    pub(super) async fn join_runtime_with_spell_states(
+        &self,
+    ) -> Option<(
+        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+    )> {
+        loop {
+            let runtime = super::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                self.runtime.lock(),
+            )
+            .await?;
+            if let Ok(spells) = self.states.spell_states.try_lock() {
+                return Some((runtime, spells));
+            }
+            drop(runtime);
+            let spells = super::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                self.states.spell_states.lock(),
+            )
+            .await?;
+            if let Ok(runtime) = self.runtime.try_lock() {
+                return Some((runtime, spells));
+            }
+        }
+    }
 }

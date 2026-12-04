@@ -229,9 +229,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 finished.first_entry = FirstEntryOutcome::Reconciled;
             }
             self.finish_resumed_session(finished, recovered_transfer)
-                .await;
+                .await
         };
-        finish.await;
+        if !finish.await {
+            return Err(AdmissionRefusal::Unavailable);
+        }
         admitted = finished;
         Ok(admitted)
     }
@@ -240,7 +242,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         recovered_house_transfer: bool,
-    ) {
+    ) -> bool {
         if let Some(actor) = admitted.runtime_actor {
             // Finish the durable departure before rebuilding the resumed observations.
             let _ = self
@@ -249,11 +251,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // ATTACK-0 §3 Reconnect: only the target is cleared; the in-fight deadline is kept.
         if let Some(actor) = admitted.runtime_actor {
-            self.states
-                .attack
-                .lock()
-                .await
-                .clear_target(actor, admitted.game_session_id);
+            let Some(mut attack) = super::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                self.states.attack.lock(),
+            )
+            .await
+            else {
+                return false;
+            };
+            attack.clear_target(actor, admitted.game_session_id);
         }
         // PREM-1b: a reconnect pulls Premium again before any Premium read, without waiting.
         if let Some(controller) = admitted.controller {
@@ -261,12 +267,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Native House recovery already restored its views and retained clocks.
         if recovered_house_transfer {
-            return;
+            return true;
         }
         let actual_house = if let Some(actor) = admitted.runtime_actor {
-            self.runtime
-                .lock()
-                .await
+            let Some(runtime) = super::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                self.runtime.lock(),
+            )
+            .await
+            else {
+                return false;
+            };
+            runtime
                 .house_actor_state(actor, admitted.game_session_id)
                 .is_ok()
         } else {
@@ -283,5 +295,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.admit_quest_session(&admitted).await;
             self.finish_recovered_terrain_use(&admitted).await;
         }
+        true
     }
 }

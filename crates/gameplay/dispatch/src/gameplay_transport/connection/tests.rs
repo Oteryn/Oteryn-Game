@@ -220,7 +220,7 @@ fn expired_join_wait_for_runtime_mutex_uses_db_pass_floor() -> Result<(), Box<dy
                 let expired = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
                 let started = tokio::time::Instant::now();
                 let acquired = crate::durability::with_holder_deadline(expired, async {
-                    join_wait(crate::durability::DB_PASS_DEADLINE, runtime.lock()).await
+                    join_leaf_wait(crate::durability::DB_PASS_DEADLINE, runtime.lock()).await
                 })
                 .await;
                 assert!(acquired.is_some(), "the runtime lock must become available");

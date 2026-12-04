@@ -43,12 +43,14 @@ pub(super) async fn enter_with_retry(
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await => {}
             FirstEntryOutcome::RefusedStaleAuthority if stale_rounds < RECONCILE_ATTEMPTS => {
-                if connection::join_wait(
+                if connection::join_leaf_wait(
                     std::time::Duration::ZERO,
                     tokio::time::sleep(RECONCILE_BACKOFF),
                 )
                 .await
                 .is_none()
+                    || crate::durability::holder_deadline()
+                        .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
                 {
                     break result;
                 }

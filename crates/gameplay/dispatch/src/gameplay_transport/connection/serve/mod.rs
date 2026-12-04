@@ -274,21 +274,21 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     started: &mut bool,
     policy: LivenessPolicy,
 ) -> Option<std::io::Result<()>> {
-    fence
-        .publish(async {
-            let stall_bound = policy.interval.saturating_mul(policy.missed_limit);
+    let stall_bound = policy.interval.saturating_mul(policy.missed_limit);
+    super::join_leaf_wait(
+        stall_bound,
+        fence.publish(async {
             for frame in frames {
-                super::join_wait(
-                    stall_bound,
-                    write_frame_with_progress(stream, frame, started),
-                )
-                .await
-                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+                write_frame_with_progress(stream, frame, started).await?;
             }
             join_published();
             Ok(())
-        })
-        .await
+        }),
+    )
+    .await
+    .unwrap_or(Some(Err(std::io::Error::from(
+        std::io::ErrorKind::TimedOut,
+    ))))
 }
 
 async fn serve_admitted_actor<S, A>(
