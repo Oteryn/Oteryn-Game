@@ -55,7 +55,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 decision
             };
-            decision.await;
+            super::connection::join_leaf_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision)
+                .await?;
         }
     }
 
@@ -86,7 +87,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(decision) = states.transport_view_pause(actor, session, generation) {
                 drop(states);
                 drop(runtime);
-                decision.await;
+                if super::connection::join_leaf_wait(
+                    crate::durability::ROOT_RECOVERY_WINDOW,
+                    decision,
+                )
+                .await
+                .is_none()
+                {
+                    return (None, None);
+                }
                 continue;
             }
             let cooldowns = states.subscribe_cooldowns(&runtime, actor, admitted, self.spells);

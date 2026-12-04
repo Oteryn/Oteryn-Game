@@ -22,13 +22,12 @@ impl FreshAdmissionStore {
             && let Some(root) = root
         {
             let now = tokio::time::Instant::now();
-            let deadline = super::db::holder_deadline()
-                .map_or(now + super::db::DB_PASS_DEADLINE, |outer| {
-                    outer.min(now + super::db::DB_PASS_DEADLINE)
-                });
-            if deadline <= now {
-                return Err(DurabilityError::RootPassDeadlineExceeded);
-            }
+            // Task-local join state does not cross `spawn_task`; capture and fold it
+            // into the SQL leaf deadline before spawning.
+            let deadline = super::db::join_leaf_deadline_from(
+                super::db::holder_deadline(),
+                now,
+            );
             let mut holder = root.try_acquire_ready()?;
             let task_root = root.clone();
             let task = root.spawn_task(async move {
