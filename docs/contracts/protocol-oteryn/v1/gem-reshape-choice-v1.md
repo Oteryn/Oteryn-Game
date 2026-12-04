@@ -18,3 +18,18 @@ Its result byte is 0 for the committed choice or 1 for a rule refusal. A repeat
 of the committed choice returns the same receipt. A conflicting choice is
 rejected. No fee is paid at resolution. Take requires the gem and its custody
 to match the offer. Keep is available even if the gem is gone.
+
+## Rollout and recovery
+
+Take a database snapshot before applying migrations 3606 and 3607. Apply both
+migrations before replacing nodes. During the mixed-version window, the 3607
+guard rolls back a fresh reshape from a still-running parent node if the gem
+has a pending paid offer, preventing a second debit.
+
+Once 3606 and 3607 are applied, binary rollback to a build without them is
+unsupported. The parent's exact migration-count check refuses startup against
+the migrated database. Recover by rolling forward with a repair, or by
+restoring the pre-3606 database snapshot and starting the parent binary.
+
+[Schema compatibility check](../../../../crates/gameplay/durability/src/durability/schema.rs#L105) ·
+[DUR-02 migration recovery rules](../../../architecture/DUR-02_PERSISTENCE_V1_OWNER_BASELINE.md#L196-L197)

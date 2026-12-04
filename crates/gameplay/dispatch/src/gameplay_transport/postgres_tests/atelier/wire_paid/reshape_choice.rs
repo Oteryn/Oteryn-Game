@@ -215,6 +215,7 @@ async fn staging_immediate_reshape(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     offer: v2::ReshapeOffer,
+    replay_seed: u8,
 ) -> TestResult {
     use crate::durability::item_loop_move::ItemLoopContent;
     use crate::durability::item_mint_audit::Type2Transaction;
@@ -222,7 +223,7 @@ async fn staging_immediate_reshape(
     use sha2::{Digest, Sha256};
 
     let character = id(41);
-    let occurrence = id(183);
+    let occurrence = id(replay_seed);
     let mut outcome = stored(h).await?;
     let before = outcome.revision;
     let gem = outcome
@@ -248,7 +249,12 @@ async fn staging_immediate_reshape(
     let content = NativeItemWeights(native).for_admission(owner);
     let coins = {
         let runtime = owner.runtime.lock().await;
-        charm_progression::fee_change(owner, &runtime, backpack.as_ref(), [id(184), id(185)])
+        charm_progression::fee_change(
+            owner,
+            &runtime,
+            backpack.as_ref(),
+            [id(replay_seed + 1), id(replay_seed + 2)],
+        )
             .ok_or("staging reshape coin facts")?
     };
 
@@ -284,8 +290,107 @@ async fn staging_immediate_reshape(
     ).bind(character.as_slice()).bind(i64::try_from(outcome.revision)?).bind(json)
         .execute(&mut **tx).await?;
     assert_eq!(written.rows_affected(), 1);
-    tx.into_inner().commit().await?;
-    assert_eq!(stored(h).await?, outcome);
+    let error = tx
+        .into_inner()
+        .commit()
+        .await
+        .expect_err("the parent transaction must be refused at commit");
+    let database = error.as_database_error().ok_or("expected a database refusal")?;
+    assert_eq!(database.code().as_deref(), Some("23514"));
+    assert_eq!(database.message(), "Atelier gem has a pending reshape offer");
+    Ok(())
+}
+
+async fn relog_with_pending_offer(
+    h: &Harness,
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    offer: v2::ReshapeOffer,
+) -> TestResult {
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::connection::{
+        ControllerBinding, LogoutReply, SessionContinuity,
+    };
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
+    let old = admitted.item_fence.ok_or("old admission fence")?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(120))
+        .ok_or("logout clock")?;
+    assert_eq!(
+        owner.logout_session(*admitted).await,
+        LogoutReply::Result(LogoutResult::Accepted)
+    );
+    let (session, request) = super::super::super::full_world_support::relogin_request(h).await?;
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(session)
+        .await?;
+    let transport = current.current_transport().ok_or("successor transport")?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        runtime.commit_fresh_session(reservation).map_err(debug)?
+    };
+    owner.admit_premium(id(40), session);
+    let (first_entry, _, _) =
+        Box::pin(owner.initialize_first_entry(&request, session, transport, actor)).await;
+    assert!(matches!(
+        first_entry,
+        FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+    ));
+    owner.admit_wheel_session(session).await;
+
+    let fence = owner
+        .current_quest_fence_durable(session)
+        .await?
+        .ok_or("successor gameplay fence")?;
+    assert_ne!(fence.game_session_id, old.game_session_id);
+    assert!(fence.character_lease_generation > old.character_lease_generation);
+    *admitted = AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        first_entry,
+        controller: Some(ControllerBinding {
+            transport,
+            account_id: id(40),
+        }),
+        item_fence: Some(fence.item_fence()),
+        continuity: SessionContinuity {
+            connection_generation: fence.connection_generation.get(),
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..*admitted
+    };
+
+    // Hold the new session and revision constant so the retired lease generation
+    // is the only stale fact. Call the writer directly to reach its durable fence.
+    let state = stored(h).await?;
+    let result = h
+        .root
+        .commit_character_atelier(
+            owner.character,
+            owner.holder,
+            crate::durability::character_progression::CurrentCharacterGameplayFence {
+                character_lease_generation: old.character_lease_generation,
+                ..fence
+            },
+            AtelierRequest {
+                occurrence: offer.id,
+                expected_atelier_revision: 0,
+                mutation: AtelierMutation::ResolveReshape { take: false },
+                resources: None,
+            },
+            Arc::clone(owner.wheel_ruleset.as_ref().ok_or("Wheel ruleset")?),
+            owner.premium_coordinator.ok_or("Premium coordinator")?,
+        )
+        .await;
+    assert!(
+        matches!(result, Err(CharacterProgressionError::AuthorityRejected)),
+        "{result:?}"
+    );
+    assert_eq!(stored(h).await?, state);
     Ok(())
 }
 
@@ -350,7 +455,8 @@ pub(super) async fn exercise(
     enum Case {
         Take,
         SharedOccurrenceRace,
-        StagingReshape,
+        StagingTake,
+        StagingKeepAfterRelog,
         Move,
         Lock,
     }
@@ -359,7 +465,8 @@ pub(super) async fn exercise(
         (FIRST_PAID, Case::Take),
         (173, Case::SharedOccurrenceRace),
         (175, Case::Move),
-        (181, Case::StagingReshape),
+        (181, Case::StagingTake),
+        (186, Case::StagingKeepAfterRelog),
         (178, Case::Lock),
     ] {
         let (before, pending) = current(owner, admitted).await?;
@@ -403,14 +510,15 @@ pub(super) async fn exercise(
             .await?,
             paid
         );
-        let mut charged = balances(h).await?;
+        let charged = balances(h).await?;
         assert_eq!(charged, (old.0 - 125_000, old.1 - 1));
         assert_eq!(offer.id, reshape.occurrence);
-        if matches!(case, Case::StagingReshape) {
-            staging_immediate_reshape(h, owner, admitted, offer).await?;
-            let after_staging = balances(h).await?;
-            assert_eq!(after_staging, (charged.0 - 125_000, charged.1 - 1));
-            charged = after_staging;
+        if matches!(case, Case::StagingTake | Case::StagingKeepAfterRelog) {
+            let paid_state = stored(h).await?;
+            let replay_seed = if matches!(case, Case::StagingTake) { 183 } else { 188 };
+            staging_immediate_reshape(h, owner, admitted, offer, replay_seed).await?;
+            assert_eq!(balances(h).await?, charged);
+            assert_eq!(stored(h).await?, paid_state);
         }
         if matches!(case, Case::SharedOccurrenceRace) {
             assert_eq!(pending_characters(h, offer.id).await?, [id(41), id(OTHER_CHARACTER)]);
@@ -454,7 +562,7 @@ pub(super) async fn exercise(
             AtelierWireReply::Rejected
         ));
 
-        let took = if matches!(case, Case::Move | Case::Lock | Case::StagingReshape) {
+        let took = if matches!(case, Case::Move | Case::Lock) {
             advance_ex_action(owner)?;
             if matches!(case, Case::Move) {
                 let moved = send_atelier(
@@ -520,6 +628,14 @@ pub(super) async fn exercise(
             );
             assert_eq!(stored(h).await?.gems, before_take.gems);
             false
+        } else if matches!(case, Case::StagingKeepAfterRelog) {
+            relog_with_pending_offer(h, owner, admitted, offer).await?;
+            assert_eq!(current(owner, admitted).await?.1, Some(offer));
+            assert_eq!(
+                send_atelier(owner, admitted, v2::COMMAND_TYPE_RESOLVE_RESHAPE, &keep).await?,
+                [0]
+            );
+            false
         } else if matches!(case, Case::SharedOccurrenceRace) {
             let (take_reply, keep_reply) = tokio::join!(
                 owner.atelier_wire(*admitted, v2::COMMAND_TYPE_RESOLVE_RESHAPE, &take),
@@ -568,7 +684,7 @@ pub(super) async fn exercise(
         assert!(!receipt.refused);
         assert_eq!(resolved_offer, None);
         let mut expected = original.modifiers.clone();
-        if took || matches!(case, Case::StagingReshape) {
+        if took {
             expected[0] = offer.draw;
         }
         assert_eq!(
