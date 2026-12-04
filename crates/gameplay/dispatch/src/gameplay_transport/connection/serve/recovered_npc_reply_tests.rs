@@ -74,6 +74,7 @@ fn observation() -> WorldSpatialObservation {
 struct Peer<'a> {
     authority: &'a ReplyAuthority,
     stall_second: bool,
+    pending_once: bool,
     stalled: bool,
 }
 
@@ -86,10 +87,17 @@ impl AsyncWrite for Peer<'_> {
         Poll::Ready(Ok(bytes.len()))
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if self.stall_second && self.authority.writing.get() == Some(2) {
-            self.stalled = true;
-            return Poll::Pending;
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.authority.writing.get() == Some(2) {
+            if self.pending_once {
+                self.pending_once = false;
+                context.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            if self.stall_second {
+                self.stalled = true;
+                return Poll::Pending;
+            }
         }
         Poll::Ready(Ok(()))
     }
@@ -204,6 +212,7 @@ fn assert_reply_deadline(path: JoinPath) -> Result<(), String> {
                     let mut peer = Peer {
                         authority: &authority,
                         stall_second: true,
+                        pending_once: false,
                         stalled: false,
                     };
                     let deadline = Instant::now() + Duration::from_secs(5);
@@ -263,11 +272,14 @@ fn house_recovered_npc_reply_respects_join_deadline() -> Result<(), String> {
     assert_reply_deadline(JoinPath::House)
 }
 
-#[test]
-fn expired_join_snapshot_stalled_peer_returns_unavailable() -> Result<(), String> {
+fn expired_join_snapshot_peer(
+    policy: LivenessPolicy,
+    stall_second: bool,
+    pending_once: bool,
+) -> Result<(Option<io::Result<()>>, Duration, bool, bool), String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| -> Result<(), String> {
+        .spawn(move || -> Result<_, String> {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .start_paused(true)
@@ -278,29 +290,55 @@ fn expired_join_snapshot_stalled_peer_returns_unavailable() -> Result<(), String
                     authority.writing.set(Some(2));
                     let mut peer = Peer {
                         authority: &authority,
-                        stall_second: true,
+                        stall_second,
+                        pending_once,
                         stalled: false,
                     };
                     let mut started = false;
                     let frames = vec![vec![1]];
-                    let result = crate::durability::with_holder_deadline(Instant::now(), async {
+                    let deadline = Instant::now() - Duration::from_millis(1);
+                    let started_at = Instant::now();
+                    let result = crate::durability::with_holder_deadline(deadline, async {
                         write_join_snapshot(
                             &mut peer,
                             crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::default(
                             ),
                             &frames,
                             &mut started,
-                            IDLE_LIVENESS,
+                            policy,
                         )
                         .await
                     })
                     .await;
-                    assert!(peer.stalled);
-                    assert!(result.is_none(), "stalled snapshot must be unavailable");
-                    Ok(())
+                    Ok((result, started_at.elapsed(), started, peer.stalled))
                 })
         })
         .map_err(|error| error.to_string())?
         .join()
-        .map_err(|_| "stalled snapshot test thread panicked".to_owned())?
+        .map_err(|_| "expired snapshot peer test thread panicked".to_owned())?
+}
+
+#[test]
+fn expired_join_snapshot_slow_peer_is_delivered() -> Result<(), String> {
+    let (result, elapsed, started, stalled) =
+        expired_join_snapshot_peer(IDLE_LIVENESS, false, true)?;
+    assert!(matches!(result, Some(Ok(()))));
+    assert!(started, "the snapshot write must start");
+    assert!(!stalled, "the peer must accept after one pending poll");
+    assert_eq!(elapsed, Duration::ZERO);
+    Ok(())
+}
+
+#[test]
+fn expired_join_snapshot_stalled_peer_ends_at_stall_bound() -> Result<(), String> {
+    let policy = LivenessPolicy {
+        interval: Duration::from_millis(7),
+        missed_limit: 3,
+    };
+    let (result, elapsed, started, stalled) = expired_join_snapshot_peer(policy, true, false)?;
+    assert!(result.is_none(), "stalled snapshot must be unavailable");
+    assert!(started, "the snapshot write must start");
+    assert!(stalled, "the peer must remain stalled");
+    assert_eq!(elapsed, policy.interval * policy.missed_limit);
+    Ok(())
 }

@@ -465,7 +465,12 @@ impl FreshAdmissionAuthority for HandoffBootstrap {
             .transport_view_pause(actor, session, generation);
         if let Some(decision) = decision {
             self.reached.notify_one();
-            decision.await;
+            if join_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision)
+                .await
+                .is_none()
+            {
+                return (None, None);
+            }
         }
         let current = self
             .spells
@@ -483,7 +488,8 @@ impl FreshAdmissionAuthority for HandoffBootstrap {
         let mut states = self.spells.lock().await;
         let session = admitted.game_session_id;
         let generation = admitted.continuity.connection_generation;
-        states.current_cooldown_transport(actor, session, generation)
+        states
+            .current_cooldown_transport(actor, session, generation)
             .then(|| states.join_snapshot_fence(actor, session, generation))
     }
 }
@@ -566,6 +572,7 @@ fn check_handoff_bootstrap(case: HandoffBootstrapCase) -> Result<(), String> {
                         spells: Default::default(),
                     };
                     let destination = authority.destination.game_session_id;
+                    let bootstrap_started = tokio::time::Instant::now();
                     let during_write = matches!(case, HandoffBootstrapCase::ReplaceDuringWrite);
                     let pause = {
                         let mut states = authority.spells.lock().await;
@@ -575,7 +582,8 @@ fn check_handoff_bootstrap(case: HandoffBootstrapCase) -> Result<(), String> {
                     let (mut server, mut client) =
                         tokio::io::duplex(if during_write { 1 } else { 1 << 16 });
                     let serving = async {
-                        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(1);
+                        let deadline =
+                            tokio::time::Instant::now() + std::time::Duration::from_millis(1);
                         let end = join_recovery::JOIN_RECOVERY
                             .scope(
                                 join_recovery::JoinRecovery::by(deadline),
@@ -622,7 +630,8 @@ fn check_handoff_bootstrap(case: HandoffBootstrapCase) -> Result<(), String> {
                             let begin = decode_wire_envelope(&frame)?;
                             assert_eq!(begin.connection_generation(), 2);
                             assert_eq!(begin.message_type(), MessageType::SnapshotBegin);
-                            let begin = oteryn_protocol_oteryn::decode_snapshot_begin(begin.payload())?;
+                            let begin =
+                                oteryn_protocol_oteryn::decode_snapshot_begin(begin.payload())?;
                             for _ in 0..begin.chunk_count {
                                 let frame = super::super::tcp_tls::read_frame(&mut client).await?;
                                 let chunk = decode_wire_envelope(&frame)?;
@@ -686,6 +695,9 @@ fn check_handoff_bootstrap(case: HandoffBootstrapCase) -> Result<(), String> {
                         ConnectionEnd::AdmittedThenDisconnected(retained)
                             if retained.game_session_id == authority.destination.game_session_id
                     ));
+                    if matches!(case, HandoffBootstrapCase::Timeout) {
+                        assert_eq!(bootstrap_started.elapsed(), ROOT_RECOVERY_WINDOW);
+                    }
                 }
                 Ok(())
             })
