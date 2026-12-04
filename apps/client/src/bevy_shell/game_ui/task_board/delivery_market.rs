@@ -1,6 +1,8 @@
 //! Market shortcuts on the Task Board's Weekly delivery rows.
 use super::{HostOwner, ModalGuard, State, Tab, TaskBoardPanel};
+use crate::bevy_shell::game_ui::market::shortcut::Navigation;
 use bevy::{
+    input_focus::InputFocus,
     picking::{events::PointerClick, pointer::PointerButton},
     prelude::*,
 };
@@ -43,6 +45,8 @@ fn delivery_market(
     owner: NonSend<HostOwner>,
     state: Res<State>,
     guard: ModalGuard,
+    focus: Option<Res<InputFocus>>,
+    mut navigation: Navigation,
 ) {
     if event.button != PointerButton::Secondary
         || !guard.allows(event.entity)
@@ -62,6 +66,14 @@ fn delivery_market(
     };
     let panel = play.link.task_board_panel();
     if panel.open && state.seen.as_ref() == Some(&panel) {
-        play.link.market_open_book(row.definition);
+        let market = play.link.market_panel();
+        if play.link.market_open_book(row.definition) {
+            navigation.requested(
+                owner.generation(),
+                event.entity,
+                focus.and_then(|focus| focus.get()),
+                &market,
+            );
+        }
     }
 }

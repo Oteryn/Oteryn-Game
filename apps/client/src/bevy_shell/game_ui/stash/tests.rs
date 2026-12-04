@@ -53,6 +53,12 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
+    refresh_key(&mut app)?;
+    outbox.bevy_stash_result(&reply());
+    app.update();
+    Ok((app, commands, outbox))
+}
+fn refresh_key(app: &mut App) -> TestResult {
     let event = oteryn_input_actions::NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(22)?,
         state: oteryn_input_actions::ButtonState::Pressed,
@@ -62,9 +68,7 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .route_input(&[event], false);
-    outbox.bevy_stash_result(&reply());
-    app.update();
-    Ok((app, commands, outbox))
+    Ok(())
 }
 fn click(app: &mut App, kind: Kind) -> TestResult {
     let entity = app
@@ -133,6 +137,77 @@ fn hovering_stash_rows_inspects_the_displayed_handle_once() -> TestResult {
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+#[test]
+fn stash_keyboard_refresh_restores_quote_on_the_same_hovered_row() -> TestResult {
+    use bevy::picking::hover::Hovered;
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    let row = app
+        .world_mut()
+        .query::<(Entity, &Row)>()
+        .iter(app.world())
+        .find_map(|(entity, row)| (row.0 == [7; 16]).then_some(entity))
+        .ok_or("row")?;
+    let prefs = &mut app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences;
+    prefs.tooltips_enabled = true;
+    prefs.tooltip_delay_ms = 0;
+    app.world_mut().entity_mut(row).insert(Hovered(true));
+    app.update();
+    let first = commands
+        .try_recv()
+        .map_err(|_| "initial price request missing")?;
+    assert_eq!(
+        first,
+        PlayCommand::StashPrices {
+            row: [7; 16],
+            serial: 1
+        }
+    );
+    let quote = |app: &mut App| -> Result<String, Box<dyn std::error::Error>> {
+        let (node, text) = app
+            .world_mut()
+            .query_filtered::<(&Node, &Text), With<prices::Label>>()
+            .single(app.world())?;
+        assert_eq!(node.display, Display::Flex);
+        Ok(text.0.clone())
+    };
+    outbox.bevy_stash_price_fixture([7; 16], 1, "item.apple\nNPC buyback average: 15 gold");
+    app.update();
+    assert!(quote(&mut app)?.contains("15 gold"));
+
+    refresh_key(&mut app)?;
+    let PlayCommand::Stash(command) = commands.try_recv().map_err(|_| "stash refresh missing")?
+    else {
+        return Err("expected a stash refresh command".into());
+    };
+    assert_eq!(command.intent.action, stash::StashAction::Browse);
+    assert_eq!(command.intent.page, 0);
+    outbox.bevy_stash_result(&reply());
+    app.update();
+    assert!(app.world().get::<Hovered>(row).is_some_and(Hovered::get));
+    assert_eq!(
+        commands
+            .try_recv()
+            .map_err(|_| "fresh quote request missing after refresh")?,
+        PlayCommand::StashPrices {
+            row: [7; 16],
+            serial: 2
+        }
+    );
+    app.update();
+    assert!(commands.try_recv().is_err(), "quote already in flight");
+
+    outbox.bevy_stash_price_fixture([7; 16], 2, "item.apple\nNPC buyback average: 16 gold");
+    app.update();
+    assert!(quote(&mut app)?.contains("16 gold"));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
 #[test]
 fn stash_search_filters_rows() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
