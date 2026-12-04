@@ -1012,9 +1012,20 @@ impl NpcTalkBook {
                     Vec::new(),
                 )
             } else if !travel_routes.is_empty() {
+                let mut greeting = format!("Greetings, I am {}.", npc.name);
+                let mut farewell = "Farewell.".to_owned();
+                if matches!(
+                    reference.key.as_str(),
+                    "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge"
+                ) && let Some(dialogue) = &npc.bank_dialogue
+                    && let ([greet], [bye]) = (dialogue.greet.as_slice(), dialogue.farewell.as_slice())
+                {
+                    greeting.clone_from(greet);
+                    farewell.clone_from(bye);
+                }
                 (
-                    format!("Greetings, I am {}.", npc.name),
-                    "Farewell.".into(),
+                    greeting,
+                    farewell,
                     Some("Ask me for a passage to your destination.".into()),
                     Vec::new(),
                 )

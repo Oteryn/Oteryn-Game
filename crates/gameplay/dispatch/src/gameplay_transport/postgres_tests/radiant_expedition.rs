@@ -170,7 +170,7 @@ async fn journey(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
     let quest = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
     owner.quest_catalogue = Some(Arc::new(quest.catalogue().clone()));
@@ -250,7 +250,8 @@ async fn journey(h: &Harness) -> TestResult {
     let arden = arden?;
     let mira = mira?;
     owner.admit_quest_session(&deps.admitted).await;
-    talk(&owner, &deps, arden, 1, "hi").await?;
+    let greeting = talk(&owner, &deps, arden, 1, "hi").await?;
+    assert!(line(&greeting).contains("I keep the expedition register."));
     let brief = dispatch_talk(&owner, &deps, arden, 2, "briefing").await?;
     assert_eq!(brief.disposition, NpcIntentDisposition::Rejected);
     assert_eq!(
@@ -310,11 +311,18 @@ async fn journey(h: &Harness) -> TestResult {
     assert_at(&deps, RADIANT).await?;
 
     tokio::time::sleep(Duration::from_millis(3100)).await;
-    talk(&owner, &deps, mira, 10, "hi").await?;
+    let greeting = talk(&owner, &deps, mira, 10, "hi").await?;
+    assert!(line(&greeting).contains("I keep the return crossing."));
     let directions = talk(&owner, &deps, mira, 11, "return").await?;
     assert!(line(&directions).contains("Your name is in the register"));
     let farewell = talk(&owner, &deps, mira, 12, "bye").await?;
     assert!(line(&farewell).contains("Travel safely"));
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_micros(
+            oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS,
+        ))
+        .ok_or("NPC clock")?;
     talk(&owner, &deps, mira, 13, "hi").await?;
     let directions = talk(&owner, &deps, mira, 14, "return").await?;
     assert!(line(&directions).contains("Your name is in the register"));
