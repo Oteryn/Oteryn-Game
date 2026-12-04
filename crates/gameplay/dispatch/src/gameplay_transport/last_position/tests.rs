@@ -438,7 +438,7 @@ mod tests {
             map_revision: MapRevisionRef::new(BUNDLE_REFRESH_SUCCESSOR).expect("map revision"),
             generation_digest: pin().server_artifact_digest(),
             content_lock: ContentLockBinding {
-                revision_digest_token: ProductionAtom::new("content_lock", "fixture")
+                revision_digest_token: ProductionAtom::new("content_lock", "lock:content-r1")
                     .expect("content lock"),
                 entries: Vec::new(),
             },
