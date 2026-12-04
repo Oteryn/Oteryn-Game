@@ -260,10 +260,8 @@ impl DeviceAttempt {
             .map_err(|_| storage_error())?
             .filter(|bytes| bytes.len() <= 1024)
             .and_then(|bytes| serde_json::from_slice::<DeviceSession>(&bytes).ok());
-        #[cfg(target_os = "linux")]
-        let family = stored.as_ref().map(|session| session.family_id.clone());
-        if let Some(session) = stored {
-            self.remember_revocation(session.device_credential);
+        if let Some(session) = &stored {
+            self.remember_revocation(session.device_credential.clone());
         }
         if self.journal.has_folder() {
             #[cfg(not(target_os = "linux"))]
@@ -288,7 +286,7 @@ impl DeviceAttempt {
             #[cfg(target_os = "linux")]
             return Ok(self
                 .journal
-                .replay_sign_out(client, family.as_deref())
+                .replay_sign_out(client, stored.as_ref())
                 .await?);
         } else {
             self.revoke_pending(client).await?;

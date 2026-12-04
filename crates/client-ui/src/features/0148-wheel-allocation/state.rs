@@ -45,6 +45,8 @@ pub struct WheelPanel {
     pub in_temple: Option<bool>,
     pub premium: Option<bool>,
     pub reshape_offer: Option<atelier::v2::ReshapeOffer>,
+    /// Atelier revision and the stored grades of the current and drawn modifiers.
+    pub reshape_offer_grades: Option<(u64, [u8; 2])>,
     pub pending: Option<WheelCommand>,
     /// Exact logical occurrence and expected revision survive an indeterminate response.
     pub retry: Option<WheelCommand>,
@@ -81,6 +83,7 @@ impl Default for WheelPanel {
             in_temple: None,
             premium: None,
             reshape_offer: None,
+            reshape_offer_grades: None,
             pending: None,
             retry: None,
             feedback: None,
@@ -149,15 +152,24 @@ impl WheelPanel {
     }
 
     pub fn grade(&self, kind: u8, mod_id: u16) -> u8 {
-        self.confirmed_atelier
-            .as_ref()
-            .and_then(|state| {
-                state
-                    .grades
+        self.reshape_grade(kind, mod_id).unwrap_or_else(|| {
+            self.confirmed_atelier
+                .as_ref()
+                .map_or(0, |state| atelier_grade(state, kind, mod_id))
+        })
+    }
+
+    pub(super) fn reshape_grade(&self, kind: u8, mod_id: u16) -> Option<u8> {
+        let offer = self.reshape_offer?;
+        let (_, grades) = self.reshape_offer_grades?;
+        (kind == u8::from(offer.position == 3))
+            .then(|| {
+                [offer.current, offer.draw]
                     .iter()
-                    .find(|grade| grade.kind == kind && grade.mod_id == mod_id)
+                    .position(|id| *id == mod_id)
             })
-            .map_or(0, |grade| grade.grade)
+            .flatten()
+            .map(|index| grades[index])
     }
 
     /// Selectable Gem Vessel slots in the received layout, or the four legacy draft vessels.
@@ -256,4 +268,12 @@ impl WheelPanel {
             self.modifier = modifiers.first().copied();
         }
     }
+}
+
+pub(super) fn atelier_grade(state: &atelier::AtelierReply, kind: u8, mod_id: u16) -> u8 {
+    state
+        .grades
+        .iter()
+        .find(|grade| grade.kind == kind && grade.mod_id == mod_id)
+        .map_or(0, |grade| grade.grade)
 }

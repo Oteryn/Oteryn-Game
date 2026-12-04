@@ -137,6 +137,7 @@ fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = TaskBoardPanel {
         selected: true,
+        markers_selected: true,
         ..TaskBoardPanel::default()
     };
     full_request(&mut panel, FullIntent::Refresh).ok_or("query request")?;

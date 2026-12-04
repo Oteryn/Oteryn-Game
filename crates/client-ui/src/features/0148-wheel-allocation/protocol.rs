@@ -359,15 +359,23 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             Some((atelier::decode_reply(bytes).ok()?, None, None))
         }
     });
-    // Keep remains available when the independent Wheel query fails.
+    // The independent Atelier query supplies both choices even if Wheel is unavailable.
     if let Some((atelier, _, offer)) = &atelier
         && !atelier.refused
         && panel
             .confirmed_atelier
             .as_ref()
             .is_none_or(|old| atelier.revision >= old.revision)
+        && panel
+            .reshape_offer_grades
+            .is_none_or(|(revision, _)| atelier.revision >= revision)
     {
         panel.reshape_offer = *offer;
+        let grades = offer.map_or([0; 2], |offer| {
+            let kind = u8::from(offer.position == 3);
+            [offer.current, offer.draw].map(|id| super::state::atelier_grade(atelier, kind, id))
+        });
+        panel.reshape_offer_grades = Some((atelier.revision, grades));
     }
     let Some((wheel, (atelier, board, _))) = response
         .wheel
@@ -394,6 +402,9 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             .confirmed_atelier
             .as_ref()
             .is_some_and(|old| atelier.revision < old.revision)
+        || panel
+            .reshape_offer_grades
+            .is_some_and(|(revision, _)| atelier.revision < revision)
     {
         panel.feedback = Some(tr!(
             "The response is older than the current view; refresh again"

@@ -257,7 +257,7 @@ fn task_board_markers_require_matching_bestiary_generation_and_completion() {
     commit.view.data.bounty.state = rules::BountyStatus::Selection;
     commit.view.data.bounty.offers.push(bounty);
 
-    let is_native = |key: &str| key != unavailable.key();
+    let is_native = |key: &str, _: &str| key != unavailable.key();
     let markers = projection::markers(&commit, Some((generation, races)), is_native);
     let reply = projection::full(&commit, false, None).expect("full board reply");
     let any = reply.weekly.kills.len() - 1;
@@ -266,11 +266,25 @@ fn task_board_markers_require_matching_bestiary_generation_and_completion() {
     assert_eq!(markers.weekly_bestiary, 1);
     assert_eq!(markers.bounty_bestiary, 1);
     assert_eq!(markers.bounty_rarity_bonus, 1);
+    let mismatched_revision = format!("{}-mismatch", race.definition_revision());
+    let native_definitions = BTreeMap::from([(race.key(), mismatched_revision.as_str())]);
+    let matches_definition = |key: &str, revision: &str| {
+        native_definitions
+            .get(key)
+            .is_some_and(|native| *native == revision)
+    };
+    let mismatched = projection::markers(&commit, Some((generation, races)), matches_definition);
+    assert_eq!(mismatched.weekly_bestiary, 0);
+    assert_eq!(mismatched.bounty_bestiary, 0);
     commit.view.data.bounty.active = commit.view.data.bounty.offers.pop();
     commit.view.data.bounty.state = rules::BountyStatus::Active;
     let active = projection::markers(&commit, Some((generation, races)), is_native);
     assert_eq!(active.bounty_bestiary, wire::full::ACTIVE_BOUNTY_MARKER);
     assert_eq!(active.bounty_rarity_bonus, wire::full::ACTIVE_BOUNTY_MARKER);
+    assert_eq!(
+        projection::markers(&commit, Some((generation, races)), matches_definition).bounty_bestiary,
+        0
+    );
     assert_eq!(
         projection::markers(&commit, None, is_native).weekly_bestiary,
         0

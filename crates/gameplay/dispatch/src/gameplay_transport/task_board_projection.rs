@@ -255,7 +255,7 @@ pub(super) fn full(
 pub(super) fn markers(
     commit: &TaskBoardCommit,
     generation: Option<([u8; 32], &[crate::domain::bestiary::BestiaryRace])>,
-    is_native_creature: impl Fn(&str) -> bool,
+    has_native_definition: impl Fn(&str, &str) -> bool,
 ) -> full_wire::Markers {
     let generation_progress = generation.map(|(digest, races)| {
         // The database stores stable keys. Convert to the one-based Bestiary
@@ -273,11 +273,13 @@ pub(super) fn markers(
     });
     let complete = |task_generation: Option<[u8; 32]>, key: &str| -> Option<()> {
         let (digest, races, completed) = generation_progress.as_ref()?;
-        if key.is_empty() || task_generation.as_ref() != Some(digest) || !is_native_creature(key) {
+        if key.is_empty() || task_generation.as_ref() != Some(digest) {
             return None;
         }
         let index = races.binary_search_by(|race| race.key().cmp(key)).ok()?;
-        completed.contains(&(index + 1)).then_some(())
+        (completed.contains(&(index + 1))
+            && has_native_definition(key, races[index].definition_revision()))
+        .then_some(())
     };
     let mut markers = full_wire::Markers::default();
     let data = &commit.view.data;

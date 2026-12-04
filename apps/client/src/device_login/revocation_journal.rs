@@ -246,10 +246,12 @@ impl Journal {
     pub(super) async fn replay_sign_out(
         self: &Arc<Self>,
         client: &NativeLoginClient,
-        family: Option<&str>,
+        ending_session: Option<&DeviceSession>,
     ) -> Result<SignOutOutcome, NativeLoginError> {
-        let replay = self.replay_entries(client, &[], true, family).await?;
-        let cleanup = self.finish_retired_cleanup(family).await;
+        let replay = self
+            .replay_entries(client, &[], true, ending_session)
+            .await?;
+        let cleanup = self.finish_retired_cleanup().await;
         Ok(if cleanup == SignOutOutcome::Complete {
             replay
         } else {
@@ -262,7 +264,7 @@ impl Journal {
         client: &NativeLoginClient,
         deferred: &[DeviceCredential],
         #[cfg(target_os = "linux")] signing_out: bool,
-        #[cfg(target_os = "linux")] ending_family: Option<&str>,
+        #[cfg(target_os = "linux")] ending_session: Option<&DeviceSession>,
     ) -> Result<SignOutOutcome, NativeLoginError> {
         let pending = self
             .process
@@ -276,6 +278,8 @@ impl Journal {
                 &credential,
                 #[cfg(target_os = "linux")]
                 !signing_out,
+                #[cfg(target_os = "linux")]
+                ending_session,
             )
             .await?;
             self.process
@@ -328,8 +332,13 @@ impl Journal {
                 references.push(reference.to_owned());
             }
         }
-        // Migration publishes V3 before removing V2. After an interrupted
-        // migration, process the old pointer before acknowledging the new one.
+        #[cfg(target_os = "linux")]
+        {
+            // The V2 pointer owns migration and replay until it is retired.
+            references.sort_unstable();
+            references.dedup();
+        }
+        #[cfg(not(target_os = "linux"))]
         references.sort_by_key(|reference| reference.starts_with(VERSION));
         let mut outcome = SignOutOutcome::Complete;
         for digest in references {
@@ -359,7 +368,7 @@ impl Journal {
                     #[cfg(target_os = "linux")]
                     signing_out,
                     #[cfg(target_os = "linux")]
-                    ending_family,
+                    ending_session,
                 )
                 .await?;
             if replay != SignOutOutcome::Complete {
@@ -375,7 +384,7 @@ impl Journal {
         folder: &Path,
         digest: &str,
         #[cfg(target_os = "linux")] signing_out: bool,
-        #[cfg(target_os = "linux")] ending_family: Option<&str>,
+        #[cfg(target_os = "linux")] ending_session: Option<&DeviceSession>,
     ) -> Result<SignOutOutcome, NativeLoginError> {
         let mut current = digest.to_owned();
         loop {
@@ -437,8 +446,14 @@ impl Journal {
                 continue;
             }
             #[cfg(target_os = "linux")]
+            if sign_out::has_pointer(folder, &legacy_reference(credential.expose()))? {
+                // An interrupted migration can leave both pointers. If V2
+                // could not retire, V3 must not acknowledge this credential.
+                return Ok(SignOutOutcome::DurableReplayDeferred);
+            }
+            #[cfg(target_os = "linux")]
             if let Some(family) = family
-                && (ending_family == Some(family)
+                && (ending_session.is_some_and(|session| session.family_id == family)
                     || self.has_remembered_successor(&credential, family))
             {
                 // Keep the predecessor until recovery or sign-out has established
@@ -449,11 +464,16 @@ impl Journal {
             if family.is_none() {
                 self.clear_matching_remembered(&credential)?;
             }
+            #[cfg(target_os = "linux")]
+            let retired_family = self.family_predecessors(folder, ending_session, &credential)?;
             client
                 .revoke_device(&credential, CancellationToken::new())
                 .await?;
             #[cfg(target_os = "linux")]
-            self.acknowledge_slots(&current, !signing_out)?;
+            {
+                self.acknowledge_family(folder, &retired_family)?;
+                self.acknowledge_slots(&current, !signing_out)?;
+            }
             #[cfg(not(target_os = "linux"))]
             self.discard_reference(&current, false)?;
             return Ok(SignOutOutcome::Complete);
@@ -515,6 +535,8 @@ impl Journal {
             credential,
             #[cfg(target_os = "linux")]
             true,
+            #[cfg(target_os = "linux")]
+            None,
         )
         .await
     }
@@ -524,6 +546,7 @@ impl Journal {
         client: &NativeLoginClient,
         credential: &DeviceCredential,
         #[cfg(target_os = "linux")] clean_retired: bool,
+        #[cfg(target_os = "linux")] ending_session: Option<&DeviceSession>,
     ) -> Result<(), NativeLoginError> {
         #[cfg(target_os = "linux")]
         let mut marked = Vec::new();
@@ -546,12 +569,22 @@ impl Journal {
                 self.clear_matching_remembered(credential)?;
             }
         }
+        #[cfg(target_os = "linux")]
+        let retired_family = match &self.folder {
+            Some(folder) => self.family_predecessors(folder, ending_session, credential)?,
+            None => Vec::new(),
+        };
         client
             .revoke_device(credential, CancellationToken::new())
             .await?;
         #[cfg(target_os = "linux")]
-        for reference in marked {
-            self.acknowledge_slots(&reference, clean_retired)?;
+        {
+            if let Some(folder) = &self.folder {
+                self.acknowledge_family(folder, &retired_family)?;
+            }
+            for reference in marked {
+                self.acknowledge_slots(&reference, clean_retired)?;
+            }
         }
         Ok(())
     }
@@ -627,22 +660,18 @@ impl Journal {
         // A timed-out replay can leave one clear running. Wait asynchronously
         // for that worker before starting another retry of the same queue.
         let retry = self.retired_retry.clone().lock_owned().await;
-        self.run_retired_worker(retry, None).await.map(|_| ())
+        self.run_retired_worker(retry).await.map(|_| ())
     }
 
     #[cfg(target_os = "linux")]
     async fn run_retired_worker(
         self: &Arc<Self>,
         retry: tokio::sync::OwnedMutexGuard<()>,
-        family: Option<String>,
     ) -> Result<bool, NativeLoginError> {
         let (replay, _keep_alive) = tokio::sync::oneshot::channel::<()>();
         let journal = self.clone();
         tokio::task::spawn_blocking(move || {
             let _retry = retry;
-            if let Some(family) = family.filter(|_| !replay.is_closed()) {
-                journal.discard_family(&family, None);
-            }
             journal.replay_retired(&replay)
         })
         .await

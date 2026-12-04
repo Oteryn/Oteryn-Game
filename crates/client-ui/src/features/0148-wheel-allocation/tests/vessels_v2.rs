@@ -288,7 +288,7 @@ fn reshape_choice_recovers_from_live_query_and_keeps_original_modifier() -> Resu
 
 #[test]
 fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Error> {
-    let live = v2_reply(5, true, true);
+    let mut live = v2_reply(5, true, true);
     let offer = v2::ReshapeOffer {
         id: occurrence(44),
         gem: live.gems[0].id,
@@ -296,10 +296,32 @@ fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Err
         current: live.gems[0].modifiers[0],
         draw: 7,
     };
+    live.grades = vec![
+        atelier::GradeView {
+            kind: 0,
+            mod_id: offer.draw,
+            grade: 1,
+        },
+        atelier::GradeView {
+            kind: 0,
+            mod_id: offer.current,
+            grade: 2,
+        },
+    ];
     let (mut refused, _) = current(5);
     refused.refused = true;
-    for wheel in [None, Some(wire(wheel::encode_wheel_reply(&refused))?)] {
-        let mut panel = synced(true, true)?;
+    let fresh = WheelPanel {
+        selected: true,
+        atelier_v2: true,
+        ..WheelPanel::default()
+    };
+    for (wheel, mut panel) in [
+        (None, fresh),
+        (
+            Some(wire(wheel::encode_wheel_reply(&refused))?),
+            synced(true, true)?,
+        ),
+    ] {
         let response = WheelResponse {
             kind: request(&mut panel, Intent::Refresh, occurrence(45))
                 .ok_or("refresh")?
@@ -314,15 +336,21 @@ fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Err
         assert!(!apply_result(&mut panel, &response));
         assert!(!panel.synchronized);
         assert_eq!(panel.reshape_offer, Some(offer));
-        let keep =
-            request(&mut panel, Intent::ResolveReshape(false), occurrence(46)).ok_or("Keep")?;
-        assert_eq!(
-            wire(v2::decode_resolve(&keep.payload))?,
-            v2::ResolveReshape {
-                offer: offer.id,
-                take: false,
-            }
-        );
+        assert_eq!(panel.grade(0, offer.current), 2);
+        assert_eq!(panel.grade(0, offer.draw), 1);
+        assert!(modifier_label(&panel, 0, offer.current).ends_with("Grade III"));
+        assert!(modifier_label(&panel, 0, offer.draw).ends_with("Grade II"));
+        for (take, mut choice) in [(false, panel.clone()), (true, panel)] {
+            let command = request(&mut choice, Intent::ResolveReshape(take), occurrence(46))
+                .ok_or("reshape choice")?;
+            assert_eq!(
+                wire(v2::decode_resolve(&command.payload))?,
+                v2::ResolveReshape {
+                    offer: offer.id,
+                    take
+                }
+            );
+        }
     }
     Ok(())
 }

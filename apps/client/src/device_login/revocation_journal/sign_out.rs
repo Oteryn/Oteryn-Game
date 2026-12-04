@@ -6,10 +6,7 @@ const RETIRED_LOCK_TIMEOUT: Duration = Duration::from_secs(1);
 const INTENT_LOCK: &str = "revocation-intents";
 
 impl Journal {
-    pub(super) async fn finish_retired_cleanup(
-        self: &Arc<Self>,
-        family: Option<&str>,
-    ) -> SignOutOutcome {
+    pub(super) async fn finish_retired_cleanup(self: &Arc<Self>) -> SignOutOutcome {
         let Some(folder) = &self.folder else {
             return SignOutOutcome::Complete;
         };
@@ -19,12 +16,7 @@ impl Journal {
         if publication_lock(folder).is_err() {
             return SignOutOutcome::DurableReplayDeferred;
         }
-        match tokio::time::timeout(
-            RETIRED_LOCK_TIMEOUT,
-            self.run_retired_worker(retry, family.map(str::to_owned)),
-        )
-        .await
-        {
+        match tokio::time::timeout(RETIRED_LOCK_TIMEOUT, self.run_retired_worker(retry)).await {
             Ok(Ok(true)) => SignOutOutcome::Complete,
             _ => SignOutOutcome::DurableReplayDeferred,
         }
@@ -59,27 +51,29 @@ impl Journal {
 
         // A retired clear may still target the old keyring item for this same
         // digest. A fresh item can be written independently of that clear.
+        let Some(_intent) = publication_intent_lock(folder, process_only)? else {
+            return Ok(false);
+        };
         let slot = new_slot(&digest)?;
+        // Hold the intent lock from reservation through publication so the
+        // cleanup worker cannot clear a nonce slot while it is being written.
+        queue_retired(folder, &slot)?;
         let vault = (self.resolve)(&slot);
         if process_only {
             if !vault.write_process(bytes).map_err(|_| storage_error())? {
+                let retired = folder.join(format!("{RETIRED_PREFIX}{slot}"));
+                remove_retirement(folder, &retired)?;
                 return Ok(false);
             }
         } else {
             vault.write(bytes).map_err(|_| storage_error())?;
         }
-        {
-            let Some(_intent) = publication_intent_lock(folder, process_only)? else {
-                queue_retired(folder, &slot)?;
-                return Ok(false);
-            };
-            if let Some(replaced) = current_slot(folder, &digest)? {
-                queue_retired(folder, &replaced)?;
-            }
-            crate::atomic_file::publish_durable(&marker(folder, &digest), slot.as_bytes())
-                .map_err(|_| storage_error())?;
-            retire_old_markers(folder, &old_digest)?;
+        if let Some(replaced) = current_slot(folder, &digest)? {
+            queue_retired(folder, &replaced)?;
         }
+        crate::atomic_file::publish_durable(&marker(folder, &digest), slot.as_bytes())
+            .map_err(|_| storage_error())?;
+        retire_old_markers(folder, &old_digest)?;
         Ok(true)
     }
 
@@ -160,7 +154,9 @@ impl Journal {
             let slot = if old_slot == old_digest {
                 digest.to_owned()
             } else {
-                new_slot(digest)?
+                let slot = new_slot(digest)?;
+                queue_retired(folder, &slot)?;
+                slot
             };
             (self.resolve)(&slot)
                 .write(bytes)
@@ -173,6 +169,65 @@ impl Journal {
         }
         retire_old_markers(folder, old_digest)?;
         Ok(true)
+    }
+
+    pub(super) fn family_predecessors(
+        &self,
+        folder: &Path,
+        ending_session: Option<&DeviceSession>,
+        credential: &DeviceCredential,
+    ) -> Result<Vec<String>, NativeLoginError> {
+        let Some(session) =
+            ending_session.filter(|session| &session.device_credential == credential)
+        else {
+            return Ok(Vec::new());
+        };
+        let mut references = Vec::new();
+        for entry in std::fs::read_dir(folder).map_err(|_| storage_error())? {
+            let name = entry.map_err(|_| storage_error())?.file_name();
+            let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) else {
+                continue;
+            };
+            if !valid_reference(reference)
+                || current_slot(folder, reference)?.as_deref() != Some(reference)
+            {
+                continue;
+            }
+            let bytes = (self.resolve)(reference)
+                .read()
+                .map_err(|_| storage_error())?
+                .ok_or_else(storage_error)?;
+            let raw = std::str::from_utf8(&bytes).map_err(|_| storage_error())?;
+            if let Some((credential, stored_family)) = raw.split_once(' ')
+                && stored_family == session.family_id
+                && self.matches_reference(folder, credential, reference)?
+            {
+                references.push(reference.to_owned());
+            }
+        }
+        Ok(references)
+    }
+
+    pub(super) fn acknowledge_family(
+        &self,
+        folder: &Path,
+        references: &[String],
+    ) -> Result<(), NativeLoginError> {
+        if references.is_empty() {
+            return Ok(());
+        }
+        let _intent = lock_intents(folder).map_err(|_| storage_error())?;
+        for reference in references {
+            if current_slot(folder, reference)?.as_deref() == Some(reference.as_str()) {
+                // Deleting a fixed slot needs the rotation lock. Change the
+                // pointer into a cleanup record atomically under the intent lock.
+                let retired = folder.join(format!("{RETIRED_PREFIX}{reference}"));
+                crate::atomic_file::durable_rename(&marker(folder, reference), &retired)
+                    .map_err(|_| storage_error())?;
+                remove_legacy_marker(folder, reference, false)?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn acknowledge_slots(
@@ -354,6 +409,10 @@ pub(super) fn has_unconditional_pointer(
                 .try_exists()
                 .map_err(|_| storage_error())?,
     )
+}
+
+pub(super) fn has_pointer(folder: &Path, digest: &str) -> Result<bool, NativeLoginError> {
+    Ok(current_slot(folder, digest)?.is_some() || has_unconditional_pointer(folder, digest)?)
 }
 
 pub(super) fn current_slot(

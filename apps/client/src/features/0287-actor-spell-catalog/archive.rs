@@ -248,8 +248,15 @@ pub(in crate::play) fn assign_cast_index(
     slot: usize,
     index: Option<u32>,
 ) -> bool {
-    let binding = match index {
-        None => ArchiveSlot::Empty,
+    use crate::play::{
+        BarAction, SpellAim,
+        feature_local_spell_action_bar::view::{clear_extra, set_extra},
+    };
+    let Some(target) = mailbox.spellbook_details.archive.slots.get_mut(slot) else {
+        return false;
+    };
+    let (binding, preserve_aim, facing) = match index {
+        None => (ArchiveSlot::Empty, false, None),
         Some(index) => {
             let Some(spell) = mailbox
                 .spell_catalog
@@ -260,19 +267,36 @@ pub(in crate::play) fn assign_cast_index(
             else {
                 return false;
             };
-            ArchiveSlot::Spell(ArchivedSpell {
+            let extra = mailbox.bar_actions.saved.0.get(&slot);
+            let preserve_aim = matches!(
+                extra,
+                Some(BarAction::Spell { name, words, .. })
+                    if words == &spell.words && display_name_matches(name, &spell.name, spell.rune_item)
+            );
+            let existing =
+                extra.is_none() && matches!(target, ArchiveSlot::Spell(old) if old.matches(spell));
+            // The server supplies this classification only with spell aim mode selected.
+            let facing =
+                (spell.needs_direction == Some(true) && !existing && !preserve_aim).then(|| {
+                    BarAction::Spell {
+                        name: spell.name.clone(),
+                        words: spell.words.clone(),
+                        aim: SpellAim::Facing,
+                    }
+                });
+            let identity = ArchivedSpell {
                 name: spell.name.clone(),
                 words: spell.words.clone(),
                 rune_item: spell.rune_item,
-            })
+            };
+            (ArchiveSlot::Spell(identity), preserve_aim, facing)
         }
-    };
-    let Some(target) = mailbox.spellbook_details.archive.slots.get_mut(slot) else {
-        return false;
     };
     *target = binding;
     mailbox.spellbook_details.archive_edit = crate::play::feature_0017_attack::view::next_edit();
-    crate::play::feature_local_spell_action_bar::view::clear_extra(mailbox, slot);
+    if !preserve_aim && !facing.is_some_and(|action| set_extra(mailbox, slot, action)) {
+        clear_extra(mailbox, slot);
+    }
     resolve(mailbox);
     true
 }

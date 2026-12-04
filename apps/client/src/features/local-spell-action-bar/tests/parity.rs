@@ -859,3 +859,55 @@ fn multiaction_editor_rejects_changed_origin_scope() {
     assert!(!crate::play::feature_local_spell_action_bar::view::editor_active(&mailbox, 0));
     assert!(crate::play::feature_local_spell_action_bar::view::editor_active(&mailbox, 1));
 }
+
+#[test]
+fn s6_facing_default_auto_insert_uses_negotiated_direction_classification()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    use oteryn_protocol_oteryn::actor_spell_catalog::*;
+    let spell = std::num::NonZeroU32::new(71).ok_or("spell")?;
+    for directional in [None, Some(true)] {
+        let (link, mut commands, outbox) = play_channel();
+        let entry = SpellCatalogEntry {
+            cast_index: spell.get(),
+            name: "Energy Wave".into(),
+            words: "exevo vis hur".into(),
+            level: 37,
+            mana: 170,
+            mana_percent: false,
+            soul: 0,
+            learned: true,
+            available: true,
+            cooldown_groups: vec![],
+            rune_item: None,
+            needs_direction: directional,
+        };
+        outbox.spell_catalog_initialize(
+            true,
+            Some(
+                encode_catalog_for_session(&[entry], directional.is_some())
+                    .map_err(|error| format!("{error:?}"))?,
+            ),
+        )?;
+        assert!(link.assign_spell_slot(0, None));
+        crate::play::mailbox::lock(&link.mailbox)
+            .local_preferences
+            .action_bar
+            .auto_insert = true;
+        assert!(link.spell_slot_labels()[0].contains("Energy Wave"));
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        let PlayCommand::Combat(command) = commands.try_recv()? else {
+            return Err("slot cast missing".into());
+        };
+        let expected = if directional.is_some() {
+            CombatCommand::CastFacing {
+                spell,
+                direction: None,
+            }
+        } else {
+            CombatCommand::Cast(spell)
+        };
+        assert_eq!(command, expected);
+    }
+    Ok(())
+}

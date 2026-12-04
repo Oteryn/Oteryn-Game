@@ -336,17 +336,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .filter(|_| markers_generation_is_current)
                         .and_then(|active| {
                             let digest = active.identity().server_artifact_digest();
-                            (Some(digest) == catalogue.content_generation)
-                                .then_some((digest, super::charm_progression::canonical_races()?))
+                            (Some(digest) == catalogue.content_generation).then_some((
+                                digest,
+                                super::charm_progression::canonical_races()?,
+                                active.native_gameplay()?.creature_profiles(),
+                            ))
                         });
                     wire::full::encode_reply_with_markers(
                         &reply,
-                        projection::markers(&result, generation, |key| {
-                            catalogue
-                                .creatures
-                                .binary_search_by(|creature| creature.race.as_str().cmp(key))
-                                .is_ok()
-                        }),
+                        projection::markers(
+                            &result,
+                            generation.map(|(digest, races, _)| (digest, races)),
+                            |key, revision| {
+                                catalogue
+                                    .creatures
+                                    .binary_search_by(|creature| creature.race.as_str().cmp(key))
+                                    .is_ok()
+                                    && generation.is_some_and(|(_, _, profiles)| {
+                                        profiles.records.iter().any(|record| {
+                                            let target = &record.profile.target;
+                                            target.key == key && target.revision == revision
+                                        })
+                                    })
+                            },
+                        ),
                     )
                     .ok()
                 } else {
