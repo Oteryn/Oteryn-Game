@@ -246,6 +246,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1,
     actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
     spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_MARKERS_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

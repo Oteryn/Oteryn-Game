@@ -626,6 +626,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                         fee_change: None,
                     },
                     std::sync::Arc::new(TaskBoardCatalogue {
+                        content_generation: None,
                         creatures: Vec::new(),
                         gameplay_content_revision: content.clone(),
                         progression: None,

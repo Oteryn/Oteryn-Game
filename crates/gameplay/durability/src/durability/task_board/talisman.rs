@@ -196,6 +196,8 @@ mod tests {
         let mut board = TaskBoardData::default();
         board.bounty.state = BountyStatus::Active;
         board.bounty.active = Some(BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: None,
             elite: true,
             dust: 40,
             race: "oteryn:creature.rat".to_owned(),
@@ -230,6 +232,8 @@ mod tests {
         );
         board.bounty.state = BountyStatus::Active;
         board.bounty.active = Some(BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: None,
             elite: false,
             dust: 0,
             race: "oteryn:creature.rat".to_owned(),

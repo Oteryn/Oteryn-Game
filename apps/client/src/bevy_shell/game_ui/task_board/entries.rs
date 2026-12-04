@@ -9,6 +9,20 @@ fn can_toggle_elite(panel: &TaskBoardPanel) -> bool {
         })
 }
 
+fn bounty_marker_labels(panel: &TaskBoardPanel, bit: u8) -> (&'static str, &'static str) {
+    let bestiary = if panel.markers.bounty_bestiary & bit != 0 {
+        " | Bestiary complete"
+    } else {
+        ""
+    };
+    let rarity = if panel.markers.bounty_rarity_bonus & bit != 0 {
+        " | Rarity bonus"
+    } else {
+        ""
+    };
+    (bestiary, rarity)
+}
+
 fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
     let mut rows = Vec::new();
@@ -63,16 +77,26 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 } else {
                     "Available"
                 };
+                let bit = if active && b.active.as_ref() == Some(offer) {
+                    model::task_board::full::ACTIVE_BOUNTY_MARKER
+                } else {
+                    1 << index
+                };
+                let (bestiary, rarity) = bounty_marker_labels(panel, bit);
                 entry(
                     &mut rows,
                     format!(
-                        "{}: {}/{} | {} | {}{}",
+                        "{}: {}/{} | {} | {}{}{bestiary}{rarity}",
                         model::creature_name(&offer.race),
                         progress,
                         offer.required,
                         model::rarity_name(offer.grade),
                         state,
-                        if elite.is_none() && offer.elite { " | Elite" } else { "" }
+                        if elite.is_none() && offer.elite {
+                            " | Elite"
+                        } else {
+                            ""
+                        }
                     ),
                     if b.selected == 0 {
                         u8::try_from(index).ok().map(Kind::Select)
@@ -84,10 +108,12 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
             if let Some(active) = &b.active
                 && b.offers.get(usize::from(b.selected.saturating_sub(1))) != Some(active)
             {
+                let (bestiary, rarity) =
+                    bounty_marker_labels(panel, model::task_board::full::ACTIVE_BOUNTY_MARKER);
                 entry(
                     &mut rows,
                     format!(
-                        "Active: {}: {}/{} | {} | {}",
+                        "Active: {}: {}/{} | {} | {}{bestiary}{rarity}",
                         model::creature_name(&active.race),
                         b.current,
                         active.required,
@@ -148,11 +174,17 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 ),
                 None,
             );
-            for task in &w.kills {
+            for (index, task) in w.kills.iter().enumerate() {
+                let bestiary =
+                    if !task.race.is_empty() && panel.markers.weekly_bestiary & (1 << index) != 0 {
+                        " | Bestiary complete"
+                    } else {
+                        ""
+                    };
                 entry(
                     &mut rows,
                     format!(
-                        "{}: {}/{}",
+                        "{}: {}/{}{bestiary}",
                         if task.race.is_empty() {
                             "Any creature".into()
                         } else {

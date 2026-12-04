@@ -740,6 +740,8 @@ fn spell_reflection(capped: bool, split: bool, elite: bool) {
         let mut board = TaskBoardData::default();
         board.bounty.state = BountyStatus::Active;
         board.bounty.active = Some(BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: None,
             elite: true,
             dust: 0,
             race: current.state.policy.definition_key.clone(),

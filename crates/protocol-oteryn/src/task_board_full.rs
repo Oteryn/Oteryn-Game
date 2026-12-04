@@ -6,6 +6,7 @@ pub const CAPABILITY_WEEKLY_RESULTS_V1: u32 = 474;
 pub const COMMAND_WEEKLY_RESULTS: u32 = 6172;
 pub const COMMAND_ELITE_BOUNTY: u32 = 6174;
 pub const CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1: u32 = 578;
+pub const CAPABILITY_TASK_BOARD_MARKERS_V1: u32 = 732;
 pub const COMMAND_CLAIM_DAILY_BOUNTY_TOKEN: u32 = 6319;
 pub const ACTION_CLAIM_DAILY_BOUNTY_TOKEN: u8 = 20;
 
@@ -654,7 +655,72 @@ pub fn encode_reply(reply: &Reply) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
+/// Bit positions follow reply row order. Bit 3 refers to the separate active Bounty.
+pub const ACTIVE_BOUNTY_MARKER: u8 = 1 << MAX_BOUNTY_OFFERS;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Markers {
+    pub weekly_bestiary: u16,
+    pub bounty_bestiary: u8,
+    pub bounty_rarity_bonus: u8,
+}
+
+pub fn encode_reply_with_markers(reply: &Reply, markers: Markers) -> Result<Vec<u8>, Error> {
+    let mut out = encode_reply(reply)?;
+    let named_kills = reply
+        .weekly
+        .kills
+        .iter()
+        .enumerate()
+        .fold(0, |mask, (index, task)| {
+            mask | (u16::from(!task.race.is_empty()) << index)
+        });
+    let mut bounties = 0;
+    let mut rare_bounties = 0;
+    for (index, offer) in reply.bounty.offers.iter().enumerate() {
+        bounties |= 1 << index;
+        rare_bounties |= u8::from(offer.grade > 0) << index;
+    }
+    if let Some(active) = &reply.bounty.active {
+        bounties |= ACTIVE_BOUNTY_MARKER;
+        if active.grade > 0 {
+            rare_bounties |= ACTIVE_BOUNTY_MARKER;
+        }
+    }
+    if markers.weekly_bestiary & !named_kills != 0
+        || markers.bounty_bestiary & !bounties != 0
+        || markers.bounty_rarity_bonus & !rare_bounties != 0
+    {
+        return Err(Error::Malformed);
+    }
+    if markers != Markers::default() {
+        let [low, high] = markers.weekly_bestiary.to_le_bytes();
+        push_message_field(
+            &mut out,
+            11,
+            &[
+                low,
+                high,
+                markers.bounty_bestiary,
+                markers.bounty_rarity_bonus,
+            ],
+        );
+    }
+    if out.len() > MAX_REPLY_BYTES {
+        return Err(Error::LimitExceeded);
+    }
+    Ok(out)
+}
+
 pub fn decode_reply(bytes: &[u8]) -> Result<Reply, Error> {
+    decode_reply_inner(bytes, false).map(|(reply, _)| reply)
+}
+
+pub fn decode_reply_with_markers(bytes: &[u8]) -> Result<(Reply, Markers), Error> {
+    decode_reply_inner(bytes, true)
+}
+
+fn decode_reply_inner(bytes: &[u8], allow_markers: bool) -> Result<(Reply, Markers), Error> {
     if bytes.len() > MAX_REPLY_BYTES {
         return Err(Error::LimitExceeded);
     }
@@ -669,6 +735,7 @@ pub fn decode_reply(bytes: &[u8]) -> Result<Reply, Error> {
     ) = (None, None, None, None, None, None, None);
     let (mut talisman, mut shop) = (Vec::new(), Vec::new());
     let mut weekly_results = None;
+    let mut markers = None;
     let mut at = 0;
     while at < bytes.len() {
         match read_varint(bytes, &mut at)? {
@@ -710,6 +777,21 @@ pub fn decode_reply(bytes: &[u8]) -> Result<Reply, Error> {
                     },
                 )?;
             }
+            90 if allow_markers => {
+                let &[low, high, bounty_bestiary, bounty_rarity_bonus] =
+                    read_bytes(bytes, &mut at)?
+                else {
+                    return Err(Error::Malformed);
+                };
+                set_once(
+                    &mut markers,
+                    Markers {
+                        weekly_bestiary: u16::from_le_bytes([low, high]),
+                        bounty_bestiary,
+                        bounty_rarity_bonus,
+                    },
+                )?;
+            }
             _ => return Err(Error::Malformed),
         }
     }
@@ -725,10 +807,16 @@ pub fn decode_reply(bytes: &[u8]) -> Result<Reply, Error> {
         talisman: talisman.try_into().map_err(|_| Error::Malformed)?,
         shop,
     };
-    if encode_reply(&reply)? != bytes {
+    let markers = markers.unwrap_or_default();
+    let canonical = if allow_markers {
+        encode_reply_with_markers(&reply, markers)?
+    } else {
+        encode_reply(&reply)?
+    };
+    if canonical != bytes {
         return Err(Error::Malformed);
     }
-    Ok(reply)
+    Ok((reply, markers))
 }
 
 #[cfg(test)]
