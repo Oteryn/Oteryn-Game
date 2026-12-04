@@ -2,30 +2,32 @@ use super::{lock::JournalLock, *};
 use std::io::Read;
 
 const LEGACY_PREFIX: &str = "sign-out-";
-const RETIRED_PREFIX: &str = "retired-revocation-";
 const RETIRED_LOCK_TIMEOUT: Duration = Duration::from_secs(1);
 const INTENT_LOCK: &str = "revocation-intents";
 
 impl Journal {
-    pub(in crate::device_login) async fn wait_for_retired(&self) -> Result<(), SignOutError> {
+    pub(super) async fn finish_retired_cleanup(
+        self: &Arc<Self>,
+        family: Option<&str>,
+    ) -> SignOutOutcome {
         let Some(folder) = &self.folder else {
-            return Ok(());
+            return SignOutOutcome::Complete;
         };
-        let deadline = tokio::time::Instant::now() + RETIRED_LOCK_TIMEOUT;
-        tokio::time::timeout_at(deadline, async {
-            let _retry = self.retired_retry.lock().await;
-            loop {
-                match publication_lock(folder) {
-                    Ok(_) => return Ok(()),
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
-                    Err(_) => return Err(storage_error().into()),
-                }
-            }
-        })
+        let Ok(retry) = self.retired_retry.clone().try_lock_owned() else {
+            return SignOutOutcome::DurableReplayDeferred;
+        };
+        if publication_lock(folder).is_err() {
+            return SignOutOutcome::DurableReplayDeferred;
+        }
+        match tokio::time::timeout(
+            RETIRED_LOCK_TIMEOUT,
+            self.run_retired_worker(retry, family.map(str::to_owned)),
+        )
         .await
-        .map_err(|_| SignOutError::RetiredLockTimeout)?
+        {
+            Ok(Ok(true)) => SignOutOutcome::Complete,
+            _ => SignOutOutcome::DurableReplayDeferred,
+        }
     }
 
     pub(super) fn publish_sign_out(
@@ -85,6 +87,7 @@ impl Journal {
         &self,
         folder: &Path,
         digest: &str,
+        clean_retired: bool,
     ) -> Result<Option<String>, NativeLoginError> {
         let legacy = legacy_slot(digest);
         if !marker(folder, &legacy)
@@ -132,10 +135,13 @@ impl Journal {
                 return Ok(current);
             }
         };
-        self.retire_slots(folder, retired);
+        if clean_retired {
+            self.retire_slots(folder, retired);
+        }
         Ok(Some(slot))
     }
 
+    // The caller holds the publication lock.
     pub(super) fn migrate_v2(
         &self,
         folder: &Path,
@@ -144,7 +150,6 @@ impl Journal {
         digest: &str,
         bytes: &[u8],
     ) -> Result<bool, NativeLoginError> {
-        let _rotation = publication_lock(folder).map_err(|_| storage_error())?;
         let _intent = lock_intents(folder).map_err(|_| storage_error())?;
         if current_slot(folder, old_digest)?.as_deref() != Some(old_slot) {
             return Ok(false);
@@ -170,7 +175,11 @@ impl Journal {
         Ok(true)
     }
 
-    pub(super) fn acknowledge_slots(&self, digest: &str) -> Result<(), NativeLoginError> {
+    pub(super) fn acknowledge_slots(
+        &self,
+        digest: &str,
+        clean_retired: bool,
+    ) -> Result<(), NativeLoginError> {
         let Some(folder) = &self.folder else {
             return Ok(());
         };
@@ -185,7 +194,9 @@ impl Journal {
             // Replay migrates aliases before requesting a remote acknowledgment.
             current
         };
-        self.retire_slots(folder, (retired, None));
+        if clean_retired {
+            self.retire_slots(folder, (retired, None));
+        }
         Ok(())
     }
 
@@ -254,15 +265,16 @@ impl Journal {
     pub(super) fn replay_retired(
         &self,
         replay: &tokio::sync::oneshot::Sender<()>,
-    ) -> Result<(), NativeLoginError> {
+    ) -> Result<bool, NativeLoginError> {
         let Some(folder) = &self.folder else {
-            return Ok(());
+            return Ok(true);
         };
         let entries = match std::fs::read_dir(folder) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
             Err(_) => return Err(storage_error()),
         };
+        let mut complete = true;
         for entry in entries {
             if replay.is_closed() {
                 break;
@@ -283,9 +295,9 @@ impl Journal {
             {
                 return Err(storage_error());
             }
-            let _ = self.retire_reference(folder, reference, true);
+            complete &= self.retire_reference(folder, reference, true).is_ok();
         }
-        Ok(())
+        Ok(complete)
     }
 }
 

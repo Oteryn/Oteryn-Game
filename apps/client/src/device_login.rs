@@ -33,11 +33,17 @@ struct State {
     #[cfg(target_os = "linux")]
     unverified_store: bool,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignOutOutcome {
+    Complete,
+    /// Local sign-out and active revocation succeeded. Durable work remains for recovery.
+    #[cfg(target_os = "linux")]
+    DurableReplayDeferred,
+}
+
 #[derive(Debug)]
 pub enum SignOutError {
     Login(NativeLoginError),
-    #[cfg(target_os = "linux")]
-    RetiredLockTimeout,
 }
 
 impl From<NativeLoginError> for SignOutError {
@@ -50,8 +56,6 @@ impl From<SignOutError> for NativeLoginError {
     fn from(error: SignOutError) -> Self {
         match error {
             SignOutError::Login(error) => error,
-            #[cfg(target_os = "linux")]
-            SignOutError::RetiredLockTimeout => storage_error(),
         }
     }
 }
@@ -60,10 +64,6 @@ impl std::fmt::Display for SignOutError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Login(error) => error.fmt(formatter),
-            #[cfg(target_os = "linux")]
-            Self::RetiredLockTimeout => {
-                formatter.write_str("Timed out waiting for retired credential cleanup")
-            }
         }
     }
 }
@@ -216,7 +216,7 @@ impl DeviceLogin {
                 }
                 self.finish_attempt_sign_out(&mut attempt, client).await
             };
-            if !matches!(tokio::time::timeout_at(deadline, drain).await, Ok(Ok(()))) {
+            if !matches!(tokio::time::timeout_at(deadline, drain).await, Ok(Ok(_))) {
                 return Ok(None);
             }
         } else {
@@ -238,12 +238,12 @@ impl DeviceLogin {
                 } else {
                     let _ = attempt.revoke_pending(client).await;
                 }
-                Ok(())
+                Ok(SignOutOutcome::Complete)
             };
             match tokio::time::timeout_at(deadline, drain).await {
-                #[cfg(target_os = "linux")]
-                Ok(Err(SignOutError::RetiredLockTimeout)) => return Ok(None),
-                Ok(result) => result?,
+                Ok(result) => {
+                    result?;
+                }
                 Err(_) if revoke_first => return Ok(None),
                 Err(_) => {}
             }
@@ -334,7 +334,10 @@ impl DeviceLogin {
         Ok(())
     }
 
-    pub async fn sign_out(&self, client: &NativeLoginClient) -> Result<(), SignOutError> {
+    pub async fn sign_out(
+        &self,
+        client: &NativeLoginClient,
+    ) -> Result<SignOutOutcome, SignOutError> {
         self.block_remembered()?;
         self.finish_sign_out(client).await
     }
@@ -342,7 +345,7 @@ impl DeviceLogin {
     pub(crate) async fn finish_sign_out(
         &self,
         client: &NativeLoginClient,
-    ) -> Result<(), SignOutError> {
+    ) -> Result<SignOutOutcome, SignOutError> {
         let mut state =
             tokio::time::timeout(CREDENTIAL_LOCK_TIMEOUT, self.state.clone().lock_owned())
                 .await
@@ -364,15 +367,14 @@ impl DeviceLogin {
             state.key = None;
             #[cfg(target_os = "linux")]
             {
-                self.journal.wait_for_retired().await?;
-                self.journal.replay(client, &[]).await?;
                 if memory_only {
+                    let outcome = self.journal.replay_sign_out(client, None).await?;
                     self.journal.finish()?;
                     self.forget_requested.store(false, Ordering::Release);
                     return if unavailable {
                         Err(storage_error().into())
                     } else {
-                        Ok(())
+                        Ok(outcome)
                     };
                 }
                 revocation_intent::publish_intent(&path)?;
@@ -382,7 +384,7 @@ impl DeviceLogin {
                 let _ = path;
                 self.journal.finish()?;
                 self.forget_requested.store(false, Ordering::Release);
-                return Ok(());
+                return Ok(SignOutOutcome::Complete);
             }
         }
         let mut attempt = DeviceAttempt {
@@ -403,8 +405,8 @@ impl DeviceLogin {
         &self,
         attempt: &mut DeviceAttempt,
         client: &NativeLoginClient,
-    ) -> Result<(), SignOutError> {
-        if self.journal.has_folder() && !self.revocation_pending()? {
+    ) -> Result<SignOutOutcome, SignOutError> {
+        let outcome = if self.journal.has_folder() && !self.revocation_pending()? {
             #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
             attempt.state.session = None;
@@ -412,20 +414,22 @@ impl DeviceLogin {
             attempt.state.remembered = false;
             #[cfg(target_os = "linux")]
             {
-                self.journal.wait_for_retired().await?;
-                self.journal.replay(client, &[]).await?;
+                self.journal.replay_sign_out(client, None).await?
             }
+            #[cfg(not(target_os = "linux"))]
+            SignOutOutcome::Complete
         } else {
-            attempt.revoke_before_vault_clear(client).await?;
+            let outcome = attempt.revoke_before_vault_clear(client).await?;
             self.complete_local_revocation()?;
             #[cfg(target_os = "linux")]
             {
                 attempt.state.unverified_store = false;
             }
-        }
+            outcome
+        };
         self.journal.finish()?;
         self.forget_requested.store(false, Ordering::Release);
-        Ok(())
+        Ok(outcome)
     }
 
     #[cfg(all(target_os = "linux", any(bevy_shell, test)))]

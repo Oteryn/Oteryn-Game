@@ -285,3 +285,44 @@ fn reshape_choice_recovers_from_live_query_and_keeps_original_modifier() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Error> {
+    let live = v2_reply(5, true, true);
+    let offer = v2::ReshapeOffer {
+        id: occurrence(44),
+        gem: live.gems[0].id,
+        position: 1,
+        current: live.gems[0].modifiers[0],
+        draw: 7,
+    };
+    let (mut refused, _) = current(5);
+    refused.refused = true;
+    for wheel in [None, Some(wire(wheel::encode_wheel_reply(&refused))?)] {
+        let mut panel = synced(true, true)?;
+        let response = WheelResponse {
+            kind: request(&mut panel, Intent::Refresh, occurrence(45))
+                .ok_or("refresh")?
+                .kind,
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+            wheel,
+            atelier: Some(wire(v2::encode_choice_reply(&live, Some(&offer)))?),
+            gift_activation: None,
+            resources: None,
+        };
+        assert!(!apply_result(&mut panel, &response));
+        assert!(!panel.synchronized);
+        assert_eq!(panel.reshape_offer, Some(offer));
+        let keep =
+            request(&mut panel, Intent::ResolveReshape(false), occurrence(46)).ok_or("Keep")?;
+        assert_eq!(
+            wire(v2::decode_resolve(&keep.payload))?,
+            v2::ResolveReshape {
+                offer: offer.id,
+                take: false,
+            }
+        );
+    }
+    Ok(())
+}

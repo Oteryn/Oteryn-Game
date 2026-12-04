@@ -110,6 +110,7 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         ReopenBoard,
         LeaveWeekly,
         OtherWindow,
+        ExplicitMarket,
     }
     for (definition, reply, navigation, expected_open, feedback) in [
         (
@@ -131,6 +132,7 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         (42, book.clone(), Navigation::ReopenBoard, false, None),
         (42, book.clone(), Navigation::LeaveWeekly, false, None),
         (42, book.clone(), Navigation::OtherWindow, true, None),
+        (42, book.clone(), Navigation::ExplicitMarket, true, None),
         (42, book, Navigation::Stay, true, None),
     ] {
         let front = app
@@ -198,7 +200,7 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 outbox.bevy_task_board_fixture(value.clone());
                 app.update();
             }
-            Navigation::OtherWindow => {
+            Navigation::OtherWindow | Navigation::ExplicitMarket => {
                 let other = app
                     .world_mut()
                     .spawn((WindowLayer("other"), GameModal, Node::default()))
@@ -241,7 +243,10 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         );
         let after = market_panel(&app)?;
         assert_eq!(after.open, expected_open);
-        if !matches!(navigation, Navigation::Stay | Navigation::OtherWindow) {
+        if !matches!(
+            navigation,
+            Navigation::Stay | Navigation::OtherWindow | Navigation::ExplicitMarket
+        ) {
             assert_eq!(after.definition, before.definition);
             assert_eq!(after.rows, before.rows);
             assert!(after.details.pending.is_none());
@@ -256,6 +261,50 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 .link;
             assert!(link.stash_panel().open);
             link.stash_close();
+        }
+        if matches!(navigation, Navigation::ExplicitMarket) {
+            use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
+
+            assert!(!after.details.open_book_on_reply);
+            assert!(open_toolbar(
+                &mut app.world_mut().non_send_mut::<HostOwner>(),
+                Control::Market,
+            ));
+            app.update();
+            assert!(market_panel(&app)?.open);
+            let link = &app
+                .world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link;
+            link.market_set_open(false);
+            app.world_mut().despawn(active.ok_or("active window")?);
+            app.update();
+            let PlayCommand::Feature(catalogue) = commands.try_recv()? else {
+                return Err("expected Market catalogue bootstrap".into());
+            };
+            assert!(matches!(
+                market::decode_query(&catalogue.payload).map_err(|error| format!("{error:?}"))?,
+                market::Query::Catalogue { .. }
+            ));
+            let reply = market::Reply::Catalogue {
+                items: vec![],
+                categories: vec![],
+                page: 0,
+                has_next: false,
+            };
+            outbox.bevy_market_reply(
+                &catalogue,
+                &GatedCommandResult {
+                    command_id: 2,
+                    server_sequence: 2,
+                    status: CommandStatus::Accepted,
+                    payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+                },
+            );
+            continue;
         }
         app.update();
         if matches!(navigation, Navigation::Stay) && expected_open {

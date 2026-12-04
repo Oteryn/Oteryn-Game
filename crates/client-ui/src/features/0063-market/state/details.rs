@@ -16,6 +16,7 @@ pub struct Details {
     pub open_book_on_reply: bool,
     discard_open_book_reply: bool,
     pub shortcut_book: Option<(u32, u64)>,
+    pub open_revision: u64,
 }
 
 impl Details {
@@ -145,11 +146,8 @@ pub fn apply(
         ) if definition == expected && page == requested => {
             if open_book {
                 panel.open = true;
-                let revision = panel
-                    .details
-                    .shortcut_book
-                    .map_or(0, |(_, revision)| revision.wrapping_add(1));
-                panel.details.shortcut_book = Some((definition, revision));
+                panel.details.open_revision = panel.details.open_revision.wrapping_add(1);
+                panel.details.shortcut_book = Some((definition, panel.details.open_revision));
             }
             panel.selected_offer = None;
             panel.view = super::MarketView::Browse;

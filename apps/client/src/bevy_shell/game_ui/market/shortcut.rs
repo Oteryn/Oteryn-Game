@@ -85,7 +85,10 @@ impl Navigation<'_, '_> {
         }
         let request = slot.take()?;
         let book = panel.details.shortcut_book?;
-        if Some(book) == request.previous_book || shortcut_book(panel).is_none() {
+        if Some(book) == request.previous_book
+            || book.1 != panel.details.open_revision
+            || shortcut_book(panel).is_none()
+        {
             return None;
         }
         if !request.stale {

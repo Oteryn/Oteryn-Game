@@ -351,33 +351,35 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             "The outcome is not confirmed; Retry sends the same request without a second payment"
         )),
     };
-    let Some((wheel, (atelier, board, offer))) = response
+    let atelier = response.atelier.as_deref().and_then(|bytes| {
+        if panel.atelier_v2 {
+            let projection = gem_atelier::decode_reply(bytes)?;
+            Some((projection.atelier, Some(projection.board), projection.offer))
+        } else {
+            Some((atelier::decode_reply(bytes).ok()?, None, None))
+        }
+    });
+    // Keep remains available when the independent Wheel query fails.
+    if let Some((atelier, _, offer)) = &atelier
+        && !atelier.refused
+        && panel
+            .confirmed_atelier
+            .as_ref()
+            .is_none_or(|old| atelier.revision >= old.revision)
+    {
+        panel.reshape_offer = *offer;
+    }
+    let Some((wheel, (atelier, board, _))) = response
         .wheel
         .as_deref()
         .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
-        .zip(response.atelier.as_deref().and_then(|bytes| {
-            if panel.atelier_v2 {
-                let projection = gem_atelier::decode_reply(bytes)?;
-                Some((projection.atelier, Some(projection.board), projection.offer))
-            } else {
-                Some((atelier::decode_reply(bytes).ok()?, None, None))
-            }
-        }))
+        .zip(atelier)
     else {
         panel.feedback = Some(tr!(
             "The current view is unavailable; refresh before editing"
         ));
         return false;
     };
-    // Keep remains available if the Wheel projection lost eligibility after payment.
-    if !atelier.refused
-        && panel
-            .confirmed_atelier
-            .as_ref()
-            .is_none_or(|old| atelier.revision >= old.revision)
-    {
-        panel.reshape_offer = offer;
-    }
     if wheel.refused || atelier.refused {
         panel.feedback = Some(tr!(
             "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"

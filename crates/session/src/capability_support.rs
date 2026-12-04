@@ -162,7 +162,6 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     // WU26-14 spell aim mode and WU26-10 Gem Atelier v2 (requires 148).
     actor_spell::CAPABILITY_SPELL_AIM_MODE_V1,
     atelier::v2::CAPABILITY_GEM_ATELIER_V2,
-    atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
     // WU26 package 2: tiered hotkey equip, hit attribution, promotion title, death details,
     // podium flags, server modal input and imbuement success chance.
     hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1,
@@ -247,6 +246,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
     spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
     task_board::full::CAPABILITY_TASK_BOARD_MARKERS_V1,
+    atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

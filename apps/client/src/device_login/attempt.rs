@@ -248,7 +248,7 @@ impl DeviceAttempt {
     pub(super) async fn revoke_before_vault_clear(
         &mut self,
         client: &NativeLoginClient,
-    ) -> Result<(), SignOutError> {
+    ) -> Result<SignOutOutcome, SignOutError> {
         if let Some(session) = self.state.session.take() {
             self.remember_revocation(session.device_credential);
         }
@@ -275,7 +275,7 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             staged?;
             #[cfg(target_os = "linux")]
-            let deferred = self.journal.stage_sign_out(&self.state.pending)?;
+            self.journal.stage_sign_out(&self.state.pending)?;
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
@@ -283,18 +283,13 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             local?;
             self.state.pending.clear();
-            #[cfg(target_os = "linux")]
-            if deferred {
-                self.journal.wait_for_retired().await?;
-            }
             #[cfg(not(target_os = "linux"))]
-            let remote = self.journal.replay(client, &[]).await;
+            self.journal.replay(client, &[]).await?;
             #[cfg(target_os = "linux")]
-            let remote = match family {
-                Some(family) => self.journal.replay_sign_out(client, &family).await,
-                None => self.journal.replay(client, &[]).await,
-            };
-            remote?;
+            return Ok(self
+                .journal
+                .replay_sign_out(client, family.as_deref())
+                .await?);
         } else {
             self.revoke_pending(client).await?;
             #[cfg(not(target_os = "linux"))]
@@ -303,7 +298,7 @@ impl DeviceAttempt {
             let local = self.clear_remembered_vault();
             local?;
         }
-        Ok(())
+        Ok(SignOutOutcome::Complete)
     }
 
     #[cfg(target_os = "linux")]

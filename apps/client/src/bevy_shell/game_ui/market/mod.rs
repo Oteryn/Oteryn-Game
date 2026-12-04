@@ -159,8 +159,9 @@ fn project(
         play.link.market_request_hand();
         let panel = play.link.market_panel();
         let reply = shortcut.resolve(generation, focus.get(), &panel);
-        if let Some(shortcut::Reply::KeepMarketClosed(book)) = reply {
-            play.link.market_close_stale_shortcut(book);
+        if let Some(shortcut::Reply::KeepMarketClosed(book)) = reply
+            && play.link.market_close_stale_shortcut(book)
+        {
             return None;
         }
         if panel.open && matches!(reply, Some(shortcut::Reply::Focus)) {

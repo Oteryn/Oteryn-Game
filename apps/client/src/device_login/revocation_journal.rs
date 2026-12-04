@@ -9,6 +9,7 @@ use std::{
 
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
+const RETIRED_PREFIX: &str = "retired-revocation-";
 mod lock;
 use lock::publication_lock;
 pub(super) mod reference;
@@ -146,27 +147,17 @@ impl Journal {
         Ok(())
     }
 
-    /// Returns whether replay was handed off to the next recovery pass.
     #[cfg(target_os = "linux")]
     pub(super) fn stage_sign_out(
         &self,
         credentials: &[DeviceCredential],
-    ) -> Result<bool, NativeLoginError> {
-        let Some(folder) = &self.folder else {
-            return Ok(false);
-        };
-        for credential in credentials {
-            self.publish_sign_out(folder, credential, false)?;
+    ) -> Result<(), NativeLoginError> {
+        if let Some(folder) = &self.folder {
+            for credential in credentials {
+                self.publish_sign_out(folder, credential, false)?;
+            }
         }
-        // Replay can wait for old clears. Sign-out only needs the durable
-        // intent and the remembered-vault clear before returning locally.
-        let pending_clear = self.retired_retry.try_lock().is_err();
-        let lock_busy = match publication_lock(folder) {
-            Ok(_) => false,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => true,
-            Err(_) => return Err(storage_error()),
-        };
-        Ok(pending_clear || lock_busy)
+        Ok(())
     }
 
     fn stage_process(
@@ -228,9 +219,8 @@ impl Journal {
         } else {
             vault.write(bytes).map_err(|_| storage_error())?;
         }
-        crate::atomic_file::replace(&marker, reference.as_bytes(), true)
+        crate::atomic_file::publish_durable(&marker, reference.as_bytes())
             .map_err(|_| storage_error())?;
-        sync_directory(folder)?;
         Ok(true)
     }
 
@@ -243,29 +233,37 @@ impl Journal {
             client,
             deferred,
             #[cfg(target_os = "linux")]
+            false,
+            #[cfg(target_os = "linux")]
             None,
         )
         .await
+        .map(|_| ())
     }
 
-    /// The caller has staged the active credential as an unconditional revocation.
+    /// Drain revocations before attempting bounded, best-effort retired-item cleanup.
     #[cfg(target_os = "linux")]
     pub(super) async fn replay_sign_out(
         self: &Arc<Self>,
         client: &NativeLoginClient,
-        family: &str,
-    ) -> Result<(), NativeLoginError> {
-        self.replay_entries(client, &[], Some(family)).await?;
-        self.discard_family(family, None);
-        Ok(())
+        family: Option<&str>,
+    ) -> Result<SignOutOutcome, NativeLoginError> {
+        let replay = self.replay_entries(client, &[], true, family).await?;
+        let cleanup = self.finish_retired_cleanup(family).await;
+        Ok(if cleanup == SignOutOutcome::Complete {
+            replay
+        } else {
+            cleanup
+        })
     }
 
     async fn replay_entries(
         self: &Arc<Self>,
         client: &NativeLoginClient,
         deferred: &[DeviceCredential],
+        #[cfg(target_os = "linux")] signing_out: bool,
         #[cfg(target_os = "linux")] ending_family: Option<&str>,
-    ) -> Result<(), NativeLoginError> {
+    ) -> Result<SignOutOutcome, NativeLoginError> {
         let pending = self
             .process
             .lock()
@@ -273,7 +271,13 @@ impl Journal {
             .pending
             .clone();
         for credential in pending {
-            self.revoke_queued(client, &credential).await?;
+            self.revoke_queued_entry(
+                client,
+                &credential,
+                #[cfg(target_os = "linux")]
+                !signing_out,
+            )
+            .await?;
             self.process
                 .lock()
                 .map_err(|_| storage_error())?
@@ -281,10 +285,12 @@ impl Journal {
                 .retain(|item| item != &credential);
         }
         let Some(folder) = &self.folder else {
-            return Ok(());
+            return Ok(SignOutOutcome::Complete);
         };
         #[cfg(target_os = "linux")]
-        self.retry_retired_items().await?;
+        if !signing_out {
+            self.retry_retired_items().await?;
+        }
         #[cfg(target_os = "linux")]
         let deferred_rotation = {
             let process = self.process.lock().map_err(|_| storage_error())?;
@@ -296,12 +302,26 @@ impl Journal {
         };
         let entries = match std::fs::read_dir(folder) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(SignOutOutcome::Complete);
+            }
             Err(_) => return Err(storage_error()),
         };
         let mut references = Vec::new();
         for entry in entries {
-            let name = entry.map_err(|_| storage_error())?.file_name();
+            let entry = entry.map_err(|_| storage_error())?;
+            let name = entry.file_name();
+            #[cfg(not(target_os = "linux"))]
+            if let Some(reference) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(RETIRED_PREFIX))
+                && valid_reference(reference)
+                && !reference.starts_with(VERSION)
+                && let Ok(_publication) = publication_lock(folder)
+                && entry.path().is_file()
+            {
+                self.clear_migrated_item(&entry.path(), reference);
+            }
             if let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) {
                 #[cfg(target_os = "linux")]
                 let reference = marker_digest(reference);
@@ -311,6 +331,7 @@ impl Journal {
         // Migration publishes V3 before removing V2. After an interrupted
         // migration, process the old pointer before acknowledging the new one.
         references.sort_by_key(|reference| reference.starts_with(VERSION));
+        let mut outcome = SignOutOutcome::Complete;
         for digest in references {
             let digest = digest.as_str();
             #[cfg(target_os = "linux")]
@@ -330,16 +351,22 @@ impl Journal {
             if skip {
                 continue;
             }
-            self.replay_reference(
-                client,
-                folder,
-                digest,
-                #[cfg(target_os = "linux")]
-                ending_family,
-            )
-            .await?;
+            let replay = self
+                .replay_reference(
+                    client,
+                    folder,
+                    digest,
+                    #[cfg(target_os = "linux")]
+                    signing_out,
+                    #[cfg(target_os = "linux")]
+                    ending_family,
+                )
+                .await?;
+            if replay != SignOutOutcome::Complete {
+                outcome = replay;
+            }
         }
-        Ok(())
+        Ok(outcome)
     }
 
     async fn replay_reference(
@@ -347,12 +374,19 @@ impl Journal {
         client: &NativeLoginClient,
         folder: &Path,
         digest: &str,
+        #[cfg(target_os = "linux")] signing_out: bool,
         #[cfg(target_os = "linux")] ending_family: Option<&str>,
-    ) -> Result<(), NativeLoginError> {
+    ) -> Result<SignOutOutcome, NativeLoginError> {
         let mut current = digest.to_owned();
         loop {
-            let Some((slot, bytes)) = self.read_entry(folder, &current)? else {
-                return Ok(());
+            let Some((slot, bytes)) = self.read_entry(
+                folder,
+                &current,
+                #[cfg(target_os = "linux")]
+                !signing_out,
+            )?
+            else {
+                return Ok(SignOutOutcome::Complete);
             };
             let raw = std::str::from_utf8(&bytes).map_err(|_| storage_error())?;
             #[cfg(target_os = "linux")]
@@ -367,18 +401,37 @@ impl Journal {
                 let keyed = self.keyed_reference(folder, credential.expose())?;
                 #[cfg(target_os = "linux")]
                 {
-                    if !self.migrate_v2(folder, &current, &slot, &keyed, &bytes)? {
-                        return Ok(());
+                    {
+                        let _publication = match publication_lock(folder) {
+                            Ok(lock) => lock,
+                            Err(error)
+                                if signing_out
+                                    && error.kind() == std::io::ErrorKind::WouldBlock =>
+                            {
+                                return Ok(SignOutOutcome::DurableReplayDeferred);
+                            }
+                            Err(_) => return Err(storage_error()),
+                        };
+                        if !self.migrate_v2(folder, &current, &slot, &keyed, &bytes)? {
+                            return Ok(SignOutOutcome::Complete);
+                        }
                     }
-                    self.retry_retired_items().await?;
+                    if !signing_out {
+                        self.retry_retired_items().await?;
+                    }
                 }
                 #[cfg(not(target_os = "linux"))]
                 {
-                    {
-                        let _publication = publication_lock(folder).map_err(|_| storage_error())?;
+                    let _publication = publication_lock(folder).map_err(|_| storage_error())?;
+                    let old = folder.join(format!("{PREFIX}{slot}"));
+                    if old.try_exists().map_err(|_| storage_error())? {
                         self.publish_reference(folder, &keyed, &bytes, false)?;
+                        // Preserve the old pointer as a cleanup record before touching its vault item.
+                        let retired = folder.join(format!("{RETIRED_PREFIX}{slot}"));
+                        crate::atomic_file::durable_rename(&old, &retired)
+                            .map_err(|_| storage_error())?;
+                        self.clear_migrated_item(&retired, &slot);
                     }
-                    self.discard_reference(&slot, false)?;
                 }
                 current = keyed;
                 continue;
@@ -390,7 +443,7 @@ impl Journal {
             {
                 // Keep the predecessor until recovery or sign-out has established
                 // that its successor was durably stored or revoked.
-                return Ok(());
+                return Ok(SignOutOutcome::Complete);
             }
             #[cfg(target_os = "linux")]
             if family.is_none() {
@@ -400,10 +453,17 @@ impl Journal {
                 .revoke_device(&credential, CancellationToken::new())
                 .await?;
             #[cfg(target_os = "linux")]
-            self.acknowledge_slots(&current)?;
+            self.acknowledge_slots(&current, !signing_out)?;
             #[cfg(not(target_os = "linux"))]
             self.discard_reference(&current, false)?;
-            return Ok(());
+            return Ok(SignOutOutcome::Complete);
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn clear_migrated_item(&self, record: &Path, reference: &str) {
+        if (self.resolve)(reference).clear().is_ok() {
+            let _ = std::fs::remove_file(record);
         }
     }
 
@@ -411,6 +471,7 @@ impl Journal {
         &self,
         folder: &Path,
         digest: &str,
+        #[cfg(target_os = "linux")] clean_retired: bool,
     ) -> Result<Option<(String, Vec<u8>)>, NativeLoginError> {
         if !valid_reference(digest) {
             return Err(storage_error());
@@ -433,7 +494,7 @@ impl Journal {
             readback
         };
         #[cfg(target_os = "linux")]
-        let Some(slot) = self.migrate_legacy(folder, digest)? else {
+        let Some(slot) = self.migrate_legacy(folder, digest, clean_retired)? else {
             return Ok(None);
         };
         let bytes = (self.resolve)(&slot)
@@ -449,12 +510,30 @@ impl Journal {
         client: &NativeLoginClient,
         credential: &DeviceCredential,
     ) -> Result<(), NativeLoginError> {
+        self.revoke_queued_entry(
+            client,
+            credential,
+            #[cfg(target_os = "linux")]
+            true,
+        )
+        .await
+    }
+
+    async fn revoke_queued_entry(
+        &self,
+        client: &NativeLoginClient,
+        credential: &DeviceCredential,
+        #[cfg(target_os = "linux")] clean_retired: bool,
+    ) -> Result<(), NativeLoginError> {
         #[cfg(target_os = "linux")]
         let mut marked = Vec::new();
         #[cfg(target_os = "linux")]
         if let Some(folder) = &self.folder {
             let legacy = legacy_reference(credential.expose());
-            if self.migrate_legacy(folder, &legacy)?.is_some() {
+            if self
+                .migrate_legacy(folder, &legacy, clean_retired)?
+                .is_some()
+            {
                 marked.push(legacy);
             }
             if let Some(key) = self.marker_key.get() {
@@ -472,7 +551,7 @@ impl Journal {
             .await?;
         #[cfg(target_os = "linux")]
         for reference in marked {
-            self.acknowledge_slots(&reference)?;
+            self.acknowledge_slots(&reference, clean_retired)?;
         }
         Ok(())
     }
@@ -548,10 +627,22 @@ impl Journal {
         // A timed-out replay can leave one clear running. Wait asynchronously
         // for that worker before starting another retry of the same queue.
         let retry = self.retired_retry.clone().lock_owned().await;
+        self.run_retired_worker(retry, None).await.map(|_| ())
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn run_retired_worker(
+        self: &Arc<Self>,
+        retry: tokio::sync::OwnedMutexGuard<()>,
+        family: Option<String>,
+    ) -> Result<bool, NativeLoginError> {
         let (replay, _keep_alive) = tokio::sync::oneshot::channel::<()>();
         let journal = self.clone();
         tokio::task::spawn_blocking(move || {
             let _retry = retry;
+            if let Some(family) = family.filter(|_| !replay.is_closed()) {
+                journal.discard_family(&family, None);
+            }
             journal.replay_retired(&replay)
         })
         .await
