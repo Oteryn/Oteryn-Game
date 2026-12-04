@@ -110,6 +110,13 @@ pub fn encode_catalog_for_session(
 }
 
 pub fn decode_catalog(input: &[u8]) -> Result<Vec<SpellCatalogEntry>, CatalogError> {
+    decode_catalog_for_session(input, true)
+}
+
+pub fn decode_catalog_for_session(
+    input: &[u8],
+    direction_selected: bool,
+) -> Result<Vec<SpellCatalogEntry>, CatalogError> {
     if input.len() > MAX_CATALOG_BYTES {
         return Err(CatalogError::LimitExceeded);
     }
@@ -132,6 +139,10 @@ pub fn decode_catalog(input: &[u8]) -> Result<Vec<SpellCatalogEntry>, CatalogErr
         while offset < bytes.len() {
             let tag = read_varint(bytes, &mut offset)?;
             let field = usize::try_from(tag >> 3).map_err(|_| CatalogError::Malformed)?;
+            if tag == 96 && !direction_selected {
+                read_varint(bytes, &mut offset)?;
+                continue;
+            }
             if !(1..=12).contains(&field) || (field != 10 && seen & (1 << field) != 0) {
                 return Err(CatalogError::Malformed);
             }

@@ -1,5 +1,5 @@
 //! Focus follows an accepted delivery shortcut while its originating window stays active.
-use super::{MarketPanel, shortcut_book};
+use super::MarketPanel;
 use crate::bevy_shell::ui::window_layout::{WindowLayer, WindowStack};
 use bevy::{ecs::system::SystemParam, prelude::*};
 
@@ -11,13 +11,7 @@ struct Request {
     window: Option<&'static str>,
     focus: Option<Entity>,
     previous_book: Option<(u32, u64)>,
-    market_was_open: bool,
     stale: bool,
-}
-
-pub(super) enum Reply {
-    Focus,
-    KeepMarketClosed((u32, u64)),
 }
 
 #[derive(SystemParam)]
@@ -54,7 +48,6 @@ impl Navigation<'_, '_> {
             window: self.front().or_else(|| self.window_of(row)),
             focus,
             previous_book: market.details.shortcut_book,
-            market_was_open: market.open,
             stale: false,
         };
         if let Some(slot) = &mut self.request {
@@ -67,7 +60,7 @@ impl Navigation<'_, '_> {
         generation: u64,
         focus: Option<Entity>,
         panel: &MarketPanel,
-    ) -> Option<Reply> {
+    ) -> Option<((u32, u64), bool)> {
         self.request.as_ref()?.0.as_ref()?;
         let front = self.front();
         let focused_window = focus.and_then(|entity| self.window_of(entity));
@@ -85,16 +78,6 @@ impl Navigation<'_, '_> {
         }
         let request = slot.take()?;
         let book = panel.details.shortcut_book?;
-        if Some(book) == request.previous_book
-            || book.1 != panel.details.open_revision
-            || shortcut_book(panel).is_none()
-        {
-            return None;
-        }
-        if !request.stale {
-            Some(Reply::Focus)
-        } else {
-            (!request.market_was_open).then_some(Reply::KeepMarketClosed(book))
-        }
+        (Some(book) != request.previous_book).then_some((book, !request.stale))
     }
 }

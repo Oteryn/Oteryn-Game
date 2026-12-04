@@ -241,6 +241,7 @@ fn load_preset_while_target_vessel_is_closed() -> Result<(), Error> {
 #[test]
 fn reshape_choice_recovers_from_live_query_and_keeps_original_modifier() -> Result<(), Error> {
     let mut panel = synced(true, true)?;
+    panel.reshape_choice_selected = true;
     let live = v2_reply(5, true, true);
     let offer = v2::ReshapeOffer {
         id: occurrence(44),
@@ -322,6 +323,7 @@ fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Err
             synced(true, true)?,
         ),
     ] {
+        panel.reshape_choice_selected = true;
         let response = WheelResponse {
             kind: request(&mut panel, Intent::Refresh, occurrence(45))
                 .ok_or("refresh")?
@@ -338,8 +340,8 @@ fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Err
         assert_eq!(panel.reshape_offer, Some(offer));
         assert_eq!(panel.grade(0, offer.current), 2);
         assert_eq!(panel.grade(0, offer.draw), 1);
-        assert!(modifier_label(&panel, 0, offer.current).ends_with("Grade III"));
-        assert!(modifier_label(&panel, 0, offer.draw).ends_with("Grade II"));
+        assert!(modifier_label(&panel, 0, offer.current).ends_with("(stored Grade III)"));
+        assert!(modifier_label(&panel, 0, offer.draw).ends_with("(stored Grade II)"));
         for (take, mut choice) in [(false, panel.clone()), (true, panel)] {
             let command = request(&mut choice, Intent::ResolveReshape(take), occurrence(46))
                 .ok_or("reshape choice")?;
@@ -364,6 +366,7 @@ fn round3_paid_reshape_survives_rejected_atelier_query() -> Result<(), Error> {
         (CommandStatus::DuplicateReplay, Some(occurrence(44)), false),
     ] {
         let mut panel = synced(true, true)?;
+        panel.reshape_choice_selected = true;
         panel.modifier = Some((0, 31));
         let command = request(&mut panel, Intent::Reshape, occurrence(44)).ok_or("paid reshape")?;
         let reply = v2_reply(5, true, true);
@@ -412,6 +415,7 @@ fn round3_paid_reshape_survives_rejected_atelier_query() -> Result<(), Error> {
 #[test]
 fn round3_resolved_paid_receipt_dismisses_an_obsolete_choice() -> Result<(), Error> {
     let mut panel = synced(true, true)?;
+    panel.reshape_choice_selected = true;
     panel.modifier = Some((0, 31));
     let occurrence = occurrence(44);
     let command = request(&mut panel, Intent::Reshape, occurrence).ok_or("paid reshape")?;
@@ -438,5 +442,57 @@ fn round3_resolved_paid_receipt_dismisses_an_obsolete_choice() -> Result<(), Err
     assert!(!apply_result(&mut panel, &response));
     assert!(panel.retry.is_none());
     assert_eq!(panel.reshape_offer, None);
+    Ok(())
+}
+
+#[test]
+fn reshape_choice_reply_requires_its_negotiated_capability() -> Result<(), Error> {
+    for (paid, choice_selected) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut panel = synced(true, true)?;
+        panel.modifier = Some((0, 31));
+        panel.reshape_choice_selected = choice_selected;
+        let intent = if paid {
+            Intent::Reshape
+        } else {
+            Intent::Refresh
+        };
+        let command = request(&mut panel, intent, occurrence(44)).ok_or("request")?;
+        let live = v2_reply(5, true, true);
+        let offer = v2::ReshapeOffer {
+            id: occurrence(44),
+            gem: live.gems[0].id,
+            position: 1,
+            current: live.gems[0].modifiers[0],
+            draw: 7,
+        };
+        let bytes = wire(v2::encode_choice_reply(&live, Some(&offer)))?;
+        let wheel = wire(wheel::encode_wheel_reply(&current(5).0))?;
+        let response = WheelResponse {
+            kind: command.kind,
+            status: CommandStatus::Accepted,
+            payload: if paid { bytes.clone() } else { wheel.clone() },
+            wheel: Some(wheel),
+            atelier: (!paid).then_some(bytes),
+            gift_activation: None,
+            resources: None,
+        };
+        assert_eq!(apply_result(&mut panel, &response), !paid);
+        assert!(panel.retry.is_none());
+        assert_eq!(
+            panel.reshape_offer,
+            choice_selected.then_some(offer),
+            "command {}",
+            if paid {
+                command.kind
+            } else {
+                v2::COMMAND_TYPE_ATELIER_V2_QUERY
+            }
+        );
+        assert_eq!(
+            request(&mut panel, Intent::ResolveReshape(false), occurrence(45))
+                .map(|command| command.kind),
+            choice_selected.then_some(v2::COMMAND_TYPE_RESOLVE_RESHAPE)
+        );
+    }
     Ok(())
 }

@@ -212,7 +212,7 @@ fn prepare(
         .ok_or(tr!("Atelier change could not be sent"))
 }
 
-fn operation_refused(response: &WheelResponse) -> Option<bool> {
+fn operation_refused(response: &WheelResponse, reshape_choice_selected: bool) -> Option<bool> {
     match response.kind {
         wheel::COMMAND_TYPE_WHEEL_ALLOCATION => wheel::decode_wheel_reply(&response.payload)
             .ok()
@@ -227,7 +227,8 @@ fn operation_refused(response: &WheelResponse) -> Option<bool> {
         | atelier::v2::COMMAND_TYPE_ATELIER_V2_MUTATE
         | atelier::v2::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL
         | atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE => {
-            gem_atelier::decode_reply(&response.payload).map(|v| v.atelier.refused)
+            gem_atelier::decode_reply(&response.payload, reshape_choice_selected)
+                .map(|v| v.atelier.refused)
         }
         atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE => match response.payload.as_slice() {
             [0] => Some(false),
@@ -328,11 +329,13 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         return false;
     }
     let outcome = match response.status {
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay => operation_refused(response),
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            operation_refused(response, panel.reshape_choice_selected)
+        }
         CommandStatus::Rejected => Some(true),
         CommandStatus::DuplicateOutcomeExpired => None,
     };
-    let paid_reshape = (panel.atelier_v2
+    let paid_reshape = (panel.reshape_choice_selected
         && pending.kind == atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE
         && response.status == CommandStatus::Accepted
         && outcome == Some(false))
@@ -359,7 +362,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     };
     let atelier = response.atelier.as_deref().and_then(|bytes| {
         if panel.atelier_v2 {
-            let projection = gem_atelier::decode_reply(bytes)?;
+            let projection = gem_atelier::decode_reply(bytes, panel.reshape_choice_selected)?;
             Some((projection.atelier, Some(projection.board), projection.offer))
         } else {
             Some((atelier::decode_reply(bytes).ok()?, None, None))
@@ -371,7 +374,8 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         .is_none()
         .then(|| {
             let request = paid_reshape?;
-            let projection = gem_atelier::decode_reply(&response.payload)?;
+            let projection =
+                gem_atelier::decode_reply(&response.payload, panel.reshape_choice_selected)?;
             let offer = projection
                 .offer
                 .filter(|offer| offer.id == request.occurrence);

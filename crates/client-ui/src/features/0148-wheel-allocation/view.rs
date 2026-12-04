@@ -159,30 +159,41 @@ pub fn gem_label(gem: &atelier::GemView) -> String {
 
 pub fn modifier_label(panel: &WheelPanel, kind: u8, mod_id: u16) -> String {
     let names = ["I", "II", "III", "IV"];
-    let grade = names
-        .get(usize::from(active_grade(panel, kind, mod_id)))
+    let name = catalogue::modifier_name(kind, mod_id);
+    let stored = names
+        .get(usize::from(panel.grade(kind, mod_id)))
         .copied()
         .unwrap_or("?");
-    let mut label = lfmt!(
-        "{} · Grade {grade}",
-        catalogue::modifier_name(kind, mod_id),
-        grade = grade
-    );
-    if gems::current(panel).is_some_and(|r| !r.grades_current) {
-        let stored = names
-            .get(usize::from(panel.grade(kind, mod_id)))
-            .copied()
-            .unwrap_or("?");
+    let current = grades_current(panel, kind, mod_id);
+    let mut label = if let Some(current) = current {
+        let grade = if current { stored } else { names[0] };
+        lfmt!("{} · Grade {grade}", name, grade = grade)
+    } else {
+        name.to_owned()
+    };
+    if current != Some(true) {
         label.push_str(&format!(" (stored Grade {stored})"));
     }
     label
 }
 
+fn grades_current(panel: &WheelPanel, kind: u8, mod_id: u16) -> Option<bool> {
+    let current = gems::current(panel);
+    if panel.reshape_grade(kind, mod_id).is_some() {
+        // A recovered offer may be newer than the Atelier paired with the confirmed Wheel.
+        let (revision, _) = panel.reshape_offer_grades?;
+        return current
+            .filter(|reply| reply.request.revision == revision)
+            .map(|reply| reply.grades_current);
+    }
+    Some(current.is_none_or(|reply| reply.grades_current))
+}
+
 pub(super) fn active_grade(panel: &WheelPanel, kind: u8, mod_id: u16) -> u8 {
-    if gems::current(panel).is_some_and(|r| !r.grades_current) {
-        0
-    } else {
+    if grades_current(panel, kind, mod_id) == Some(true) {
         panel.grade(kind, mod_id)
+    } else {
+        0
     }
 }
 

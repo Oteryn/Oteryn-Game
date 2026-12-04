@@ -15,11 +15,14 @@ pub fn snapshot<S: SessionStream>(
 
 /// Project complete replacements delivered through the existing session event stream.
 // oteryn-choice: use the existing replacement event; donors do not define Oteryn client events.
-pub fn replacement(event: &SessionEvent) -> Option<Result<SpellCatalog, SessionError>> {
+pub fn replacement(
+    event: &SessionEvent,
+    direction_selected: bool,
+) -> Option<Result<SpellCatalog, SessionError>> {
     match event {
-        SessionEvent::GatedSnapshotReplaced(delta) if delta.value.domain_id == 100 => {
-            Some(oteryn_session::spell_catalog::decode_snapshot(&delta.value))
-        }
+        SessionEvent::GatedSnapshotReplaced(delta) if delta.value.domain_id == 100 => Some(
+            oteryn_session::spell_catalog::decode_snapshot(&delta.value, direction_selected),
+        ),
         _ => None,
     }
 }
@@ -62,13 +65,13 @@ mod tests {
                 value,
             })
         };
-        let catalog = replacement(&event(row.clone())).ok_or("replacement")??;
+        let catalog = replacement(&event(row.clone()), false).ok_or("replacement")??;
         assert_eq!(catalog.entries, [entry]);
         assert_eq!(catalog.revision, 1);
         row.payload.clear();
         row.revision = 2;
         assert!(
-            replacement(&event(row.clone()))
+            replacement(&event(row.clone()), false)
                 .ok_or("replacement")??
                 .entries
                 .is_empty()
@@ -81,7 +84,7 @@ mod tests {
             );
             if cast_index == MAX_ENTRIES {
                 assert_eq!(
-                    replacement(&event(row.clone()))
+                    replacement(&event(row.clone()), false)
                         .ok_or("replacement")??
                         .entries
                         .len(),
@@ -90,18 +93,18 @@ mod tests {
             }
         }
         assert!(
-            replacement(&event(row.clone()))
+            replacement(&event(row.clone()), false)
                 .ok_or("replacement")?
                 .is_err()
         );
         row.payload = vec![0; MAX_CATALOG_BYTES + 1];
         assert!(
-            replacement(&event(row.clone()))
+            replacement(&event(row.clone()), false)
                 .ok_or("replacement")?
                 .is_err()
         );
         row.domain_id = 22;
-        assert!(replacement(&event(row)).is_none());
+        assert!(replacement(&event(row), false).is_none());
         Ok(())
     }
 }

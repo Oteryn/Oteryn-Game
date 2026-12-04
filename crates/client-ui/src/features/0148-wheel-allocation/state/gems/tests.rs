@@ -173,20 +173,48 @@ fn round3_reshape_labels_distinguish_stored_and_active_grades() -> Result<(), &'
     };
     p.reshape_offer = Some(offer);
     p.reshape_offer_grades = Some((atelier.revision, [3, 2]));
-    p.gems.reply = Some(wire::Reply {
-        request: wire::Request {
-            nonce: 1,
-            revision: atelier.revision,
-        },
-        catalogue: "current-source".into(),
-        vocation: "monk".into(),
-        grades_current: false,
-        qualified_gems: Vec::new(),
-        modifiers: Vec::new(),
-    });
     let label = super::super::view::modifier_label;
-    assert!(label(&p, 0, offer.current).ends_with("Grade I (stored Grade IV)"));
-    assert!(label(&p, 0, offer.draw).ends_with("Grade I (stored Grade III)"));
+    assert!(label(&p, 0, offer.draw).ends_with("(stored Grade III)"));
+    p.gems.selected = true;
+    for grades_current in [false, true] {
+        let command = query(&mut p).ok_or("query")?;
+        let reply = wire::Reply {
+            request: wire::Request::decode(&command.payload).ok_or("request")?,
+            catalogue: "current-source".into(),
+            vocation: "monk".into(),
+            grades_current,
+            qualified_gems: Vec::new(),
+            modifiers: vec![wire::Modifier {
+                kind: 0,
+                id: offer.draw,
+                name: "Capacity".into(),
+                effects: vec![wire::Effect {
+                    name: "Capacity".into(),
+                    target: String::new(),
+                    unit: 1,
+                    values: [500000, 550000, 600000, 750000],
+                }],
+            }],
+        };
+        apply(
+            &mut p,
+            &command,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: reply.encode().ok_or("encode")?,
+            },
+        );
+        assert_eq!(super::current(&p), Some(&reply));
+        if grades_current {
+            assert!(label(&p, 0, offer.current).ends_with("Grade IV"));
+            assert!(label(&p, 0, offer.draw).ends_with("Grade III"));
+        } else {
+            assert!(label(&p, 0, offer.current).ends_with("Grade I (stored Grade IV)"));
+            assert!(label(&p, 0, offer.draw).ends_with("Grade I (stored Grade III)"));
+        }
+    }
     Ok(())
 }
 

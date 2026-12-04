@@ -157,15 +157,13 @@ fn project(
     let generation = owner.generation();
     let panel = owner.play.as_ref().and_then(|play| {
         play.link.market_request_hand();
-        let panel = play.link.market_panel();
-        let reply = shortcut.resolve(generation, focus.get(), &panel);
-        if let Some(shortcut::Reply::KeepMarketClosed(book)) = reply
-            && play.link.market_close_stale_shortcut(book)
-        {
-            return None;
-        }
-        if panel.open && matches!(reply, Some(shortcut::Reply::Focus)) {
-            focus.set(overlay, FocusCause::Navigated);
+        let mut panel = play.link.market_panel();
+        if let Some((book, present)) = shortcut.resolve(generation, focus.get(), &panel) {
+            let (current, focused) = play.link.market_finish_open_book(book, present);
+            if focused {
+                focus.set(overlay, FocusCause::Navigated);
+            }
+            panel = current;
         }
         panel.open.then_some(panel)
     });

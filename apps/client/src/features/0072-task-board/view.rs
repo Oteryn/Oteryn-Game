@@ -20,6 +20,7 @@ impl PlayLink {
     pub fn open_task_board_tab(&self, weekly: bool) {
         self.task_board_full_request(oteryn_client_ui::task_board::FullIntent::Refresh);
         let mut mailbox = lock(&self.mailbox);
+        oteryn_client_ui::market::details::cancel_open_book(&mut mailbox.market);
         mailbox.task_board.open_weekly = weekly;
         mailbox.task_board.open = true;
     }

@@ -24,6 +24,7 @@ pub struct WheelPanel {
     /// Capability 483 is negotiated: the Atelier speaks commands 6210-6214 and reports twelve
     /// Gem Vessel slots.
     pub atelier_v2: bool,
+    pub reshape_choice_selected: bool,
     /// The Gem Vessel facts of the last confirmed v2 reply.
     /// Named preset targets for individually confirmed v2 vessel changes.
     pub preset_vessels: Option<Vec<Option<[u8; 16]>>>,
@@ -66,6 +67,7 @@ impl Default for WheelPanel {
             preset_feedback: String::new(),
             selected: false,
             atelier_v2: false,
+            reshape_choice_selected: false,
             preset_vessels: None,
             vessel_board: None,
             open: false,

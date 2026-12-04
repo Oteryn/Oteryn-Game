@@ -4,6 +4,7 @@ use super::*;
 fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::bevy_shell::ui::window_layout::{self, WindowLayer, WindowStack};
+    use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
     use crate::combat_input::PlayCommand;
     use bevy::input_focus::{FocusCause, InputFocus};
     use bevy::picking::{
@@ -31,6 +32,8 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
     outbox.bevy_task_board_fixture(value.clone());
     outbox.bevy_market_initialize(true);
     let mut app = task_board_app_with(link, |app| {
+        app.world_mut().non_send_mut::<HostOwner>().phase =
+            crate::bevy_shell::owner::Phase::Playing;
         app.init_resource::<InputFocus>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
@@ -41,6 +44,7 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             );
         window_layout::install(app);
         super::super::super::market::install(app);
+        super::super::super::cyclopedia_map::install(app);
     })?;
     let click = |app: &mut App, label: &str, button| -> Result<(), Box<dyn std::error::Error>> {
         let entity = app
@@ -79,6 +83,19 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             .market_panel())
     };
 
+    let link_stash_close = |app: &App| -> Result<(), Box<dyn std::error::Error>> {
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        assert!(link.stash_panel().open);
+        link.stash_close();
+        Ok(())
+    };
+
     click(&mut app, "Item 42:", PointerButton::Primary)?;
     click(&mut app, "Kill XP:", PointerButton::Secondary)?;
     assert!(commands.try_recv().is_err());
@@ -109,6 +126,10 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         VisitStash,
         ReopenBoard,
         LeaveWeekly,
+        ReplyBeforeBounty,
+        ReplyBeforeStash,
+        ReplyBeforeMap,
+        ReplyBeforeReopenBoard,
         OtherWindow,
         ExplicitMarket,
     }
@@ -131,6 +152,16 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         (42, book.clone(), Navigation::VisitStash, false, None),
         (42, book.clone(), Navigation::ReopenBoard, false, None),
         (42, book.clone(), Navigation::LeaveWeekly, false, None),
+        (42, book.clone(), Navigation::ReplyBeforeBounty, false, None),
+        (42, book.clone(), Navigation::ReplyBeforeStash, false, None),
+        (42, book.clone(), Navigation::ReplyBeforeMap, false, None),
+        (
+            42,
+            book.clone(),
+            Navigation::ReplyBeforeReopenBoard,
+            false,
+            None,
+        ),
         (42, book.clone(), Navigation::OtherWindow, true, None),
         (42, book.clone(), Navigation::ExplicitMarket, true, None),
         (42, book, Navigation::Stay, true, None),
@@ -166,6 +197,24 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         );
         let before = market_panel(&app)?;
         assert!(!before.open);
+        let reply_first = matches!(
+            navigation,
+            Navigation::ReplyBeforeBounty
+                | Navigation::ReplyBeforeStash
+                | Navigation::ReplyBeforeMap
+                | Navigation::ReplyBeforeReopenBoard
+        );
+        let result = GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+        };
+        let deliver_reply = || outbox.bevy_market_reply(&command, &result);
+        if reply_first {
+            deliver_reply();
+            assert!(market_panel(&app)?.open, "Book reply reached the mailbox");
+        }
         let link = &app
             .world()
             .non_send::<HostOwner>()
@@ -175,7 +224,7 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             .link;
         match navigation {
             Navigation::Stay => {}
-            Navigation::Stash | Navigation::VisitStash => {
+            Navigation::Stash | Navigation::VisitStash | Navigation::ReplyBeforeStash => {
                 let already_pending = link.stash_panel().pending;
                 link.open_stash();
                 if !already_pending {
@@ -184,6 +233,18 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 if matches!(navigation, Navigation::VisitStash) {
                     link.stash_close();
                 }
+            }
+            Navigation::ReplyBeforeReopenBoard => {
+                link.task_board_set_open(false);
+                link.open_task_board_tab(true);
+                assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+                outbox.bevy_task_board_fixture(value.clone());
+            }
+            Navigation::ReplyBeforeMap => {
+                assert!(open_toolbar(
+                    &mut app.world_mut().non_send_mut::<HostOwner>(),
+                    Control::CyclopediaMap,
+                ));
             }
             Navigation::ReopenBoard => {
                 link.task_board_set_open(false);
@@ -212,6 +273,17 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 assert_eq!(app.world().resource::<WindowStack>().front(), Some(other));
                 assert_eq!(app.world().resource::<InputFocus>().get(), Some(other));
             }
+            Navigation::ReplyBeforeBounty => {
+                let world = app.world_mut();
+                let entity = world
+                    .query::<(Entity, &Action)>()
+                    .iter(world)
+                    .find_map(|(entity, action)| {
+                        matches!(action.kind, Kind::Tab(Tab::Bounty)).then_some(entity)
+                    })
+                    .ok_or("Bounty tab")?;
+                world.trigger(Activate { entity });
+            }
             Navigation::LeaveWeekly => {
                 extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Bounty)))?;
                 extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Weekly)))?;
@@ -232,39 +304,27 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         let active_id = active
             .and_then(|entity| app.world().get::<WindowLayer>(entity))
             .map(|layer| layer.0);
-        outbox.bevy_market_reply(
-            &command,
-            &GatedCommandResult {
-                command_id: 1,
-                server_sequence: 1,
-                status: CommandStatus::Accepted,
-                payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
-            },
-        );
+        if !reply_first {
+            deliver_reply();
+        }
         let after = market_panel(&app)?;
-        assert_eq!(after.open, expected_open);
-        if !matches!(
-            navigation,
-            Navigation::Stay | Navigation::OtherWindow | Navigation::ExplicitMarket
-        ) {
+        if !reply_first {
+            assert_eq!(after.open, expected_open);
+        }
+        if !reply_first
+            && !matches!(
+                navigation,
+                Navigation::Stay | Navigation::OtherWindow | Navigation::ExplicitMarket
+            )
+        {
             assert_eq!(after.definition, before.definition);
             assert_eq!(after.rows, before.rows);
             assert!(after.details.pending.is_none());
         }
         if matches!(navigation, Navigation::Stash) {
-            let link = &app
-                .world()
-                .non_send::<HostOwner>()
-                .play
-                .as_ref()
-                .ok_or("play")?
-                .link;
-            assert!(link.stash_panel().open);
-            link.stash_close();
+            link_stash_close(&app)?;
         }
         if matches!(navigation, Navigation::ExplicitMarket) {
-            use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
-
             assert!(!after.details.open_book_on_reply);
             assert!(open_toolbar(
                 &mut app.world_mut().non_send_mut::<HostOwner>(),
@@ -318,6 +378,44 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 Some("market")
             );
             assert_eq!(app.world().resource::<WindowStack>().front(), Some(focused));
+        } else if reply_first {
+            let focused = app.world().resource::<InputFocus>().get();
+            assert_ne!(
+                focused
+                    .and_then(|entity| app.world().get::<WindowLayer>(entity))
+                    .map(|layer| layer.0),
+                Some("market"),
+                "navigation after reply must retain focus"
+            );
+            assert!(!market_panel(&app)?.open);
+            match navigation {
+                Navigation::ReplyBeforeBounty => {
+                    let state = app.world().resource::<State>();
+                    assert!(state.tab == Tab::Bounty);
+                    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Weekly)))?;
+                }
+                Navigation::ReplyBeforeStash => link_stash_close(&app)?,
+                Navigation::ReplyBeforeMap => {
+                    let front = app
+                        .world()
+                        .resource::<WindowStack>()
+                        .front()
+                        .ok_or("Map window")?;
+                    assert_eq!(
+                        app.world().get::<WindowLayer>(front).map(|layer| layer.0),
+                        Some("cyclopedia_map")
+                    );
+                    app.world()
+                        .non_send::<HostOwner>()
+                        .play
+                        .as_ref()
+                        .ok_or("play")?
+                        .link
+                        .cyclopedia_atlas_close();
+                }
+                _ => {}
+            }
+            app.update();
         } else {
             assert_eq!(app.world().resource::<InputFocus>().get(), focused);
             let front = app.world().resource::<WindowStack>().front();

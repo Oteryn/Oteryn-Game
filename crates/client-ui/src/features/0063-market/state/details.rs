@@ -15,6 +15,8 @@ pub struct Details {
     pub feedback: Option<&'static str>,
     pub open_book_on_reply: bool,
     discard_open_book_reply: bool,
+    /// Whether Market was already open when the shortcut reply arrived.
+    open_before_shortcut: Option<bool>,
     pub shortcut_book: Option<(u32, u64)>,
     pub open_revision: u64,
 }
@@ -62,6 +64,24 @@ pub fn cancel_open_book(panel: &mut super::MarketPanel) {
         // Keep the request in flight until its correlated reply can be discarded.
         panel.details.discard_open_book_reply = true;
     }
+    if let Some(book) = panel.details.shortcut_book {
+        finish_open_book(panel, book, false);
+    }
+}
+
+/// Consume the accepted shortcut only when its original window can present it.
+pub fn finish_open_book(panel: &mut super::MarketPanel, book: (u32, u64), present: bool) -> bool {
+    if panel.details.shortcut_book != Some(book) || panel.details.open_revision != book.1 {
+        return false;
+    }
+    let Some(was_open) = panel.details.open_before_shortcut.take() else {
+        return false;
+    };
+    let present = present && shortcut_book(panel) == Some(book.0);
+    if !present && !was_open {
+        panel.open = false;
+    }
+    present && panel.open
 }
 
 fn prepare(
@@ -73,6 +93,9 @@ fn prepare(
         return None;
     }
     let payload = oteryn_client_runtime::market::market_details::encode_query(&query).ok()?;
+    if open_book_on_reply && let Some(book) = panel.details.shortcut_book {
+        finish_open_book(panel, book, false);
+    }
     match &query {
         Query::Catalogue { filter, .. } => panel.details.filter = filter.clone(),
         Query::Book { .. } if !open_book_on_reply => {
@@ -145,6 +168,7 @@ pub fn apply(
             },
         ) if definition == expected && page == requested => {
             if open_book {
+                panel.details.open_before_shortcut = Some(panel.open);
                 panel.open = true;
                 panel.details.open_revision = panel.details.open_revision.wrapping_add(1);
                 panel.details.shortcut_book = Some((definition, panel.details.open_revision));

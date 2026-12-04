@@ -86,8 +86,8 @@ pub fn reshape(
 
 /// Decodes a v2 reply into the panel projection.
 #[must_use]
-pub fn decode_reply(bytes: &[u8]) -> Option<Projection> {
-    let (reply, offer) = v2::decode_choice_reply(bytes).ok()?;
+pub fn decode_reply(bytes: &[u8], reshape_choice_selected: bool) -> Option<Projection> {
+    let (reply, offer) = v2::decode_reply_for_session(bytes, reshape_choice_selected).ok()?;
     let mut projection = project(&reply);
     projection.offer = offer;
     Some(projection)

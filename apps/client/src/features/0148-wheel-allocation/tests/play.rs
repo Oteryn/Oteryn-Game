@@ -366,7 +366,7 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
     use crate::play::mailbox::lock;
     use atelier::v2;
     let (link, mut commands, outbox) = play_channel();
-    outbox.wheel_initialize(true, true);
+    outbox.wheel_initialize(true, true, false);
     let wheel = wheel::WheelAllocationReply {
         refused: false,
         revision: 4,

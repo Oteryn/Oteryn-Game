@@ -436,6 +436,13 @@ pub fn decode_reply(bytes: &[u8]) -> Result<AtelierReply, Error> {
 }
 
 pub fn decode_choice_reply(bytes: &[u8]) -> Result<(AtelierReply, Option<ReshapeOffer>), Error> {
+    decode_reply_for_session(bytes, true)
+}
+
+pub fn decode_reply_for_session(
+    bytes: &[u8],
+    reshape_choice_selected: bool,
+) -> Result<(AtelierReply, Option<ReshapeOffer>), Error> {
     if bytes.len() > MAX_REPLY_BYTES {
         return Err(Error::LimitExceeded);
     }
@@ -495,10 +502,13 @@ pub fn decode_choice_reply(bytes: &[u8]) -> Result<(AtelierReply, Option<Reshape
                 u32::try_from(read_varint(bytes, &mut at)?).map_err(|_| Error::Malformed)?,
             )?,
             104 => set_once(&mut resistance_capped, read_bool(bytes, &mut at)?)?,
-            114 => set_once(
+            114 if reshape_choice_selected => set_once(
                 &mut offer,
                 ReshapeOffer::decode(read_bytes(bytes, &mut at)?)?,
             )?,
+            114 => {
+                read_bytes(bytes, &mut at)?;
+            }
             _ => return Err(Error::Malformed),
         }
     }

@@ -46,8 +46,13 @@ pub(super) fn initialize<T: Stepper>(
     }
     outbox.properties_initialize(session);
     outbox.analyser_initialize_for_session(session);
-    outbox
-        .spell_catalog_initialize(session.feature_selected(287), session.feature_snapshot(100))?;
+    outbox.spell_catalog_initialize_for_session(
+        session.feature_selected(287),
+        session.feature_selected(
+            oteryn_session::spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
+        ),
+        session.feature_snapshot(100),
+    )?;
     outbox.battle_metadata_initialize(session.server_mechanic_selected(17));
     outbox.live_status_initialize(session);
     outbox.bar_item_cooldowns_initialize(session.feature_selected(463));
@@ -80,6 +85,7 @@ pub(super) fn initialize<T: Stepper>(
     outbox.wheel_initialize(
         session.wheel_selected(),
         session.feature_selected(oteryn_session::atelier::v2::CAPABILITY_GEM_ATELIER_V2),
+        session.feature_selected(oteryn_session::atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE),
     );
     outbox.gem_presentation_initialize(session.feature_selected(148));
     outbox.wheel_presentation_initialize(session.feature_selected(148));
