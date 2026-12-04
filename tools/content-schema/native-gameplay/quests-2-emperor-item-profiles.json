@@ -51,19 +51,19 @@
   "canonical_inputs": [
     {
       "path": "content/items/definitions/items-08000-08499.json",
-      "sha256": "a8bcea9db2ac34ef21ef04323dd5cb3cb5fca80e51c7db2195dd388ca8e0f6d0"
+      "sha256": "dd382adb47c2407f8cf1bf2ca29045377cbdd424bc43a82e9a53ba481f482367"
     },
     {
       "path": "content/items/definitions/items-18000-18499.json",
-      "sha256": "1ff8d0e32a23870cc1ca1dcfac4eaa94566b056335e7aab7d2cac3dfc12dd2ab"
+      "sha256": "0e07354322d05bab3ca52d49bba6f223da1a05321d26656bf3800951adfe9e75"
     },
     {
       "path": "content/items/definitions/items-18500-18999.json",
-      "sha256": "7f346c8c5b491c99234e2975bfa995e5d17750f97fc4cca89294ad2229d12063"
+      "sha256": "fdaebfdcb1ab4c2dce192b1d5ec41749faed06d66f5852f0d4bc34a33c0e6971"
     },
     {
       "path": "content/items/definitions/items-19000-19499.json",
-      "sha256": "c0c668d456444daa88babba1d9e9c676f8a860e1dbd00fd7f35e30a9483c204c"
+      "sha256": "1ec1dad8dd9b51899993fb6ebb5296d8ea3081cc6d58918c5400daf24b528021"
     }
   ],
   "donor_rules": [

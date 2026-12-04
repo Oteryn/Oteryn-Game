@@ -300,6 +300,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 }
                                 Ok(LoopMoveResult::Refused(LoopMoveRefusal::NoRoom)) => continue,
                                 // Nothing moved; the pull read is retried whole.
+                                Ok(LoopMoveResult::HolderBusy(holder)) => {
+                                    return Err(RopeUseError::HolderBusy(holder));
+                                }
                                 Ok(LoopMoveResult::Busy) => return Err(busy()),
                                 Ok(
                                     LoopMoveResult::Retry

@@ -16,6 +16,7 @@ struct MoveOwner {
     hotkey_calls: Cell<usize>,
     hotkey_busy: Cell<bool>,
     sql_attempts: Option<Cell<usize>>,
+    transport_only: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
     moved: Cell<bool>,
     purchases: Cell<u8>,
@@ -71,7 +72,7 @@ impl FreshAdmissionAuthority for MoveOwner {
     fn session_commands(
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
-        Some(&self.commands)
+        (!self.transport_only).then_some(&self.commands)
     }
 
     async fn activity_transfer_input(
@@ -217,7 +218,9 @@ impl FreshAdmissionAuthority for MoveOwner {
                 root.checkout_semantic_pass().checkout_outcome(),
                 crate::durability::CheckoutOutcome::Busy(_)
             ));
-            return crate::gameplay_transport::item_move::LoopMoveResult::Busy;
+            return crate::gameplay_transport::item_move::LoopMoveResult::HolderBusy(
+                crate::durability::HolderBusy,
+            );
         }
         self.moved.set(true);
         self.refused.set(true);
@@ -227,17 +230,22 @@ impl FreshAdmissionAuthority for MoveOwner {
 
 #[test]
 fn item_move_refused_container_without_browse_retries_next_visibility_tick() -> TestResult {
-    command_nine_container_move(false, false)
+    command_nine_container_move(false, false, false)
+}
+
+#[test]
+fn holder_fifo_exhaustion_buffers_non_mint_command_nine() -> TestResult {
+    command_nine_container_move(true, false, true)
 }
 
 #[test]
 fn holder_fifo_exhaustion_replays_committed_command_nine_before_guards() -> TestResult {
-    command_nine_container_move(true, false)
+    command_nine_container_move(true, false, false)
 }
 
 #[test]
 fn command_nine_expired_sql_retry_never_enters_holder_queue() -> TestResult {
-    command_nine_container_move(false, true)
+    command_nine_container_move(false, true, false)
 }
 
 #[test]
@@ -399,7 +407,11 @@ fn holder_parked_step(retry: bool) -> TestResult {
         .map_err(|_| "step retry test thread panicked")?
 }
 
-fn command_nine_container_move(holder_busy: bool, sql_retry: bool) -> TestResult {
+fn command_nine_container_move(
+    holder_busy: bool,
+    sql_retry: bool,
+    buffer_only: bool,
+) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -419,6 +431,7 @@ fn command_nine_container_move(holder_busy: bool, sql_retry: bool) -> TestResult
                     let authority = MoveOwner {
                         holder,
                         sql_attempts: sql_retry.then(Cell::default),
+                        transport_only: buffer_only,
                         ..MoveOwner::default()
                     };
                     let (mut stream, _client) = tokio::io::duplex(1 << 20);
@@ -505,6 +518,10 @@ fn command_nine_container_move(holder_busy: bool, sql_retry: bool) -> TestResult
                         assert!(tokio::time::Instant::now() > started);
                         assert!(!authority.moved.get());
                         assert!(session.buffered.is_some(), "exhaustion lost the original command");
+                        if buffer_only {
+                            assert_eq!(session.commands.next_command_id(), next_command);
+                            return Ok(());
+                        }
                         assert_eq!(session.commands.next_command_id(), next_command + 1);
                         let guard_reads = authority.guard_reads.get();
                         authority.holder_released.set(true);

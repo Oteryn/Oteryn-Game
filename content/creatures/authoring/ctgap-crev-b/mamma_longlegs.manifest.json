@@ -1577,13 +1577,13 @@
       "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"
     },
     {
-      "source_index": 6,
-      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
-      "source_line": 890,
-      "source_field": "probability_percent",
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 60,
+      "source_field": "loot",
       "kind": "field",
       "status": "mapped",
-      "resolution": "Registrar fallback 0% without an applicable chance. Retains the Wiki item identity as a disabled entry. Global probability unverified.",
+      "resolution": "English TibiaWiki revision 1181428 lists Dreaded Cleaver as rare. The existing Oteryn rarity calibration supplies 8402 ppm as a balance estimate.",
       "destination": "/monster/loot/entries/1/probability_percent"
     },
     {

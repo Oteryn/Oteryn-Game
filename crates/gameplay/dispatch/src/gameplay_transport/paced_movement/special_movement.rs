@@ -1315,12 +1315,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 use crate::gameplay_transport::item_move::LoopMoveResult;
                 match result {
                     Ok(LoopMoveResult::Committed) => {}
-                    Ok(LoopMoveResult::Busy) => {
-                        crate::gameplay_transport::flag_busy(crate::gameplay_transport::HolderBusy);
+                    Ok(LoopMoveResult::HolderBusy(busy)) => {
+                        crate::gameplay_transport::flag_busy(busy);
                         return DoorClose::Done;
                     }
                     Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
-                    Ok(LoopMoveResult::Retry) => return DoorClose::RetrySql,
+                    Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => return DoorClose::RetrySql,
                     Ok(
                         LoopMoveResult::Refused(_)
                         | LoopMoveResult::TooFar

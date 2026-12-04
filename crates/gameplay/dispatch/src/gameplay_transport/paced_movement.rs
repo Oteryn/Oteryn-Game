@@ -496,26 +496,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.cooldown_transport_generation(actor, session),
             )
         };
-        let source_refusal = if !source_map_initialized {
-            Some("event=step_rejected_source_map")
+        let source_refusal: Option<std::borrow::Cow<'_, str>> = if !source_map_initialized {
+            Some("event=step_rejected_source_map".into())
         } else {
             match super::loop_move::reconcile_cask_collision(self).await {
                 super::CheckoutOutcome::Acquired(()) => None,
                 super::CheckoutOutcome::Busy(busy) => return super::park_step(busy),
                 super::CheckoutOutcome::Failed(error) => {
-                    if let crate::durability::map_item_mint::MapItemMintError::Unavailable(error) =
-                        error
-                    {
-                        super::report_checkout_failure(&error);
-                    }
-                    Some("event=step_rejected_cask_collision")
+                    Some(format!("event=step_rejected_cask_collision error={error:?}").into())
                 }
             }
         };
         if let Some(event) = source_refusal {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event(event);
+            operator_event(&event);
             return (StepOutcome::rejected(), None);
         }
         if let Err(error) = self
@@ -1539,58 +1534,114 @@ mod snowbunny_operation_tests {
 #[cfg(test)]
 #[test]
 fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), &'static str> {
+    use std::collections::BTreeMap;
+
     let source = include_str!("paced_movement.rs");
     let (body, _) = source
         .split_once(
             "\n#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod snowbunny_operation_tests",
         )
         .ok_or("production body")?;
-    for branch in [
-        "dawnport",
-        "source_map",
-        "dead",
-        "lane",
-        "source_boss_publication",
-        "pvp_locks",
-        "stale_position",
-        "pending_spell",
-        "drome",
-        "field_pass_return",
-        "movement",
-        "operation_deadline",
-        "pending_publication",
-        "cask_collision",
-    ] {
-        assert!(
-            body.contains(&format!("event=step_rejected_{branch}")),
-            "{branch}"
-        );
+    let (owner, _) = include_str!("mod.rs")
+        .split_once("\nasync fn detect_parked_command")
+        .ok_or("parked step helper")?;
+    let (_, park_step) = owner
+        .rsplit_once("\nfn park_step(")
+        .ok_or("parked step helper")?;
+    assert!(park_step.contains("park_command(busy);"));
+    assert!(park_step.contains("(StepOutcome::rejected(), None)"));
+    assert!(!park_step.contains("operator_event("));
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 21);
+    assert_eq!(
+        body.matches("operator_event(").count()
+            - body
+                .matches(r#"operator_event("snowbunny_step_transaction_rolled_back")"#)
+                .count(),
+        21
+    );
+
+    // A parked attempt carries a rejection-shaped placeholder. The command owner
+    // consumes the park and retries it, so only terminal exits emit a rejection.
+    let terminal_placeholder = "StepOutcome::rejected()";
+    let parked_placeholder = "return super::park_step(busy)";
+    let placeholder = "<step exit>";
+    let template = body
+        .replace(parked_placeholder, "<parked step><step exit>")
+        .replace(terminal_placeholder, placeholder);
+    let (exits, tail) = template.rsplit_once(placeholder).ok_or("step exits")?;
+    assert!(!tail.contains("event=step_rejected_"));
+    let mut parked = 0;
+    let mut terminal = BTreeMap::new();
+    let mut source_refusal = false;
+    for branch in exits.split(placeholder) {
+        let diagnostics = branch.matches("operator_event(").count()
+            - branch
+                .matches(r#"operator_event("snowbunny_step_transaction_rolled_back")"#)
+                .count();
+        let mut events = Vec::new();
+        for suffix in branch.split("event=step_rejected_").skip(1) {
+            let name = suffix
+                .split(|c: char| !c.is_ascii_lowercase() && c != '_')
+                .next()
+                .ok_or("step rejection event")?;
+            assert!(!name.is_empty());
+            events.push(name);
+        }
+        if branch.ends_with("<parked step>") {
+            assert_eq!(diagnostics, 0, "parking is not a terminal rejection");
+            if !events.is_empty() {
+                assert!(branch.contains("let source_refusal"));
+                assert_eq!(events, ["source_map"]);
+                source_refusal = true;
+            }
+            parked += 1;
+        } else {
+            assert_eq!(diagnostics, 1, "every terminal exit must emit diagnostics");
+            if source_refusal {
+                assert!(branch.contains("operator_event(&event)"));
+                assert_eq!(events, ["cask_collision"]);
+                events.push("source_map");
+                source_refusal = false;
+            } else {
+                assert!(
+                    !events.is_empty(),
+                    "terminal rejection without a closed event"
+                );
+                assert!(events.iter().all(|event| *event == events[0]));
+                events.truncate(1);
+            }
+            for event in events {
+                *terminal.entry(event).or_insert(0) += 1;
+            }
+        }
     }
+    assert!(!source_refusal);
+    assert_eq!(parked, 7);
+    assert_eq!(
+        terminal,
+        BTreeMap::from([
+            ("cask_collision", 1),
+            ("dawnport", 1),
+            ("dead", 1),
+            ("drome", 1),
+            ("field_pass_return", 1),
+            ("lane", 2),
+            ("movement", 4),
+            ("operation_deadline", 1),
+            ("pending_publication", 1),
+            ("pending_spell", 1),
+            ("pvp_locks", 1),
+            ("source_boss_publication", 2),
+            ("source_map", 2),
+            ("stale_position", 3),
+        ])
+    );
     assert!(include_str!("field_step_ingress.rs").contains("event=step_rejected_holder_busy"));
     // The source-owned Rotten movement-time check adds one closed refusal.
     assert_eq!(
         body.matches("runtime.note_rotten_movement_time(now).is_err()")
             .count(),
         1
-    );
-    // The second lane acquisition adds a rejection, and an absent door
-    // owner uses the existing source_map event. Detached refusals use the
-    // common closed movement mapping. Boss publication can refuse before or
-    // after the detached preflight, with its closed event at each boundary.
-    // The snow-bunny rollback is transaction diagnostics and accompanies no
-    // rejected StepOutcome.
-    assert_eq!(
-        body.matches("operator_event(\"event=step_rejected_source_boss_publication\")")
-            .count(),
-        2
-    );
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 21);
-    assert_eq!(
-        body.matches("operator_event(").count()
-            - body
-                .matches("operator_event(\"snowbunny_step_transaction_rolled_back\")")
-                .count(),
-        21
     );
     Ok(())
 }

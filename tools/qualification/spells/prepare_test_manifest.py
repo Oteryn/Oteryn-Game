@@ -2,7 +2,11 @@
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/content-migration"))
+from native_profile_composition import MAX_ITEM_PROFILE_BYTES
 
 PINS = (
     "catalog", "source_selection", "creature_profiles", "presentation_profiles",
@@ -55,7 +59,8 @@ def prepare(source, output, policy, revision, creature_profiles=None, presentati
         path = (source.parent / relative).resolve(strict=True)
         if not path.is_relative_to(source.parent):
             raise ValueError("pin symlink escapes source directory")
-        data = bounded_read(path, 8 * 1024 * 1024)
+        limit = MAX_ITEM_PROFILE_BYTES if key == "item_profiles" else 8 * 1024 * 1024
+        data = bounded_read(path, limit)
         if hashlib.sha256(data).hexdigest() != pin["sha256"]:
             raise ValueError("source pin digest mismatch")
         target = key + ".json"

@@ -49,9 +49,9 @@
   "legacy_blobs": {
     "declarations": "a2f79f71918f2e3e7632e06eb5a32c1feb11a1b4",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
-    "imports": "f6bd90d2230241dce2e6467d2df4719659635861",
-    "reference": "55eb6adcee1f13488cd7136ed384bd402e1dd6b7",
-    "sources": "bc97030fa2dbd6ae43884dd419ab739241878572"
+    "imports": "9a6b4a66e82c4c82de987081f45e8b99158c5e0b",
+    "reference": "c534429e541cc3b2751b7bfb94b8bfe22f44d87a",
+    "sources": "f8c6e36eda82fb7f19dc51b85a9c1e5164fcbec5"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
   "ruleset_counts": {
@@ -71,15 +71,15 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "76a82fcf91cc14d0f1f014cd8eb72d3194ef6217c8d86d8adadc15a3a856c5c9"
+        "sha256": "74cd39c97ef434a8bc67d653e613740b5aa898494811111edbace420f055ae44"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
-        "sha256": "c5d142c21093f3253bc72b82442764766ee25f1d05511419fad6f6f859dae202"
+        "sha256": "f8844a17b848adae2b0ecc10a08f71a3bcf268cc0751462cad2f784553b899cd"
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "3ad551e4e43a9d580151dec4eaceb4978cd0ba4a31c7a747465d77e4212e7d49"
+        "sha256": "700246277aaee3788cdd79f0fb4357c7de0f7a03331c163611ac7ea613dd1e6e"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "eb723ebba41ad67b40a2ad1d24041c430cdaa78ecee4164e7eb66c6a9ba9e5aa"
+          "sha256": "02c18f0fe8c36b8b78607da20bd4c65f3592a82c1bd0768ee09bd80f7b4f4c87"
         },
         {
           "creates_canonical_identities": false,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 10796,
+          "record_count": 11992,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "d0b54a03b90401a7267ae459b5fd17302de9f106a9fdf37e13da01c8508db561"
+          "sha256": "ad6b8c000a3fa83304805c7916389c2decc81e4d1341a8746f2bc5f81e98ac27"
         },
         {
           "creates_canonical_identities": false,

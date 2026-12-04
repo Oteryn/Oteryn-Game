@@ -1,4 +1,4 @@
-//! A paced original discarded before dispatch has a known local refusal, not an unknown effect.
+//! A buffered STEP discarded before its movement commit has a known local refusal.
 use super::*;
 use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_refusal_detail};
 use oteryn_protocol_oteryn::world_spatial::{

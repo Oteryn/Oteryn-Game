@@ -29,6 +29,10 @@ from lower_wiki_stats_packet import known
 ROOT = Path(__file__).resolve().parents[3]
 PREFIX = "oteryn:item.tibia.i"
 UNKNOWN = {"state": "UNKNOWN"}
+PORTABLE_CUSTODY_PACKET = (
+    "tools/content-schema/native-gameplay/itemcap-portable-source.json"
+)
+PORTABLE_CUSTODY_GROUPS = ("classification", "container", "charges", "temporal")
 NATIVE_PROVIDERS = (
     "item_profiles",
     "item_profile_updates",
@@ -295,10 +299,24 @@ def plan(definitions, source_facts):
     return admissions, holds
 
 
+def portable_custody_keys(root):
+    packet = root / PORTABLE_CUSTODY_PACKET
+    if not packet.is_file():
+        return set()
+    return {f"{PREFIX}{row['id']}" for row in read(packet)["candidates"]}
+
+
 def apply_admissions(definitions, root, *, native_outputs=None):
     """Apply an already-qualified admission at the canonical Item writer's replay seam."""
     definitions = list(definitions)
-    admissions, holds = plan(definitions, sources(root, native_outputs=native_outputs))
+    source_facts = sources(root, native_outputs=native_outputs)
+    admissions, holds = plan(definitions, source_facts)
+    # The closed ITEMCAP cohort carries complete typed custody facts. Publish
+    # those alongside the header, leaving other native owners at their old seam.
+    profiles = source_facts[0]
+    for key in admissions.keys() & portable_custody_keys(root):
+        for group in PORTABLE_CUSTODY_GROUPS:
+            admissions[key]["semantics"][group] = profiles[key]["semantics"][group]
     for definition in definitions:
         if lowered := admissions.get(definition["identity"]["key"]):
             definition.update(lowered)

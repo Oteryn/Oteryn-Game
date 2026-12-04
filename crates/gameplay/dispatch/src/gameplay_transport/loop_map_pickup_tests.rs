@@ -13,6 +13,17 @@ fn non_mint_command_9_only_parks_for_holder_contention() {
     assert!(!route.contains("ItemMoveStep::Retry | ItemMoveStep::Disconnect"));
 }
 
+#[test]
+fn non_mint_command_9_busy_exhaustion_parks_instead_of_disconnects() {
+    let route = include_str!("connection/routing/item_move.rs");
+    assert!(route.contains(
+        "ItemMoveStep::HolderBusy(busy) => {\n            transport::park_command(busy);"
+    ));
+    let owner = include_str!("item_move.rs");
+    assert!(owner.contains("LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale"));
+    assert!(owner.contains("LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy)"));
+}
+
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
 use super::{Dependencies, TestResult, prepare_current_session};
