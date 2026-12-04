@@ -199,6 +199,7 @@ CHECKS = (
     ],
     ["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/last_creep_arena.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
@@ -1235,6 +1236,7 @@ def main() -> int:
         ["python3", "tools/content-schema/world-authoring/fathers_burden_containers.py"]
     )
     run(["python3", "tools/content-schema/world-object-authoring/spawn_map_ground.py"])
+    run(["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py"])
     run(["python3", "tools/world-bundle-compiler/convert_spawns.py"])
     refresh_source_cohort_extent()
     repin_rust_inventory()
