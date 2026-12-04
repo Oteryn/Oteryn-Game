@@ -80,6 +80,8 @@ pub struct WeeklyBoard {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WeeklyKillTask {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_generation: Option<[u8; 32]>,
     pub race: String,
     pub required: u32,
     pub current: u32,
@@ -142,6 +144,12 @@ pub struct BountyListSlot {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BountyTask {
+    /// Server artifact digest of the generation that supplied this offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_generation: Option<[u8; 32]>,
+    /// Unknown on legacy offers. A known value compares both grades on the same draw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rarity_bonus_raised_grade: Option<bool>,
     #[serde(default)]
     pub elite: bool,
     #[serde(default)]
@@ -803,6 +811,7 @@ fn fill_weekly(
             .map_err(|_| TaskBoardRefusal::InvalidRandomDraw)?;
         let creature = candidates.swap_remove(index);
         board.kills.push(WeeklyKillTask {
+            content_generation: None,
             race: creature.race.clone(),
             required: required_kills(board.difficulty, draw)?,
             current: 0,
@@ -889,9 +898,10 @@ fn generate_bounty(
         };
         let points = elite::BASE_BOUNTY_POINTS[usize::from(board.difficulty)];
         let experience_multiplier = random(draw, min, max)?;
-        let grade = policy.grade(
+        let rarity_draw = random(draw, 1, 10_000)?;
+        let (grade, raised_grade) = policy.grade_with_bonus(
             board.rarity.get(&creature.race).copied().unwrap_or(0),
-            random(draw, 1, 10_000)?,
+            rarity_draw,
         );
         let grade_multiplier = 1_u32 << grade;
         let experience = creature
@@ -900,6 +910,8 @@ fn generate_bounty(
             .and_then(|value| value.checked_mul(u64::from(grade_multiplier)))
             .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
         let mut offer = BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: Some(raised_grade),
             elite: false,
             dust: 0,
             race: creature.race.clone(),

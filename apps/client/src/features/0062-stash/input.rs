@@ -196,7 +196,7 @@ impl PlayLink {
         if mailbox.depot_shutdown {
             return;
         }
-        oteryn_client_ui::market::details::cancel_open_book(&mut mailbox.market);
+        mailbox.market_shortcut.cancel();
         Self::stash_enqueue_request(mailbox, commands, Intent::Refresh);
         mailbox.stash.open = true;
     }

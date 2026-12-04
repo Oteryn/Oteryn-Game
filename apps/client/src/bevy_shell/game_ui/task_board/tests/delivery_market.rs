@@ -1,16 +1,66 @@
 use super::*;
+use crate::bevy_shell::ui::window_layout::{self, WindowLayer, WindowStack};
+use crate::combat_input::PlayCommand;
+use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::picking::{
+    backend::HitData,
+    events::{Pointer, PointerClick},
+    pointer::{Location, PointerButton, PointerId},
+};
+use oteryn_client_runtime::market::market_details as market;
+use oteryn_session::{CommandStatus, GatedCommandResult};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn shortcut_app(link: crate::play::PlayLink) -> TestResult<App> {
+    task_board_app_with(link, |app| {
+        app.world_mut().non_send_mut::<HostOwner>().phase =
+            crate::bevy_shell::owner::Phase::Playing;
+        app.init_resource::<InputFocus>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
+            .init_resource::<UiScale>()
+            .configure_sets(
+                PostUpdate,
+                bevy::ui::UiSystems::Layout.before(bevy::ui::UiSystems::Stack),
+            );
+        window_layout::install(app);
+        super::super::super::market::install(app);
+        super::super::super::cyclopedia_map::install(app);
+    })
+}
+
+fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| text.0.starts_with(label).then_some(entity))
+        .ok_or("Task Board row")?;
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    Ok(())
+}
 
 #[test]
 fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::PlayCommand;
-    use bevy::picking::{
-        backend::HitData,
-        events::{Pointer, PointerClick},
-        pointer::{Location, PointerButton, PointerId},
-    };
-    use oteryn_client_runtime::market::market_details as market;
-    use oteryn_session::{CommandStatus, GatedCommandResult};
+    use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
 
     let mut value = panel();
     value.open_weekly = true;
@@ -23,34 +73,12 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             delivered: false,
         })
         .into();
-    let (mut app, mut commands, outbox) = extra_fixture(value.clone())?;
+    value.open = true;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_task_board_fixture(value.clone());
     outbox.bevy_market_initialize(true);
-    let click = |app: &mut App, label: &str, button| -> Result<(), Box<dyn std::error::Error>> {
-        let entity = app
-            .world_mut()
-            .query::<(Entity, &Text)>()
-            .iter(app.world())
-            .find_map(|(entity, text)| text.0.starts_with(label).then_some(entity))
-            .ok_or("Task Board row")?;
-        app.world_mut().trigger(PointerClick {
-            entity,
-            pointer: Pointer::new(
-                PointerId::Mouse,
-                Location {
-                    target: bevy::camera::NormalizedRenderTarget::None {
-                        width: 100,
-                        height: 100,
-                    },
-                    position: Vec2::ZERO,
-                },
-            ),
-            button,
-            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-            duration: std::time::Duration::ZERO,
-            count: 1,
-        });
-        Ok(())
-    };
+    let mut app = shortcut_app(link)?;
     let market_panel = |app: &App| -> Result<_, Box<dyn std::error::Error>> {
         Ok(app
             .world()
@@ -60,6 +88,19 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             .ok_or("play")?
             .link
             .market_panel())
+    };
+
+    let link_stash_close = |app: &App| -> Result<(), Box<dyn std::error::Error>> {
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        assert!(link.stash_panel().open);
+        link.stash_close();
+        Ok(())
     };
 
     click(&mut app, "Item 42:", PointerButton::Primary)?;
@@ -92,6 +133,12 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         VisitStash,
         ReopenBoard,
         LeaveWeekly,
+        ReplyBeforeBounty,
+        ReplyBeforeStash,
+        ReplyBeforeMap,
+        ReplyBeforeReopenBoard,
+        OtherWindow,
+        ExplicitMarket,
     }
     for (definition, reply, navigation, expected_open, feedback) in [
         (
@@ -112,8 +159,29 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         (42, book.clone(), Navigation::VisitStash, false, None),
         (42, book.clone(), Navigation::ReopenBoard, false, None),
         (42, book.clone(), Navigation::LeaveWeekly, false, None),
+        (42, book.clone(), Navigation::ReplyBeforeBounty, false, None),
+        (42, book.clone(), Navigation::ReplyBeforeStash, false, None),
+        (42, book.clone(), Navigation::ReplyBeforeMap, false, None),
+        (
+            42,
+            book.clone(),
+            Navigation::ReplyBeforeReopenBoard,
+            false,
+            None,
+        ),
+        (42, book.clone(), Navigation::OtherWindow, false, None),
+        (42, book.clone(), Navigation::ExplicitMarket, false, None),
         (42, book, Navigation::Stay, true, None),
     ] {
+        let front = app
+            .world()
+            .resource::<WindowStack>()
+            .front()
+            .ok_or("Task Board window")?;
+        assert_eq!(
+            app.world().get::<WindowLayer>(front).map(|layer| layer.0),
+            Some("task_board")
+        );
         click(
             &mut app,
             &format!("Item {definition}:"),
@@ -136,6 +204,27 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         );
         let before = market_panel(&app)?;
         assert!(!before.open);
+        let reply_first = matches!(
+            navigation,
+            Navigation::ReplyBeforeBounty
+                | Navigation::ReplyBeforeStash
+                | Navigation::ReplyBeforeMap
+                | Navigation::ReplyBeforeReopenBoard
+        );
+        let result = GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+        };
+        let deliver_reply = || outbox.bevy_market_reply(&command, &result);
+        if reply_first {
+            deliver_reply();
+            assert!(
+                !market_panel(&app)?.open,
+                "Book reply must await presentation"
+            );
+        }
         let link = &app
             .world()
             .non_send::<HostOwner>()
@@ -145,7 +234,7 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             .link;
         match navigation {
             Navigation::Stay => {}
-            Navigation::Stash | Navigation::VisitStash => {
+            Navigation::Stash | Navigation::VisitStash | Navigation::ReplyBeforeStash => {
                 let already_pending = link.stash_panel().pending;
                 link.open_stash();
                 if !already_pending {
@@ -154,6 +243,18 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 if matches!(navigation, Navigation::VisitStash) {
                     link.stash_close();
                 }
+            }
+            Navigation::ReplyBeforeReopenBoard => {
+                link.task_board_set_open(false);
+                link.open_task_board_tab(true);
+                assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+                outbox.bevy_task_board_fixture(value.clone());
+            }
+            Navigation::ReplyBeforeMap => {
+                assert!(open_toolbar(
+                    &mut app.world_mut().non_send_mut::<HostOwner>(),
+                    Control::CyclopediaMap,
+                ));
             }
             Navigation::ReopenBoard => {
                 link.task_board_set_open(false);
@@ -170,6 +271,29 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 outbox.bevy_task_board_fixture(value.clone());
                 app.update();
             }
+            Navigation::OtherWindow | Navigation::ExplicitMarket => {
+                let other = app
+                    .world_mut()
+                    .spawn((WindowLayer("other"), GameModal, Node::default()))
+                    .id();
+                app.world_mut()
+                    .resource_mut::<InputFocus>()
+                    .set(other, FocusCause::Navigated);
+                app.update();
+                assert_eq!(app.world().resource::<WindowStack>().front(), Some(other));
+                assert_eq!(app.world().resource::<InputFocus>().get(), Some(other));
+            }
+            Navigation::ReplyBeforeBounty => {
+                let world = app.world_mut();
+                let entity = world
+                    .query::<(Entity, &Action)>()
+                    .iter(world)
+                    .find_map(|(entity, action)| {
+                        matches!(action.kind, Kind::Tab(Tab::Bounty)).then_some(entity)
+                    })
+                    .ok_or("Bounty tab")?;
+                world.trigger(Activate { entity });
+            }
             Navigation::LeaveWeekly => {
                 extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Bounty)))?;
                 extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Weekly)))?;
@@ -185,23 +309,29 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 "the abandoned request is still in flight"
             );
         }
-        outbox.bevy_market_reply(
-            &command,
-            &GatedCommandResult {
-                command_id: 1,
-                server_sequence: 1,
-                status: CommandStatus::Accepted,
-                payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
-            },
-        );
-        let after = market_panel(&app)?;
-        assert_eq!(after.open, expected_open);
-        if !matches!(navigation, Navigation::Stay) {
-            assert_eq!(after.definition, before.definition);
-            assert_eq!(after.rows, before.rows);
-            assert!(after.details.pending.is_none());
+        let focused = app.world().resource::<InputFocus>().get();
+        let active = app.world().resource::<WindowStack>().front();
+        let active_id = active
+            .and_then(|entity| app.world().get::<WindowLayer>(entity))
+            .map(|layer| layer.0);
+        if !reply_first {
+            deliver_reply();
         }
+        let after = market_panel(&app)?;
+        assert_eq!(
+            after, before,
+            "reply must leave Market intact before projection"
+        );
         if matches!(navigation, Navigation::Stash) {
+            link_stash_close(&app)?;
+        }
+        if matches!(navigation, Navigation::ExplicitMarket) {
+            assert!(open_toolbar(
+                &mut app.world_mut().non_send_mut::<HostOwner>(),
+                Control::Market,
+            ));
+            app.update();
+            assert!(market_panel(&app)?.open);
             let link = &app
                 .world()
                 .non_send::<HostOwner>()
@@ -209,10 +339,101 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
                 .as_ref()
                 .ok_or("play")?
                 .link;
-            assert!(link.stash_panel().open);
-            link.stash_close();
+            link.market_set_open(false);
+            app.world_mut().despawn(active.ok_or("active window")?);
+            app.update();
+            let PlayCommand::Feature(catalogue) = commands.try_recv()? else {
+                return Err("expected Market catalogue bootstrap".into());
+            };
+            assert!(matches!(
+                market::decode_query(&catalogue.payload).map_err(|error| format!("{error:?}"))?,
+                market::Query::Catalogue { .. }
+            ));
+            let reply = market::Reply::Catalogue {
+                items: vec![],
+                categories: vec![],
+                page: 0,
+                has_next: false,
+            };
+            outbox.bevy_market_reply(
+                &catalogue,
+                &GatedCommandResult {
+                    command_id: 2,
+                    server_sequence: 2,
+                    status: CommandStatus::Accepted,
+                    payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+                },
+            );
+            continue;
         }
         app.update();
+        assert_eq!(market_panel(&app)?.open, expected_open);
+        if matches!(navigation, Navigation::Stay) && expected_open {
+            let focused = app
+                .world()
+                .resource::<InputFocus>()
+                .get()
+                .ok_or("Market focus")?;
+            assert_eq!(
+                app.world().get::<WindowLayer>(focused).map(|layer| layer.0),
+                Some("market")
+            );
+            assert_eq!(app.world().resource::<WindowStack>().front(), Some(focused));
+        } else if reply_first {
+            let focused = app.world().resource::<InputFocus>().get();
+            assert_ne!(
+                focused
+                    .and_then(|entity| app.world().get::<WindowLayer>(entity))
+                    .map(|layer| layer.0),
+                Some("market"),
+                "navigation after reply must retain focus"
+            );
+            assert!(!market_panel(&app)?.open);
+            match navigation {
+                Navigation::ReplyBeforeBounty => {
+                    let state = app.world().resource::<State>();
+                    assert!(state.tab == Tab::Bounty);
+                    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Weekly)))?;
+                }
+                Navigation::ReplyBeforeStash => link_stash_close(&app)?,
+                Navigation::ReplyBeforeMap => {
+                    let front = app
+                        .world()
+                        .resource::<WindowStack>()
+                        .front()
+                        .ok_or("Map window")?;
+                    assert_eq!(
+                        app.world().get::<WindowLayer>(front).map(|layer| layer.0),
+                        Some("cyclopedia_map")
+                    );
+                    app.world()
+                        .non_send::<HostOwner>()
+                        .play
+                        .as_ref()
+                        .ok_or("play")?
+                        .link
+                        .cyclopedia_atlas_close();
+                }
+                _ => {}
+            }
+            app.update();
+        } else {
+            assert_eq!(app.world().resource::<InputFocus>().get(), focused);
+            let front = app.world().resource::<WindowStack>().front();
+            assert_eq!(
+                front
+                    .and_then(|entity| app.world().get::<WindowLayer>(entity))
+                    .map(|layer| layer.0),
+                active_id
+            );
+        }
+        if matches!(navigation, Navigation::OtherWindow) {
+            let retained = market_panel(&app)?;
+            assert!(!retained.open);
+            assert_eq!(retained, before);
+            app.world_mut().despawn(active.ok_or("active window")?);
+            app.update();
+        }
         let texts = app
             .world_mut()
             .query::<&Text>()
@@ -236,6 +457,14 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         "opening works with a cold Market catalogue"
     );
 
+    let PlayCommand::Feature(catalogue) = commands.try_recv()? else {
+        return Err("expected Market catalogue bootstrap".into());
+    };
+    assert!(matches!(
+        market::decode_query(&catalogue.payload).map_err(|error| format!("{error:?}"))?,
+        market::Query::Catalogue { .. }
+    ));
+
     value.daily_bounty_selected = false;
     outbox.bevy_task_board_fixture(value);
     app.update();
@@ -244,5 +473,250 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
         commands.try_recv().is_err(),
         "legacy donor IDs cannot open Market books"
     );
+    Ok(())
+}
+
+#[test]
+fn taskboard_delivery_shortcut_cancellation_preserves_market() -> TestResult {
+    use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
+    use oteryn_client_runtime::market::{
+        MarketResponse,
+        market::{MarketReply, MarketRow},
+    };
+    use oteryn_client_ui::market::{Intent, MarketView};
+
+    #[derive(Clone, Copy, Debug)]
+    enum Cancel {
+        Bounty,
+        CloseBoard,
+        ReopenBoard,
+        Stash,
+        Map,
+        WindowFallback,
+        Explicit,
+    }
+    fn link(app: &App) -> TestResult<&crate::play::PlayLink> {
+        Ok(&app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link)
+    }
+    fn layer(app: &mut App, name: &str) -> TestResult<Entity> {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &WindowLayer)>()
+            .iter(world)
+            .find_map(|(entity, layer)| (layer.0 == name).then_some(entity))
+            .ok_or_else(|| format!("missing {name} window").into())
+    }
+    let row = MarketRow {
+        offer: [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1],
+        definition: 7,
+        side: 2,
+        amount: 3,
+        price: 99,
+        state: 1,
+        anonymous: false,
+    };
+    let result = |reply| -> TestResult<GatedCommandResult> {
+        Ok(GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+        })
+    };
+    let book = result(market::Reply::Book {
+        definition: 42,
+        page: 0,
+        rows: vec![MarketRow {
+            definition: 42,
+            ..row.clone()
+        }],
+        statistics: market::Statistics {
+            definition: 42,
+            as_of_us: 2_592_000_000_000,
+            ..default()
+        },
+        has_next: true,
+    })?;
+    let catalogue = result(market::Reply::Catalogue {
+        items: vec![],
+        categories: vec![],
+        page: 0,
+        has_next: false,
+    })?;
+    for open in [false, true] {
+        for reply_first in [true, false] {
+            for cancel in [
+                Cancel::Bounty,
+                Cancel::CloseBoard,
+                Cancel::ReopenBoard,
+                Cancel::Stash,
+                Cancel::Map,
+                Cancel::WindowFallback,
+                Cancel::Explicit,
+            ] {
+                let case = format!("{cancel:?}, open={open}, reply_first={reply_first}");
+                let (play, mut commands, outbox) = crate::play::play_channel();
+                play.use_shared_frontend();
+                let mut board = panel();
+                board.open = true;
+                board.open_weekly = true;
+                board.daily_bounty_selected = true;
+                board
+                    .weekly
+                    .as_mut()
+                    .ok_or("weekly board")?
+                    .weekly
+                    .deliveries = vec![DeliveryTask {
+                    item: 42,
+                    required: 2,
+                    current: 0,
+                    delivered: false,
+                }];
+                outbox.bevy_task_board_fixture(board);
+                outbox.bevy_stash_initialize(true);
+                outbox.bevy_market_initialize(true);
+                let mut app = shortcut_app(play)?;
+                link(&app)?.market_request(Intent::OwnOffers);
+                let PlayCommand::Market(own) = commands.try_recv()? else {
+                    return Err("expected My Offers request".into());
+                };
+                let reply_own = |action| {
+                    outbox.bevy_market_response(&MarketResponse {
+                        status: CommandStatus::Accepted,
+                        reply: Some(MarketReply {
+                            action,
+                            code: 1,
+                            offer: [0; 16],
+                            rows: vec![row.clone()],
+                        }),
+                    })
+                };
+                reply_own(own.0.action);
+                if open {
+                    link(&app)?.market_set_open(true);
+                    app.update();
+                    while let Ok(command) = commands.try_recv() {
+                        match command {
+                            PlayCommand::Market(own) => reply_own(own.0.action),
+                            PlayCommand::Feature(query)
+                                if query.kind == market::COMMAND_TYPE_MARKET_DETAILS =>
+                            {
+                                outbox.bevy_market_reply(&query, &catalogue);
+                            }
+                            other => {
+                                return Err(
+                                    format!("unexpected Market setup command {other:?}").into()
+                                );
+                            }
+                        }
+                    }
+                }
+                link(&app)?.market_select_offer(0);
+                let board_window = layer(&mut app, "task_board")?;
+                app.world_mut()
+                    .resource_mut::<InputFocus>()
+                    .set(board_window, FocusCause::Navigated);
+                app.update();
+
+                let before = link(&app)?.market_panel();
+                assert_eq!(before.open, open, "{case}");
+                assert_eq!(before.view, MarketView::Own, "{case}");
+                assert_eq!(before.rows.as_slice(), std::slice::from_ref(&row), "{case}");
+                assert_eq!(before.selected_offer, Some(row.offer), "{case}");
+                assert_eq!(
+                    app.world().resource::<WindowStack>().front(),
+                    Some(board_window),
+                    "{case}"
+                );
+                click(&mut app, "Item 42:", PointerButton::Secondary)?;
+                let PlayCommand::Feature(command) = commands.try_recv()? else {
+                    return Err("expected delivery Book query".into());
+                };
+                assert_eq!(
+                    market::decode_query(&command.payload).map_err(|error| format!("{error:?}"))?,
+                    market::Query::Book {
+                        definition: 42,
+                        page: 0
+                    }
+                );
+                assert_eq!(link(&app)?.market_panel(), before, "{case}");
+                if reply_first {
+                    outbox.bevy_market_reply(&command, &book);
+                    assert_eq!(link(&app)?.market_panel(), before, "{case}");
+                    assert_eq!(
+                        app.world().resource::<InputFocus>().get(),
+                        Some(board_window),
+                        "{case}"
+                    );
+                }
+
+                match cancel {
+                    Cancel::Bounty => {
+                        extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Bounty)))?
+                    }
+                    Cancel::CloseBoard => link(&app)?.task_board_set_open(false),
+                    Cancel::ReopenBoard => link(&app)?.open_task_board_tab(true),
+                    Cancel::Stash => link(&app)?.open_stash(),
+                    Cancel::Map => assert!(open_toolbar(
+                        &mut app.world_mut().non_send_mut::<HostOwner>(),
+                        Control::CyclopediaMap,
+                    )),
+                    Cancel::WindowFallback => {
+                        let other = app
+                            .world_mut()
+                            .spawn((WindowLayer("other"), GameModal, Node::default()))
+                            .id();
+                        app.world_mut()
+                            .resource_mut::<InputFocus>()
+                            .set(other, FocusCause::Navigated);
+                    }
+                    Cancel::Explicit => link(&app)?.market_cancel_open_book(),
+                }
+                app.update();
+                assert_eq!(link(&app)?.market_panel(), before, "{case}");
+                let market_window = layer(&mut app, "market")?;
+                assert_ne!(
+                    app.world().resource::<InputFocus>().get(),
+                    Some(market_window),
+                    "{case}"
+                );
+                if matches!(cancel, Cancel::Map) {
+                    let map = layer(&mut app, "cyclopedia_map")?;
+                    assert_ne!(
+                        app.world().get::<Node>(map).ok_or("Map node")?.display,
+                        Display::None
+                    );
+                    app.world_mut()
+                        .resource_mut::<InputFocus>()
+                        .set(map, FocusCause::Navigated);
+                    app.update();
+                }
+                let focus = app.world().resource::<InputFocus>().get();
+                let front = app.world().resource::<WindowStack>().front();
+                if !reply_first {
+                    outbox.bevy_market_reply(&command, &book);
+                }
+                app.update();
+                assert_eq!(link(&app)?.market_panel(), before, "{case}");
+                assert_eq!(app.world().resource::<InputFocus>().get(), focus, "{case}");
+                assert_eq!(
+                    app.world().resource::<WindowStack>().front(),
+                    front,
+                    "{case}"
+                );
+                if matches!(cancel, Cancel::Map) {
+                    assert_eq!(front, Some(layer(&mut app, "cyclopedia_map")?), "{case}");
+                } else if matches!(cancel, Cancel::WindowFallback) {
+                    assert_eq!(focus, Some(layer(&mut app, "other")?), "{case}");
+                }
+            }
+        }
+    }
     Ok(())
 }

@@ -80,6 +80,7 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     // A bounded rules catalogue supplies enough distinct eligible species. This
     // test qualifies receipt admission, not production board balance or RNG.
     let board = Arc::new(TaskBoardCatalogue {
+        content_generation: None,
         creatures: (0..48)
             .map(|i| TaskBoardCreature {
                 race: format!("oteryn:creature.m01c_board_{i}"),
@@ -195,6 +196,7 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
                 fee_change: None,
             },
             Arc::new(TaskBoardCatalogue {
+                content_generation: None,
                 creatures: Vec::new(),
                 gameplay_content_revision: "content-1".into(),
                 progression: None,

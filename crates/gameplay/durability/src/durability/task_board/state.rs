@@ -72,6 +72,7 @@ pub(super) async fn load(
         reroll_tokens: u64::try_from(tokens.unwrap_or(0))
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         delivery_available: BTreeMap::new(),
+        bestiary_counts: BTreeMap::new(),
     })
 }
 
@@ -439,4 +440,88 @@ pub(super) async fn advance(
         changes,
         experience: xp,
     })
+}
+
+/// Bind generated tasks before recording the fenced board state and its reply.
+pub(super) fn bind_new_tasks(
+    before: &TaskBoardData,
+    after: &mut TaskBoardData,
+    action: &TaskBoardAction,
+    generation: Option<[u8; 32]>,
+) {
+    let weekly_start = match action {
+        TaskBoardAction::StartWeekly { .. } => Some(0),
+        TaskBoardAction::GrantExpansion => before.weekly.as_ref().map(|board| board.kills.len()),
+        _ => None,
+    };
+    if let (Some(start), Some(board)) = (weekly_start, after.weekly.as_mut()) {
+        for task in board.kills.iter_mut().skip(start) {
+            task.content_generation = generation;
+        }
+    }
+    let generated_bounty = match action {
+        TaskBoardAction::OpenBounty => {
+            before.bounty.state
+                == oteryn_gameplay_quests::quest::task_board::full::BountyStatus::None
+        }
+        TaskBoardAction::RerollBounty | TaskBoardAction::ClaimBounty => true,
+        _ => false,
+    };
+    if generated_bounty {
+        for task in &mut after.bounty.offers {
+            task.content_generation = generation;
+        }
+    }
+}
+
+/// Capture the display data with the receipt, using one Bestiary query for the board.
+pub(super) async fn refresh_reply(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    catalogue: &TaskBoardCatalogue,
+    view: &mut TaskBoardView,
+) -> Result<(), DurabilityError> {
+    super::availability::refresh(tx, fence, catalogue, view).await?;
+    let Some(generation) = catalogue.content_generation else {
+        return Ok(());
+    };
+    let weekly = view
+        .data
+        .weekly
+        .iter()
+        .filter(|board| !board.finished)
+        .flat_map(|board| {
+            board
+                .kills
+                .iter()
+                .map(|task| (task.content_generation, task.race.as_str()))
+        });
+    let bounty = &view.data.bounty;
+    let bounties = bounty
+        .offers
+        .iter()
+        .chain(&bounty.active)
+        .map(|task| (task.content_generation, task.race.as_str()));
+    let keys: Vec<_> = weekly
+        .chain(bounties)
+        .filter_map(|(task_generation, key)| {
+            (task_generation == Some(generation) && !key.is_empty()).then_some(key)
+        })
+        .collect();
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT race_key, kill_count FROM game_character_bestiary_progress
+         WHERE character_id=encode($1,'hex')::uuid AND race_key=ANY($2::text[])",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(keys)
+    .fetch_all(&mut **tx)
+    .await?;
+    view.bestiary_counts = rows
+        .into_iter()
+        .filter_map(|(key, count)| u32::try_from(count).ok().map(|count| (key, count)))
+        .collect();
+    Ok(())
 }

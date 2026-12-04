@@ -59,6 +59,7 @@ fn enter(app: &mut App, root: &Path, cast_index: u32) -> TestResult {
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
     }])
     .map_err(|error| format!("{error:?}"))?;
     crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(

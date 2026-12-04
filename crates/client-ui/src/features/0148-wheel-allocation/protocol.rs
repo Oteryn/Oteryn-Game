@@ -13,6 +13,7 @@ pub enum Intent {
     Reveal,
     ToggleLock,
     Reshape,
+    ResolveReshape(bool),
     Dismantle,
     GradeUp,
     /// Capability 483: put the selected gem into the selected Gem Vessel slot.
@@ -64,6 +65,10 @@ fn prepare(
         return Err(tr!(
             "Retry the unresolved request before making another change"
         ));
+    }
+    if let Intent::ResolveReshape(take) = intent {
+        let offer = panel.reshape_offer.ok_or("No pending reshape offer")?;
+        return gem_atelier::resolve(offer, take).ok_or("Could not send reshape choice");
     }
     if !panel.synchronized {
         return Err(tr!("Refresh the current Wheel and Atelier state first"));
@@ -146,6 +151,9 @@ fn prepare(
             return gem_atelier::replace_vessel(occurrence, board.wheel_revision, slot, gem);
         }
         Intent::Reshape => {
+            if panel.reshape_offer.is_some() {
+                return Err("Resolve the pending reshape offer first");
+            }
             let gem = panel.selected_gem().ok_or(tr!("Select a gem first"))?;
             if let Some(block) = super::reshape_block(panel, gem) {
                 return Err(block.reason());
@@ -204,7 +212,7 @@ fn prepare(
         .ok_or(tr!("Atelier change could not be sent"))
 }
 
-fn operation_refused(response: &WheelResponse) -> Option<bool> {
+fn operation_refused(response: &WheelResponse, reshape_choice_selected: bool) -> Option<bool> {
     match response.kind {
         wheel::COMMAND_TYPE_WHEEL_ALLOCATION => wheel::decode_wheel_reply(&response.payload)
             .ok()
@@ -219,8 +227,14 @@ fn operation_refused(response: &WheelResponse) -> Option<bool> {
         | atelier::v2::COMMAND_TYPE_ATELIER_V2_MUTATE
         | atelier::v2::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL
         | atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE => {
-            gem_atelier::decode_reply(&response.payload).map(|v| v.atelier.refused)
+            gem_atelier::decode_reply(&response.payload, reshape_choice_selected)
+                .map(|v| v.atelier.refused)
         }
+        atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE => match response.payload.as_slice() {
+            [0] => Some(false),
+            [1] => Some(true),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -289,7 +303,7 @@ fn apply_presentation(panel: &mut WheelPanel, pending: &WheelCommand, response: 
     }
 }
 
-/// Historical mutation replies settle identity; only the following live queries replace views.
+/// Live queries replace the views. A paid reshape reply can also recover its own pending choice.
 pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     let Some(pending) = panel.pending.take() else {
         return false;
@@ -315,14 +329,29 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         return false;
     }
     let outcome = match response.status {
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay => operation_refused(response),
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            operation_refused(response, panel.reshape_choice_selected)
+        }
         CommandStatus::Rejected => Some(true),
         CommandStatus::DuplicateOutcomeExpired => None,
     };
+    let paid_reshape = (panel.reshape_choice_selected
+        && pending.kind == atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE
+        && response.status == CommandStatus::Accepted
+        && outcome == Some(false))
+    .then(|| atelier::v2::decode_reshape(&pending.payload).ok())
+    .flatten();
     if pending.mutation {
         panel.retry = outcome.is_none().then_some(pending);
     }
+    let resolves_reshape = response.kind == atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE;
+    if resolves_reshape && outcome == Some(false) {
+        panel.reshape_offer = None;
+    }
     panel.feedback = match outcome {
+        Some(true) if resolves_reshape => {
+            Some("The reshape choice was refused. You can still Keep a pending offer.")
+        }
         Some(false) => Some(tr!("The server confirmed the request")),
         Some(true) => Some(tr!(
             "The server refused the change; check Premium, points, location and resources"
@@ -331,18 +360,54 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             "The outcome is not confirmed; Retry sends the same request without a second payment"
         )),
     };
-    let Some((wheel, (atelier, board))) = response
+    let atelier = response.atelier.as_deref().and_then(|bytes| {
+        if panel.atelier_v2 {
+            let projection = gem_atelier::decode_reply(bytes, panel.reshape_choice_selected)?;
+            Some((projection.atelier, Some(projection.board), projection.offer))
+        } else {
+            Some((atelier::decode_reply(bytes).ok()?, None, None))
+        }
+    });
+    // A fresh server reply carries only its unresolved offer. A transport-level
+    // duplicate can carry cached bytes, so only its live query may supply a choice.
+    let paid_choice = atelier
+        .is_none()
+        .then(|| {
+            let request = paid_reshape?;
+            let projection =
+                gem_atelier::decode_reply(&response.payload, panel.reshape_choice_selected)?;
+            let offer = projection
+                .offer
+                .filter(|offer| offer.id == request.occurrence);
+            (offer.is_some()
+                || panel
+                    .reshape_offer
+                    .is_some_and(|old| old.id == request.occurrence))
+            .then_some((projection.atelier, None, offer))
+        })
+        .flatten();
+    if let Some((atelier, _, offer)) = atelier.as_ref().or(paid_choice.as_ref())
+        && !atelier.refused
+        && panel
+            .confirmed_atelier
+            .as_ref()
+            .is_none_or(|old| atelier.revision >= old.revision)
+        && panel
+            .reshape_offer_grades
+            .is_none_or(|(revision, _)| atelier.revision >= revision)
+    {
+        panel.reshape_offer = *offer;
+        let grades = offer.map_or([0; 2], |offer| {
+            let kind = u8::from(offer.position == 3);
+            [offer.current, offer.draw].map(|id| super::state::atelier_grade(atelier, kind, id))
+        });
+        panel.reshape_offer_grades = Some((atelier.revision, grades));
+    }
+    let Some((wheel, (atelier, board, _))) = response
         .wheel
         .as_deref()
         .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
-        .zip(response.atelier.as_deref().and_then(|bytes| {
-            if panel.atelier_v2 {
-                let projection = gem_atelier::decode_reply(bytes)?;
-                Some((projection.atelier, Some(projection.board)))
-            } else {
-                Some((atelier::decode_reply(bytes).ok()?, None))
-            }
-        }))
+        .zip(atelier)
     else {
         panel.feedback = Some(tr!(
             "The current view is unavailable; refresh before editing"
@@ -363,6 +428,9 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             .confirmed_atelier
             .as_ref()
             .is_some_and(|old| atelier.revision < old.revision)
+        || panel
+            .reshape_offer_grades
+            .is_some_and(|(revision, _)| atelier.revision < revision)
     {
         panel.feedback = Some(tr!(
             "The response is older than the current view; refresh again"

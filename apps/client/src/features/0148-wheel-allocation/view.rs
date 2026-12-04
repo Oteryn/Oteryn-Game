@@ -33,7 +33,7 @@ mod capability_tests {
     fn vessel_controls_follow_capability_selection() {
         let (link, _, outbox) = crate::play::play_channel();
         for atelier_v2 in [false, true, false] {
-            outbox.wheel_initialize(true, atelier_v2);
+            outbox.wheel_initialize(true, atelier_v2, false);
             let panel = link.wheel_panel();
             let choices = vessel_choices(&panel);
             assert_eq!(choices.len(), usize::from(panel.vessel_slot_count()));

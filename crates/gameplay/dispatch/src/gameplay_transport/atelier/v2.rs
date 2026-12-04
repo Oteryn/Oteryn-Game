@@ -22,6 +22,17 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         {
             return AtelierWireReply::Rejected;
         }
+        let choice = admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::CAPABILITY_GEM_RESHAPE_CHOICE);
+        if kind == wire::COMMAND_TYPE_RESOLVE_RESHAPE {
+            return if choice {
+                self.resolve_reshape(admitted, payload).await
+            } else {
+                AtelierWireReply::Rejected
+            };
+        }
         // Lock and paid requests carry the v1 bytes and run through the one Atelier writer.
         let (v1_kind, replace, reshape) = match kind {
             wire::COMMAND_TYPE_ATELIER_V2_QUERY if wire::decode_query(payload).is_ok() => {
@@ -60,8 +71,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         } else {
             payload
         };
-        let reply = match reshape {
-            Some(request) => self.reshape(admitted, request).await,
+        let reply = match &reshape {
+            Some(request) => self.reshape(admitted, request, choice).await,
             None => self.atelier_v1_wire(admitted, v1_kind, v1_payload).await,
         };
         let reply = match reply {
@@ -73,8 +84,29 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         };
         // Quotes ride on query replies only (contract); a Replace Vessel reply carries none.
         let quotes = kind == wire::COMMAND_TYPE_ATELIER_V2_QUERY;
+        let offer = if choice && (quotes || reshape.is_some() && !reply.refused) {
+            let Some(fence) = admitted.item_fence else {
+                return AtelierWireReply::Rejected;
+            };
+            match self
+                .root
+                .read_reshape_offer(self.character, fence.character_id, None)
+                .await
+            {
+                // A paid receipt can outlive its choice. Send only the unresolved
+                // offer, and bind mutation replies to their own occurrence.
+                Ok(offer) => offer.filter(|offer| {
+                    reshape
+                        .as_ref()
+                        .is_none_or(|request| offer.id == request.occurrence)
+                }),
+                Err(_) => return AtelierWireReply::Unavailable,
+            }
+        } else {
+            None
+        };
         match self
-            .atelier_v2_reply(admitted, reply, replace_refused, quotes)
+            .atelier_v2_reply(admitted, reply, replace_refused, quotes, offer.as_ref())
             .await
         {
             Some(bytes) => AtelierWireReply::Payload(bytes),
@@ -136,7 +168,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     async fn reshape(
         &self,
         admitted: AdmittedSession,
-        request: wire::ReshapeRequest,
+        request: &wire::ReshapeRequest,
+        choice: bool,
     ) -> AtelierWireReply {
         if !admitted
             .continuity
@@ -169,9 +202,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let request = Some(crate::durability::character_atelier::AtelierRequest {
             occurrence: request.occurrence,
             expected_atelier_revision: request.expected_revision,
-            mutation: crate::durability::character_atelier::AtelierMutation::Reshape {
-                gem: request.gem,
-                position: request.position,
+            mutation: if choice {
+                crate::durability::character_atelier::AtelierMutation::OfferReshape {
+                    gem: request.gem,
+                    position: request.position,
+                }
+            } else {
+                crate::durability::character_atelier::AtelierMutation::Reshape {
+                    gem: request.gem,
+                    position: request.position,
+                }
             },
             resources: None,
         });
@@ -181,6 +221,32 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             v1::COMMAND_TYPE_ATELIER_MUTATE,
             request,
             refused,
+        )
+        .await
+    }
+
+    async fn resolve_reshape(&self, admitted: AdmittedSession, payload: &[u8]) -> AtelierWireReply {
+        use crate::durability::character_atelier::{AtelierMutation, AtelierRequest};
+        let (Some(expected), Ok(request)) = (admitted.item_fence, wire::decode_resolve(payload))
+        else {
+            return AtelierWireReply::Rejected;
+        };
+        if expected.game_session_id != admitted.game_session_id
+            || expected.connection_generation.get() != admitted.continuity.connection_generation
+        {
+            return AtelierWireReply::Rejected;
+        }
+        self.atelier_v1_apply(
+            admitted,
+            expected,
+            wire::COMMAND_TYPE_RESOLVE_RESHAPE,
+            Some(AtelierRequest {
+                occurrence: request.offer,
+                expected_atelier_revision: 0,
+                mutation: AtelierMutation::ResolveReshape { take: request.take },
+                resources: None,
+            }),
+            false,
         )
         .await
     }
@@ -207,6 +273,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         reply: v1::AtelierReply,
         replace_refused: bool,
         quotes: bool,
+        offer: Option<&wire::ReshapeOffer>,
     ) -> Option<Vec<u8>> {
         let fence = admitted.item_fence?;
         let actor = admitted.runtime_actor?;
@@ -248,7 +315,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }))
                 .collect()
         };
-        wire::encode_reply(&wire::AtelierReply {
+        let reply = wire::AtelierReply {
             refused: reply.refused || replace_refused,
             revision: reply.revision,
             wheel_revision: read.allocation.wheel_revision,
@@ -291,8 +358,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             vessel_nodes: vessels::node_slots(rules, &read.vocation),
             vessel_node_bonus: vessels::GEM_VESSEL_FLAT_DAMAGE_HEALING,
             resistance_capped: resistance_capped(rules, &read),
-        })
-        .ok()
+        };
+        wire::encode_choice_reply(&reply, offer).ok()
     }
 }
 

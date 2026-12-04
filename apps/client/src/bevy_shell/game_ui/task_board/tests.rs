@@ -314,6 +314,13 @@ fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std:
 }
 
 fn task_board_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+    task_board_app_with(link, |_| {})
+}
+
+fn task_board_app_with(
+    link: crate::play::PlayLink,
+    configure: impl FnOnce(&mut App),
+) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         link,
@@ -328,6 +335,7 @@ fn task_board_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    configure(&mut app);
     app.update();
     Ok(app)
 }
@@ -797,3 +805,49 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
 mod daily_bounty;
 
 mod delivery_market;
+
+#[test]
+fn task_board_markers_are_rendered_on_their_own_rows() -> Result<(), &'static str> {
+    let mut panel = panel();
+    panel.markers_selected = true;
+    let reply = panel.weekly.as_mut().ok_or("fixture reply")?;
+    let mut active = reply
+        .bounty
+        .offers
+        .first()
+        .cloned()
+        .ok_or("fixture offer")?;
+    active.race = "dragon".into();
+    reply.bounty.active = Some(active);
+    reply.weekly.kills.push(KillTask {
+        race: String::new(),
+        required: 100,
+        current: 0,
+    });
+    panel.markers = Markers {
+        weekly_bestiary: 1,
+        bounty_bestiary: 1,
+        bounty_rarity_bonus: ACTIVE_BOUNTY_MARKER,
+    };
+    let weekly = entries(&panel, Tab::Weekly, false);
+    assert_eq!(
+        weekly
+            .iter()
+            .filter(|row| row.text.contains("Bestiary complete"))
+            .count(),
+        1
+    );
+    assert!(
+        weekly
+            .iter()
+            .any(|row| row.text.contains("Any creature") && !row.text.contains("Bestiary"))
+    );
+    let bounty = entries(&panel, Tab::Bounty, false);
+    assert!(bounty.iter().any(|row| row.text.contains("Bestiary complete") && !row.text.contains("Rarity bonus")));
+    assert!(
+        bounty
+            .iter()
+            .any(|row| row.text.starts_with("Active:") && row.text.contains("Rarity bonus"))
+    );
+    Ok(())
+}

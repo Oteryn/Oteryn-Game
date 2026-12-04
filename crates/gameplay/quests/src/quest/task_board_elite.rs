@@ -81,6 +81,11 @@ impl Policy {
             0
         }
     }
+    pub(super) fn grade_with_bonus(&self, misses: u16, roll: u32) -> (u8, bool) {
+        let grade = self.grade(misses, roll);
+        (grade, grade > self.grade(0, roll))
+    }
+
     // The stored miss count keeps its original bound even when the roll caps earlier.
     fn maximum_misses(&self) -> u16 {
         (0..3)

@@ -1,8 +1,10 @@
 //! Named catalogue, offer books and confirmed purchases over the retained MARKET_V1 owner.
 mod actions;
+mod drafts;
 mod offers;
 mod purchase;
 mod refresh;
+pub(super) mod shortcut;
 mod statistics;
 #[cfg(test)]
 mod tests;
@@ -12,7 +14,12 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
+use bevy::{
+    input_focus::{FocusCause, InputFocus},
+    prelude::*,
+    text::EditableText,
+    ui_widgets::Activate,
+};
 use oteryn_client_ui::market::{
     Intent, MarketPanel, MarketView,
     details::{Query as MarketQuery, Ware, shortcut_book},
@@ -29,6 +36,7 @@ struct Action {
     kind: Kind,
 }
 use actions::Kind;
+use drafts::{Draft, DraftRole, Drafts};
 #[derive(Component)]
 struct Overlay;
 #[derive(Component)]
@@ -39,48 +47,6 @@ type Editors = Or<(
     With<widgets::FilterEditor>,
 )>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DraftRole {
-    Search,
-    Filter(widgets::FilterKind),
-    Depot,
-    Offer(Option<u32>, offers::Field),
-}
-
-#[derive(Component)]
-struct Draft {
-    role: DraftRole,
-    initial: String,
-}
-
-// Keep the editor entity (including selection, focus and pending edits) when
-// the same field still represents the same retained value after a projection.
-#[derive(Default)]
-struct Drafts<'a>(Vec<(Entity, &'a Draft)>);
-
-impl Drafts<'_> {
-    fn field(
-        &mut self,
-        commands: &mut Commands,
-        role: DraftRole,
-        initial: &str,
-        spawn: impl FnOnce(&mut Commands) -> Entity,
-    ) -> Entity {
-        if let Some(index) = self
-            .0
-            .iter()
-            .position(|(_, d)| d.role == role && d.initial == initial)
-        {
-            return self.0.swap_remove(index).0;
-        }
-        let field = spawn(commands);
-        commands.entity(field).insert(Draft {
-            role,
-            initial: initial.into(),
-        });
-        field
-    }
-}
 #[derive(Resource, Default)]
 struct State {
     key: Option<Key>,
@@ -143,15 +109,24 @@ fn project(
     mut focus: ResMut<InputFocus>,
     fields: Query<(), Editors>,
     previous: Query<(Entity, &Draft)>,
+    mut shortcut: shortcut::Navigation,
 ) {
     let Ok((overlay, mut node)) = overlay.single_mut() else {
         return;
     };
-    let panel = owner.play.as_ref().map(|play| {
+    let generation = owner.generation();
+    let mut shortcut_waiting = false;
+    let panel = owner.play.as_ref().and_then(|play| {
         play.link.market_request_hand();
-        play.link.market_panel()
+        shortcut_waiting = play.link.market_shortcut_waiting();
+        if let Some(present) = shortcut.resolve(generation, focus.get(), shortcut_waiting)
+            && play.link.market_finish_open_book(present)
+        {
+            focus.set(overlay, FocusCause::Navigated);
+        }
+        let panel = play.link.market_panel();
+        panel.open.then_some(panel)
     });
-    let panel = panel.filter(|panel| panel.open);
     let Some(panel) = panel else {
         node.display = Display::None;
         if let Some(root) = state.root.take() {
@@ -165,10 +140,10 @@ fn project(
     };
     node.display = Display::Flex;
     actions::finish_character_filter(&owner, &mut state);
-    let generation = owner.generation();
     if state.key.is_some_and(|key| key.generation == generation)
         && state.seen.as_ref() == Some(&panel)
         && !state.dirty
+        && (!state.bootstrap_catalogue || shortcut_waiting)
     {
         return;
     }
@@ -190,10 +165,9 @@ fn project(
             .iter()
             .find(|ware| ware.definition == panel.definition)
             .cloned();
-        state.bootstrap_catalogue =
-            panel.details.pending.is_none() || panel.details.is_discarding_open_book_reply();
+        state.bootstrap_catalogue = panel.details.pending.is_none();
     }
-    if state.bootstrap_catalogue && panel.details.pending.is_none() {
+    if state.bootstrap_catalogue && panel.details.pending.is_none() && !shortcut_waiting {
         state.bootstrap_catalogue = false;
         if panel.selected
             && panel.details.items.is_empty()
@@ -206,7 +180,16 @@ fn project(
             });
         }
     }
-    actions::focus_shortcut(&panel, &mut state, &mut focus, overlay);
+    if let Some(definition) = shortcut_book(&panel)
+        && panel.details.pending.is_none()
+    {
+        state.selected = panel
+            .details
+            .items
+            .iter()
+            .find(|ware| ware.definition == definition)
+            .cloned();
+    }
     let key = Key {
         generation,
         revision,

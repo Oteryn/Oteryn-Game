@@ -555,6 +555,8 @@ mod tests {
         board.bounty.state = BountyStatus::Active;
         for (race, expected) in [("fixture:qualified", 7), ("fixture:other", 10)] {
             board.bounty.active = Some(BountyTask {
+                content_generation: None,
+                rarity_bonus_raised_grade: None,
                 race: race.into(),
                 required: 25,
                 current: 0,

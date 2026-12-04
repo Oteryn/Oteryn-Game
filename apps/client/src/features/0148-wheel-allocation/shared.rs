@@ -259,6 +259,19 @@ fn send_presentation(
 }
 
 impl PlayLink {
+    pub(crate) fn resolve_reshape_bound(&self, expected: &WheelPanel, take: bool) -> bool {
+        let mut m = lock(&self.mailbox);
+        if m.world_input_blocked() || m.wheel_shutdown || !m.wheel.open || &m.wheel != expected {
+            return false;
+        }
+        let command = oteryn_client_ui::wheel_allocation::request(
+            &mut m.wheel,
+            oteryn_client_ui::wheel_allocation::Intent::ResolveReshape(take),
+            [0; 16],
+        );
+        send_presentation(&mut m.wheel, &self.commands, command)
+    }
+
     pub(crate) fn gem_control_bound(
         &self,
         expected: &WheelPanel,

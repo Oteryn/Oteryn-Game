@@ -498,10 +498,12 @@ async fn burn_fee_at_channel(
                 change_platinum_item_instance_id::text, change_gold_item_instance_id::text, \
                 change_placement_ordinal::text, bank_debit_gold_units \
            FROM game_item_fee_burns \
-          WHERE cause_kind = $1 AND cause_occurrence_id = encode($2,'hex')::uuid",
+          WHERE cause_kind = $1 AND cause_occurrence_id = encode($2,'hex')::uuid
+            AND (cause_kind <> 483 OR character_id = encode($3,'hex')::uuid)",
     )
     .bind(request.cause.kind())
     .bind(request.cause.occurrence().as_slice())
+    .bind(fence.character_id.as_bytes().as_slice())
     .fetch_optional(&mut *connection)
     .await?;
     if let Some(row) = stored {

@@ -522,6 +522,7 @@ fn t058_auto_insert_uses_learned_server_catalog_once() {
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
             }],
         });
     }
@@ -561,6 +562,7 @@ fn t058_rune_amounts_use_live_inventory_stacks() -> Result<(), Box<dyn std::erro
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: Some(42),
+                needs_direction: None,
             }],
         });
     }

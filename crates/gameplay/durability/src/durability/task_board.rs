@@ -38,6 +38,8 @@ pub use talisman::{
 /// Immutable, bounded server content resolved from the active native generation.
 #[derive(Debug, Clone)]
 pub struct TaskBoardCatalogue {
+    /// Server artifact digest used to bind generated creature tasks.
+    pub content_generation: Option<[u8; 32]>,
     pub creatures: Vec<TaskBoardCreature>,
     /// The same Character content pin used by the existing quest owner.
     pub gameplay_content_revision: String,
@@ -79,6 +81,9 @@ pub struct TaskBoardView {
     /// frozen with the receipt; internal kill receipts do not project item counts.
     #[serde(default)]
     pub delivery_available: BTreeMap<u16, u32>,
+    /// Durable canonical-key counts captured with this receipt.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bestiary_counts: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone)]

@@ -49,6 +49,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         use oteryn_protocol_oteryn::atelier::v2 as wire;
         if (wire::COMMAND_TYPE_ATELIER_V2_QUERY..=wire::COMMAND_TYPE_ATELIER_V2_RESHAPE)
             .contains(&kind)
+            || kind == wire::COMMAND_TYPE_RESOLVE_RESHAPE
         {
             self.atelier_v2_wire(admitted, kind, payload).await
         } else {
@@ -194,6 +195,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             let reshape = matches!(
                 request.mutation,
                 crate::durability::character_atelier::AtelierMutation::Reshape { .. }
+                    | crate::durability::character_atelier::AtelierMutation::OfferReshape { .. }
             );
             let hireling_stash = reshape
                 && !replay_only
@@ -204,13 +206,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         Some(expected),
                     )
                     .await;
-            let backpack = match self
-                .root
-                .read_character_backpack(self.character, expected.character_id)
-                .await
-            {
-                Ok(backpack) => backpack,
-                Err(_) => return AtelierWireReply::Unavailable,
+            let backpack = if kind == wire::v2::COMMAND_TYPE_RESOLVE_RESHAPE {
+                None
+            } else {
+                match self
+                    .root
+                    .read_character_backpack(self.character, expected.character_id)
+                    .await
+                {
+                    Ok(backpack) => backpack,
+                    Err(_) => return AtelierWireReply::Unavailable,
+                }
             };
             let content = self
                 .active_generation
@@ -330,6 +336,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 self.refresh_wheel_vitals(actor, admitted.game_session_id)
                     .await;
             }
+        }
+        if kind == wire::v2::COMMAND_TYPE_RESOLVE_RESHAPE {
+            return AtelierWireReply::Payload(vec![u8::from(refused)]);
         }
         let state = recorded.or_else(|| {
             self.states
@@ -668,14 +677,17 @@ fn atelier_wire_resources<'a>(
     use oteryn_gameplay_progression::atelier::{FragmentKind, GemQuality};
     if matches!(
         request.mutation,
-        AtelierMutation::SetLock { .. } | AtelierMutation::Initialize
+        AtelierMutation::SetLock { .. }
+            | AtelierMutation::Initialize
+            | AtelierMutation::ResolveReshape { .. }
     ) {
         return None;
     }
     let supreme = match request.mutation {
         AtelierMutation::GradeUp { kind, .. } => kind == FragmentKind::Supreme,
         // Mod Reshaping pays greater fragments only for the third position.
-        AtelierMutation::Reshape { position, .. } => position == 3,
+        AtelierMutation::Reshape { position, .. }
+        | AtelierMutation::OfferReshape { position, .. } => position == 3,
         AtelierMutation::Dismantle { gem } => admission
             .states
             .atelier_sessions

@@ -27,6 +27,30 @@ use tokio::net::TcpStream;
 use world_object::{UseDisposition, WorldObjectTarget};
 use world_spatial::StepDisposition;
 
+#[test]
+fn shared_advertisement_encodes_for_dev_client_admission()
+-> Result<(), oteryn_protocol_oteryn::FoundationProtocolError> {
+    let mut id = [1; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    let frame = oteryn_protocol_oteryn::encode_client_bootstrap(
+        &oteryn_protocol_oteryn::ClientBootstrapValue {
+            schema_revision: 1,
+            character_id: oteryn_protocol_oteryn::CharacterId::decode(&id)?,
+            admission_material: b"dev-client-admission-test",
+            client_build_id: "dev-client-admission-test",
+            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+        },
+    )?;
+    assert_eq!(
+        decode_wire_envelope(&frame)?
+            .client_bootstrap()?
+            .supported_capabilities,
+        CLIENT_SUPPORTED_CAPABILITIES
+    );
+    Ok(())
+}
+
 const DOOR_PLACEMENT: &str = "oteryn:cell/entry-door";
 const DOOR_STATE: &str = "oteryn:reference.state.closed";
 const CLIENT_BUILD_ID: &str = "oteryn-dev-client-test";
