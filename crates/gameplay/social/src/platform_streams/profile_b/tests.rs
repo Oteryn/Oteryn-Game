@@ -450,6 +450,7 @@ fn profile_b_transport_failure_statuses_and_backoff() -> TestResult {
 }
 #[test]
 fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
+    use crate::platform_streams::tests::IdentityFiles;
     use crate::premium::client::ClientConfigError;
     use transport::*;
     assert!(Clients::from_lookup(|_| None)?.is_none());
@@ -482,16 +483,13 @@ fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
         .map(|i| format!("oteryn.test_{i}@1"))
         .collect::<Vec<_>>();
     assert!(products(&serde_json::to_string(&values)?).is_err());
-    let dir = std::env::temp_dir().join(format!("p4c-identities-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    let first = dir.join("first.pem");
-    let second = dir.join("second.pem");
-    std::fs::write(
-        &first,
+    let identities = IdentityFiles::new()?;
+    let first = identities.write(
+        "first.pem",
         "-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----\n",
     )?;
-    std::fs::write(
-        &second,
+    let second = identities.write(
+        "second.pem",
         "-----BEGIN CERTIFICATE-----\nYg==\n-----END CERTIFICATE-----\n",
     )?;
     for other in [
@@ -536,6 +534,5 @@ fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
         ),
         "disabled B1 identity still participates"
     );
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }

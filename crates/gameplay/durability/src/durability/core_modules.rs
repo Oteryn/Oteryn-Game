@@ -177,11 +177,45 @@ pub use admission_journal::AdmissionReconnectJournal;
 #[cfg(any(test, feature = "test-support"))]
 pub use db::{with_commit_transport_loss, with_stalled_commit_response};
 pub use db::{
-    holder_deadline, outside_holder_deadline, with_holder_contention, with_holder_deadline,
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderWaiter,
-    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, with_holder_trace,
+    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, holder_deadline,
+    holder_wait_forbidden, observe_checkout_refusal, outside_holder_deadline,
+    with_holder_contention, with_holder_deadline, with_holder_trace,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
+
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HolderBusy;
+
+#[must_use = "handle holder contention before dropping a checkout"]
+pub struct CheckoutResult<T, E = DurabilityError>(CheckoutOutcome<T, E>);
+
+pub enum CheckoutOutcome<T, E = DurabilityError> {
+    Acquired(T),
+    Busy(HolderBusy),
+    Failed(E),
+}
+
+impl<T, E> CheckoutResult<T, E> {
+    pub fn from_outcome(outcome: CheckoutOutcome<T, E>) -> Self {
+        Self(outcome)
+    }
+
+    pub fn checkout_outcome(self) -> CheckoutOutcome<T, E> {
+        self.0
+    }
+}
+
+impl<T> CheckoutResult<T> {
+    pub fn classify(result: Result<T, DurabilityError>) -> Self {
+        Self(match result {
+            Ok(value) => CheckoutOutcome::Acquired(value),
+            Err(DurabilityError::RootUnavailable) => CheckoutOutcome::Busy(HolderBusy),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
+    }
+}
 
 #[cfg(test)]
 include!("core_modules_linkage_tests.rs");

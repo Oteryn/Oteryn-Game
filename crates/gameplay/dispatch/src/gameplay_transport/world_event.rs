@@ -49,7 +49,7 @@ pub(super) async fn query(
 }
 
 /// A native World Board is a static OTBM object. Resolve the pinned placement
-/// before observing the World event and send the line through existing chat egress.
+/// before observing the current World changes and sending them through chat egress.
 pub(super) async fn use_board(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
@@ -58,7 +58,6 @@ pub(super) async fn use_board(
     target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
 ) -> Option<super::connection::UseOutcome> {
     use super::connection::UseOutcome;
-    use crate::durability::world_event::bank_robbery::BOARD_LINE;
     use crate::map::view::MapFacts;
     use oteryn_protocol_oteryn::world_map::MapDefinition;
     use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -142,16 +141,9 @@ pub(super) async fn use_board(
         }) else {
             return Some(UseOutcome::rejected());
         };
-        // Like the Towncryer, read the robbery directly. The Board does not
-        // display the separate, byte-limited V1 World Event payload.
-        let Ok(announced) = owner
+        let Ok(lines) = owner
             .root
-            .bank_robbery_board_announcement(
-                owner.character,
-                owner.holder,
-                fence,
-                owner.reset_epoch,
-            )
+            .world_board_announcements(owner.character, owner.holder, fence, owner.reset_epoch)
             .await
         else {
             return Some(UseOutcome::rejected());
@@ -170,11 +162,11 @@ pub(super) async fn use_board(
         {
             return Some(UseOutcome::rejected());
         }
-        if announced {
+        for line in lines {
             owner
                 .states
                 .chat
-                .push_quest_feedback(command.game_session_id, BOARD_LINE);
+                .push_quest_feedback(command.game_session_id, &line);
         }
         UseDisposition::Committed
     };

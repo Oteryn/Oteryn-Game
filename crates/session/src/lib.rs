@@ -170,8 +170,8 @@ use oteryn_protocol_oteryn::actor_spell::{self, AimedSpellCastIntent, SpellAimMo
 /// Spell types a client names when it casts and draws vitals: re-exported so the client needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
 pub use oteryn_protocol_oteryn::actor_spell::{
-    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, SpellCastDisposition, SpellCastIntent, SpellTarget,
-    SpellTargetPosition,
+    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, CAPABILITY_SPELL_SELF_ORIGIN_V1,
+    SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
 pub use oteryn_protocol_oteryn::actor_spell_v2;
 use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};
@@ -262,11 +262,11 @@ pub use oteryn_protocol_oteryn::world_spatial_entities::{
 pub use oteryn_protocol_oteryn::{
     ADMISSION_REFUSAL_CODES, AdmissionProgression, AdmissionPublicClass, admission_refusal_class,
 };
-pub use oteryn_protocol_oteryn::{CharacterId, CommandStatus};
+pub use oteryn_protocol_oteryn::{CharacterId, CommandStatus, FoundationProtocolError};
 use oteryn_protocol_oteryn::{
-    ClientBootstrapValue, ClientCommandValue, Direction, FoundationProtocolError, FrameLength,
-    GameSessionId, MessageType, ProtocolDisposition, decode_command_result, decode_liveness_probe,
-    decode_protocol_error, decode_server_accepted, decode_snapshot_begin, decode_snapshot_body,
+    ClientBootstrapValue, ClientCommandValue, Direction, FrameLength, GameSessionId, MessageType,
+    ProtocolDisposition, decode_command_result, decode_liveness_probe, decode_protocol_error,
+    decode_server_accepted, decode_snapshot_begin, decode_snapshot_body,
     decode_snapshot_chunk_framing, decode_snapshot_id, decode_state_delta, decode_wire_envelope,
     encode_client_bootstrap, encode_client_command, encode_liveness_ack,
 };

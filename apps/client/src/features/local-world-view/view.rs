@@ -72,6 +72,17 @@ impl PlayView {
         &self.scene
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn viewport_tile_position(&self, tile: TileCoord) -> oteryn_session::ActorPosition {
+        self.local.world().visible_tile_position(tile).unwrap_or(
+            oteryn_session::ActorPosition {
+                x: tile.x,
+                y: tile.y,
+                floor: self.floor,
+            },
+        )
+    }
+
     /// The floor the camera shows.
     #[must_use]
     pub const fn floor(&self) -> i16 {

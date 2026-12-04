@@ -4,7 +4,9 @@ use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
     state_matches_root, uuid_text,
 };
-use super::db::{begin_type2_transaction, lock_admission_relations};
+use super::db::{
+    begin_semantic_transaction, begin_type2_transaction, commit_semantic_read, lock_admission_relations,
+};
 use super::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts, burn_fee_in_transaction,
 };
@@ -94,6 +96,36 @@ pub trait NpcPurchaseGate: Sync {
 }
 
 impl DurabilityRoot {
+    /// Sample the same fenced world policy used by death before a fresh Store debit.
+    pub async fn store_twist_of_fate_available(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<bool, DurabilityError> {
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        let root = self.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let policy = super::spell_field_policy::read_world_field_policy_in_transaction(
+                        &mut tx, &root, fence.runtime_scope, fence.scope_ownership_generation.get(),
+                    ).await?;
+                    let allowed = policy.is_none_or(|policy| !policy.bind(&tx).mode().combat_type().is_retro());
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(allowed)
+                })
+            })
+            .await
+    }
+
     pub(super) async fn commit_npc_purchase<G: NpcPurchaseGate>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -154,13 +186,19 @@ impl DurabilityRoot {
                     tx.commit(deadline).await?;
                     return Ok(Ok(outcome));
                 }
-                if matches!(&request.service, PurchaseService::Blessing(_))
+                let twist = matches!(&request.service, PurchaseService::Blessing(key)
+                    if key == "oteryn:service.blessing.twist_of_fate");
+                let nonpremium_blessing = matches!(&request.service, PurchaseService::Blessing(_))
                     && oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue::load()
                         .map_err(|_| DurabilityError::InvalidStoredState)?.blessings.iter()
-                        .any(|blessing| !blessing.premium && blessing.service == request.service.key()) {
+                        .any(|blessing| !blessing.premium && blessing.service == request.service.key());
+                if twist || nonpremium_blessing {
                     let policy = super::spell_field_policy::read_world_field_policy_in_transaction(
                         &mut tx, self, fence.runtime_scope, fence.scope_ownership_generation.get()).await?;
-                    if policy.is_none_or(|policy| policy.bind(&tx).mode() == super::spell_field_policy::FieldWorldType::PvpEnforced) {
+                    let mode = policy.map(|policy| policy.bind(&tx).mode());
+                    if (nonpremium_blessing && mode.is_none_or(|mode| mode == super::spell_field_policy::FieldWorldType::PvpEnforced))
+                        || (twist && mode.is_some_and(|mode| mode.combat_type().is_retro()))
+                    {
                         return Ok(Ok(PurchaseOutcome::Refused(PurchaseRefusal::NotEligible)));
                     }
                 }

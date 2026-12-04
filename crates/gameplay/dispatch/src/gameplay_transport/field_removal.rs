@@ -60,6 +60,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<super::item_view::ItemKey>,
         target: Option<super::item_view::ItemKey>,
     ) -> Option<Option<super::connection::UseOutcome>> {
+        // Each attempt owns its lane permit: a busy holder releases it before
+        // queueing FIFO, and past the window the use is rejected (nothing committed).
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let mut busy = None;
+            let result = self
+                .use_machete_once(actor, command, intent, source, target, &mut busy)
+                .await;
+            if busy.is_none() {
+                return result;
+            }
+            if !budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+            {
+                return Some(Some(super::connection::UseOutcome::rejected()));
+            }
+        }
+    }
+
+    /// One machete attempt; `busy` is set when a holder checkout was refused.
+    async fn use_machete_once(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        command: super::connection::UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<super::item_view::ItemKey>,
+        target: Option<super::item_view::ItemKey>,
+        busy: &mut Option<super::HolderBusy>,
+    ) -> Option<Option<super::connection::UseOutcome>> {
         use super::item_view::ItemKey;
         use oteryn_protocol_oteryn::world_object::{UseDisposition, UseTarget};
         if intent.use_with_position.is_some()
@@ -76,14 +106,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = command.item_fence?;
         // Tool classification reads the durable inventory too. Serialize it with
         // the pick owner so a competing probe cannot consume its semantic pass.
-        let Some(mut permit) = self.spell_lane_permit().await else {
-            return Some(None);
+        let mut permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(holder) => {
+                *busy = Some(holder);
+                return Some(None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Some(None);
+            }
         };
-        let inventory = self
+        let inventory = match self
             .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .checkout_item_use_inventory(self.character, self.holder, fence)
             .await
-            .ok()?;
+            .checkout_outcome()
+        {
+            super::CheckoutOutcome::Acquired(inventory) => inventory,
+            super::CheckoutOutcome::Busy(holder) => {
+                *busy = Some(holder);
+                return Some(None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=holder_checkout_failed error={error:?}"
+                ));
+                return None;
+            }
+        };
         let tool = if let Some(definition) = hotkey {
             use crate::durability::item_mint::TypedDefinitionRef;
             let runtime = self.runtime.lock().await;
@@ -160,8 +211,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(position) = runtime.read_actor_position(actor) else {
             return refused();
         };
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
-            return Some(None);
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(holder_busy) => {
+                *busy = Some(holder_busy);
+                return Some(None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Some(None);
+            }
         };
         let mut context = (
             self,
@@ -220,11 +279,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match result {
             Ok(FieldUse::Jam) => {
                 drop((states, runtime));
-                Some(
-                    self.commit_agent_jam(&permit, command, tool, encoded)
-                        .await
-                        .ok(),
-                )
+                match self.commit_agent_jam(&permit, command, tool, encoded).await {
+                    Ok(outcome) => Some(Some(outcome)),
+                    Err(checkout) => {
+                        *busy = checkout;
+                        Some(None)
+                    }
+                }
             }
             Ok(FieldUse::Removed) => Some(Some(super::connection::UseOutcome {
                 disposition: UseDisposition::Committed,
@@ -249,11 +310,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &mut SpellLanePermit,
         pending: PendingFieldRemoval,
-    ) {
+    ) -> super::CheckoutResult<()> {
         let mut window = permit.open_commit_window(pending, park);
         window.mark_already_committed();
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
-            return;
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Busy(busy));
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(error));
+            }
         };
         let mut context = (self, &mut window);
         let result = pass.run_with_context(&mut context, |holder, deadline, context| Box::pin(async move {
@@ -271,10 +338,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             crate::durability::pvp_live::commit_live_pvp_transaction(tx, deadline, window).await
         })).await;
-        if result.is_ok() {
-            window.install();
-            self.states.loop_ground.invalidate();
+        if let Err(error) = result {
+            return super::CheckoutResult::classify(Err(error));
         }
+        window.install();
+        self.states.loop_ground.invalidate();
+        super::CheckoutResult::from_outcome(super::CheckoutOutcome::Acquired(()))
     }
 }
 

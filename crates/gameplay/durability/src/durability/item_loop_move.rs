@@ -35,6 +35,7 @@ pub use elemental_summons::{
     ElementalSummonClaim, ElementalSummonClock, ElementalSummonIntent, ElementalSummonScope,
 };
 
+pub(super) mod first_move_decay;
 mod floor_assembly;
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
@@ -2053,6 +2054,26 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             }
         }
     }
+    if matches!(scope, RuntimeScopeRefV1::Channel { .. })
+        && definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY
+        && matches!(source, SourceKind::Ground | SourceKind::Corpse)
+        && quantity == 1
+        && !partial
+        && topup == 0
+        && placed
+        && let Target::Container { parent, .. } = &target
+        && (house.is_none()
+            || matches!(loop_owner(tx, *parent).await?,
+                Some((owner, depth)) if owner == *character.as_bytes() && depth >= 0))
+    {
+        first_move_decay::arm_pickup(
+            tx,
+            transaction_id,
+            request.item,
+            first_move_decay::PickupReceipt::Loop,
+        )
+        .await?;
+    }
     // Run the deferred proofs inside the attempt, so a violation is a refusal, not a commit error.
     // A quick-loot or depot-search batch proves each exact line before the next child may top
     // it up. Its terminal parent receipt and all other deferred guards still run at batch commit.
@@ -2617,9 +2638,15 @@ impl DurabilityRoot {
         character_id: CharacterId,
         command: CommandRef,
     ) -> std::result::Result<LoopMoveReplay, DurabilityError> {
-        self.read_item_loop_move_receipt_with_corpse(recovery, character_id, command)
+        match self
+            .read_item_loop_move_receipt_with_corpse(recovery, character_id, command)
             .await
-            .map(|(replay, _)| replay)
+            .checkout_outcome()
+        {
+            super::CheckoutOutcome::Acquired((replay, _)) => Ok(replay),
+            super::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            super::CheckoutOutcome::Failed(error) => Err(error),
+        }
     }
 
     /// A committed move can also identify the materialized corpse whose current
@@ -2629,11 +2656,22 @@ impl DurabilityRoot {
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> std::result::Result<(LoopMoveReplay, Option<[u8; 16]>), DurabilityError> {
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>)> {
+        let Ok(record) = recovery.record_for(self) else {
+            return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(
+                DurabilityError::Unavailable,
+            ));
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Busy(busy));
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(error));
+            }
+        };
+        super::CheckoutResult::classify(pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -2695,7 +2733,7 @@ impl DurabilityRoot {
                     Ok(replay)
                 })
             })
-            .await
+            .await)
     }
 
     /// `container` with its parent and its direct contents (newest first) when it is in

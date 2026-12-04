@@ -172,7 +172,7 @@ async fn busy_holder<T>(
     command: impl std::future::Future<Output = Option<T>>,
 ) -> TestResult<T> {
     use std::task::Poll;
-    let pass = owner.root.try_issue_semantic_pass()?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let mut command = std::pin::pin!(command);
     let waiting =
         std::future::poll_fn(|context| Poll::Ready(command.as_mut().poll(context).is_pending()))

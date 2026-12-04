@@ -277,11 +277,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let fled = wait_for_motion(&mut client, target.entity, last_position, false).await?;
     row.pass("low-health-flee", (low, last_position, fled));
 
-    let home = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let home = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
         at == TOWN
     })
     .ok_or("step=out-of-range-refusal observed=no-town-route need=walkable-return")?;
-    walk(&mut client, world, &home).await?;
+    walk_town_actions(&mut client, world, &home).await?;
     let refused = client
         .session_mut()
         .attack_target(Some(&target.entity))
@@ -303,12 +303,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // The refused target is outside interest. Walk back into interest before
     // checking the same generation's health, then return to the saved town cell.
     let last_seen = tile(fled)?;
-    let reobserve = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let reobserve = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
         at.floor == last_seen.floor
             && at.x.abs_diff(last_seen.x).max(at.y.abs_diff(last_seen.y)) <= 2
     })
     .ok_or("step=out-of-range-refusal observed=no-return-route need=same-rat-health-observation")?;
-    walk(&mut client, world, &reobserve).await?;
+    walk_town_actions(&mut client, world, &reobserve).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let health = loop {
         if let Some(health) = client.world_entities().and_then(|entities| {
@@ -330,9 +330,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("out-of-range-refusal", (refused, low, health));
 
-    let home = route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
+    let home = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
         .ok_or("step=logout-fresh-admission observed=no-town-route need=walkable-return")?;
-    walk(&mut client, world, &home).await?;
+    walk_town_actions(&mut client, world, &home).await?;
     let saved = client.world_spatial().actor_position;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)

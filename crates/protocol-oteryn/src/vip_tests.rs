@@ -46,3 +46,34 @@ fn client_codec_round_trips_server_codec() {
         })
     );
 }
+
+#[test]
+fn account_friend_settings_round_trip_on_the_existing_vip_commands() -> Result<(), Error> {
+    for (operation, command, number, text, groups) in [
+        (Operation::FriendDisclosure, 48, 0, "", vec![1, 3]),
+        (Operation::FriendGroup, 48, 42, "", vec![2]),
+        (Operation::FriendInvitationBlock, 48, 1, "Alice", vec![]),
+        (Operation::FriendPublicMain, 50, 0, "Alice", vec![]),
+    ] {
+        let request = Request {
+            operation,
+            number,
+            text: text.into(),
+            icon: 0,
+            notify: false,
+            groups,
+        };
+        let (kind, bytes) = encode_request(&request)?;
+        assert_eq!(kind, command);
+        assert_eq!(decode_request(kind, &bytes)?, request);
+        assert!(decode_request(49, &bytes).is_err());
+    }
+
+    assert!(decode_request(48, &[8, 19, 16, 2]).is_err()); // invalid public flag
+    assert!(decode_request(48, &[8, 19, 16, 0, 48, 1, 48, 1]).is_err()); // duplicate group
+    assert!(decode_request(48, &[8, 20, 16, 42, 48, 4]).is_err()); // invalid group
+    assert!(decode_request(48, &[8, 20, 16, 42]).is_err()); // missing group
+    assert!(decode_request(48, &[8, 21, 16, 1]).is_err()); // missing name
+    assert!(decode_request(50, &[8, 22, 16, 0, 26, 2, b'A', b'l']).is_err());
+    Ok(())
+}

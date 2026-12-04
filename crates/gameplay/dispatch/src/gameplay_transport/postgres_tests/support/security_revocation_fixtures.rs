@@ -46,7 +46,7 @@ impl RecoveryExpiryClock {
         self.worker.join().map_err(|_|"recovery clock worker panicked")??;
         let mut connection=tokio::time::timeout(std::time::Duration::from_secs(15),async {
             loop {
-                if let Ok(connection)=h.root.try_acquire_ready() {break connection;}
+                if let Ok(connection)=crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()) {break connection;}
                 tokio::task::yield_now().await;
             }
         }).await?;

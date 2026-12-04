@@ -10,7 +10,7 @@ const INQUISITION: &str = "oteryn:quest-progress/quest/u8_2/the_inquisition_ques
 const RANK: &str = "oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/rank";
 const DOOR: &str = "oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/door";
 
-async fn mint(
+pub(super) async fn mint(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     item: u32,

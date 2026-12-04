@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/marapur-north-temple-ramp",
+      "quest": "oteryn:quest.within_the_tides_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33613,
+          "y": 32759,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32759,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 39721
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33614,
+        "y": 32759,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:16"
+      ],
+      "effects": {
+        "step_in_transition": "floor_change"
+      }
+    }
+  ]
+}

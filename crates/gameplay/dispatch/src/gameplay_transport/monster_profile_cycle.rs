@@ -148,6 +148,7 @@ type ProfileSqlResult = (
 
 pub(super) enum ProfileTurnStop {
     Unavailable,
+    Retry(super::HolderBusy),
     GhuloshBeam(Option<Box<crate::durability::SemanticPassReturn<Option<ProfileSqlResult>>>>),
 }
 
@@ -155,6 +156,7 @@ impl std::fmt::Debug for ProfileTurnStop {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::Unavailable => "Unavailable",
+            Self::Retry(_) => "Retry",
             Self::GhuloshBeam(_) => "GhuloshBeam",
         })
     }
@@ -309,14 +311,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // The coalesced monster scheduler must not retake the returned holder
         // ahead of a waiting foreground owner (notably logout during world boot).
-        let pass = self
+        use super::CheckoutOutcome;
+        let pass = match self
             .root
-            .try_issue_background_semantic_pass()
-            .inspect_err(|_| {
+            .checkout_background_semantic_pass()
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
                 #[cfg(test)]
                 native_owner_turn(room, "profile_checkout", "refused");
-            })
-            .map_err(|_| ())?;
+                return Err(ProfileTurnStop::Retry(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                #[cfg(test)]
+                native_owner_turn(room, "profile_checkout", "refused");
+                return Err(ProfileTurnStop::Unavailable);
+            }
+        };
         #[cfg(test)]
         native_owner_turn(room, "profile_checkout", "acquired");
         let (next_due, proposals, native_actors, ran_profile) = {
@@ -854,15 +867,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if matches!(returning.result(), Ok(None)) {
                 return Err(ProfileTurnStop::GhuloshBeam(Some(Box::new(returning))));
             }
-            returning
-                .finish()
-                .await
-                .inspect_err(|_| {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_transaction", "pass_refused");
-                })
-                .map_err(|_| ())?
-                .ok_or(())?
+            let result = returning.finish().await.inspect_err(|_| {
+                #[cfg(test)]
+                native_owner_turn(room, "profile_transaction", "pass_refused");
+            });
+            match super::CheckoutResult::classify(result).checkout_outcome() {
+                CheckoutOutcome::Acquired(Some(turn)) => turn,
+                CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
+                CheckoutOutcome::Acquired(None) => return Err(ProfileTurnStop::Unavailable),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Err(ProfileTurnStop::Unavailable);
+                }
+            }
         };
         // A due-only turn can finish while an older cancelled pass already owns
         // its Item suffix. Do not acknowledge that suffix with empty results.
@@ -881,9 +898,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // End the read transaction and semantic pass before the existing durable Item
         // owner opens its own fenced write transaction for the same source occurrence.
-        source_items::execute(self, runtime, room, native, permit, &proposals)
+        let results = source_items::execute(self, runtime, room, native, permit, &proposals)
             .await
-            .map_err(|_| ())?;
+            .map_err(super::spell_item_durability_error);
+        let results = match super::CheckoutResult::classify(results).checkout_outcome() {
+            CheckoutOutcome::Acquired(results) => results,
+            CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Err(ProfileTurnStop::Unavailable);
+            }
+        };
+        for (_, result) in results {
+            if let Err(error) = result
+                && let Some(busy) =
+                    super::checkout_outcome(&super::spell_item_durability_error(error))
+            {
+                return Err(ProfileTurnStop::Retry(busy));
+            }
+        }
         if !pending.batch().current_for(runtime) {
             return Err(ProfileTurnStop::Unavailable);
         }

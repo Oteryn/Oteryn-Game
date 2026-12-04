@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 SKELETON='oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_skeleton'
 CHEST='oteryn:quest-progress/crystalserver/quest/u8_0/the_ice_islands/formorgar_mines_hoist_chest'
 TRACK='oteryn:quest-progress/questpc7/hoist/programme'
@@ -14,7 +16,7 @@ def build(root):
     recipe=definition['oteryn_recipe']['payload']['recipe']
     if [(s['kind'],s['count']) for s in recipe['stages']] != [('explore',1),('collect',1),('collect',1),('use',1),('complete',1)] or recipe['repeat']['kind']!='once':
         raise ValueError('QUESTPC7_HOIST_SELECTED_RECIPE_DRIFT')
-    sources=[f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}']
+    sources=[f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}']
     requirements={'min_level':0,'premium':True,'completed_quests':['oteryn:quest.the_ice_islands_quest']}
     rows=[]
     for name,trigger,position,appearance,before,after,extra,message,completes in [

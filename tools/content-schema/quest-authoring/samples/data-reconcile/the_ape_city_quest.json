@@ -1,0 +1,686 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_ape_city_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_uid_in_and_item_id_equals",
+                  "unique_ids": [
+                    "40092",
+                    "40093",
+                    "40094",
+                    "40095"
+                  ],
+                  "item_id": 4995
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+                  "line": 17
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "selected_storage_gt",
+                  "keys_by_uid": {
+                    "40092": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                    "40093": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                    "40094": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                    "40095": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+                  },
+                  "value": 0
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+                  "line": 21
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "all_storage_gte",
+                  "progress": [
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+                  ],
+                  "value": 1
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+                  "line": 37
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:6:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_item_and_position_equal",
+                  "item_id": 4850,
+                  "position": [
+                    32858,
+                    32526,
+                    11
+                  ]
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+                  "line": 46
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage_by_target_uid",
+                  "keys_by_uid": {
+                    "40092": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                    "40093": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                    "40094": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                    "40095": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+                  },
+                  "value": 1
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+                  "line": 25
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "evaluate_each_storage",
+                  "progress": [
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+                  ],
+                  "minimum_value": 1,
+                  "stop_at_first_failure": true
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+                  "line": 30
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ape_city/actions_mission9_catacombs_lever_gate",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission9_catacombs_lever_gate#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_wall_and_toggle_trigger",
+                  "wall": {
+                    "position": [
+                      32864,
+                      32556,
+                      11
+                    ],
+                    "item_id": 1563
+                  },
+                  "trigger_transforms": {
+                    "2772": 2773,
+                    "otherwise": 2772
+                  },
+                  "only_when_wall_present": true,
+                  "restore_delay_ms": 10000,
+                  "restore_if_absent": true,
+                  "restore_callback_uses_fixed_position": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ape_city/actions_mission9_catacombs_lever.lua",
+                  "line": 57
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission9_catacombs_lever_gate#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_wall_and_toggle_trigger",
+                  "wall": {
+                    "position": [
+                      32864,
+                      32556,
+                      11
+                    ],
+                    "item_id": 1563
+                  },
+                  "trigger_transforms": {
+                    "2772": 2773,
+                    "otherwise": 2772
+                  },
+                  "only_when_wall_present": true,
+                  "restore_delay_ms": 10000,
+                  "restore_if_absent": true,
+                  "restore_callback_uses_fixed_position": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ape_city/actions_mission9_catacombs_lever.lua",
+                  "line": 62
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/actions_mission9_catacombs_lever_gate#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "check_levers_in_source_order",
+                  "positions": [
+                    [
+                      32891,
+                      32590,
+                      11
+                    ],
+                    [
+                      32843,
+                      32649,
+                      11
+                    ],
+                    [
+                      32808,
+                      32613,
+                      11
+                    ],
+                    [
+                      32775,
+                      32583,
+                      11
+                    ],
+                    [
+                      32756,
+                      32494,
+                      11
+                    ],
+                    [
+                      32799,
+                      32556,
+                      11
+                    ]
+                  ],
+                  "off_item_id": 2772,
+                  "stop_on_first_off": true,
+                  "bypass_uid": 1041,
+                  "call_wall_remove_on_bypass_or_all_on": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ape_city/actions_mission9_catacombs_lever.lua",
+                  "line": 53
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#rule:7:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "positive_timer_older_than_seconds",
+                  "progress": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphorasCooldown",
+                  "seconds": 300
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+                  "line": 25
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#rule:8:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "all_storage_gte",
+                  "progress": [
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+                  ],
+                  "value": 1
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+                  "line": 41
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "reset_each_storage",
+                  "progress": [
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+                  ],
+                  "value": 0
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+                  "line": 27
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage",
+                  "progress": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphorasCooldown",
+                  "value": 0
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+                  "line": 29
+                }
+              },
+              {
+                "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "evaluate_each_storage",
+                  "progress": [
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                    "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+                  ],
+                  "minimum_value": 1,
+                  "stop_at_first_failure": true
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+                  "line": 33
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "opentibiabr/canary",
+        "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+        "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+        "line": 17
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_uid_in_and_item_id_equals",
+              "unique_ids": [
+                "40092",
+                "40093",
+                "40094",
+                "40095"
+              ],
+              "item_id": 4995
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+              "line": 17
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "selected_storage_gt",
+              "keys_by_uid": {
+                "40092": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                "40093": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                "40094": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                "40095": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+              },
+              "value": 0
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+              "line": 21
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "all_storage_gte",
+              "progress": [
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+              ],
+              "value": 1
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+              "line": 37
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#rule:6:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_item_and_position_equal",
+              "item_id": 4850,
+              "position": [
+                32858,
+                32526,
+                11
+              ]
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+              "line": 46
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage_by_target_uid",
+              "keys_by_uid": {
+                "40092": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                "40093": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                "40094": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                "40095": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+              },
+              "value": 1
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+              "line": 25
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission09_snake_destroyer#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "evaluate_each_storage",
+              "progress": [
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+              ],
+              "minimum_value": 1,
+              "stop_at_first_failure": true
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+              "line": 30
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission9_catacombs_lever_gate#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_wall_and_toggle_trigger",
+              "wall": {
+                "position": [
+                  32864,
+                  32556,
+                  11
+                ],
+                "item_id": 1563
+              },
+              "trigger_transforms": {
+                "2772": 2773,
+                "otherwise": 2772
+              },
+              "only_when_wall_present": true,
+              "restore_delay_ms": 10000,
+              "restore_if_absent": true,
+              "restore_callback_uses_fixed_position": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ape_city/actions_mission9_catacombs_lever.lua",
+              "line": 57
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission9_catacombs_lever_gate#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_wall_and_toggle_trigger",
+              "wall": {
+                "position": [
+                  32864,
+                  32556,
+                  11
+                ],
+                "item_id": 1563
+              },
+              "trigger_transforms": {
+                "2772": 2773,
+                "otherwise": 2772
+              },
+              "only_when_wall_present": true,
+              "restore_delay_ms": 10000,
+              "restore_if_absent": true,
+              "restore_callback_uses_fixed_position": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ape_city/actions_mission9_catacombs_lever.lua",
+              "line": 62
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/actions_mission9_catacombs_lever_gate#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "check_levers_in_source_order",
+              "positions": [
+                [
+                  32891,
+                  32590,
+                  11
+                ],
+                [
+                  32843,
+                  32649,
+                  11
+                ],
+                [
+                  32808,
+                  32613,
+                  11
+                ],
+                [
+                  32775,
+                  32583,
+                  11
+                ],
+                [
+                  32756,
+                  32494,
+                  11
+                ],
+                [
+                  32799,
+                  32556,
+                  11
+                ]
+              ],
+              "off_item_id": 2772,
+              "stop_on_first_off": true,
+              "bypass_uid": 1041,
+              "call_wall_remove_on_bypass_or_all_on": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ape_city/actions_mission9_catacombs_lever.lua",
+              "line": 53
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#rule:7:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "positive_timer_older_than_seconds",
+              "progress": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphorasCooldown",
+              "seconds": 300
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+              "line": 25
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#rule:8:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "all_storage_gte",
+              "progress": [
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+              ],
+              "value": 1
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+              "line": 41
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "reset_each_storage",
+              "progress": [
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+              ],
+              "value": 0
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+              "line": 27
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage",
+              "progress": "Storage.Quest.U7_6.TheApeCity.TheLargeAmphorasCooldown",
+              "value": 0
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+              "line": 29
+            }
+          },
+          {
+            "target": "canary:interaction/the_ape_city/movements_mission9_the_deepest_catacomb_teleport#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "evaluate_each_storage",
+              "progress": [
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras1",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras2",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras3",
+                "Storage.Quest.U7_6.TheApeCity.TheLargeAmphoras4"
+              ],
+              "minimum_value": 1,
+              "stop_at_first_failure": true
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/the_ape_city/movements_mission9_the_deepest_catacomb_teleport.lua",
+              "line": 33
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "opentibiabr/canary",
+        "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+        "path": "data-otservbr-global/scripts/quests/the_ape_city/actions_mission09_snake_destroyer.lua",
+        "line": 17
+      }
+    }
+  ],
+  "unresolved": []
+}

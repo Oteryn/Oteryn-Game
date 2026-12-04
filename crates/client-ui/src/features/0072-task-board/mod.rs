@@ -20,8 +20,8 @@ pub use oteryn_client_runtime::task_board::{
 };
 pub use protocol::{FullIntent, apply_full_result, full_request};
 pub use view::{
-    DIFFICULTIES, REROLL_TOKEN_CAP, difficulty_name, difficulty_tooltip, rarity_name,
-    shop_offer_choice, shop_offer_text,
+    DIFFICULTIES, REROLL_TOKEN_CAP, difficulty_name, difficulty_tooltip, displayed_bounty_elite,
+    rarity_name, shop_offer_choice, shop_offer_text,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,7 @@ pub struct TaskBoardPanel {
     pub selected: bool,
     pub open: bool,
     pub open_weekly: bool,
+    pub weekly_market_feedback: Option<&'static str>,
     pub soulseals_open: bool,
     pub daily_bounty_selected: bool,
     pub weekly_results_selected: bool,

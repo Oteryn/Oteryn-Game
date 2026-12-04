@@ -1284,6 +1284,7 @@ mod tests {
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
@@ -1335,13 +1336,18 @@ mod tests {
             include_str!("../../../../../content/quests/native-scene-callbacks.json"),
             include_str!("../../../../../content/quests/shared-outfit-callbacks.json"),
             include_str!("../../../../../content/quests/authored-world-callbacks.json"),
+            include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
+            include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
+            ),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
             include_str!("../../../../../content/quests/world-callbacks/wrath-city.json"),
         ];

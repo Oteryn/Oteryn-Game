@@ -315,6 +315,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
+                Err(error) if matches!(request.capability, 9 | 507)
+                    && outbox.highscores_snapshot_expired(&error) => continue,
                 Err(error) => error,
             },
             Ok(PlayCommand::Animus(payload)) => match session.animus(&payload).await {
@@ -358,6 +360,14 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::LoyaltySkills(payload)) => match session.loyalty_skills(&payload).await {
                 Ok(result) => {
                     outbox.loyalty_skills_result(&result);
+                    publish(&mut session, &outbox, &mut held);
+                    continue;
+                }
+                Err(error) => error,
+            },
+            #[cfg(any(test, bevy_shell))]
+            Ok(PlayCommand::StashPrices { row, serial }) => match outbox.stash_show_prices(&mut session, row, serial).await {
+                Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
@@ -410,7 +420,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::Logout) => match session.logout().await {
                 Ok(Some(LogoutResult::Accepted)) => {
                     // The server ended the session and closes the transport.
-                    outbox.logged_out();
+                    outbox.accepted_logout_request();
                     return;
                 }
                 Ok(refused) => {

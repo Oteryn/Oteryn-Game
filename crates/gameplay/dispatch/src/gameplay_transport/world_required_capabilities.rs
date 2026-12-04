@@ -212,7 +212,12 @@ fn without_native_offers(base: &'static [OfferedCapability]) -> &'static [Offere
         base.iter()
             .copied()
             .filter(|row| {
-                !matches!(row.id, oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2 | oteryn_protocol_oteryn::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2)
+                !matches!(
+                    row.id,
+                    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2
+                        | oteryn_protocol_oteryn::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
+                        | oteryn_protocol_oteryn::actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1
+                )
             })
             .collect::<Vec<_>>()
             .into_boxed_slice(),

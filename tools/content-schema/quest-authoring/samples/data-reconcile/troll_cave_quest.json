@@ -1,0 +1,34 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.troll_cave_quest",
+  "resolutions": [
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/trollcave1",
+      "value": {
+        "item_id": 3083,
+        "count": 1,
+        "charges": 150,
+        "item_type_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data/items/items.xml",
+          "line": 7293
+        },
+        "argument_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "src/lua/functions/creatures/player/player_functions.cpp",
+          "line": 2815
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 877
+      }
+    }
+  ],
+  "unresolved": []
+}

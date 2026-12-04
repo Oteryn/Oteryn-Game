@@ -11,7 +11,7 @@ use crate::domain::charm::BestiaryRaceKey;
 use serde::Deserialize;
 
 const INDEX: &[u8] = include_bytes!("../../../../../../content/creatures/definitions/index.json");
-const SHARDS: [(&str, &[u8]); 4] = [
+const SHARDS: [(&str, &[u8]); 5] = [
     (
         "content/creatures/definitions/creatures-00000-00499.json",
         include_bytes!(
@@ -31,15 +31,21 @@ const SHARDS: [(&str, &[u8]); 4] = [
         ),
     ),
     (
-        "content/creatures/definitions/creatures-01500-01892.json",
+        "content/creatures/definitions/creatures-01500-01999.json",
         include_bytes!(
-            "../../../../../../content/creatures/definitions/creatures-01500-01892.json"
+            "../../../../../../content/creatures/definitions/creatures-01500-01999.json"
+        ),
+    ),
+    (
+        "content/creatures/definitions/creatures-02000-02135.json",
+        include_bytes!(
+            "../../../../../../content/creatures/definitions/creatures-02000-02135.json"
         ),
     ),
 ];
-const CREATURE_COUNT: usize = 1_893;
-const CREATURE_BINDING_COUNT: usize = 1_909;
-const BESTIARY_COUNT: usize = 824;
+const CREATURE_COUNT: usize = 2_136;
+const CREATURE_BINDING_COUNT: usize = 2_153;
+const BESTIARY_COUNT: usize = 834;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -335,7 +341,7 @@ mod tests {
 
     fn limits() -> ProjectEvidenceLimits {
         ProjectEvidenceLimits {
-            max_documents: 5,
+            max_documents: 6,
             // Final canonical source encoding: max shard2,441,222B; corpus7,874,783B.
             // Bound encoded formatting/provenance independently of unchanged decoded quotas.
             max_document_bytes: 2_500_000,
@@ -410,7 +416,7 @@ mod tests {
     fn canonical_title_catalogue_retains_all_classes_and_boss_categories() -> TestResult {
         let catalogue = canonical_title_catalogue(limits())?;
         let rows = canonical_bestiary_rows(limits())?;
-        assert_eq!(catalogue.bestiary.len(), 824);
+        assert_eq!(catalogue.bestiary.len(), 834);
         for ((race, class), (existing, _)) in catalogue.bestiary.iter().zip(&rows) {
             assert_eq!(
                 race, existing,
@@ -423,8 +429,8 @@ mod tests {
         let classes: std::collections::BTreeSet<_> =
             catalogue.bestiary.iter().map(|(_, class)| class).collect();
         assert_eq!(classes.len(), 21);
-        assert_eq!(catalogue.bosstiary.len(), 306);
-        for (category, expected) in [("bane", 73), ("archfoe", 132), ("nemesis", 101)] {
+        assert_eq!(catalogue.bosstiary.len(), 337);
+        for (category, expected) in [("bane", 79), ("archfoe", 138), ("nemesis", 120)] {
             assert_eq!(
                 catalogue
                     .bosstiary
@@ -456,17 +462,13 @@ mod tests {
         let mut shard: serde_json::Value = serde_json::from_slice(SHARDS[0].1)?;
         mutator(&mut shard)?;
         let bytes = serde_json::to_vec(&shard)?;
-        let shards = [
-            (SHARDS[0].0, bytes.as_slice()),
-            SHARDS[1],
-            SHARDS[2],
-            SHARDS[3],
-        ];
+        let mut shards = SHARDS;
+        shards[0].1 = bytes.as_slice();
         Ok(decode_sources(INDEX, &shards, limits())?)
     }
 
     #[test]
-    fn canonical_projection_retains_all_824_admitted_bestiary_blocks() -> TestResult {
+    fn canonical_projection_retains_all_834_admitted_bestiary_blocks() -> TestResult {
         let rows = canonical_bestiary_rows(limits())?;
         assert_eq!(rows.len(), BESTIARY_COUNT);
         assert!(
@@ -605,7 +607,7 @@ mod tests {
                 .iter()
                 .all(|(_, bytes)| bytes.len() <= limits().max_document_bytes)
         );
-        assert_eq!(limits().max_reference_records, 1_893);
+        assert_eq!(limits().max_reference_records, 2_136);
     }
 
     #[test]

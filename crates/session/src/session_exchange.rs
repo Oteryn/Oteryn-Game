@@ -43,7 +43,16 @@ impl<S: SessionStream> Session<S> {
                 let (disposition, gate) = world_object::decode_use_result_with_gate(payload)?;
                 (disposition, gate, None)
             };
-        if disposition == UseDisposition::Committed && detail.is_some() {
+        if disposition == UseDisposition::MultiOfflineTraining
+            && !self.is_selected(world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1)
+        {
+            return Err(world_object::WorldObjectError::Malformed.into());
+        }
+        if matches!(
+            disposition,
+            UseDisposition::Committed | UseDisposition::MultiOfflineTraining
+        ) && detail.is_some()
+        {
             return Err(SessionError::SessionUnusable);
         }
         Ok((
@@ -333,6 +342,7 @@ impl<S: SessionStream> Session<S> {
             return Ok(ReceivedResult {
                 command_id,
                 status: result.status,
+                error_code: result.error_code,
                 server_sequence,
                 payload: result.payload.to_vec(),
             });

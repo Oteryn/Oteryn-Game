@@ -78,8 +78,10 @@ pub struct LoopMove {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMoveResult {
     Committed,
-    /// Temporary contention before any durable commit.
+    /// Temporary snapshot or statement contention.
     Busy,
+    /// The holder refused checkout. A partial map pickup resumes from its MINT receipt.
+    HolderBusy(super::HolderBusy),
     /// Nothing was written.
     Refused(LoopMoveRefusal),
     /// The Ground cell of a drop or a pickup is out of the actor's reach; nothing was written.
@@ -119,6 +121,7 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
 /// What the equipment owner did with one [`EquipmentMove`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EquipmentMoveResult {
+    Busy(super::HolderBusy),
     Committed,
     /// Nothing was written.
     Refused(EquipmentMoveRefusal),
@@ -194,6 +197,7 @@ pub(super) enum ItemMoveStep {
     /// PARITY-REFUSAL-DETAIL-1: a refusal without deltas whose cause its outcome folds; the
     /// detail reaches only a session that selected capability 66.
     Refused(ItemMoveOutcome, RefusalDetail),
+    HolderBusy(super::HolderBusy),
     /// The same command can be tried again without sequencing it.
     Retry,
     /// The outcome is unknown or a committed view cannot be shown: end the connection without
@@ -374,12 +378,15 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     match authority.committed_item_move(actor, command).await {
         Ok(Some(_)) => return moved(authority, actor, command, view).await,
         Ok(None) => {}
-        Err(ItemTransferError::Unavailable(error))
-            if super::loop_move::retryable_move_error(&error) =>
-        {
-            return ItemMoveStep::Retry;
+        Err(ItemTransferError::Unavailable(error)) => {
+            if let Some(busy) = super::checkout_outcome(&error) {
+                return ItemMoveStep::HolderBusy(busy);
+            }
+            if super::loop_move::retryable_move_error(&error) {
+                return ItemMoveStep::Retry;
+            }
+            return ItemMoveStep::Disconnect;
         }
-        Err(ItemTransferError::Unavailable(_)) => return ItemMoveStep::Disconnect,
         Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
     }
     match authority.committed_equipment_move(actor, command).await {
@@ -486,6 +493,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     };
     match authority.move_equipment(actor, command, request).await {
         EquipmentMoveResult::Committed => moved(authority, actor, command, view).await,
+        EquipmentMoveResult::Busy(busy) => ItemMoveStep::HolderBusy(busy),
         EquipmentMoveResult::Unknown => ItemMoveStep::Disconnect,
         EquipmentMoveResult::Refused(refusal) => {
             ItemMoveStep::Result(admitted(equipment_outcome(refusal), selection), Vec::new())
@@ -563,6 +571,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         // Command 9 already has a refresh-and-retry result for an attempt
         // that could not obtain current proof. Keep its negotiated wire shape.
         LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
+        LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
         LoopMoveResult::Retry => ItemMoveStep::Retry,
         LoopMoveResult::Refused(refusal) => refused(
@@ -601,13 +610,12 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
     let result = authority
         .take_corpse_entry(actor, command, corpse, entry)
         .await;
-    if matches!(
-        result,
-        Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(
-            _
-        )))
-    ) {
-        return ItemMoveStep::Disconnect;
+    if let Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(error))) = &result {
+        return if super::checkout_outcome(error).is_some() {
+            ItemMoveStep::HolderBusy(super::HolderBusy)
+        } else {
+            ItemMoveStep::Disconnect
+        };
     }
     match outcome_of(&result) {
         ItemMoveOutcome::Moved => moved(authority, actor, command, view).await,

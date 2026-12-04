@@ -1380,19 +1380,20 @@ impl DurabilityRoot {
                     let Some(transition) = catalogue.transition(&request.transition_key) else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
                     };
-                    let lumberjack_dialogue = reward_callback.as_ref().is_some_and(|row| {
+                    let personal_event_dialogue = reward_callback.as_ref().is_some_and(|row| {
                         matches!(request.cause, QuestCause::Command(_))
-                            && oteryn_gameplay_quests::quest::world_change_journals::lumberjack_dialogue(row)
+                            && (oteryn_gameplay_quests::quest::world_change_journals::lumberjack_dialogue(row)
+                                || oteryn_gameplay_quests::quest::authored_bindings::wyda_blood_herb_opening(row))
                             && oteryn_gameplay_quests::quest::reward_callbacks::primary_transition(row)
                                 .is_ok_and(|expected| expected == *transition)
                     });
-                    if ((lumberjack_dialogue && request.transition_key.ends_with("/chip"))
-                        || (transition.quest == "oteryn:quest.authored.lumberjack_mini_world_change"
-                            && request.transition_key == "oteryn:quest-callback/worldchg-m31/lumberjack/clearing"))
+                    if transition.quest == "oteryn:quest.authored.lumberjack_mini_world_change"
+                        && ((personal_event_dialogue && request.transition_key.ends_with("/chip"))
+                            || request.transition_key == "oteryn:quest-callback/worldchg-m31/lumberjack/clearing")
                         && !super::super::world_event::change_active(&mut tx, fence.runtime_scope.world_id(), "lumberjack").await? {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
-                    if !lumberjack_dialogue && unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
+                    if !personal_event_dialogue && unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
                         matches!(native.as_ref(), Some(super::native_observation::NativeQuestObservation::Death(_)))) {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::NotSupported)));
                     }
@@ -2067,6 +2068,14 @@ impl DurabilityRoot {
                         changes.retain(|change| change.before != change.after || (shared_organisms.is_some()
                             && change.track == oteryn_gameplay_quests::quest::native_kills::ORGANISMS));
                     }
+                    let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
+                    // Repeat deaths can still qualify while leaving every quest track unchanged.
+                    if matches!(&native, Some(Death(_)))
+                        && changes.is_empty() && !completes && reward_experience.is_none()
+                    {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
                     if !super::rotten_blood_access::validate_access_changes(
                         &request.transition_key,&changes,state.try_get("level")?,
                     )? {
@@ -2301,7 +2310,6 @@ impl DurabilityRoot {
                         let keys: Vec<_> = world.achievements.iter().map(String::as_str).collect();
                         super::super::account_achievement::grant_missing(&mut tx, fence.character_id, &keys, "oteryn:quest-world-reward", &occurrence).await?;
                     }
-                    let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
                     if completes {
                         use oteryn_gameplay_quests::quest::shared_world_progress as shared;
                         use oteryn_gameplay_world_change::counter::CounterKind as K;

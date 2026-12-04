@@ -21,6 +21,166 @@ async fn ready_root(database_url: &str) -> Result<super::DurabilityRoot, Box<dyn
 }
 
 #[test]
+fn postgres_transaction_timeout_classifies_as_retryable_statement() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_transaction_timeout").await?;
+        let root = ready_root(&url).await?;
+        let result = root
+            .try_issue_semantic_pass()?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    // PostgreSQL starts the timer at BEGIN. The normal semantic
+                    // opener sets a different budget, so open this transaction directly.
+                    sqlx::query("SET statement_timeout = 0")
+                        .execute(&mut **holder)
+                        .await?;
+                    sqlx::query("SET transaction_timeout = '100ms'")
+                        .execute(&mut **holder)
+                        .await?;
+                    let mut tx = sqlx::Connection::begin(&mut **holder).await?;
+                    let result = sqlx::query("SELECT pg_sleep(1)").execute(&mut *tx).await;
+                    assert!(
+                        matches!(&result, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("25P04")),
+                        "the transaction timer must terminate the PostgreSQL connection"
+                    );
+                    result?;
+                    Ok(())
+                })
+            })
+            .await;
+        assert!(
+            matches!(
+                result,
+                Err(crate::durability::DurabilityError::Database(
+                    crate::durability::SqlxFailureClass::RetryableStatement
+                ))
+            ),
+            "expected PostgreSQL transaction_timeout classification, got {result:?}"
+        );
+        database.cleanup().await
+    })
+}
+
+#[test]
+fn postgres_backend_termination_reestablishes_the_single_holder() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_backend_termination").await?;
+        let root = ready_root(&url).await?;
+        let mut killer = PgConnection::connect(&url).await?;
+        let mut killed_pid = None;
+        let result = root
+            .try_issue_semantic_pass()?
+            .run_with_context(
+                &mut (&mut killer, &mut killed_pid),
+                |holder, deadline, (killer, killed_pid)| {
+                    Box::pin(async move {
+                        let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                            .fetch_one(&mut *tx)
+                            .await?;
+                        let killed: bool =
+                            sqlx::query_scalar("SELECT pg_terminate_backend($1, 1000)")
+                                .bind(pid)
+                                .fetch_one(&mut **killer)
+                                .await?;
+                        assert!(
+                            killed,
+                            "the second connection must terminate the holder backend"
+                        );
+                        **killed_pid = Some(pid);
+                        sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                        Ok(())
+                    })
+                },
+            )
+            .await;
+        let killed_pid = killed_pid.ok_or("test never terminated the checked-out backend")?;
+        assert!(
+            matches!(
+                result,
+                Err(crate::durability::DurabilityError::Database(
+                    crate::durability::SqlxFailureClass::Transport
+                        | crate::durability::SqlxFailureClass::Database(None)
+                ))
+            ),
+            "expected an issued SQL failure after backend termination, got {result:?}"
+        );
+        // Observe autonomous recovery without another checkout or readiness demand.
+        tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
+            }
+        })
+        .await?;
+        let new_pid: i32 = root
+            .try_issue_semantic_pass()?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
+                        .fetch_one(&mut **holder)
+                        .await?)
+                })
+            })
+            .await?;
+        assert_ne!(new_pid, killed_pid);
+        drop(killer);
+        let value: i32 = root
+            .try_issue_semantic_pass()?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar("SELECT 1")
+                        .fetch_one(&mut **holder)
+                        .await?)
+                })
+            })
+            .await?;
+        assert_eq!(value, 1);
+        database.cleanup().await
+    })
+}
+
+#[test]
+fn issued_read_commit_failure_is_preserved_and_recovers_postgres() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_read_commit").await?;
+        let root = ready_root(&url).await?;
+        let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let result = super::with_commit_transport_loss(std::sync::Arc::clone(&armed), async {
+            root.try_issue_semantic_pass()?
+                .run(|holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = super::begin_observation_transaction(holder, deadline).await?;
+                        sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                        super::commit_semantic_read(tx, deadline).await
+                    })
+                })
+                .await
+        })
+        .await;
+        assert!(!armed.load(std::sync::atomic::Ordering::Acquire));
+        assert!(matches!(
+            result,
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        ));
+        tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
+            }
+        })
+        .await?;
+        database.cleanup().await
+    })
+}
+
+#[test]
 fn foreground_admission_recovers_a_holder_retired_after_a_successful_pass() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_foreground_retired").await?;
@@ -245,13 +405,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         let (database, url) = migrated_database("holder_background_waiting_ticket").await?;
         let root = ready_root(&url).await?;
         let foreground = root.foreground_demand()?;
-        let until = std::time::Instant::now() + super::ROOT_RECOVERY_WINDOW;
+        let deadline = tokio::time::Instant::now() + super::ROOT_RECOVERY_WINDOW * 2;
         // A different retry owner keeps its ticket while the scheduler asks for a pass.
+        // Its operation budget must outlast the wait for background eligibility.
         let ticket = tokio::spawn({
             let root = root.clone();
-            async move { root.holder_waiter() }
+            async move { root.holder_waiter_by(deadline + super::ROOT_RECOVERY_WINDOW) }
         });
-        let owner = super::holder_queue::OwnerKey::Task(ticket.id());
         let ticket = ticket.await?.ok_or("waiting owner's ticket")?;
         assert!(root.pool.num_idle() > 0);
         assert!(matches!(
@@ -265,21 +425,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "tickets keep priority before the fairness window expires"
         );
-        loop {
-            let now = std::time::Instant::now();
-            root.holder_queue
-                .lock()
-                .map_err(|_| "holder queue poisoned")?
-                .refused(owner, now);
-            if now >= until {
-                break;
+        tokio::time::timeout_at(deadline, async {
+            while !root.background_holder_ready() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
-            // Keep the ticket live through the window, as sustained retries do.
-            tokio::time::sleep_until(tokio::time::Instant::from_std(
-                (now + std::time::Duration::from_millis(100)).min(until),
-            ))
-            .await;
-        }
+        })
+        .await
+        .map_err(|_| "background never became eligible while the FIFO ticket was live")?;
         assert!(matches!(
             root.try_issue_semantic_pass(),
             Err(crate::durability::DurabilityError::RootUnavailable)

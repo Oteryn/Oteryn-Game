@@ -30,16 +30,13 @@ pub(super) fn request_action(panel: &HighscoresPanel, kind: Kind) -> Option<Requ
             Request::Previous
         }
         Kind::Last | Kind::Next => {
-            let reply = panel.reply.as_ref()?;
-            let max_page = oteryn_client_runtime::highscores::wire::MAX_HIGHSCORES_LIST_ROWS
-                / oteryn_client_runtime::highscores::wire::MAX_HIGHSCORES_PAGE_ROWS as u32;
-            if !reply.has_more || reply.page >= max_page {
+            if !panel.can_advance() {
                 return None;
             }
             Request::Next
         }
         Kind::Own => {
-            panel.reply.as_ref()?.own_page?;
+            panel.own_page()?;
             Request::ShowMe
         }
         Kind::Close | Kind::WorldInput => return None,

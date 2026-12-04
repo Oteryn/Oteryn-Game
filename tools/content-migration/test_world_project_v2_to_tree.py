@@ -492,7 +492,7 @@ def test_package_tree_contract():
         family: sum(row["identity"]["family"] == family for row in reference["records"])
         for family in creature_families
     }
-    assert family_counts['Creature'] == 1_893
+    assert family_counts['Creature'] == 2_136
     # One Crystal 201189f8 star-herb handler extends the frozen129 conversion cohort.
     # The alternate tainted-antler key was a duplicate of the same whole-stack transform.
     conversion_keys = {
@@ -502,6 +502,7 @@ def test_package_tree_contract():
         ]
     }
     assert "oteryn:item-conversion.tainted-souls-antler-talisman" in conversion_keys
+    assert "oteryn:item-conversion.tainted-souls-sacred-antler-talisman" in conversion_keys
     assert "oteryn:item-conversion.tainted-antler-talisman" not in conversion_keys
     assert lock["family_counts"] == {
         "Item": len(expected_items),
@@ -523,10 +524,10 @@ def test_package_tree_contract():
         "Proficiency": 443,
         "RewardClaim": source_claim_count,
         "StarterKit": 1,
-        "item_conversion": 130,
+        "item_conversion": 131,
         **{family: value["records"] for family, value in quest_families.items()},
     }
-    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 1_909, "Encounter": 108, "NPC": 2747}
+    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 2_153, "Encounter": 108, "NPC": 2747}
     assert lock["editor_entry_counts"] == {"Item": 165, "Mount": 252}
 
     paths = [row["path"] for row in manifest["managed_files"]]

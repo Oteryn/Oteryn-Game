@@ -572,6 +572,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         return outcome;
                     }
+                    if oteryn_gameplay_items::reward_bag::is_reward_bag(&entry.production_key)
+                        && let Some(outcome) = tokio::time::timeout(
+                            std::time::Duration::from_secs(10),
+                            self.use_reward_bag(actor, command, item),
+                        )
+                        .await
+                        .ok()?
+                    {
+                        return outcome;
+                    }
                     return Some(self.use_backpack_item(actor, command, item).await);
                 }
                 return Some(outcome(UseDisposition::NothingToUse));

@@ -24,6 +24,7 @@ from world_project_v2_to_tree import canonical_bytes, load, write, write_registr
 from lower_item_consumption_packet import items_xml_lines
 sys.path.insert(0, str(ROOT / "tools/content-schema/reward-claim-authoring"))
 from reward_claim_authoring import item_ref
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from digging import append_rows, map_facts
 
 FAMILY = "item_conversion"
@@ -189,6 +190,7 @@ def build():
     append_rows(row, snapshot, items_xml_lines(), item, operand, fixed)
     import tainted_souls
     recipes.append(tainted_souls.row(item, operand, fixed, MESSAGES))
+    recipes.append(tainted_souls.consecration_row(item, operand, fixed, MESSAGES))
     return sorted(recipes, key=lambda r: r["identity"]["key"])
 
 

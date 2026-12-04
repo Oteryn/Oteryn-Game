@@ -1,35 +1,35 @@
 {
   "admission_main": "ec0e12a7927dcd4d98f7d1151f6b8ee100c1b65c",
   "authoring_profile_counts": {
-    "Ability": 7575,
-    "Behavior": 3185,
-    "Creature": 1893,
-    "Effect": 5959,
+    "Ability": 7804,
+    "Behavior": 3428,
+    "Creature": 2136,
+    "Effect": 6148,
     "Encounter": 108,
-    "Formula": 6295,
+    "Formula": 6487,
     "Loot": 41,
-    "Presentation": 3185
+    "Presentation": 3428
   },
   "editor_entry_counts": {
     "Item": 165,
     "Mount": 252
   },
   "family_counts": {
-    "Ability": 7575,
-    "Behavior": 3185,
+    "Ability": 7804,
+    "Behavior": 3428,
     "Charm": 25,
-    "Creature": 1893,
+    "Creature": 2136,
     "Dialogue": 855,
     "Document": 1609,
-    "Effect": 5959,
+    "Effect": 6148,
     "Encounter": 108,
     "Encounter.Raid": 240,
-    "Formula": 6295,
+    "Formula": 6487,
     "Item": 34139,
-    "Loot": 1303,
+    "Loot": 1360,
     "Mount": 252,
     "NPC": 1292,
-    "Presentation": 3185,
+    "Presentation": 3428,
     "Proficiency": 443,
     "Quest": 352,
     "RewardClaim": 346,
@@ -39,7 +39,7 @@
     "Service.Trade": 326,
     "Service.Travel": 57,
     "StarterKit": 1,
-    "item_conversion": 130
+    "item_conversion": 131
   },
   "item_authoring_counts": {
     "authoring": 1153,
@@ -47,11 +47,11 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "1311fb1d5940cfb8c51d6499a1b76ebe78d5456e",
+    "declarations": "a2f79f71918f2e3e7632e06eb5a32c1feb11a1b4",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
-    "imports": "a4bc4f8d0b55310c18c88175361ea34e04d205f5",
-    "reference": "56af2385df983f9b4c185dd8057886b2c5c60b8b",
-    "sources": "1a4ab311c07d398b1351beebf52dde3966bd2e5b"
+    "imports": "9a6b4a66e82c4c82de987081f45e8b99158c5e0b",
+    "reference": "c534429e541cc3b2751b7bfb94b8bfe22f44d87a",
+    "sources": "f8c6e36eda82fb7f19dc51b85a9c1e5164fcbec5"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
   "ruleset_counts": {
@@ -71,15 +71,15 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "08b465f5ff3ed03d28fd081e2b7c9e43ca125a81f71df2c4a5076c27d3d85c01"
+        "sha256": "74cd39c97ef434a8bc67d653e613740b5aa898494811111edbace420f055ae44"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
-        "sha256": "33a83638fb1579be400cf5cca595d6fe22203dfa7c6ced2684544657b5707786"
+        "sha256": "f8844a17b848adae2b0ecc10a08f71a3bcf268cc0751462cad2f784553b899cd"
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "2dcaf87ec952250883b744c37b52171575caae071219de4d663badfdcf0396ac"
+        "sha256": "700246277aaee3788cdd79f0fb4357c7de0f7a03331c163611ac7ea613dd1e6e"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
@@ -89,7 +89,7 @@
   },
   "schema": "OTERYN_GAME_CONTENT_TREE_LOCK/v1",
   "source_binding_counts": {
-    "Creature": 1909,
+    "Creature": 2153,
     "Encounter": 108,
     "Item": 476,
     "Mount": 252,
@@ -155,7 +155,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/creatures/definitions/spell-native-profiles.json",
-          "record_count": 1904,
+          "record_count": 2147,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_CREATURE_PROFILES/v1",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "587bebfa04306ec2db136a78c94805be86cd9150c92eeca609c61d31ce7bb416"
+          "sha256": "02c18f0fe8c36b8b78607da20bd4c65f3592a82c1bd0768ee09bd80f7b4f4c87"
         },
         {
           "creates_canonical_identities": false,
@@ -193,7 +193,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/creatures/definitions/creature-races.json",
-          "record_count": 1893,
+          "record_count": 2136,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_CREATURE_RACES/v1",
@@ -201,7 +201,7 @@
             "kind": "source_validator",
             "path": "tools/content-schema/native-gameplay/test_presentation_bindings.py"
           },
-          "sha256": "658d0a29b65911ba2f9acdd5acc77818ac14f7bae10fe71713dbd414cc8337b4"
+          "sha256": "5cd0c1b7e0e6225276f62ebe728aed2bb4893089bbc45a7af6bf606f418faa2f"
         }
       ],
       "Effect": [
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 10756,
+          "record_count": 11992,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "4413eef458ea0dac4484a7f194e40fbb0701c861bda402c0b724ca3f1013b805"
+          "sha256": "ad6b8c000a3fa83304805c7916389c2decc81e4d1341a8746f2bc5f81e98ac27"
         },
         {
           "creates_canonical_identities": false,
@@ -255,14 +255,14 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "d1a52eafd4038be43a4d65786c475c343de208b28951269ea1c4c702b1ba9e01"
+          "sha256": "83660accd22efdefa89f0bc7e84125a75d43d0e6b2cf96c42d2c10dabcc0f93c"
         }
       ],
       "Presentation": [
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/definitions/spell-native-profiles.json",
-          "record_count": 1901,
+          "record_count": 2144,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_PRESENTATION_PROFILES/v1",
@@ -270,7 +270,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#PresentationProfilesDocument"
           },
-          "sha256": "23366d66f9b5fb2c15d6db90c1193cfd2117763b34ead632cb553889ec3fdf72"
+          "sha256": "51474c6126aa8ddde3398cfa95196b2f162a7e6a822fc78d0336ef3dcbb80996"
         },
         {
           "creates_canonical_identities": false,

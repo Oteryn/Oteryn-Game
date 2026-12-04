@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.feral_trappers_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Crystal’s Hunting Task Shop passes only looktype 1907 to addOutfit. The outfit registry defines female looktype 1906, but the purchase code does not grant it or the Feral Trapper achievement. The pinned wiki describes the rewards without donor delivery semantics."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Crystal gives prices and looktype 1907 in the hunting-task shop offers with no minimum level field. The pinned wiki level field is blank."
+    }
+  ]
+}

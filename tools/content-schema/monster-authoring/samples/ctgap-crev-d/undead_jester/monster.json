@@ -1,0 +1,324 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.undead_jester",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.undead_jester",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.undead_jester",
+      "revision": "definition-r1"
+    },
+    "display_name": "undead jester",
+    "name_forms": {
+      "article": "an",
+      "plural": "undead jesters"
+    },
+    "stats": {
+      "max_health": 355,
+      "experience": 5,
+      "speed": 112,
+      "armor": 3,
+      "mitigation_percent": {
+        "numerator": 1,
+        "denominator": 5
+      },
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 355
+    },
+    "resistances": [
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": 20,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": 10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": -20,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "ice",
+        "reduction_percent": {
+          "numerator": 30,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "damage_types": [
+        "earth",
+        "death",
+        "life_drain"
+      ],
+      "conditions": [
+        "paralyze",
+        "invisible"
+      ]
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "bestiary": {
+      "class": "Undead",
+      "taxonomy": "Undead",
+      "difficulty": "Trivial",
+      "occurrence": "Very Rare",
+      "stars": 1,
+      "kill_thresholds": [
+        2,
+        3,
+        5
+      ],
+      "charm_points": 10
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.undead_jester",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "an undead jester"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.undead_jester",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": true,
+      "push_items": true,
+      "field_permissions": {
+        "fire": false,
+        "energy": false,
+        "poison": true
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.undead_jester.melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.undead_jester.liquor_cream_cake_causes_heavy_drunkenness",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.undead_jester.musical_bomb",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.undead_jester.paralyzing_confetti_wave",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      }
+    ],
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.undead_jester.self_healing",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 5
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.undead_jester.invisibility",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 20
+      }
+    ],
+    "event_bindings": [],
+    "voices": {
+      "interval_ms": 5000,
+      "chance_percent": 10,
+      "entries": [
+        {
+          "text": "Who's bad?",
+          "mode": "say"
+        },
+        {
+          "text": "I have a cunning plan!",
+          "mode": "say"
+        },
+        {
+          "text": "Resistance is futile! You will be amused!",
+          "mode": "say"
+        },
+        {
+          "text": "Pull my finger!",
+          "mode": "say"
+        },
+        {
+          "text": "Why did the chicken cross the road? TO KILL YOU!!!",
+          "mode": "say"
+        },
+        {
+          "text": "I will teach you all to mock me!",
+          "mode": "say"
+        },
+        {
+          "text": "He who laughs last, Laughs best!",
+          "mode": "say"
+        },
+        {
+          "text": "Th-Th-Th-That's all, folks!",
+          "mode": "say"
+        },
+        {
+          "text": "A zathroth priest, a druid and a paladin walk into a bar ...",
+          "mode": "say"
+        },
+        {
+          "text": "Ha Ha!",
+          "mode": "say"
+        },
+        {
+          "text": "Doh!",
+          "mode": "say"
+        },
+        {
+          "text": "Zathroth made me do it!",
+          "mode": "say"
+        },
+        {
+          "text": "And now for something completely different!",
+          "mode": "say"
+        },
+        {
+          "text": "You think this is funny now?",
+          "mode": "say"
+        },
+        {
+          "text": "Are we having fun yet?",
+          "mode": "say"
+        },
+        {
+          "text": "Did I do that?",
+          "mode": "say"
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.undead_jester",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/273",
+      "palette_bindings": [
+        {
+          "slot": "legs",
+          "palette_binding": "canary.appearance:palette/114"
+        }
+      ],
+      "attachment_bindings": [
+        {
+          "slot": "addon",
+          "asset_binding": "canary.appearance:outfit/273/addon-2"
+        }
+      ],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.undead_jester",
+      "revision": "definition-r1"
+    },
+    "algorithm": "IndependentBernoulli",
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3578",
+          "revision": "definition-r1"
+        },
+        "min_count": 1,
+        "max_count": 1,
+        "probability_percent": 56.0831,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3081",
+          "revision": "definition-r1"
+        },
+        "min_count": 1,
+        "max_count": 1,
+        "probability_percent": 4.7478,
+        "skip_later_same_item_after_success": false
+      }
+    ]
+  }
+}

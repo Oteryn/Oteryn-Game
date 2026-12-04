@@ -1,6 +1,6 @@
 {
   "authority": "SOURCE_OBSERVATIONS_ONLY; no Oteryn ProductionKeys or gameplay promotion",
-  "client_version": "15.30",
+  "client_version": "Global client 2026-12-01",
   "family": "Creature",
   "files": [
     {
@@ -22,16 +22,21 @@
       "path": "creatures-00750-00832.json",
       "records": 83,
       "sha256": "eed18ff5ae82fcefdf6893ff2078ac893451a7fee849c9416b87db594b0044f6"
+    },
+    {
+      "path": "creatures-00833-00844.json",
+      "records": 12,
+      "sha256": "09f1e9dd5541a9a3842dd589cffeab15e65930cde955107f6222c2ba74ecfa11"
     }
   ],
   "identity_namespace": "cipsoft/staticdata/creature_id",
   "inputs": {
     "staticdata": {
-      "file": "content/assets/files/staticdata-62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128.dat",
-      "sha256": "62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128"
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "sha256": "174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8"
     }
   },
-  "record_count": 833,
+  "record_count": 845,
   "schema": "OTERYN_CIPSOFT_STATICDATA_CREATURE_SOURCE_MANIFEST/v1",
   "source": "CIPSOFT_CLIENT_STATICDATA"
 }

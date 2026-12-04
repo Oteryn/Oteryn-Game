@@ -1,5 +1,6 @@
 //! EQUIP-0 §3–§4: derive only from the equipment owner and the Channel's pinned content.
 
+use super::super::timed_item_clock::ClockCheckpointError;
 use super::super::timed_item_content;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
@@ -636,6 +637,8 @@ fn equipped_offence_inner(
     }
     let mut weapon_tier = 0;
     let mut helmet_tier = 0;
+    let mut armor_tier = 0;
+    let mut legs_tier = 0;
     let mut boots_tier = 0;
     let mut conversion = None;
     let mut vibrancy = 0;
@@ -667,6 +670,8 @@ fn equipped_offence_inner(
 
         match slot {
             EquipmentSlot::Head if in_own_slot(semantics, semantic_slot) => helmet_tier = item.tier,
+            EquipmentSlot::Armor if in_own_slot(semantics, semantic_slot) => armor_tier = item.tier,
+            EquipmentSlot::Legs if in_own_slot(semantics, semantic_slot) => legs_tier = item.tier,
             EquipmentSlot::Feet if in_own_slot(semantics, semantic_slot) => boots_tier = item.tier,
             _ => {}
         }
@@ -752,6 +757,8 @@ fn equipped_offence_inner(
     offence.perfect_shot = shots;
     offence.weapon_tier = weapon_tier;
     offence.helmet_tier = helmet_tier;
+    offence.armor_tier = armor_tier;
+    offence.legs_tier = legs_tier;
     offence.boots_tier = boots_tier;
     Some(offence)
 }
@@ -846,6 +853,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         self.equipment_effects_from_snapshot(session, equipment, fence, native, None)
             .await
             .map(Some)
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     pub(in crate::gameplay_transport) async fn read_house_admission_effects(
@@ -856,6 +864,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<AdmissionEffects>, ()> {
         self.read_house_equipment_effects(actor, session, fence, false)
             .await
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     pub(in crate::gameplay_transport) async fn read_house_equipment_effects(
@@ -864,25 +873,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         clock: bool,
-    ) -> Result<Option<AdmissionEffects>, ()> {
+    ) -> Result<Option<AdmissionEffects>, ClockCheckpointError> {
         let Some(native) = self.active_generation.and_then(|a| a.native_gameplay()) else {
             return Ok(None);
         };
         let current = self
-            .current_quest_fence(session)
-            .await
-            .map_err(|_| ())?
+            .current_quest_fence_durable(session)
+            .await?
             .filter(|current| current.item_fence() == fence)
-            .ok_or(())?;
-        let equipment = if clock {
-            crate::gameplay_transport::equipment_move::read_house_clock_equipment(
-                self, actor, session, fence,
-            )
-            .await
-        } else {
-            super::read_fenced_house_equipment(self, actor, session, fence).await
-        }
-        .ok_or(())?;
+            .ok_or_else(|| ClockCheckpointError::rejected("house effects fence"))?;
+        let equipment = super::read_house_equipment_for(self, actor, session, fence, clock).await?;
         self.equipment_effects_from_snapshot(
             session,
             equipment,
@@ -907,14 +907,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Err(());
         }
-        self.read_fenced_equipment_effects(expected).await
+        self.read_fenced_equipment_effects(expected)
+            .await
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     /// The authoritative clock can refresh effects during reconnect grace.
     pub(in crate::gameplay_transport) async fn read_fenced_equipment_effects(
         &self,
         expected: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<Option<AdmissionEffects>, ()> {
+    ) -> Result<Option<AdmissionEffects>, ClockCheckpointError> {
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -926,26 +928,28 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .retry_durability("equipment_effects_fence", || {
                 self.current_quest_fence_durable(expected.game_session_id)
             })
-            .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+            .await?
+            .ok_or_else(|| ClockCheckpointError::rejected("equipment effects fence"))?;
         if fence.item_fence() != expected {
-            return Err(());
+            return Err(ClockCheckpointError::rejected(
+                "equipment effects fence changed",
+            ));
         }
         {
             let runtime = self.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| ClockCheckpointError::rejected("equipment effects owner"))?;
             if runtime.binding().runtime_scope() != expected.runtime_scope
                 || runtime.binding().scope_generation() != expected.scope_ownership_generation
                 || runtime.content_pin().server_artifact_digest() != native.source_digest()
             {
-                return Err(());
+                return Err(ClockCheckpointError::rejected("equipment effects scope"));
             }
         }
-        let equipment =
-            super::read_equipment_within(self, &retry, &expected, native.source_digest())
-                .await
-                .ok_or(())?;
+        let equipment = self
+            .read_clock_channel_equipment(expected, native.source_digest())
+            .await?;
         self.equipment_effects_from_snapshot(
             expected.game_session_id,
             equipment,
@@ -964,7 +968,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         native: &NativeGameplayState,
         house_origin: Option<[u8; 16]>,
-    ) -> Result<AdmissionEffects, ()> {
+    ) -> Result<AdmissionEffects, ClockCheckpointError> {
         self.load_proficiency_equipment(session, &equipment).await?;
         let imbuements = match house_origin {
             Some(origin) => {
@@ -977,9 +981,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .read_worn_imbuements(self.character, self.holder, fence)
                     .await
             }
-        }
-        .map_err(|_| ())?;
+        }?;
         self.project_equipment_effects(session, equipment, native, imbuements)
+            .map_err(|()| ClockCheckpointError::rejected("equipment effects projection"))
+    }
+
+    fn observe_clock_refusal(&self, error: ClockCheckpointError) {
+        use crate::durability::CheckoutOutcome;
+        match ClockCheckpointError::classify::<()>(Err(error)) {
+            CheckoutOutcome::Busy(busy) => super::super::flag_busy(busy),
+            CheckoutOutcome::Failed(error) => error.report(),
+            CheckoutOutcome::Acquired(()) => {}
+        }
     }
 
     pub(in crate::gameplay_transport) fn project_equipment_effects(
@@ -1065,13 +1078,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             self.install_proficiency_equipment(runtime, actor, session, &equipment)
                 .await?;
-            let mantra = equipped_mantra(&equipment, self.active_generation?.native_gameplay()?)?;
-            let regeneration =
-                equipped_regeneration(&equipment, self.active_generation?.native_gameplay()?)?;
-            let invisible =
-                equipped_invisibility(&equipment, self.active_generation?.native_gameplay()?)?;
-            let wheel_hands =
-                equipped_wheel_hands(&equipment, self.active_generation?.native_gameplay()?);
+            let native = self.active_generation?.native_gameplay()?;
+            let mantra = equipped_mantra(&equipment, native)?;
+            let wheel_hands = equipped_wheel_hands(&equipment, native);
             let (proficiency_weapon, proficiency_defense, proficiency_shield_modifier) =
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
@@ -1090,6 +1099,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     live.transition(now.get(), FightSource::Pvp, until.get());
                 }
             }
+            install_worn_conditions(state, &equipment, native)?;
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
                 proficiency_weapon.as_deref(),
@@ -1098,8 +1108,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             );
             state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
-            state.install_equipped_regeneration(regeneration);
-            state.install_equipped_invisibility(invisible);
         }
         Some(())
     }
@@ -1118,18 +1126,15 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             self.install_house_proficiency_equipment(runtime, actor, session, fence, &equipment)
                 .await?;
-            let mantra = equipped_mantra(&equipment, self.active_generation?.native_gameplay()?)?;
-            let regeneration =
-                equipped_regeneration(&equipment, self.active_generation?.native_gameplay()?)?;
-            let invisible =
-                equipped_invisibility(&equipment, self.active_generation?.native_gameplay()?)?;
-            let wheel_hands =
-                equipped_wheel_hands(&equipment, self.active_generation?.native_gameplay()?);
+            let native = self.active_generation?.native_gameplay()?;
+            let mantra = equipped_mantra(&equipment, native)?;
+            let wheel_hands = equipped_wheel_hands(&equipment, native);
             let (proficiency_weapon, proficiency_defense, proficiency_shield_modifier) =
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
             let state = states.house_equipment_state_mut(runtime, actor, session, fence)?;
             let timed = self.prepare_live_imbuements(session, &equipment, imbuements);
+            install_worn_conditions(state, &equipment, native)?;
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
                 proficiency_weapon.as_deref(),
@@ -1138,11 +1143,22 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             );
             state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
-            state.install_equipped_regeneration(regeneration);
-            state.install_equipped_invisibility(invisible);
         }
         Some(())
     }
+}
+
+/// Publish conditions from the committed worn forms after a move or an expiry.
+pub(in crate::gameplay_transport) fn install_worn_conditions(
+    state: &mut crate::spell::cast::PlayerSpellState,
+    equipment: &EquipmentSnapshot,
+    native: &NativeGameplayState,
+) -> Option<()> {
+    let regeneration = equipped_regeneration(equipment, native)?;
+    let invisible = equipped_invisibility(equipment, native)?;
+    state.install_equipped_regeneration(regeneration);
+    state.install_equipped_invisibility(invisible);
+    Some(())
 }
 
 /// One native equipment projection shared by both admitted scopes.

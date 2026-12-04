@@ -133,7 +133,7 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
 
             // The real writer cannot enter while this pass is checked out.
             // A second INSERT ON CONFLICT would defer the command as well.
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             send_step(&mut client, generation, 2).await?;
             expect_step(&mut client, 2).await?;
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;

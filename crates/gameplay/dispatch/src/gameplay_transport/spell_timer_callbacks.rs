@@ -678,10 +678,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .2
                 .clone();
             let objects = self.door.lock().await;
-            let pass = self
-                .root
-                .try_issue_semantic_pass()
-                .map_err(|_| Error::StaleOwner)?;
+            let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+                crate::durability::CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::flag_busy(busy);
+                    Err(Error::StaleOwner)
+                }
+                crate::durability::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    Err(Error::StaleOwner)
+                }
+            })?;
             let mut accepted = None;
             let mut context = (
                 self,

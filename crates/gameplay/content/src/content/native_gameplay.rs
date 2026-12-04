@@ -90,18 +90,16 @@ const MAX_CATALOG: usize = 32 * 1024 * 1024;
 const MAX_SELECTION: usize = 256 * 1024;
 const MAX_PROFILES: usize = 8 * 1024 * 1024;
 /// The Item profile section and composed Item supplements share this byte bound.
-const MAX_ITEM_PROFILES: usize = 20 * 1024 * 1024;
+const MAX_ITEM_PROFILES: usize = 24 * 1024 * 1024;
 // Preserve the encoding choice of previously issued Item compositions.
 const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // W01c: the measured 1,863 canonical attack closures add ~19 MiB to the ~7 MiB
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider contains 10,756 records, including 17 additional train 7c
-/// quest reward, corpse and carried-tool identities beyond the Crystal corpse
-/// train. Thirteen SRX-1 additions and ten starter-loadout Items bring the total
-/// to 10,779. All providers remain subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_779;
+/// Native Item provider resource contract v2: 10,818 staging identities
+/// plus the full cohort of 1,821 portable Reference candidates.
+const MAX_ITEM_RECORDS: usize = 12_639;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -244,6 +242,8 @@ struct ProvisioningManifest {
 pub struct CreatureProfileRecord {
     pub profile: ProjectV2AuthoringProfile,
     pub presentation: ProjectV2DefinitionRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<ProjectV2AuthoringProfile>,
     /// Explicit source-qualified approximation; absence disables wild melee.
@@ -2183,6 +2183,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
     };
     let mut policies = CompiledCreaturePolicies::from_active_artifact(source_digest, records)
         .map_err(|_| invalid("native gameplay creature policy table"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_spawn_eligibility(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(DecodedNativeGameplay {
@@ -2339,6 +2340,13 @@ fn creature_policies(
     let mut seen = BTreeSet::new();
     let mut records = Vec::new();
     for record in &creatures.records {
+        if record
+            .registration_name
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err(invalid("native gameplay empty creature registration name"));
+        }
         validate_source_item_abilities(record)?;
         validate_attack_definitions(record)?;
         super::project::validate_native_gameplay_profile(&record.profile)
@@ -2496,6 +2504,7 @@ fn creature_policies(
 pub mod test_support {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
     pub mod cosmetics_fixture;
+    pub mod drome_wave;
     use super::*;
     use crate::content::production::test_source;
     use crate::content::{
@@ -2620,6 +2629,64 @@ mod tests {
         qualify_native_entry_room_with_gameplay,
     };
     use serde_json::Value;
+
+    #[test]
+    fn spell_lookup_preserves_crystal_registration_names() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let fixture = callback_native_policy_fixture_at(&path)?;
+        let input = NativeGameplayInput::from_manifest(&path)?;
+        let appearances = super::super::native_spell_appearances::compile(
+            &input.spell_appearances.ok_or("spell appearances")?.bytes,
+            fixture.source_digest(),
+        )?;
+        let mut failures = Vec::new();
+        for (name, suffix, summonable, illusion_bound) in [
+            ("Bear", "bear", true, true),
+            ("Bug", "bug", true, true),
+            ("Nomad", "nomad", true, false),
+            ("Orc", "orc", true, true),
+            ("Pig", "pig", true, true),
+            ("Spider", "spider", true, true),
+            ("Wasp", "wasp", true, true),
+            ("Wolf", "wolf", true, true),
+            ("Purple Butterfly", "purple_butterfly", false, true),
+        ] {
+            let Some(policy) = fixture.policies().by_registration_name(name) else {
+                failures.push(format!("{name}: missing or ambiguous registration"));
+                continue;
+            };
+            assert_eq!(policy.definition_key, format!("oteryn:creature.{suffix}"));
+            assert_eq!(policy.summonable, summonable, "{name}");
+            assert_eq!(
+                appearances
+                    .for_creature(&policy.definition_key, &policy.definition_revision)
+                    .is_some(),
+                illusion_bound,
+                "{name}",
+            );
+            if name == "Purple Butterfly" {
+                assert_eq!(policy.display_name, "Butterfly");
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+        for (name, key) in [
+            ("Rat", "canary:creature/rat"),
+            ("Skeleton", "canary:creature/skeleton"),
+        ] {
+            let mut matches = fixture.policies().matching_registration_name(name);
+            let first = matches.next().ok_or("canary registration")?;
+            assert_eq!(first.definition_key, key);
+            assert!(matches.next().is_some());
+            assert!(
+                appearances
+                    .for_creature(&first.definition_key, &first.definition_revision)
+                    .is_some()
+            );
+        }
+        Ok(())
+    }
 
     fn global_item_details(ids: &[u64]) -> Result<BTreeMap<u64, Value>, ContentError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -3458,6 +3525,45 @@ mod tests {
     }
 
     #[test]
+    fn imbuement_policy_admits_green_backpack() -> Result<(), ContentError> {
+        use super::super::{
+            ReferenceImbuementAllowance, ReferenceImbuementFamily, ReferenceImbuementTier,
+            ReferenceItemField as Field,
+        };
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let supplied =
+            NativeGameplayInput::from_manifest(&root.join("content/spells.manifest.json"))?;
+        let world = test_source(1)?.world_id;
+        let (controller, _) = try_activate_input(world, &supplied)
+            .map_err(|_| invalid("green backpack imbuement activation"))?;
+        let generation = controller
+            .active()
+            .ok_or_else(|| invalid("active content"))?;
+        let native = generation
+            .native_gameplay()
+            .ok_or_else(|| invalid("native content"))?;
+        let policy = native
+            .item_policy("oteryn:item.tibia.i2865", "definition-r1")
+            .ok_or_else(|| invalid("green backpack policy"))?;
+        let record = policy.record();
+        assert!(record.admission.materializable);
+        let Field::Known(profile) = &record.semantics.imbuement else {
+            return Err(invalid("green backpack imbuement"));
+        };
+        assert_eq!(profile.slot_count, Field::Known(1));
+        assert_eq!(
+            profile.allowed_family_tiers,
+            Field::Known(vec![ReferenceImbuementAllowance {
+                family: ReferenceImbuementFamily::IncreaseCapacity,
+                tier: ReferenceImbuementTier::Three,
+            }])
+        );
+        assert_eq!(profile.excluded_families, Field::Known(vec![]));
+        Ok(())
+    }
+
+    #[test]
     fn m18_exit_carpet_uses_validated_native_collision_and_ground_custody() {
         // Crystal201189f items.xml:35502-35504 and the pinned appearance's
         // clip/unmove flags: the source timeout exit is carpet17400, not a wall.
@@ -3601,6 +3707,141 @@ mod tests {
             ))
         ));
     }
+    #[test]
+    fn itemcap_loader_admits_every_qualified_portable_profile() -> Result<(), ContentError> {
+        use super::super::{ReferenceItemField as F, ReferenceItemType};
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let mut supplied = input();
+        supplied.item_profiles = NativeGameplayInput::from_manifest(&manifest)?.item_profiles;
+        let baseline = qualify_native_entry_room(test_source(1).unwrap().world_id).unwrap();
+        let artifact = compile_native_gameplay(baseline.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        let item_bytes = supplied.item_profiles.as_ref().unwrap().bytes.len();
+        eprintln!(
+            "ITEMCAP composed Item section: {item_bytes} bytes; test envelope: {} bytes",
+            artifact.server_artifact.len()
+        );
+        let report: Value = serde_json::from_slice(include_bytes!(
+            "../../../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+        ))
+        .unwrap();
+        let admitted: Vec<_> = report["outcomes"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter_map(|(key, outcome)| (outcome == "admitted").then_some(key))
+            .collect();
+        assert_eq!(admitted.len(), 1_196);
+        assert_eq!(state.item_profiles().count(), 10_818 + admitted.len());
+        for key in admitted {
+            let policy = state.item_policy(key, "definition-r1").unwrap();
+            let record = policy.record();
+            assert!(record.admission.materializable, "{key}");
+            assert!(
+                record
+                    .admission
+                    .legal_destinations
+                    .contains(&NativeItemDestination::CharacterInventory),
+                "{key}"
+            );
+            assert!(
+                matches!(&record.semantics.classification, F::Known(value)
+                if matches!(value.item_type, F::NotApplicable | F::Known(ReferenceItemType::Container))),
+                "{key}"
+            );
+            assert!(
+                matches!(record.semantics.temporal, F::NotApplicable | F::Known(_)),
+                "{key}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn itemcap_loader_enforces_the_full_cohort_record_boundary() -> Result<(), ContentError> {
+        // Staging's 10,818 identities plus the 1,821 separately counted candidates.
+        const CONTRACT_RECORDS: usize = 12_639;
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let baseline = qualify_native_entry_room(test_source(1).unwrap().world_id).unwrap();
+        let mut supplied = input();
+        let production = NativeGameplayInput::from_manifest(&manifest)?;
+        let mut bank: ItemProfilesDocument =
+            serde_json::from_slice(&production.item_profiles.unwrap().bytes).unwrap();
+        let existing: BTreeSet<_> = bank
+            .records
+            .iter()
+            .map(|record| record.production_binding.external_id.clone())
+            .collect();
+        let binding_table: Value = serde_json::from_slice(include_bytes!(
+            "../../../../../imports/crystalserver/bindings/items.json"
+        ))
+        .unwrap();
+        let additional = CONTRACT_RECORDS + 1 - bank.records.len();
+        assert!(additional > 1);
+        // Exercise the remaining budget with distinct, exactly bound Crystal
+        // identities. These fixtures supply no mechanics or materialization
+        // permission. Every published profile is present unchanged.
+        let held = NativeItemAdmission {
+            materializable: false,
+            stack_class: NativeItemStackClass::NonStackable,
+            legal_destinations: vec![NativeItemDestination::Ground],
+        };
+        let unknown_attributes: NativeItemAttributes = serde_json::from_value(serde_json::json!({
+            "speed_bonus": null,
+            "blocks_movement": null,
+            "blocks_projectile": null,
+            "immovable_block_solid": null,
+            "has_height": null,
+        }))
+        .unwrap();
+        let additional_records = binding_table["bindings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|value| {
+                value["disposition"] == "EXACT"
+                    && !existing.contains(value["external_id"].as_str().unwrap())
+            })
+            .take(additional)
+            .map(|value| {
+                let binding: super::super::project::ProjectV2SourceIdentityBinding =
+                    serde_json::from_value(value.clone()).unwrap();
+                ItemProfileRecord {
+                    authoring: serde_json::from_value(
+                        serde_json::json!({ "item": binding.target }),
+                    )
+                    .unwrap(),
+                    semantics: super::super::ReferenceItemSemantics::default(),
+                    attributes: unknown_attributes.clone(),
+                    admission: held.clone(),
+                    production_definition: NativeProductionItemDefinition {
+                        family: "Item".to_owned(),
+                        production_key: binding.target.key.clone(),
+                        revision_ref: binding.target.revision.clone(),
+                    },
+                    production_binding: binding,
+                    production_binding_qualification: None,
+                }
+            });
+        bank.records.extend(additional_records);
+        assert_eq!(bank.records.len(), CONTRACT_RECORDS + 1);
+        let beyond_limit = bank.records.pop().unwrap();
+        supplied.item_profiles = Some(pin_composed_item_profiles(&bank)?);
+        let artifact = compile_native_gameplay(baseline.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        assert_eq!(state.item_profiles().count(), CONTRACT_RECORDS);
+
+        bank.records.push(beyond_limit);
+        supplied.item_profiles = Some(pin_composed_item_profiles(&bank)?);
+        assert!(matches!(
+            compile_native_gameplay(baseline.compiled(), &supplied),
+            Err(ContentError::InvalidArtifact(reason)) if reason == "native gameplay item profile discriminator or bounds"
+        ));
+        Ok(())
+    }
+
     #[test]
     fn itemhold_q_resolved_catalogue_materializes_and_remaining_holds_reject() {
         use super::super::ReferenceItemField as F;
@@ -5649,6 +5890,42 @@ mod tests {
     }
 
     #[test]
+    fn forge_profile_corrections_are_served() -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(Deserialize)]
+        struct Correction {
+            item: ProjectV2DefinitionRef,
+            forge: crate::content::ProjectV2ItemForgeProfile,
+        }
+
+        let expected: Vec<Correction> = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-migration/forge-item-profile-corrections.json"
+        ))?;
+        assert!(!expected.is_empty());
+        let manifest = std::env::var_os("OTERYN_FORGE_TEST_MANIFEST")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json")
+            });
+        let mut supplied = NativeGameplayInput::from_manifest(&manifest)?;
+        supplied.source_world = None;
+        let room = qualify_native_entry_room(test_source(1)?.world_id)?;
+        let artifact = compile_native_gameplay(room.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        for row in expected {
+            let policy = state
+                .item_policy(&row.item.key, &row.item.revision)
+                .ok_or_else(|| format!("missing native Item policy for {}", row.item.key))?;
+            assert_eq!(
+                policy.record().authoring.forge,
+                Some(row.forge),
+                "{}",
+                row.item.key
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn itemglob3_loaded_item_stats() {
         let world = test_source(1).unwrap().world_id;
         let (controller, _) = activated_with_loot_tables(world, None);
@@ -6008,7 +6285,8 @@ mod tests {
         let production_private = production_rewards.row(creature).unwrap();
         let production_corpse = production_rewards.reward_boss_corpse(creature).unwrap();
         let missing_key = "oteryn:item.tibia.i43946";
-        assert_eq!(production_private.loot_table.entries.len(), 26);
+        // The complete private table includes the figurine restored by train 8.
+        assert_eq!(production_private.loot_table.entries.len(), 27);
         assert!(production_private.loot_table.entries.iter().any(|entry| {
             entry.item
                 == oteryn_gameplay_domain::domain::loot_data::LootDefinitionRef::new(
@@ -7594,11 +7872,13 @@ pub fn callback_source_native_test_policies(
         .map_err(|_| invalid("callback source Creature fixture"))?;
     let presentations: PresentationProfilesDocument = serde_json::from_slice(presentation_bytes)
         .map_err(|_| invalid("callback source Presentation fixture"))?;
-    CompiledCreaturePolicies::from_active_artifact(
+    let mut policies = CompiledCreaturePolicies::from_active_artifact(
         digest,
         creature_policies(&creatures, &presentations)?,
     )
-    .map_err(|_| invalid("callback native source fixture policy pin"))
+    .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
+    Ok(policies)
 }
 
 /// Actual manifest-pinned policy data for tests which do not exercise World,
@@ -7668,6 +7948,7 @@ pub fn callback_native_policy_fixture_at(
         creature_policies(&creatures, &presentations)?,
     )
     .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_registration_names(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(CallbackNativePolicyFixture {
         policies,

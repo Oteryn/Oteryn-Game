@@ -14,6 +14,29 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+impl super::quest_admission::QuestSession {
+    pub(super) fn publish_arena_journal(&mut self, action: A, result: &wire::ArenaResult) {
+        let paid_rank = if action == A::Enter && result.disposition == D::Applied {
+            result.state.active_rank
+        } else {
+            0
+        };
+        self.publish_arena_progress(paid_rank, result.state.completed_rank);
+    }
+
+    fn publish_arena_progress(&mut self, paid_rank: u8, completed_rank: u8) {
+        if self.copy.as_mut().is_some_and(|copy| {
+            copy.observe_arena_journal(paid_rank, completed_rank)
+        }) {
+            if let Some(version) = self.version.checked_add(1) {
+                self.version = version;
+            } else {
+                self.copy = None;
+            }
+        }
+    }
+}
+
 #[path = "arena_match/death_poll.rs"]
 mod death_poll;
 #[path = "arena_match/departure_poll.rs"]
@@ -340,10 +363,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.into(), action, payload, None, None,
         ).await?;
         let result = wire::decode_match_result(&bytes).ok()?;
+        self.publish_arena_journal(admitted.game_session_id, action, &result);
         if result.state.completed_rank == 3 && result.state.claimed_masks.iter().all(|mask| mask & 8 != 0) {
             self.finish_arena_quest(supplied, command).await?;
         }
         Some(bytes)
+    }
+
+    fn publish_arena_journal(&self, session: GameSessionId, action: A, result: &wire::ArenaResult) {
+        if let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+        {
+            entry.publish_arena_journal(action, result);
+        }
+    }
+
+    fn recover_arena_journal(&self, session: GameSessionId, state: &MatchState) {
+        if let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+        {
+            entry.publish_arena_progress(state.rank, state.completed);
+        }
     }
 
     async fn finish_arena_quest(
@@ -693,6 +733,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let result = wire::decode_match_result(&bytes).ok()?;
+        // The fallback StepIn has no wire caller to publish its result. Publish
+        // before relocation acknowledgement removes the match from recovery.
+        if matches!(cause, durable::MatchCause::Step { .. }) {
+            self.publish_arena_journal(session, action, &result);
+        }
         // The fee owner can refuse the proposed entry atomically. Project only
         // the state it committed, never the unpaid proposal.
         after.reconcile_arena_refusal(&before, result.disposition, &result.state);
@@ -1098,5 +1143,25 @@ fn arena_polls_never_hold_the_command_gate_across_an_await() -> std::io::Result<
                 "{} acquires the arena command gate directly", file.path().display());
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn arena_fallback_publishes_committed_journal_before_relocation_ack() -> Result<(), &'static str> {
+    let source = include_str!("arena_match.rs");
+    let (_, native) = source
+        .split_once("async fn arena_match_native(")
+        .ok_or("shared arena handler")?;
+    let (native, _) = native
+        .split_once("fn arena_poll_current(")
+        .ok_or("end of shared arena handler")?;
+    let (commit, _) = native
+        .split_once(".acknowledge_arena_relocation(")
+        .ok_or("arena relocation acknowledgement")?;
+    let (_, committed) = commit
+        .split_once("wire::decode_match_result(&bytes).ok()?;")
+        .ok_or("committed arena result")?;
+    assert!(committed.contains("self.publish_arena_journal(session, action, &result);"));
     Ok(())
 }

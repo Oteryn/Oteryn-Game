@@ -80,7 +80,7 @@ fn denied<T>() -> Result<T, SpellCastDisposition> {
 fn source_intent(intent: &SpellCastIntent) -> serde_json::Value {
     json!({"index":intent.spell.get(),"target":match intent.target{
         SpellTarget::None=>json!(["none"]),SpellTarget::AttackTarget=>json!(["attack"]),
-        SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},"aim":intent.aim_at_target})
+        SpellTarget::SelfOrigin=>json!(["self_origin"]),SpellTarget::Position(p)=>json!(["position",p.x,p.y,p.floor])},"aim":intent.aim_at_target})
 }
 
 fn current_facts_match(
@@ -907,7 +907,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 session,
             ),
         );
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
+        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        }) else {
             let (leftover, parked) = writer.finish();
             super::PendingSpellMarker::settle(
                 &mut states.pending_world_items,

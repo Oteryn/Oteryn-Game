@@ -188,7 +188,7 @@ fn scenario() -> TestResult {
                 // then close it; a holder that never returns is already retired.
                 let settle = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
                 loop {
-                    match h.root.try_acquire_ready() {
+                    match crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()) {
                         Ok(holder) => {
                             holder.close().await?;
                             break;

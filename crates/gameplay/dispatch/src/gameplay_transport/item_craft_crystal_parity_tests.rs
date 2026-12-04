@@ -150,7 +150,7 @@ fn i11_cookie_tray_bakes_twelve_cookies_and_an_empty_tray() {
     }
 }
 
-/// Crystal `data-global/scripts/actions/other/baking.lua:24-37,49-51`: every non-fluid
+/// Crystal `data-global/scripts/actions/other/baking.lua:24-37,55-57`: every non-fluid
 /// carried-ingredient conversion is admitted by the production resolver.
 #[test]
 fn i11_carried_ingredients_make_chocolate_garlic_trays_and_sugar_oat() {
@@ -162,9 +162,8 @@ fn i11_carried_ingredients_make_chocolate_garlic_trays_and_sugar_oat() {
     assert_eq!(carried_outputs(state, 6276, 6574), out(&[(8018, 1)]));
     assert_eq!(carried_outputs(state, 8195, 8197), out(&[(8196, 1)]));
     assert_eq!(carried_outputs(state, 8196, 3464), out(&[(8198, 1)]));
-    // The donor result exists, but the pinned Item definition marks sugar oat 12802
-    // non-materializable, so the server must not mint it through the fallback path.
-    assert_eq!(carried_outputs(state, 5466, 3605), None);
+    // ITEMCAP admits the Crystal sugar oat result.
+    assert_eq!(carried_outputs(state, 5466, 3605), out(&[(12802, 1)]));
 }
 
 #[test]
@@ -226,11 +225,28 @@ fn i11_output_without_materializable_admission_is_not_minted() {
         .active()
         .and_then(|active| active.native_gameplay())
         .expect("native gameplay");
+    // ITEMCAP holds the watering can until its Crystal action has a qualified owner.
     let unadmitted = crate::content::ProjectV2DefinitionRef {
         family: crate::content::ProjectV2Family::Item,
-        key: "oteryn:item.tibia.i12802".into(),
+        key: "oteryn:item.tibia.i650".into(),
         revision: "definition-r1".into(),
     };
+    let itemcap: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+    )))
+    .expect("ITEMCAP outcomes");
+    assert_eq!(
+        itemcap["outcomes"][unadmitted.key.as_str()].as_str(),
+        Some("external_action_owner")
+    );
+    let index = state.item_index().expect("Item key index");
+    assert!(
+        index
+            .definition_ref("Item", &unadmitted.key, &unadmitted.revision)
+            .is_some()
+    );
+    assert!(state.item_policy_for_source_id(650).is_none());
     assert!(oteryn_gameplay_items::item_craft::output_definition(state, &unadmitted).is_none());
 }
 
@@ -256,4 +272,28 @@ fn m20_cursed_crystal_beeswax_requires_exact_world_oven() {
     for station in MILLSTONES {
         assert_eq!(outputs(state, 5902, station), None);
     }
+}
+
+#[test]
+fn q7_holy_water_consecrates_the_exact_carried_talisman() {
+    let controller = native();
+    let state = controller
+        .active()
+        .and_then(|active| active.native_gameplay())
+        .expect("native gameplay");
+    assert_eq!(carried_outputs(state, 133, 22008), out(&[(22009, 1)]));
+    assert_eq!(carried_outputs(state, 22008, 133), None);
+    assert_eq!(carried_outputs(state, 133, 22009), None);
+    let flask = typed(state, 133).expect("Holy Water");
+    let antler = typed(state, 22008).expect("Antler Talisman");
+    let sacred = typed(state, 22009).expect("Sacred Antler Talisman");
+    assert_eq!(
+        super::sacred_antler_feedback(state, &flask, &antler),
+        Some((
+            "You besprinkle the antler talisman with holy water. It glitters faintly.",
+            15,
+        ))
+    );
+    assert_eq!(super::sacred_antler_feedback(state, &antler, &flask), None);
+    assert_eq!(super::sacred_antler_feedback(state, &flask, &sacred), None);
 }

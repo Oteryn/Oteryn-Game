@@ -1,16 +1,39 @@
 //! A current admission policy revision binds an explicitly control-owned field
 //! World config. No missing row, ready bit, or source default grants PvP.
 use super::{DurabilityError, DurabilityRoot};
+use crate::domain::death::DeathExperienceRule;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
 };
 use crate::foundation::{RuntimeScopeRefV1, WorldId};
+use oteryn_gameplay_combat_rules::pvp::WorldPvpType;
 use sqlx::{Postgres, Row, Transaction};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldWorldType {
     NoPvp,
     Pvp,
     PvpEnforced,
+    RetroOpen,
+    RetroHardcore,
+}
+impl FieldWorldType {
+    pub fn combat_type(self) -> WorldPvpType {
+        match self {
+            Self::NoPvp => WorldPvpType::Optional,
+            Self::Pvp => WorldPvpType::Open,
+            Self::PvpEnforced => WorldPvpType::Hardcore,
+            Self::RetroOpen => WorldPvpType::RetroOpen,
+            Self::RetroHardcore => WorldPvpType::RetroHardcore,
+        }
+    }
+
+    pub(crate) fn death_experience_rule(self) -> DeathExperienceRule {
+        match self {
+            Self::RetroOpen => DeathExperienceRule::RetroOpen,
+            Self::RetroHardcore => DeathExperienceRule::RetroHardcore,
+            _ => DeathExperienceRule::Standard,
+        }
+    }
 }
 #[derive(Debug)]
 pub struct WorldFieldPolicyRead<'read, 'holder> {
@@ -46,6 +69,10 @@ pub struct WorldFieldPolicyData {
     in_fight_ms: u32,
 }
 impl WorldFieldPolicyData {
+    pub const fn mode(&self) -> FieldWorldType {
+        self.mode
+    }
+
     /// Borrow binds the actual same SQL transaction retaining the readiness
     /// lock and its immutable policy facts through field's physical owner install.
     pub fn bind<'r, 'h>(self, tx: &'r Transaction<'h, Postgres>) -> WorldFieldPolicyRead<'r, 'h> {
@@ -107,6 +134,8 @@ pub async fn read_world_field_policy_in_transaction(
         1 => FieldWorldType::NoPvp,
         2 => FieldWorldType::Pvp,
         3 => FieldWorldType::PvpEnforced,
+        4 => FieldWorldType::RetroOpen,
+        5 => FieldWorldType::RetroHardcore,
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok(Some(WorldFieldPolicyData {

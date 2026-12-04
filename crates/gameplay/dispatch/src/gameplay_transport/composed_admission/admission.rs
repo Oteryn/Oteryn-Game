@@ -254,6 +254,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .reserve_runtime_player(
                     attempt.game_session_id,
                     <sha2::Sha256 as sha2::Digest>::digest(attempt.admission_material).into(),
+                    *record.account_id.as_bytes(),
+                    budget.deadline,
                 )
                 .await
             {
@@ -507,6 +509,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = source.runtime_actor.ok_or(Unavailable)?;
         let controller = source.controller.ok_or(Unavailable)?;
         let character_id = source.item_fence.ok_or(Unavailable)?.character_id;
+        Box::pin(super::super::store::recover_at_login(self, source)).await;
         // #935: only after both COMMITs, revalidate current authority and let
         // the Channel owner write the first-entry position. A failure here
         // writes nothing and fabricates no rollback: the committed actor stays
@@ -705,16 +708,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(admitted)
     }
 
-    /// Record authoritative unexpected control loss, fresh-origin or after a resume. The owning
-    /// source is composed at decision time from the Channel owner (actor present, placement,
-    /// assignment revision), the current durable GameSession and the admitted account; the
-    /// durable commit revalidates session, claims and runtime guard under its relation locks.
-    pub(in crate::gameplay_transport) async fn reserve_runtime_player(
+    /// Reserve against the active runtime's capacity queue after grant authentication.
+    async fn reserve_runtime_player(
         &self,
         game_session_id: GameSessionId,
         queue_key: [u8; 32],
+        account: [u8; 16],
+        deadline: tokio::time::Instant,
     ) -> Result<PlayerActorReservation, AdmissionRefusal> {
         self.reserve_precondition().await?;
+        let premium = if !self.premium_only && self.premium_coordinator.is_some() {
+            {
+                let mut runtime = self.runtime.lock().await;
+                if let Some(reservation) = self
+                    .states
+                    .admission_queue
+                    .lock()
+                    .map_err(|_| AdmissionRefusal::Unavailable)?
+                    .try_reserve_unqueued(
+                        &mut runtime,
+                        game_session_id,
+                        std::time::Instant::now(),
+                    )?
+                {
+                    return Ok(reservation);
+                }
+            }
+            let premium = self
+                .queue_premium_current(account, game_session_id, deadline)
+                .await;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(AdmissionRefusal::Unavailable);
+            }
+            self.reserve_precondition().await?;
+            premium
+        } else {
+            // A Premium-only channel has already checked entitlement for this attempt.
+            self.premium_only
+        };
+
         let mut runtime = self.runtime.lock().await;
         self.states
             .admission_queue
@@ -724,6 +756,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut runtime,
                 game_session_id,
                 queue_key,
+                premium,
                 std::time::Instant::now(),
             )
     }

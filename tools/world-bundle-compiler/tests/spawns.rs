@@ -124,6 +124,7 @@ fn creature(period: &str, boss: bool, encounter_bound: bool) -> CreatureFacts {
 
 fn point(creature: &str, x: u16) -> SpawnPoint {
     SpawnPoint {
+        weight: None,
         creature: format!("oteryn:creature.{creature}"),
         cell: (x, 1, 7),
         direction: Direction::South,
@@ -313,6 +314,7 @@ fn table(sources: usize, points: usize) -> spawn::Table {
                 y: 10,
                 points: (0..points)
                     .map(|j| spawn::Point {
+                        weight: None,
                         creature: 0,
                         x: 10 + (j % 8) as u16,
                         y: 10,
@@ -537,7 +539,7 @@ fn boss_spawn_world_points_reach_bundle_at_fixed_cells() -> TestResult {
     // Includes Shard of Corruption from world-monster.xml:190614–190616 and the
     // Crystal 201189f8 Gorga, Clavius, Adlerauge, and Michael the Stalwart points.
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
-    assert_eq!(checked, 48);
+    assert_eq!(checked, 49);
     Ok(())
 }
 
@@ -702,6 +704,7 @@ fn crystal_public_quest_bosses_keep_their_fixed_spawn_clocks() -> TestResult {
         ("boogey", 32749, 31457, 3, 90),
         ("dirtbeard", 32747, 31460, 5, 90),
         ("doctor_perhaps", 32749, 31452, 6, 90),
+        ("enusat_the_onyx_wing", 33801, 31548, 8, 60),
         ("evil_mastermind", 32752, 31458, 1, 90),
         ("mephiles", 32760, 31458, 4, 90),
         ("monstor", 32754, 31459, 2, 90),

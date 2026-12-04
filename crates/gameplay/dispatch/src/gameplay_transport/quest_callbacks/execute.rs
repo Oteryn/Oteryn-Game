@@ -1582,6 +1582,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
+        let publish_owner_effects = !close || callback.trigger == Trigger::StepOut;
+        let condition = if let Some(effect) = callback
+            .effects
+            .condition
+            .as_ref()
+            .filter(|_| publish_owner_effects)
+        {
+            let Some(condition) = condition::prepare(
+                &callback.key,
+                effect,
+                self.active_generation
+                    .and_then(|generation| generation.native_gameplay()),
+                runtime.content_pin().server_artifact_digest(),
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            Some(condition)
+        } else {
+            None
+        };
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
@@ -2425,10 +2445,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 *due = deadline;
             }
-            // Personal gifts and legacy telescope completion leave the shared object intact.
+            // Personal rewards and observations leave the shared object intact.
             // Scene changes and shared-world progress still publish their revision.
-            let personal_claim_preserves_object = (callback.item_reward().is_some()
-                || callback.key == "oteryn:quest-callback/m09-treasure-telescope-legacy")
+            let personal_use_preserves_object = (callback.item_reward().is_some()
+                || matches!(
+                    callback.key.as_str(),
+                    "oteryn:quest-callback/m09-treasure-telescope-legacy"
+                        | "oteryn:quest-callback/authored-courtyard-sightline-inspect"
+                ))
                 && callback.effects.item_reward_cycle.is_none()
                 && !callback.effects.item_reward_per_use
                 && callback.world_change.is_none()
@@ -2524,7 +2548,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             } else if !merchant_projected
                 && !callback.is_read_only()
-                && !personal_claim_preserves_object
+                && !personal_use_preserves_object
             {
                 if let Some(proof) = teleport.take() {
                     let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
@@ -2606,6 +2630,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             committed_teleport = Some(snapshot);
         }
         if let Some(snapshot) = committed_teleport {
+            let now = self.owner_now().get();
+            if callback.trigger == Trigger::StepIn && expected.position() != snapshot.position() {
+                stage_quest_step_stairhop(runtime, states, actor, session, now);
+            }
             // Crystal 201189f data-global/scripts/actions/other/dryad_garden.lua:18-19:
             // publish at the committed destination, never at the source or on refusal.
             if matches!(
@@ -2626,7 +2654,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 Some(expected.position()),
                 snapshot.position(),
                 optional_pvp,
@@ -2635,10 +2663,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 underwater(map, expected.position()),
                 underwater(map, snapshot.position()),
             );
+        }
+        if fresh_effects && publish_owner_effects {
+            if let Some(condition) = &condition {
+                // Source condition admission can decline without rolling back the quest.
+                let _ =
+                    condition::publish(runtime, states, actor, cause, condition, self.owner_now());
+            }
+            if let Some(removal) = &callback.effects.creature_removal {
+                creature_removal::publish(runtime, removal);
+            }
         }
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, 46);

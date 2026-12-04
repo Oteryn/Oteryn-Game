@@ -25,7 +25,7 @@ fn s17_audit_postgres_busy_holder_preserves_cast_and_storage_failure_closes_it()
                 let session = target.authority.current_game_session_id();
                 let mut cast = CastOwner::new(8)?;
                 let state = cast.start(target, Settings::default(), 0)?;
-                let held = h.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 let (pending, persisted) = {
                     let mut persist = std::pin::pin!(cast.persist_audit(&h.root, &h.node));
                     let first = std::future::poll_fn(|cx| {
@@ -83,7 +83,7 @@ async fn after_holder_release<T>(
     root: &crate::durability::DurabilityRoot,
     operation: impl Future<Output = Result<T, Error>>,
 ) -> TestResult<Result<T, Error>> {
-    let held = root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?;
     let mut operation = std::pin::pin!(operation);
     let first = std::future::poll_fn(|cx| Poll::Ready(operation.as_mut().poll(cx))).await;
     held.run(|_, _| Box::pin(async { Ok(()) })).await?;

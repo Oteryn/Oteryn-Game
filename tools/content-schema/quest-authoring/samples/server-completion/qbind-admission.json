@@ -729,7 +729,7 @@
     },
     {
       "quest": "oteryn:quest.bored_mini_world_change",
-      "reason": "no qualified terminal release binding; native stage evidence missing for s1, s2, s3, s4; reward delivery binding missing"
+      "reason": "no qualified terminal release binding; native stage evidence missing for s2, s3, s4; reward delivery binding missing"
     },
     {
       "quest": "oteryn:quest.brotherhood_outfits_quest",

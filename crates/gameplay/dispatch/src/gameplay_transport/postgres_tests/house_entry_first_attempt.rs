@@ -112,7 +112,7 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
             // checkpoints and the exact entrance check have all completed.
             let contention = async {
                 barrier.ready.notified().await;
-                let held = h.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 barrier.attempt.notify_one();
                 barrier.busy.notified().await;
                 held.run(|_, _| Box::pin(async { Ok(()) })).await?;

@@ -17,6 +17,7 @@ use oteryn_protocol_oteryn::world_event::{
 use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
+mod board;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;

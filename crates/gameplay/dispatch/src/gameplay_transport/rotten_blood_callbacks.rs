@@ -228,7 +228,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         match kind {
             advanced::DueKind::PortalItem => self.resolve_rotten_portal_callbacks(permit).await,
             advanced::DueKind::Footprint => {
-                self.resolve_rotten_movement_callbacks(permit).await;
+                // A pending or busy callback keeps its source cursor for the next unit.
+                match self.resolve_rotten_movement_callbacks(permit).await {
+                    Ok(_) | Err(super::HolderBusy) => {}
+                }
             }
             _ => return Err(()),
         }

@@ -18,7 +18,10 @@ pub struct QuestSession {
 }
 
 impl QuestSession {
-    fn replace_copy(&mut self, copy: Option<crate::durability::quest_state::QuestStateCopy>) {
+    fn replace_copy(&mut self, mut copy: Option<crate::durability::quest_state::QuestStateCopy>) {
+        if let (Some(next), Some(previous)) = (&mut copy, &self.copy) {
+            next.retain_arena_journal(previous);
+        }
         // Exhaustion fails this session closed; never reuse an observed version.
         self.copy = self.version.checked_add(1).and_then(|version| {
             self.version = version;

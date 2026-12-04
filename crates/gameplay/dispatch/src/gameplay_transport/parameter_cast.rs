@@ -514,11 +514,11 @@ async fn prepare_parameter(
         let can_illusion_all = group
             .flag("CanIllusionAll")
             .ok_or(SpellCastDisposition::NotAvailable)?;
-        let policy = content.policies().policies().iter().find(|policy| {
-            policy
-                .display_name
-                .eq_ignore_ascii_case(intent.parameter.as_deref().unwrap_or(""))
-        });
+        // Preserve the existing order for co-registered canary and live creatures.
+        let policy = content
+            .policies()
+            .matching_registration_name(intent.parameter.as_deref().unwrap_or(""))
+            .next();
         let member = policy.and_then(|policy| {
             content
                 .spell_appearances()?
@@ -1335,7 +1335,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 session,
             ),
         );
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
+        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        }) else {
             let (leftover, parked) = writer.finish();
             super::PendingSpellMarker::settle(
                 &mut states.pending_parameters,

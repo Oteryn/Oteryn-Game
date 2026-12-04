@@ -782,6 +782,22 @@
             }
           }
         },
+        "magic_effects": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["effect"],
+            "properties": {
+              "effect": {
+                "type": "string",
+                "pattern": "^CONST_ME_[A-Z0-9_]+$"
+              },
+              "target": {"enum": ["npc", "player"]}
+            }
+          }
+        },
         "completes": {
           "type": "boolean",
           "default": false

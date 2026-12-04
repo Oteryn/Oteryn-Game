@@ -38,6 +38,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {
         self.refresh_staff(admitted).await
     }
+
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        Some(self.root)
+    }
+
     #[cfg(test)]
     fn test_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         Some(self.root)
@@ -971,10 +976,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn committed_equipment_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<item_move::EquipmentMoveReplay> {
-        equipment_move::committed_equipment_move(self, command).await
+        equipment_move::committed_equipment_move(self, actor, command).await
     }
 
     async fn move_equipment(
@@ -1058,10 +1063,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn committed_loop_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<item_move::LoopMoveReplay> {
-        loop_move::committed_loop_move(self, command).await
+        let replay = loop_move::committed_loop_move(self, command).await;
+        if replay == Some(item_move::LoopMoveReplay::Moved)
+            && !quest_collections::after_move(self, actor, command).await
+        {
+            return None;
+        }
+        replay
     }
 
     async fn move_loop_item(
@@ -1070,11 +1081,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
-        let result = loop_move::move_loop_item(self, actor, command, request).await;
-        if result == item_move::LoopMoveResult::Committed {
-            quest_collections::after_move(self, actor, command).await;
-        }
-        result
+        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false).await
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).
@@ -1094,18 +1101,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         request: item_move::LoopMove,
         house_capacity_v2: bool,
     ) -> item_move::LoopMoveResult {
-        let result = loop_move::move_loop_item_with_house_capacity(
+        loop_move::move_loop_item_with_house_capacity(
             self,
             actor,
             command,
             request,
             house_capacity_v2,
         )
-        .await;
-        if result == item_move::LoopMoveResult::Committed {
-            quest_collections::after_move(self, actor, command).await;
-        }
-        result
+        .await
     }
 
     async fn observe_container_with_house_capacity(
@@ -1378,6 +1381,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) {
         self.record_actor_step_deadline_now(actor, holder, due)
             .await;
+    }
+
+    async fn use_multi_training_statue(
+        &self,
+        admitted: AdmittedSession,
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        self.offer_multi_training(admitted, target).await
     }
 
     async fn use_map_item(
@@ -2111,6 +2122,24 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         highscores::answer_session_highscores(self.root, self.world_id, world, session, query).await
     }
 
+    async fn loyalty_highscores_v2(
+        &self,
+        world: WorldId,
+        session: GameSessionId,
+        query: oteryn_protocol_oteryn::highscores::HighscoresQuery,
+        kind: Option<oteryn_protocol_oteryn::highscores_catalogue::WorldType>,
+    ) -> highscores::HighscoresReply {
+        crate::durability::highscores_catalogue::answer_session_loyalty_v2(
+            self.root,
+            self.world_id,
+            world,
+            session,
+            query,
+            kind,
+        )
+        .await
+    }
+
     async fn highscores_catalogue(
         &self,
         world: WorldId,
@@ -2423,13 +2452,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     /// have committed for the session.
     async fn committed_item_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Result<
         Option<crate::durability::item_transfer::CommittedItemTransfer>,
         crate::durability::item_transfer::ItemTransferError,
     > {
-        self.read_committed_item_move(_actor, command).await
+        let replay = self.read_committed_item_move(actor, command).await?;
+        if replay.is_some() && !quest_collections::after_move(self, actor, command).await {
+            return Err(
+                crate::durability::item_transfer::ItemTransferError::Unavailable(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown,
+                ),
+            );
+        }
+        Ok(replay)
     }
 
     /// READ-WRITE-1a: read a visible base placement without materializing it.
@@ -2488,9 +2525,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             item_ref_admission::take_corpse_entry(self, actor, command, corpse, entry).await;
         if matches!(
             result,
-            Ok(crate::durability::item_transfer::ItemTransferOutcome::Committed(_))
-        ) {
-            quest_collections::after_move(self, actor, command).await;
+            Ok(
+                crate::durability::item_transfer::ItemTransferOutcome::Committed(_)
+                    | crate::durability::item_transfer::ItemTransferOutcome::AlreadyCommitted(_)
+            )
+        ) && !quest_collections::after_move(self, actor, command).await
+        {
+            return Err(
+                crate::gameplay_transport::item_move::CorpsePickupError::Transfer(
+                    crate::durability::item_transfer::ItemTransferError::Unavailable(
+                        crate::durability::DurabilityError::CommitOutcomeUnknown,
+                    ),
+                ),
+            );
         }
         result
     }

@@ -1,4 +1,5 @@
 //! Task Board presentation over the retained session owner.
+mod delivery_market;
 mod extras;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,7 @@ enum Kind {
     Tab(Tab),
     Refresh,
     OpenBounty,
+    Elite(bool),
     Select(u8),
     Claim,
     ClaimDailyBountyToken,
@@ -52,11 +54,13 @@ const TALISMAN_PURCHASE_GOLD: u64 = 5_000;
 struct Entry {
     text: String,
     action: Option<Kind>,
+    delivery_market: Option<u32>,
 }
 fn entry(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
     rows.push(Entry {
         text: text.into(),
         action,
+        delivery_market: None,
     });
 }
 fn completed(panel: &TaskBoardPanel) -> bool {
@@ -355,7 +359,7 @@ fn project(
         entries(panel, state.tab, state.confirm)
     };
     for row in rows {
-        widget(
+        let entity = widget(
             &mut commands,
             &skins,
             frame,
@@ -363,8 +367,14 @@ fn project(
             &row.text,
             row.action.filter(|_| panel.selected && !panel.pending),
         );
+        delivery_market::attach(&mut commands, entity, &state, row.delivery_market, panel);
     }
     if let Some(feedback) = panel.feedback {
+        widget(&mut commands, &skins, frame, &state, feedback, None);
+    }
+    if state.tab == Tab::Weekly
+        && let Some(feedback) = panel.weekly_market_feedback
+    {
         widget(&mut commands, &skins, frame, &state, feedback, None);
     }
     if panel.pending {
@@ -401,7 +411,7 @@ fn widget(
     state: &State,
     text: &str,
     kind: Option<Kind>,
-) {
+) -> Entity {
     let entity = if let Some(kind) = kind {
         let button = commands
             .spawn((
@@ -433,7 +443,9 @@ fn widget(
             .id()
     };
     commands.entity(parent).add_child(entity);
+    entity
 }
+
 fn activate(
     event: On<Activate>,
     actions: Query<&Action>,
@@ -498,6 +510,10 @@ fn activate(
             }
             state.dirty = true;
         }
+        Kind::Elite(enabled) if state.tab == Tab::Bounty && can_toggle_elite(&panel) => {
+            play.link
+                .task_board_action_bound(&panel, FullIntent::Elite(enabled));
+        }
         Kind::ClaimDailyBountyToken if state.tab == Tab::Bounty => {
             play.link
                 .task_board_action_bound(&panel, FullIntent::ClaimDailyBountyToken);
@@ -514,20 +530,7 @@ fn activate(
             play.link.task_board_set_open(false);
             state.confirm = false;
         }
-        Kind::Tab(tab) => {
-            if tab == Tab::Soulseals {
-                play.link.soulseal_catalogue_request(0);
-            }
-            state.extra = None;
-            state.tab = tab;
-            state.search.clear();
-            state.category = None;
-            state.fight_cursor = 0;
-            state.restart_fights = false;
-            state.confirm = false;
-            state.buy_talisman = false;
-            state.dirty = true;
-        }
+        Kind::Tab(tab) => extras::select_tab(&play.link, &mut state, tab),
         Kind::Extra(ref extra) => {
             state.extra = Some(extra.clone());
             state.dirty = true;

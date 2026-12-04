@@ -295,7 +295,7 @@ async fn observe_claim(
                         .wait_holder_turn(now, now + Duration::from_secs(2))
                         .await
                 );
-                let pass = harness.root.try_issue_semantic_pass()?;
+                let pass = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())?;
                 drop(ticket);
                 pass.run(move |_, _| {
                     Box::pin(async move {

@@ -81,6 +81,7 @@ fn previous_generation_and_wrong_context_target_cannot_dispatch() -> Result {
             report: None,
             trade: None,
             browse: None,
+            marker: None,
             npc: None,
             player: None,
             attack: None,
@@ -120,6 +121,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         report: None,
         trade: None,
         browse: Some((tile, 0)),
+        marker: None,
         npc: None,
         player: Some("Bryn".into()),
         follow: None,
@@ -180,6 +182,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         report: None,
         trade: None,
         browse: None,
+        marker: None,
         npc: None,
         player: None,
         follow: None,
@@ -465,7 +468,13 @@ fn follow_from_map_tracks_the_opened_entity_generation() -> Result {
         host.request_world_context(tile);
         let request = host.dialogs.pending.as_ref().ok_or("creature context")?;
         let id = request.id;
-        let (_, choice) = projection::context_items(&request.content, false, false)
+        let items = projection::context_items(&request.content, false, false);
+        assert!(
+            items
+                .iter()
+                .any(|(_, choice)| matches!(choice, Choice::MarkTile))
+        );
+        let (_, choice) = items
             .into_iter()
             .find(|(_, choice)| matches!(choice, Choice::Follow))
             .ok_or("missing Follow row")?;

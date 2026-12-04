@@ -48,6 +48,8 @@ pub const CAPABILITY_RUNE_USE_V1_REQUIRES: &[u32] = &[
 pub use crate::world_interaction::CAPABILITY_WORLD_INTERACTION_V1;
 
 pub const COMMAND_TYPE_USE_INTENT: u32 = 2;
+/// Allows an ordinary USE of the multi-skill statue to return its picker offer.
+pub const CAPABILITY_MULTI_OFFLINE_TRAINING_V1: u32 = 722;
 pub const STATE_DOMAIN_WORLD_OBJECT_OVERLAY: u32 = 2;
 pub const DELTA_TYPE_WORLD_OBJECT_OVERLAY_V1: u32 = 1;
 pub const SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1: u32 = 1;
@@ -183,6 +185,7 @@ pub enum UseDisposition {
     BedOccupied = 21,
     BedWoken = 22,
     OfflineTraining = 23,
+    MultiOfflineTraining = 24,
 }
 
 impl UseDisposition {
@@ -712,6 +715,7 @@ pub fn decode_use_result_with_gate(
         21 => UseDisposition::BedOccupied,
         22 => UseDisposition::BedWoken,
         23 => UseDisposition::OfflineTraining,
+        24 => UseDisposition::MultiOfflineTraining,
         _ => return Err(WorldObjectError::Malformed),
     };
     let gate_message_id = match (disposition, gate) {
@@ -1174,7 +1178,7 @@ mod tests {
             Ok((UseDisposition::Sealed, Some(5)))
         );
         assert_eq!(
-            decode_use_result(&[0x08, 0x18]),
+            decode_use_result(&[0x08, 0x19]),
             Err(WorldObjectError::Malformed)
         );
         assert_eq!(
@@ -1738,11 +1742,20 @@ mod tests {
         assert!(!UseDisposition::NotPossible.needs_rune_use());
         assert!(UseDisposition::NotPossible.needs_world_interaction());
         assert!(!UseDisposition::RequirementNotMet.needs_rune_use());
-        // 24 stays unknown and fails closed.
+        // 25 is the first unassigned disposition.
         assert_eq!(
-            decode_use_result(&[0x08, 24]),
+            decode_use_result(&[0x08, 25]),
             Err(WorldObjectError::Malformed)
         );
+    }
+
+    #[test]
+    fn multi_offline_training_use_result_round_trips_at_24() -> Result<(), WorldObjectError> {
+        let disposition = UseDisposition::MultiOfflineTraining;
+        let bytes = encode_use_result(disposition)?;
+        assert_eq!(bytes, [0x08, 24]);
+        assert_eq!(decode_use_result(&bytes), Ok(disposition));
+        Ok(())
     }
 }
 

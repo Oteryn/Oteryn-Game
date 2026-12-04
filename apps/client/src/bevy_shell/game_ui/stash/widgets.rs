@@ -2,7 +2,7 @@ use super::*;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
-    ui::InteractionDisabled,
+    ui::{Checked, InteractionDisabled},
     ui_widgets::{ScrollArea, TextInput},
 };
 pub(super) fn build(
@@ -111,10 +111,16 @@ pub(super) fn build(
             true,
         );
     } else {
+        let supply = SupplyFilter::parse(&panel.category);
+        let category = if supply.special_label().is_some() {
+            ""
+        } else {
+            &supply.category
+        };
         for (field, caption, value) in [
-            (Field::Search, "Search", &panel.query),
-            (Field::Category, "Category", &panel.category),
-            (Field::Trader, "Trader", &panel.trader),
+            (Field::Search, "Search", panel.query.as_str()),
+            (Field::Category, "Category", category),
+            (Field::Trader, "Trader", panel.trader.as_str()),
         ] {
             label(commands, skins, root, caption);
             let mut text = EditableText::new(value);
@@ -142,6 +148,7 @@ pub(super) fn build(
             commands.entity(root).add_child(entity);
         }
         let enabled = panel.selected && !panel.pending;
+        supply_controls(commands, skins, root, state, &supply, enabled);
         label(
             commands,
             skins,
@@ -209,8 +216,20 @@ pub(super) fn build(
                 &oteryn_client_ui::stash::row_label(row),
                 enabled && row.quantity > 0,
             );
-            commands.entity(entity).insert(Row);
+            commands.entity(entity).insert((
+                Row(row.handle),
+                TabIndex(0),
+                bevy::picking::hover::Hovered::default(),
+            ));
         }
+        commands.spawn((
+            ChildOf(overlay),
+            prices::Label,
+            source::text("", source::font(skins.font.clone(), false)),
+            prices::tooltip_node(None),
+            BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
+            ZIndex(1),
+        ));
         label(
             commands,
             skins,
@@ -222,6 +241,7 @@ pub(super) fn build(
             (Kind::Previous, "Previous", enabled && panel.page > 0),
             (Kind::Next, "Next", enabled && panel.has_more),
             (Kind::Refresh, "Refresh", enabled),
+            (Kind::Market, "Open Market", state.market_available),
             (Kind::Close, "Close (Esc)", true),
         ] {
             button(commands, skins, footer, state, kind, caption, enabled);
@@ -243,6 +263,78 @@ pub(super) fn build(
     }
     overlay
 }
+fn supply_controls(
+    commands: &mut Commands,
+    skins: &Skins,
+    root: Entity,
+    state: &State,
+    supply: &SupplyFilter,
+    enabled: bool,
+) {
+    let filters = line(commands, root);
+    let caption = format!("{} ▾", supply.special_label().unwrap_or("Show All"));
+    button(
+        commands,
+        skins,
+        filters,
+        state,
+        Kind::SupplyMenu,
+        &caption,
+        enabled,
+    );
+    for (selection, checked, caption) in [
+        (
+            SupplySelection::ExcludeDelivery,
+            supply.exclude_delivery,
+            "Exclude Delivery Items",
+        ),
+        (
+            SupplySelection::ExcludeImbuement,
+            supply.exclude_imbuement,
+            "Exclude Imbuement Items",
+        ),
+    ] {
+        let entity = button(
+            commands,
+            skins,
+            filters,
+            state,
+            Kind::Supply(selection),
+            caption,
+            enabled,
+        );
+        if checked {
+            commands.entity(entity).insert(Checked);
+        }
+    }
+
+    let menu = line(commands, root);
+    commands.entity(menu).insert((
+        SupplyMenu,
+        Node {
+            display: Display::None,
+            column_gap: px(5.),
+            flex_wrap: FlexWrap::Wrap,
+            ..default()
+        },
+    ));
+    for (selection, caption) in [
+        (SupplySelection::ShowAll, "Show All"),
+        (SupplySelection::Delivery, "Show Delivery Items"),
+        (SupplySelection::Imbuement, "Show Imbuement Items"),
+    ] {
+        button(
+            commands,
+            skins,
+            menu,
+            state,
+            Kind::Supply(selection),
+            caption,
+            enabled,
+        );
+    }
+}
+
 fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into<String>) {
     let text = commands
         .spawn(source::text(value, source::font(skins.font.clone(), false)))
@@ -259,8 +351,14 @@ fn button(
     caption: &str,
     enabled: bool,
 ) -> Entity {
+    let width = match kind {
+        Kind::SupplyMenu => 175.,
+        Kind::Supply(SupplySelection::ExcludeDelivery | SupplySelection::ExcludeImbuement) => 195.,
+        Kind::Supply(_) => 175.,
+        _ => 130.,
+    };
     let mut entity = commands.spawn((
-        source::button(skins.buttons.clone(), 130.),
+        source::button(skins.buttons.clone(), width),
         Control {
             generation: state.generation,
             revision: state.revision,

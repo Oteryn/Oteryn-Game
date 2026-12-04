@@ -67,7 +67,7 @@ fn fresh_admission_completes_while_other_owners_share_the_holder_postgres() -> T
                     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                         let _ = crate::gameplay_transport::AdmissionRetryBudget::for_command(&root)
                             .retry_durability("contended_holder", async || {
-                                root.try_issue_semantic_pass()?
+                                crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?
                                     .run(|_, _| {
                                         Box::pin(async {
                                             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -180,7 +180,7 @@ fn fresh_spell_repair_becomes_playable_without_reconnect_postgres() -> TestResul
             };
             let holding = async {
                 barrier.0.notified().await;
-                let mut held = h.root.try_acquire_ready().map_err(debug)?;
+                let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
                 let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_durability_fresh_admission_receipts")
                     .fetch_one(&h.pool).await?;
                 assert_eq!(count, 1, "the real fresh COMMIT precedes the held-root read");

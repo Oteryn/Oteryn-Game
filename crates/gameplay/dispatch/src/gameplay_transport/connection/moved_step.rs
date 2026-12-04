@@ -14,6 +14,50 @@ pub(super) async fn moved_step_frames<S, A>(
     actor: ExactActorRef,
     admitted: &mut AdmittedSession,
     visibility: Option<&mut SessionVisibility>,
+    item_view: Option<&mut SessionItemView>,
+    container_views: Option<&mut ContainerViewState>,
+    world_map: Option<&mut SessionMapView>,
+    generation: u64,
+    sequence: &mut u64,
+    revision: &mut u64,
+    appearances: &mut SessionAppearance,
+    observation: WorldSpatialObservation,
+) -> Option<()>
+where
+    S: AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
+    super::super::within_operation(
+        deadline,
+        moved_step_frames_at(
+            stream,
+            authority,
+            actor,
+            admitted,
+            visibility,
+            item_view,
+            container_views,
+            world_map,
+            generation,
+            sequence,
+            revision,
+            appearances,
+            observation,
+        ),
+    )
+    .await
+    .ok()
+    .flatten()
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn moved_step_frames_at<S, A>(
+    stream: &mut S,
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    visibility: Option<&mut SessionVisibility>,
     mut item_view: Option<&mut SessionItemView>,
     container_views: Option<&mut ContainerViewState>,
     world_map: Option<&mut SessionMapView>,
@@ -73,7 +117,7 @@ where
                 &channel,
                 item_view.as_deref_mut(),
                 (*sequence, *revision),
-                true,
+                (true, false),
             )
             .await
             .ok()?;

@@ -369,7 +369,7 @@ async fn resume_case(
     );
     if history_read_fails {
         let store = FreshAdmissionStore::from_root(h.root.clone());
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         assert!(matches!(
             store.resumed_history(resumed.game_session_id).await,
             Err(crate::durability::DurabilityError::RootUnavailable)
@@ -385,8 +385,7 @@ async fn resume_case(
         // Current-session reads and relation fencing remain available.
         sqlx::query("REVOKE SELECT ON game_durability_admission_lifecycle_receipts FROM oteryn_game_runtime")
             .execute(&h.pool).await?;
-        h.root
-            .try_issue_semantic_pass()?
+        crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?
             .run(|holder, _| {
                 Box::pin(async move {
                     sqlx::query("SET ROLE oteryn_game_runtime")
@@ -1014,7 +1013,7 @@ fn hold_holder(
     root: &crate::durability::DurabilityRoot,
     hold: std::time::Duration,
 ) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
-    let pass = root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()).map_err(debug)?;
     Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
         Box::pin(async move {
             tokio::time::sleep(hold).await;
@@ -1509,7 +1508,7 @@ async fn native_house_deadline(h: &Harness) -> TestResult {
             self.0.house_scope_ack(admitted).await
         }
     }
-    let held = h.root.try_acquire_ready()?;
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
     let (mut server, mut peer) = tokio::io::duplex(1 << 20);
     let budget = crate::durability::ROOT_RECOVERY_WINDOW;
     let deadline = tokio::time::Instant::now() + budget;
@@ -1797,7 +1796,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             )
         );
         wait_for_resume_barrier(resume.as_mut(), &barrier.ready).await?;
-        let mut held = h.root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         barrier.release.notify_one();
         let pending = std::future::poll_fn(|cx| {
             std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
@@ -1982,7 +1981,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     });
     let block = async {
         barrier.reached.notified().await;
-        let mut held = h.root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         // Cancel the owner at the precise stage without delivering the commit
         // acknowledgement to its in-memory actor installation.
         release_holder.notified().await;
@@ -2192,7 +2191,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
         barrier.read_current.notify_one();
         wait_for_resume_barrier(resume.as_mut(), &barrier.installing).await?;
-        let mut held = h.root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         barrier.install.notify_one();
         let pending = std::future::poll_fn(|cx| {
             std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())

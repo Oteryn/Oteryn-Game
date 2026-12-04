@@ -1,4 +1,5 @@
 use super::*;
+const STATUE_KEY: &str = "oteryn:item.tibia.i16198";
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::{
@@ -160,7 +161,7 @@ fn statue_scenario(
             .native_gameplay()
             .and_then(|native| native.item_index())
             .ok_or("items")?;
-        let world = super::world::training_world(index, deps.admitted, flags, 0)?;
+        let world = super::world::training_world(index, deps.admitted, flags, 0, STATUE_KEY)?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -283,7 +284,7 @@ fn statue_scenario(
             Ok(bytes)
         };
         // A different map with clear player flags still cannot authorize statue logout.
-        let wrong_world = super::world::training_world(index, admitted, [1, 17], 0)?;
+        let wrong_world = super::world::training_world(index, admitted, [1, 17], 0, STATUE_KEY)?;
         let wrong_cells = wrong_world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -309,7 +310,7 @@ fn statue_scenario(
         owner.clock_origin -= Duration::from_secs(1);
         if published {
             let statue_ref = index
-                .definition_ref("Item", super::world::STATUE_KEY, "definition-r1")
+                .definition_ref("Item", STATUE_KEY, "definition-r1")
                 .ok_or("statue reference")?;
             exercise_published_statue(&owner, admitted, statue_ref).await?;
             let skill = owner
@@ -317,7 +318,7 @@ fn statue_scenario(
                 .training
                 .config
                 .as_ref()
-                .and_then(|rates| rates.statues.get(super::world::STATUE_KEY))
+                .and_then(|rates| rates.statues.get(STATUE_KEY))
                 .ok_or("configured statue skill")?;
             assert_eq!(
                 statue_logout_state(&h, admitted).await?,
@@ -634,7 +635,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("item index")?;
         let world =
-            super::world::training_world(index, deps.admitted, [1, 1], u32::from(second_start))?;
+            super::world::training_world(index, deps.admitted, [1, 1], u32::from(second_start), STATUE_KEY)?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -1216,7 +1217,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         drop(tick_clock);
         // A later checkpoint or replay must retain the rate already earned.
         let _checkpoint_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - 1));
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         assert!(
             !owner
                 .training_before_save(deps.actor, admitted.game_session_id, true)
@@ -1244,7 +1245,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             result = stopping.as_mut() =>
                 return Err(format!("exercise ended before its committed readback: {result}").into()),
         }
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         barrier.1.notify_one();
         assert!(
             !stopping.await,

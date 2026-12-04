@@ -153,6 +153,37 @@ def capture(cache: Path, root: Path = ROOT):
             'roots':sorted(ROOT_IDS), 'decay_chains':chains, 'xml_source_lines':xml_source_lines(blobs['data/items/items.xml'],wanted), 'records':records}
 
 
+def stage_quest_corpse(blobs, item_id, binding):
+    """Build a reference-bound, non-container body used by a quest action."""
+    xml = source.xml_index(blobs['data/items/items.xml'])
+    node = xml[item_id]
+    if source.attrs(node):
+        raise ValueError(f'QUEST_BOSS_CORPSE_HAS_XML_OVERRIDES:{item_id}')
+    objects = source.engine_items.load_appearance_objects(blobs['data/items/appearances.dat'])
+    appearance = objects[item_id]
+    flags = appearance['flags']
+    if (not flags.get('flags.corpse') or not flags.get('flags.forceuse')
+            or flags.get('flags.container')):
+        raise ValueError(f'QUEST_BOSS_CORPSE_APPEARANCE_POLICY:{item_id}')
+    physics, = source.policies(blobs['data/items/appearances.dat'],
+                               blobs['data/items/items.xml'], {item_id})
+    record = source.profile(item_id, node, appearance, physics, {str(item_id): binding}, None)
+    if (binding['disposition'] != 'EXACT' or binding['external_id'] != str(item_id)
+            or record['admission'] != corpse_admission(item_id)
+            or record['semantics']['container'] != source.NA
+            or record['semantics']['temporal'] != source.NA):
+        raise ValueError(f'QUEST_BOSS_CORPSE_NATIVE_POLICY:{item_id}')
+    complete_source_top_order(record, appearance)
+    record['authoring']['item']['revision'] = 't5-boss-quest-corpses-crystal-201189f'
+    record['production_binding'] = copy.deepcopy(binding)
+    record['production_binding_qualification'] = None
+    record['production_definition'] = {
+        'family': 'Item', 'production_key': binding['target']['key'],
+        'revision_ref': binding['target']['revision'],
+    }
+    return record
+
+
 def native_corpse_profile(root, record):
     if record['production_binding']['external_id'] != '4027':
         return record

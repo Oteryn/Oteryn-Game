@@ -90,24 +90,24 @@ impl StoreTransport for FakePlatform {
                         else { Err(TransportFailure::Conflict) };
                     return Box::pin(async move { result });
                 }
-                let imported_kind = if ledger.enforce_active_import {
+                let imported_unit = if ledger.enforce_active_import {
                     let bytes = include_bytes!(
                         "../../../../../../../rulesets/economy/store/platform-catalogue.json"
                     );
                     let imported: serde_json::Value = serde_json::from_slice(bytes).expect("Platform import");
                     let row = imported["offers"].as_array().expect("imported offers").iter()
                         .find(|row| row["offer_key"] == request["offer_key"]);
-                    let kind = row.filter(|row| {
+                    let unit = row.filter(|row| {
                         request["catalog_revision"] == sha256(bytes)
                             && request["currency"] == row["currency"]
                             && request["unit_price"] == row["unit_price"]
-                    }).and_then(|row| row["units"][0]["unit_kind"].as_str());
-                    let Some(kind) = kind else {
+                    }).and_then(|row| row["units"].as_array()?.first());
+                    let Some(unit) = unit else {
                         let mut answer = platform_answer(&request, None, ledger.balance, body);
                         answer["result"] = "STALE_QUOTE".into();
                         return Box::pin(async move { Ok(platform_bytes(&answer)) });
                     };
-                    Some(kind.to_owned())
+                    Some(unit.clone())
                 } else {
                     None
                 };
@@ -122,7 +122,13 @@ impl StoreTransport for FakePlatform {
                     let order = uuid(&id(120 + n));
                     let mut intent = platform_intent(&request, &operation, &order);
                     let mut answer = platform_answer(&request, Some((&order, &operation)), ledger.balance, body);
-                    if let Some(kind) = imported_kind.as_deref().or(ledger.unit_kind_override) {
+                    if let Some(unit) = &imported_unit {
+                        for field in ["product_id", "product_version", "grant_key", "grant_revision"] {
+                            intent[field] = unit[field].clone();
+                        }
+                    }
+                    let imported_kind = imported_unit.as_ref().and_then(|unit| unit["unit_kind"].as_str());
+                    if let Some(kind) = imported_kind.or(ledger.unit_kind_override) {
                         intent["unit_kind"] = kind.into();
                         answer["units"][0]["unit_kind"] = kind.into();
                     }
@@ -350,6 +356,7 @@ pub(super) fn purchase_request(seed: u8, offer: &str, price: u64) -> TestResult<
         catalog_revision: crate::gameplay_transport::store::active_catalogue_revision().into(),
         price,
         currency: "TIBIA_COIN".into(),
+        requested_name: None,
     };
     Ok((
         wire::COMMAND_TYPE_STORE_PURCHASE,
@@ -395,7 +402,13 @@ pub(super) fn platform_intent(request: &serde_json::Value, operation: &str, orde
     let revision = request["catalog_revision"].as_str().expect("catalogue revision");
     let key = request["offer_key"].as_str().expect("offer key");
     let unit_kind = crate::gameplay_transport::store::platform_unit_kind(revision, key).unwrap_or("ITEM");
-    serde_json::json!({"contract_version":1,"operation_kind":"DELIVER","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","source_revision":"1","operation_id":operation,"order_id":order,"entitlement_id":operation,"account_id":request["account_id"],"product_id":"oteryn.store.item_grant","product_version":"1","unit_kind":unit_kind,"catalog_revision":request["catalog_revision"],"offer_key":request["offer_key"],"grant_key":"item:test","grant_revision":"1","quantity":1,"issued_at_source":"1","audience":"OTERYN_GAME_STORE"})
+    let (product, grant) = match key {
+        wire::CHARACTER_NAME_CHANGE_OFFER | crate::durability::store::CHARACTER_SEX_CHANGE_OFFER => {
+            ("oteryn.store.character_service", key)
+        }
+        _ => ("oteryn.store.item_grant", "item:test"),
+    };
+    serde_json::json!({"contract_version":1,"operation_kind":"DELIVER","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","source_revision":"1","operation_id":operation,"order_id":order,"entitlement_id":operation,"account_id":request["account_id"],"product_id":product,"product_version":"1","unit_kind":unit_kind,"catalog_revision":request["catalog_revision"],"offer_key":request["offer_key"],"grant_key":grant,"grant_revision":"1","quantity":1,"issued_at_source":"1","audience":"OTERYN_GAME_STORE"})
 }
 
 pub(super) fn platform_bytes(v: &serde_json::Value) -> Vec<u8> {

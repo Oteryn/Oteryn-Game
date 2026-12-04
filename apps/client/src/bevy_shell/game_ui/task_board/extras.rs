@@ -328,3 +328,21 @@ pub(super) fn shop_confirmation(
         widget(commands, skins, frame, state, "Cancel", Some(Kind::Cancel));
     }
 }
+
+pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: Tab) {
+    if state.tab == Tab::Weekly && tab != Tab::Weekly {
+        link.market_cancel_open_book();
+    }
+    if tab == Tab::Soulseals {
+        link.soulseal_catalogue_request(0);
+    }
+    state.extra = None;
+    state.tab = tab;
+    state.search.clear();
+    state.category = None;
+    state.fight_cursor = 0;
+    state.restart_fights = false;
+    state.confirm = false;
+    state.buy_talisman = false;
+    state.dirty = true;
+}

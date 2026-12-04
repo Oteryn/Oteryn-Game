@@ -54,7 +54,7 @@ fn preadm_handshake_has_one_concurrent_winner_and_rejects_consumed_grant_replay(
                     runtime.rows.retain(|row| matches!(row.key, crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(_)));
                     let publication = crate::foundation::admission_authority_publication::AdmissionAuthorityPublicationV1::prepare(&runtime, i64::try_from(now)?).map_err(debug)?;
                     h.root.publish_runtime_readiness(&h.node, &publication).await.map_err(debug)?;
-                    let mut connection = h.root.try_acquire_ready()?;
+                    let mut connection = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                     sqlx::query("SET ROLE oteryn_game_runtime").execute(&mut *connection).await?;
                     let returned = connection.return_to_pool_observed_until(std::time::Instant::now() + std::time::Duration::from_secs(5)).await;
                     assert!(matches!(returned, sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle));

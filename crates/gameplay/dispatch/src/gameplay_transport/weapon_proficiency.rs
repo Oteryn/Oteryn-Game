@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 mod cast_perks;
 #[path = "weapon_proficiency_shaping.rs"]
 mod shaping;
+use super::timed_item_clock::ClockCheckpointError;
 pub use shaping::ProductionProficiencyShaping;
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
@@ -35,12 +36,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: crate::foundation::GameSessionId,
         equipment: &crate::durability::character_equipment::EquipmentSnapshot,
-    ) -> Result<(), ()> {
+    ) -> Result<(), ClockCheckpointError> {
         let Some(catalogue) = &self.proficiency_catalogue else {
             return Ok(());
         };
-        let character =
-            crate::domain::CharacterId::from_bytes(equipment.character).map_err(|_| ())?;
+        let character = crate::domain::CharacterId::from_bytes(equipment.character)
+            .map_err(|_| ClockCheckpointError::rejected("proficiency character"))?;
         let (tracks, _) = self
             .root
             .read_character_proficiency_with_definitions(
@@ -50,8 +51,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 Arc::clone(catalogue) as Arc<dyn ProficiencyDefinitions>,
             )
             .await
-            .map_err(|_| ())?;
-        let mut states = self.states.proficiencies.lock().map_err(|_| ())?;
+            .map_err(ClockCheckpointError::Proficiency)?;
+        let mut states = self
+            .states
+            .proficiencies
+            .lock()
+            .map_err(|_| ClockCheckpointError::rejected("proficiency owner"))?;
         let owner = states.entry(session).or_default();
         for stored in tracks {
             if let Some(track) = catalogue.live_track(&stored) {

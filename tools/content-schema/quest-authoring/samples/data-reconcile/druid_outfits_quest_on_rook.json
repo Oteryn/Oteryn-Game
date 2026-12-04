@@ -1,0 +1,105 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.druid_outfits_quest_on_rook",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/5",
+            "semantics": {
+              "outfit_ids": [
+                148,
+                144
+              ],
+              "addon": 1,
+              "consumes": [
+                {
+                  "item_id": 5896,
+                  "quantity": 50
+                },
+                {
+                  "item_id": 5897,
+                  "quantity": 50
+                }
+              ],
+              "storage": "Storage.Quest.U7_8.DruidOutfitsRook.DruidBodyAddonRook",
+              "operation": "The addon keyword writes 1 if the current value is below 1. The paws or bear paws keyword at value 1 sets topic 1. A yes at topic 1 consumes both stacks if sufficient, grants the addon, writes 2 and resets the topic. Insufficient items also reset the topic."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 231
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 233
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 236
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 239
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 241
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 243
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 245
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 247
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 249
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/tom.lua",
+                "line": 254
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/tom.lua",
+        "line": 230
+      }
+    }
+  ],
+  "unresolved": []
+}

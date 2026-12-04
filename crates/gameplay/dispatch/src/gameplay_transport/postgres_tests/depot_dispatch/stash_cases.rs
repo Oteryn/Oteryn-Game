@@ -798,7 +798,7 @@ pub(super) async fn exercise(
 
 /// Run the root's only connection as `oteryn_game_runtime`, as the node does.
 pub(super) async fn runtime_role(root: &crate::durability::DurabilityRoot) -> TestResult {
-    let mut connection = root.try_acquire_ready()?;
+    let mut connection = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
     sqlx::query("SET ROLE oteryn_game_runtime")
         .execute(&mut *connection)
         .await?;

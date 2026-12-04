@@ -15,7 +15,7 @@ use super::{
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::market::{
     Intent, MarketPanel, MarketView,
-    details::{Query as MarketQuery, Ware},
+    details::{Query as MarketQuery, Ware, shortcut_book},
 };
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +89,7 @@ struct State {
     offer: Option<usize>,
     sell: Option<bool>,
     dirty: bool,
+    bootstrap_catalogue: bool,
     root: Option<Entity>,
     body: Option<Entity>,
     pending: Option<(Action, Entity, Entity)>,
@@ -189,9 +190,13 @@ fn project(
             .iter()
             .find(|ware| ware.definition == panel.definition)
             .cloned();
+        state.bootstrap_catalogue =
+            panel.details.pending.is_none() || panel.details.is_discarding_open_book_reply();
+    }
+    if state.bootstrap_catalogue && panel.details.pending.is_none() {
+        state.bootstrap_catalogue = false;
         if panel.selected
             && panel.details.items.is_empty()
-            && panel.details.pending.is_none()
             && panel.details.feedback.is_none()
             && let Some(play) = &owner.play
         {
@@ -201,6 +206,7 @@ fn project(
             });
         }
     }
+    actions::focus_shortcut(&panel, &mut state, &mut focus, overlay);
     let key = Key {
         generation,
         revision,

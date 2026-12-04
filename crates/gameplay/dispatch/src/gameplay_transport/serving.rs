@@ -133,11 +133,12 @@ pub async fn serve_gameplay(
             .map(std::sync::Arc::new),
         // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
         // and every other Premium gate read; a node without the Premium reads keeps its own.
-        premium: premium_refresher(
-            owners.root,
+        premium: crate::premium::refresh::PremiumRefresher::new(
             owners
                 .premium_coordinator
                 .map_or_else(Default::default, |reads| reads.consumer()),
+            owners.root.clone(),
+            owners.premium_client,
         ),
         spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
             owners.world_id,
@@ -213,8 +214,6 @@ pub async fn serve_gameplay(
             .chat
             .install_relay(std::sync::Arc::new(relay));
     }
-    // N009/N014: the Platform stream pullers run until this seam ends; dropping them aborts them.
-    let _platform_streams = platform_stream_pullers(owners.root);
     // Check every initial boss clock before accepting connections; confirmed claims may wait for a free tile.
     let mut boss_timers = std::collections::BTreeMap::new();
     loop {

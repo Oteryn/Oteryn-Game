@@ -165,7 +165,7 @@ async fn scenario(
     );
     let session = deps.admitted.game_session_id;
     let bank = if hand_in.is_some() {
-        Some(returns::Bank::new(scope, pin, session, origin)?)
+        Some(returns::Bank::new(scope, pin, deps.admitted, origin)?)
     } else {
         None
     };

@@ -7,6 +7,7 @@ pub(super) struct Serving<'a, 'f, 's> {
     pub(super) listener_config: GameplayListenerConfig,
     pub(super) owners: GameplaySeamOwners<'a, 'f, 's>,
     pub(super) material: &'a Material,
+    pub(super) journal: Option<journal_worker::PreparedJournal>,
     pub(super) readiness: &'a Readiness<'a>,
     pub(super) reporter: Option<super::super::runtime_status::Reporter<SystemClock>>,
     pub(super) shutdown: &'a CancellationToken,
@@ -26,6 +27,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         listener_config,
         owners,
         material,
+        journal,
         readiness,
         reporter,
         shutdown,
@@ -109,7 +111,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         ),
         both(
             coin_worker::run(root, authority, proof, material.world, &loops_stop),
-            journal_worker::run(root, authority, config, &loops_stop),
+            journal_worker::run(root, authority, journal, &loops_stop),
         ),
     ));
     // Never gates serving; its end is not a shutdown reason. The public
@@ -470,9 +472,6 @@ pub(super) async fn timed_npc_loop(
 
 #[path = "coin_worker.rs"]
 mod coin_worker;
-
-#[path = "journal_worker.rs"]
-mod journal_worker;
 
 #[cfg(test)]
 mod tests {

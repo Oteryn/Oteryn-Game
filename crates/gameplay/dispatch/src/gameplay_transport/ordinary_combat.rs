@@ -5,6 +5,10 @@ use super::*;
 use crate::gameplay_transport::spell_presentations::{
     CueTarget, LocatedCueRequest, QualifiedCueTile, monk_bond_impact, uses_elemental_bond,
 };
+use crate::gameplay_transport::{
+    ComposedFreshAdmission,
+    pvp_live::{SpellProtection, SpellTargetEquipment},
+};
 use crate::spell::ResolvedEffect;
 use crate::spell::cast::PaidOrdinaryCast;
 use crate::spell::chain::{ChainCreature, ChainStart, ChainWorld};
@@ -53,6 +57,22 @@ fn attack_target_origin(
     plans::attack_target_origin(plan_position(caster), plan_position(target), directional)
         .map(|(origin, facing)| (cast_position(origin), facing.map(cast_direction)))
         .map_err(|_| SpellCastDisposition::Rejected)
+}
+
+pub(in crate::gameplay_transport) fn permits_self_origin(spell: &SpellDefinition) -> bool {
+    matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
+        && spell.authored.as_ref().is_some_and(|profile| {
+            let targeting = &profile.header.targeting;
+            targeting.allow_on_self && targeting.cast_at_position == Some(true)
+        })
+        && matches!(
+            spell.key.as_str(),
+            "candidate:spell/death_echo"
+                | "candidate:spell/divine_barrage"
+                | "candidate:spell/divine_grenade"
+                | "candidate:spell/ethereal_barrage"
+                | "candidate:spell/thousand_fist_blows"
+        )
 }
 
 fn held_target_profile(spell: &SpellDefinition) -> bool {
@@ -307,7 +327,7 @@ fn modify_conditions<S: Clone>(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare(
     tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -327,11 +347,12 @@ pub(super) async fn prepare(
     legacy: Option<&super::super::super::rune_use_bridge::LegacyRuneUse>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    protection: &mut SpellProtection,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     prepare_inner(
         tx,
-        root,
+        owner,
         authority,
         runtime,
         states,
@@ -352,6 +373,7 @@ pub(super) async fn prepare(
         None,
         attack_target,
         pvp_modes,
+        protection,
         draw,
     )
     .await
@@ -360,7 +382,7 @@ pub(super) async fn prepare(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare_named(
     tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -378,6 +400,7 @@ pub(super) async fn prepare_named(
     now: SemanticTimeMicros,
     parameter: &oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent,
     proposal: &super::super::parameter_cast::QualifiedNamedPlayer,
+    protection: &mut SpellProtection,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     proposal
@@ -414,7 +437,7 @@ pub(super) async fn prepare_named(
     };
     prepare_inner(
         tx,
-        root,
+        owner,
         authority,
         runtime,
         states,
@@ -435,6 +458,7 @@ pub(super) async fn prepare_named(
         Some((named_target, parameter)),
         None,
         oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
+        protection,
         draw,
     )
     .await
@@ -451,6 +475,7 @@ struct Output {
     delayed: Vec<TimedCombatEffect>,
     presentation: crate::gameplay_transport::spell_presentations::PreparedPresentation,
     items: Vec<OrdinaryItemCreation>,
+    charge_spends: Vec<(u16, BTreeSet<[u8; 16]>)>,
 }
 #[allow(clippy::too_many_arguments)]
 fn lower(
@@ -476,6 +501,7 @@ fn lower(
     world: &World<Direction>,
     party: &Option<crate::gameplay_transport::party_spell_owner::SourcePartyWorld>,
     pvp_targets: &[(ExactActorRef, bool)],
+    equipment: &[SpellTargetEquipment],
     command: CommandRef,
     occurrence: &AbilityOccurrence,
     now: SemanticTimeMicros,
@@ -524,7 +550,11 @@ fn lower(
         let area = has_area.then(|| geometry.iter().copied().map(plan_position).collect());
         let targets = rules::TargetSelection {
             area: area.as_ref(),
-            target: operational.target.as_ref().map(|t| t.creature),
+            target: operational
+                .target
+                .as_ref()
+                .filter(|_| intent.target != SpellTarget::SelfOrigin)
+                .map(|t| t.creature),
             caster: world.caster.id,
             self_target: spell.self_target,
             target_or_direction: spell.target_or_direction,
@@ -753,7 +783,10 @@ fn lower(
     }
     let mut delayed = Vec::new();
     let mut ordinal = 0u16;
+    let mut charge_spends = Vec::new();
     if has_magnitude {
+        let mut next_hit = ordinal;
+        let mut absorbed = Vec::new();
         let mut lowered = lower_native(
             runtime,
             batch,
@@ -762,10 +795,30 @@ fn lower(
             bindings,
             ordinal,
             &mut |p, hit, target| {
-                magnitude
+                let mut spends = BTreeSet::new();
+                let equipment = equipment.iter().find(|gear| gear.actor == target.actor);
+                let result = magnitude
                     .as_mut()
                     .ok_or(Error::InvalidBatch)?
-                    .finish_with_damage_healing(p, hit, target, draw)
+                    .finish_with_player_equipment(
+                        p,
+                        hit,
+                        target,
+                        draw,
+                        &mut |damage, element| match equipment {
+                            Some(gear) => gear.charges.mitigate(&mut spends, damage, element),
+                            None => Some(damage),
+                        },
+                    )?;
+                if result != (0, 0) {
+                    if !spends.is_empty() {
+                        charge_spends.push((next_hit, spends));
+                    }
+                    next_hit = next_hit.checked_add(1).ok_or(Error::InvalidBatch)?;
+                } else if !spends.is_empty() {
+                    absorbed.push((target.clone(), spends));
+                }
+                Ok(result)
             },
         )
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -773,6 +826,23 @@ fn lower(
             owner
                 .append_wheel_healing_echo(&mut lowered)
                 .map_err(|_| SpellCastDisposition::Rejected)?;
+        }
+        // The generic lowerer omits zero damage. Keep an exact harm ordinal
+        // when equipment absorbed everything so the charge still has its receipt.
+        for (target, spends) in absorbed {
+            let sub_ordinal = lowered.next_sub_ordinal;
+            lowered.next_sub_ordinal = sub_ordinal
+                .checked_add(1)
+                .ok_or(SpellCastDisposition::Rejected)?;
+            lowered.batch.effects.push(OwnerCombatEffect {
+                target: target.actor,
+                sub_ordinal,
+                change: OwnerCombatChange::Damage {
+                    target_atom: target.target_atom.clone(),
+                    magnitude: 0,
+                },
+            });
+            charge_spends.push((sub_ordinal, spends));
         }
         batch = lowered.batch;
         delayed = lowered.delayed;
@@ -1179,6 +1249,7 @@ fn lower(
         delayed,
         presentation,
         items,
+        charge_spends,
     })
 }
 

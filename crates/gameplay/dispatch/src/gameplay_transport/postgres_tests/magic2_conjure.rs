@@ -291,7 +291,7 @@ async fn scenario(
     };
     let before = owner.observe_vitals(actor, session).await.ok_or("vitals")?;
     if full {
-        let holder = h.root.try_acquire_ready().map_err(debug)?;
+        let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
         assert!(
             owner.cast_spell_completion(actor, session, 1, intent).await.is_none(),
             "a busy holder leaves the full-bag cast pending"
