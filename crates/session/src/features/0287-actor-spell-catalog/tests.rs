@@ -183,7 +183,7 @@ fn gap_spell_catalog_direction_requires_its_negotiated_capability() -> Result<()
                     rune_item: None,
                     needs_direction: Some(false),
                 };
-                let snapshot = encode_catalog_for_session(&[entry.clone()], true)
+                let snapshot = encode_catalog_for_session(std::slice::from_ref(&entry), true)
                     .map_err(|error| format!("{error:?}"))?;
                 let replacement = encode_catalog_for_session(
                     &[SpellCatalogEntry {

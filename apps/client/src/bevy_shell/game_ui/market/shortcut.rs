@@ -1,5 +1,4 @@
 //! Focus follows an accepted delivery shortcut while its originating window stays active.
-use super::MarketPanel;
 use crate::bevy_shell::ui::window_layout::{WindowLayer, WindowStack};
 use bevy::{ecs::system::SystemParam, prelude::*};
 
@@ -10,8 +9,6 @@ struct Request {
     generation: u64,
     window: Option<&'static str>,
     focus: Option<Entity>,
-    previous_book: Option<(u32, u64)>,
-    stale: bool,
 }
 
 #[derive(SystemParam)]
@@ -41,14 +38,11 @@ impl Navigation<'_, '_> {
         generation: u64,
         row: Entity,
         focus: Option<Entity>,
-        market: &MarketPanel,
     ) {
         let request = Request {
             generation,
             window: self.front().or_else(|| self.window_of(row)),
             focus,
-            previous_book: market.details.shortcut_book,
-            stale: false,
         };
         if let Some(slot) = &mut self.request {
             slot.0 = Some(request);
@@ -59,8 +53,8 @@ impl Navigation<'_, '_> {
         &mut self,
         generation: u64,
         focus: Option<Entity>,
-        panel: &MarketPanel,
-    ) -> Option<((u32, u64), bool)> {
+        waiting: bool,
+    ) -> Option<bool> {
         self.request.as_ref()?.0.as_ref()?;
         let front = self.front();
         let focused_window = focus.and_then(|entity| self.window_of(entity));
@@ -69,15 +63,13 @@ impl Navigation<'_, '_> {
             *slot = None;
             return None;
         }
-        let request = slot.as_mut()?;
-        request.stale |= front.is_some() && front != request.window
+        let request = slot.as_ref()?;
+        let stale = front.is_some() && front != request.window
             || focus.is_some() && focus != request.focus && focused_window != request.window;
-        // Leaving Weekly or closing Task Board cancels the shortcut in the mailbox.
-        if panel.details.open_book_on_reply {
+        if !stale && waiting {
             return None;
         }
-        let request = slot.take()?;
-        let book = panel.details.shortcut_book?;
-        (Some(book) != request.previous_book).then_some((book, !request.stale))
+        *slot = None;
+        Some(!stale)
     }
 }

@@ -111,15 +111,14 @@ pub struct PlayLink {
 
 impl PlayLink {
     #[cfg(bevy_shell)]
-    pub(crate) fn market_finish_open_book(
-        &self,
-        book: (u32, u64),
-        present: bool,
-    ) -> (oteryn_client_ui::market::MarketPanel, bool) {
+    pub(crate) fn market_finish_open_book(&self, present: bool) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        let market = &mut mailbox.market;
-        let focused = oteryn_client_ui::market::details::finish_open_book(market, book, present);
-        (market.clone(), focused)
+        let mailbox = &mut *mailbox;
+        let opened = mailbox.market_shortcut.finish(&mut mailbox.market, present);
+        if opened {
+            mailbox.publish_market_statistics();
+        }
+        opened
     }
 
     /// Select a shared desktop frontend before presenting any admitted game UI.

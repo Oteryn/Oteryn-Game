@@ -155,16 +155,16 @@ fn project(
         return;
     };
     let generation = owner.generation();
+    let mut shortcut_waiting = false;
     let panel = owner.play.as_ref().and_then(|play| {
         play.link.market_request_hand();
-        let mut panel = play.link.market_panel();
-        if let Some((book, present)) = shortcut.resolve(generation, focus.get(), &panel) {
-            let (current, focused) = play.link.market_finish_open_book(book, present);
-            if focused {
-                focus.set(overlay, FocusCause::Navigated);
-            }
-            panel = current;
+        shortcut_waiting = play.link.market_shortcut_waiting();
+        if let Some(present) = shortcut.resolve(generation, focus.get(), shortcut_waiting)
+            && play.link.market_finish_open_book(present)
+        {
+            focus.set(overlay, FocusCause::Navigated);
         }
+        let panel = play.link.market_panel();
         panel.open.then_some(panel)
     });
     let Some(panel) = panel else {
@@ -183,6 +183,7 @@ fn project(
     if state.key.is_some_and(|key| key.generation == generation)
         && state.seen.as_ref() == Some(&panel)
         && !state.dirty
+        && (!state.bootstrap_catalogue || shortcut_waiting)
     {
         return;
     }
@@ -204,10 +205,9 @@ fn project(
             .iter()
             .find(|ware| ware.definition == panel.definition)
             .cloned();
-        state.bootstrap_catalogue =
-            panel.details.pending.is_none() || panel.details.is_discarding_open_book_reply();
+        state.bootstrap_catalogue = panel.details.pending.is_none();
     }
-    if state.bootstrap_catalogue && panel.details.pending.is_none() {
+    if state.bootstrap_catalogue && panel.details.pending.is_none() && !shortcut_waiting {
         state.bootstrap_catalogue = false;
         if panel.selected
             && panel.details.items.is_empty()

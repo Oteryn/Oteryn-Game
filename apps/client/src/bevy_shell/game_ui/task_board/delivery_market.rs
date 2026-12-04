@@ -65,15 +65,14 @@ fn delivery_market(
         return;
     };
     let panel = play.link.task_board_panel();
-    if panel.open && state.seen.as_ref() == Some(&panel) {
-        let market = play.link.market_panel();
-        if play.link.market_open_book(row.definition) {
-            navigation.requested(
-                owner.generation(),
-                event.entity,
-                focus.and_then(|focus| focus.get()),
-                &market,
-            );
-        }
+    if panel.open
+        && state.seen.as_ref() == Some(&panel)
+        && play.link.market_open_book(row.definition)
+    {
+        navigation.requested(
+            owner.generation(),
+            event.entity,
+            focus.and_then(|focus| focus.get()),
+        );
     }
 }

@@ -61,21 +61,6 @@ DO $guard$
 DECLARE body TEXT; anchor TEXT;
 BEGIN
  EXECUTE format('ALTER FUNCTION game_atelier_reshape_offer_guard() SET search_path=pg_catalog,%I,pg_temp',current_schema());
- -- Both writers hold the Character root lock before inserting the receipt.
- -- A paid offer already owns its occurrence in this transaction.
- body:=pg_get_functiondef('game_atelier_bind_assets()'::regprocedure);
- anchor:=' SELECT transaction_id INTO NEW.fee_transaction_id';
- IF position(anchor IN body)=0 THEN RAISE EXCEPTION 'missing Atelier receipt asset binding'; END IF;
- body:=replace(body,anchor,$pending$
- IF NEW.kind='RESHAPE' AND EXISTS (
-     SELECT 1 FROM game_atelier_reshape_offers
-     WHERE character_id=NEW.character_id AND NOT resolved AND offer_id<>NEW.occurrence
- ) THEN
-  RAISE EXCEPTION 'Atelier reshape blocked by a pending paid offer' USING ERRCODE='23514';
- END IF;
- SELECT transaction_id INTO NEW.fee_transaction_id$pending$);
- EXECUTE body;
-
  body:=pg_get_functiondef('game_atelier_assets_guard()'::regprocedure);
  IF position('expected_gems JSONB;' IN body)>0 THEN RETURN; END IF;
  anchor:='reshape_at INT;';
@@ -132,9 +117,3 @@ BEGIN
  ELSIF a.kind='GRADE_UP' THEN$resolution$);
  EXECUTE body;
 END $guard$;
-
--- Existing boards keep their legacy version. Every subsequent upsert must
--- supply a version so staging cannot replace a board and strip provenance.
-ALTER TABLE game_character_task_boards
- ADD COLUMN body_version SMALLINT NOT NULL DEFAULT 1 CHECK (body_version IN (1,2));
-ALTER TABLE game_character_task_boards ALTER COLUMN body_version DROP DEFAULT;

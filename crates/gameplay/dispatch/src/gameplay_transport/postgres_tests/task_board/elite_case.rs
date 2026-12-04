@@ -37,42 +37,66 @@ async fn save(harness: &Harness, data: &rules::TaskBoardData) -> TestResult {
     Ok(())
 }
 
-async fn staging_board_upsert_is_refused(
-    harness: &Harness,
-    cause: [u8; 16],
-    ordinal: u64,
-) -> TestResult {
+async fn staging_board_overwrite(harness: &Harness) -> TestResult {
     let character = id(41);
+    let cause = death_occurrence(63999);
     let mut tx = harness.pool.begin().await?;
-    let (body, revision, body_version): (serde_json::Value, String, i16) = sqlx::query_as(
-        "SELECT body,committed_character_revision::text,body_version FROM game_character_task_boards
+    let revision: String = sqlx::query_scalar(
+        "SELECT character_revision::text FROM game_character_roots
          WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
     )
     .bind(character.as_slice())
     .fetch_one(&mut *tx)
     .await?;
-    assert_eq!(body_version, 2);
-    let mut staging: rules::TaskBoardData = serde_json::from_value(body.clone())?;
+    let next = (revision.parse::<u64>()? + 1).to_string();
+    let body: serde_json::Value = sqlx::query_scalar(
+        "SELECT body FROM game_character_task_boards WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    let mut staging: rules::TaskBoardData = serde_json::from_value(body)?;
+    assert!(!staging.bounty.offers.is_empty());
     for task in &mut staging.bounty.offers {
         assert!(task.content_generation.take().is_some());
         assert!(task.rarity_bonus_raised_grade.take().is_some());
     }
-    assert!(!staging.bounty.offers.is_empty());
-    let next = (revision.parse::<u64>()? + 1).to_string();
-    // Exact state upsert from the staging Task Board writer at 5551f5bc.
-    let result = sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4::text::numeric,encode($5,'hex')::uuid,$6::text::numeric) ON CONFLICT(character_id) DO UPDATE SET body=EXCLUDED.body,committed_character_revision=EXCLUDED.committed_character_revision,cause_id=EXCLUDED.cause_id,cause_ordinal=EXCLUDED.cause_ordinal")
-        .bind(character.as_slice()).bind(id(42).as_slice()).bind(serde_json::to_value(staging)?)
-        .bind(next).bind(cause.as_slice()).bind(ordinal.to_string()).execute(&mut *tx).await;
-    match result {
-        Err(sqlx::Error::Database(error)) => {
-            let error = error.downcast_ref::<sqlx::postgres::PgDatabaseError>();
-            assert_eq!(error.code(), "23502");
-            assert_eq!(error.column(), Some("body_version"));
+    if let Some(weekly) = &mut staging.weekly {
+        for task in &mut weekly.kills {
+            task.content_generation = None;
         }
-        other => return Err(format!("expected Task Board version refusal, got {other:?}").into()),
     }
-    tx.rollback().await?;
-    assert_eq!(serde_json::to_value(fixture_board_data(harness).await?)?, body);
+    let body = serde_json::to_value(staging)?;
+
+    // Seed the upstream revision and receipt as fixture inputs. The exact staging
+    // upsert runs as runtime with both Task Board state triggers enabled.
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    let receipt = sqlx::query(
+        "INSERT INTO game_task_board_receipts(character_id,world_id,cause_kind,cause_id,cause_ordinal,
+             request_binding,reply,refusal,action,effects,committed_character_revision)
+         SELECT r.character_id,r.world_id,'creature_death',encode($2,'hex')::uuid,0,
+             r.request_binding,jsonb_set(r.reply,'{data}',$3),r.refusal,r.action,r.effects,$4::text::numeric
+         FROM game_task_board_receipts r JOIN game_character_task_boards b
+          USING (character_id,world_id,cause_id,cause_ordinal)
+         WHERE r.character_id=encode($1,'hex')::uuid",
+    ).bind(character.as_slice()).bind(cause.as_slice()).bind(&body).bind(&next)
+        .execute(&mut *tx).await?;
+    assert_eq!(receipt.rows_affected(), 1);
+    for statement in [
+        "UPDATE game_character_roots SET character_revision=$2::text::numeric WHERE character_id=encode($1,'hex')::uuid",
+        "UPDATE game_character_progression_state SET character_revision=$2::text::numeric WHERE character_id=encode($1,'hex')::uuid",
+    ] {
+        assert_eq!(sqlx::query(statement).bind(character.as_slice()).bind(&next)
+            .execute(&mut *tx).await?.rows_affected(), 1);
+    }
+    sqlx::query("SET LOCAL session_replication_role=origin").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
+    // Exact state upsert from the staging Task Board writer at 5551f5bc.
+    let written = sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4::text::numeric,encode($5,'hex')::uuid,$6::text::numeric) ON CONFLICT(character_id) DO UPDATE SET body=EXCLUDED.body,committed_character_revision=EXCLUDED.committed_character_revision,cause_id=EXCLUDED.cause_id,cause_ordinal=EXCLUDED.cause_ordinal")
+        .bind(character.as_slice()).bind(id(42).as_slice()).bind(&body)
+        .bind(next).bind(cause.as_slice()).bind("0").execute(&mut *tx).await?;
+    assert_eq!(written.rows_affected(), 1);
+    tx.commit().await?;
     Ok(())
 }
 
@@ -105,12 +129,47 @@ pub(super) async fn run_case(
             .iter()
             .all(|task| task.elite && task.dust > 0)
     );
-    staging_board_upsert_is_refused(
-        harness,
-        *session.as_bytes(),
-        admitted.continuity.next_command_id,
+    staging_board_overwrite(harness).await?;
+    // Exercise the marker projection without renegotiating the scenario's
+    // already-established wire session. Reserve a receipt occurrence outside
+    // the connection's command sequence for this direct dispatch.
+    let mut marker_reader = *admitted;
+    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    supported.push(wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1);
+    marker_reader.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+            .ok_or("marker selection")?;
+    assert!(
+        marker_reader.continuity.selected_capabilities.contains(wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1)
+    );
+    let occurrence = u64::MAX;
+    let result = owner.task_board_wire(
+        marker_reader,
+        occurrence,
+        wire::COMMAND_TYPE_TASK_BOARD,
+        &full_request(4, 0, ""),
+    ).await;
+    let crate::gameplay_transport::task_board::TaskBoardReply::Payload(reply) = result else {
+        return Err("expected the marker query to read the staging board".into());
+    };
+    let (legacy, markers) = wire::full::decode_reply_with_markers(&reply).map_err(debug)?;
+    assert_eq!(legacy.refusal, 0);
+    assert_eq!(legacy.bounty.offers, initial.bounty.offers);
+    assert_eq!(markers, wire::full::Markers::default());
+    let projected: serde_json::Value = sqlx::query_scalar(
+        "SELECT reply->'data' FROM game_task_board_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
+           AND cause_ordinal=$3::text::numeric",
     )
+    .bind(id(41).as_slice())
+    .bind(session.as_bytes().as_slice())
+    .bind(occurrence.to_string())
+    .fetch_one(&harness.pool)
     .await?;
+    let projected: rules::TaskBoardData = serde_json::from_value(projected)?;
+    assert_eq!(projected.bounty.offers.len(), initial.bounty.offers.len());
+    assert!(projected.bounty.offers.iter().all(|task|
+        task.rarity_bonus_raised_grade.is_none() && task.content_generation.is_none()));
     let rerolled = full_board(owner, admitted, 11, 0, "").await?;
     assert_eq!((rerolled.refusal, rerolled.bounty.rerolls), (0, 0));
     assert_eq!(rerolled.bounty.offers.len(), 3);

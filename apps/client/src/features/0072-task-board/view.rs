@@ -20,7 +20,7 @@ impl PlayLink {
     pub fn open_task_board_tab(&self, weekly: bool) {
         self.task_board_full_request(oteryn_client_ui::task_board::FullIntent::Refresh);
         let mut mailbox = lock(&self.mailbox);
-        oteryn_client_ui::market::details::cancel_open_book(&mut mailbox.market);
+        mailbox.market_shortcut.cancel();
         mailbox.task_board.open_weekly = weekly;
         mailbox.task_board.open = true;
     }
@@ -38,6 +38,6 @@ impl Mailbox {
     pub(in crate::play) fn close_task_board(&mut self) {
         self.task_board.open = false;
         self.task_board.weekly_market_feedback = None;
-        oteryn_client_ui::market::details::cancel_open_book(&mut self.market);
+        self.market_shortcut.cancel();
     }
 }

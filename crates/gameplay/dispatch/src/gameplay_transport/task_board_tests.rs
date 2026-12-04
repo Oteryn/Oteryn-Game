@@ -299,3 +299,28 @@ fn task_board_markers_require_matching_bestiary_generation_and_completion() {
         0
     );
 }
+
+
+#[test]
+fn task_board_staging_body_has_unknown_rarity_and_no_markers() {
+    let mut commit = committed();
+    let races = super::super::charm_progression::canonical_races().expect("canonical Bestiary");
+    let race = &races[0];
+    let generation = [1; 32];
+    commit.view.bestiary_counts.insert(race.key().into(), race.final_kill_threshold());
+    let mut staging = serde_json::to_value(rules::TaskBoardData::default()).expect("board body");
+    staging["bounty"]["state"] = "Selection".into();
+    staging["bounty"]["offers"] = serde_json::json!([{
+        "race": race.key(), "required": 25, "current": 0, "experience": 100,
+        "points": 3, "grade": 1, "difficulty": 0, "slot": 0
+    }]);
+    staging["weekly"] = serde_json::json!({
+        "period": commit.view.period, "difficulty": 0, "any_required": 1000, "any_kills": 0,
+        "kills": [{"race": race.key(), "required": 25, "current": 0}],
+        "deliveries": [], "finished": false
+    });
+    commit.view.data = serde_json::from_value(staging).expect("staging Task Board body");
+    assert_eq!(commit.view.data.bounty.offers[0].rarity_bonus_raised_grade, None);
+    assert_eq!(projection::markers(&commit, Some((generation, races)), |_, _| true),
+        wire::full::Markers::default());
+}

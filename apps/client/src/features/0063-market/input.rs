@@ -179,9 +179,7 @@ pub(in crate::play) fn open_from_depot(
 
 fn show_market(mailbox: &mut Mailbox) {
     // An explicit Market open takes precedence over a pending Task Board shortcut.
-    oteryn_client_ui::market::details::cancel_open_book(&mut mailbox.market);
-    let details = &mut mailbox.market.details;
-    details.open_revision = details.open_revision.wrapping_add(1);
+    mailbox.market_shortcut.cancel();
     if mailbox.stash.open {
         mailbox.stash.return_from_market = true;
         mailbox.stash.open = false;
