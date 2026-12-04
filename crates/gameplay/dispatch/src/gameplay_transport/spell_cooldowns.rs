@@ -38,6 +38,8 @@ struct TransportViewState {
     paused: Vec<Arc<PausedTransportViews>>,
     generation_floor: u64,
     retired: bool,
+    #[cfg(test)]
+    pause_after_write: bool,
 }
 
 impl RecoveringTransportViews {
@@ -66,21 +68,13 @@ impl RecoveringTransportViews {
 pub struct JoinSnapshotFence(Option<(Arc<RecoveringTransportViews>, u64)>);
 
 impl JoinSnapshotFence {
-    /// A fence over a fresh recovery view and a hook that pauses its generation.
+    /// A fence over a fresh recovery view that pauses its own generation in the same
+    /// locked poll that completes the fenced write, the tightest point a pause can land.
     #[cfg(test)]
-    pub(in crate::gameplay_transport) fn pausable(generation: u64) -> (Self, impl Fn()) {
+    pub(in crate::gameplay_transport) fn pausing_after_write(generation: u64) -> Self {
         let recovery = Arc::<RecoveringTransportViews>::default();
-        let pause = {
-            let recovery = recovery.clone();
-            move || {
-                recovery
-                    .state()
-                    .paused
-                    .push(Arc::new(PausedTransportViews(generation)));
-                recovery.changed.notify_waiters();
-            }
-        };
-        (Self(Some((recovery, generation))), pause)
+        recovery.state().pause_after_write = true;
+        Self(Some((recovery, generation)))
     }
 
     pub(super) async fn publish<T>(&self, write: impl Future<Output = T>) -> Option<T> {
@@ -93,13 +87,21 @@ impl JoinSnapshotFence {
             let step = poll_fn(|cx| {
                 // Serialize each socket poll with the recovery pause and replacement.
                 // A pending write releases the lock, but cannot resume after replacement.
-                let state = recovery.state();
+                #[cfg_attr(not(test), allow(unused_mut))]
+                let mut state = recovery.state();
                 if state.retired || state.generation_floor > *generation {
                     Poll::Ready(None)
                 } else if state.paused.iter().any(|pause| pause.0 == *generation) {
                     Poll::Pending
                 } else {
-                    write.as_mut().poll(cx).map(Some)
+                    let step = write.as_mut().poll(cx).map(Some);
+                    #[cfg(test)]
+                    if step.is_ready() && std::mem::take(&mut state.pause_after_write) {
+                        state
+                            .paused
+                            .push(Arc::new(PausedTransportViews(*generation)));
+                    }
+                    step
                 }
             });
             tokio::select! {

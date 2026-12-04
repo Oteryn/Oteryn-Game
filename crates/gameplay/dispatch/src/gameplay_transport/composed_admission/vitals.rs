@@ -121,10 +121,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         generation: Option<u64>,
     ) -> bool {
-        self.load_wheel_gift_for_transport(actor, game_session_id, generation)
-            .await;
-        self.refresh_wheel_vitals_for_transport(actor, game_session_id, generation)
-            .await;
+        // The Wheel helpers fold every failure into `false`; only a timed-out join leaf
+        // inside them means the maxima may be stale, and then the join is not ready.
+        let ((), expired) = super::connection::with_join_leaf_expiry(async {
+            self.load_wheel_gift_for_transport(actor, game_session_id, generation)
+                .await;
+            self.refresh_wheel_vitals_for_transport(actor, game_session_id, generation)
+                .await;
+        })
+        .await;
+        if expired {
+            return false;
+        }
         let Some(spell_states) = super::connection::join_leaf_wait(
             crate::durability::DB_PASS_DEADLINE,
             self.states.spell_states.lock(),

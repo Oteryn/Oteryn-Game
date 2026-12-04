@@ -373,12 +373,10 @@ fn expired_join_snapshot_stalled_peer_ends_at_stall_bound() -> Result<(), String
     Ok(())
 }
 
-/// Pauses the fence generation as soon as the final frame is flushed.
-struct PausingPeer<P: Fn()> {
-    pause: P,
-}
+#[derive(Default)]
+struct SinkPeer;
 
-impl<P: Fn() + Unpin> tokio::io::AsyncWrite for PausingPeer<P> {
+impl tokio::io::AsyncWrite for SinkPeer {
     fn poll_write(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
@@ -388,7 +386,6 @@ impl<P: Fn() + Unpin> tokio::io::AsyncWrite for PausingPeer<P> {
     }
 
     fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        (self.pause)();
         Poll::Ready(Ok(()))
     }
 
@@ -399,6 +396,7 @@ impl<P: Fn() + Unpin> tokio::io::AsyncWrite for PausingPeer<P> {
 
 #[test]
 fn join_snapshot_publishes_with_its_final_flush_despite_a_pause() -> Result<(), String> {
+    use crate::gameplay_transport::connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), String> {
@@ -407,26 +405,28 @@ fn join_snapshot_publishes_with_its_final_flush_despite_a_pause() -> Result<(), 
                 .start_paused(true)
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(async {
-                    let (fence, pause) =
-                        crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::pausable(1);
-                    let mut peer = PausingPeer { pause };
+                .block_on(JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+                    // The fence pauses this generation in the poll that completes the final
+                    // flush; publication must already be recorded by then.
+                    let fence =
+                        crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::pausing_after_write(1);
                     let mut started = false;
                     let result = write_join_snapshot(
-                        &mut peer,
+                        &mut SinkPeer,
                         fence,
-                        &[vec![1]],
+                        &[vec![1], vec![2]],
                         &mut started,
                         REPLY_LIVENESS,
                     )
                     .await;
-                    match result {
-                        Some(Ok(())) => Ok(()),
-                        other => Err(format!(
-                            "a pause after the final flush must not withhold publication: {other:?}"
-                        )),
+                    if !matches!(result, Some(Ok(()))) {
+                        return Err(format!("the final flush must complete: {result:?}"));
                     }
-                })
+                    if !JOIN_RECOVERY.with(JoinRecovery::published) {
+                        return Err("a pause after the final flush withheld publication".into());
+                    }
+                    Ok(())
+                }))
         })
         .map_err(|error| error.to_string())?
         .join()

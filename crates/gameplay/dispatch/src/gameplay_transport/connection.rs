@@ -1981,13 +1981,42 @@ pub(super) async fn bounded_leaf_wait<T>(
     tokio::time::timeout_at(deadline, wait).await.ok()
 }
 
+tokio::task_local! {
+    static JOIN_LEAF_EXPIRED: std::cell::Cell<bool>;
+}
+
+/// Runs `future` and reports whether any join leaf wait inside it timed out, so a caller
+/// whose helpers fold a timeout into an ordinary `false` can still refuse the join.
+pub(super) async fn with_join_leaf_expiry<F: Future>(future: F) -> (F::Output, bool) {
+    let (output, expired) = JOIN_LEAF_EXPIRED
+        .scope(std::cell::Cell::new(false), async {
+            let output = future.await;
+            (output, JOIN_LEAF_EXPIRED.with(std::cell::Cell::get))
+        })
+        .await;
+    if expired {
+        note_join_leaf_expired();
+    }
+    (output, expired)
+}
+
+fn note_join_leaf_expired() {
+    let _ = JOIN_LEAF_EXPIRED.try_with(|expired| expired.set(true));
+}
+
 /// Bounds one join-path leaf wait while leaving the same wait unbounded outside a join.
 pub(super) async fn join_leaf_wait<T>(
     leaf_bound: std::time::Duration,
     wait: impl Future<Output = T>,
 ) -> Option<T> {
     match join_leaf_deadline(leaf_bound) {
-        Some(deadline) => tokio::time::timeout_at(deadline, wait).await.ok(),
+        Some(deadline) => {
+            let result = tokio::time::timeout_at(deadline, wait).await.ok();
+            if result.is_none() {
+                note_join_leaf_expired();
+            }
+            result
+        }
         None => Some(wait.await),
     }
 }
