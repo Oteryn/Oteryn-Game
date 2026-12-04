@@ -523,9 +523,9 @@ def outputs(
         index["notes"] = activity_static.compose_terrain_notes(
             index["notes"]
             + blood_vestibule_ground.NOTE
-            + cradle_arena_ground.NOTE
             + spawn_map_ground.NOTE
             + crystal_delta_ground.MARKER_NOTE
+            + cradle_arena_ground.NOTE
         )
         files[index_path] = (
             json.dumps(index, indent=2, ensure_ascii=False) + "\n"

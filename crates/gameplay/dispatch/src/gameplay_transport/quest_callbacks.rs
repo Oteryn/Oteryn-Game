@@ -3022,7 +3022,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         clippy::too_many_arguments,
         reason = "binds the exact actor, session, movement snapshots and source trigger"
     )]
-    fn refuse_quest_step(
+    pub(super) fn refuse_quest_step(
         &self,
         optional_pvp: Option<bool>,
         runtime: &mut ChannelRuntimeV1,
