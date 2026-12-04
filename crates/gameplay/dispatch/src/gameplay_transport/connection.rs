@@ -1040,9 +1040,11 @@ where
                 fast_reconnect_exchange::retain_acceptance(confirmation, resumed, accepted);
             }
             let generation = continuity.connection_generation;
-            let Ok(house_ack) =
-                crate::durability::with_holder_deadline(deadline, authority.house_scope_ack(resumed))
-                    .await
+            let Ok(house_ack) = crate::durability::with_holder_deadline(
+                deadline,
+                authority.house_scope_ack(resumed),
+            )
+            .await
             else {
                 return Err(join_unavailable(stream, resumed, generation).await);
             };
