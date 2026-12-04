@@ -195,6 +195,16 @@ impl Drop for SlotReservation {
     }
 }
 
+/// NSRC-QUEUE-WAIT: the publication lane is entered within
+/// `PUBLICATION_QUEUE_WAIT`, inside a join or not; a join deadline never extends it.
+async fn enter_lane(
+    publication: &Arc<Mutex<()>>,
+) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
+    tokio::time::timeout(PUBLICATION_QUEUE_WAIT, publication.clone().lock_owned())
+        .await
+        .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
+}
+
 impl FreshEvidenceSource {
     #[must_use]
     pub fn new(descriptor: ProducerDescriptor) -> Self {
@@ -439,13 +449,7 @@ impl FreshEvidenceSource {
     }
 
     async fn enter_publication_lane(&self) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
-        // Decision A: a join keeps the pass floor; outside a join (live House refresh) the
-        // lane keeps its NSRC-QUEUE-WAIT bound. Never an unbounded queue wait.
-        let deadline = super::connection::join_leaf_deadline(crate::durability::DB_PASS_DEADLINE)
-            .unwrap_or_else(|| tokio::time::Instant::now() + PUBLICATION_QUEUE_WAIT);
-        tokio::time::timeout_at(deadline, self.publication.clone().lock_owned())
-            .await
-            .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
+        enter_lane(&self.publication).await
     }
 
     async fn activate(&self) -> Result<QueuePermit<'_>, EvidenceUnavailable> {
@@ -981,6 +985,47 @@ mod tests {
             .await;
             assert!(accepted_signal.await.is_ok());
             assert!(started.elapsed() >= Duration::from_millis(20));
+        });
+    }
+
+    #[test]
+    fn join_scoped_lane_wait_keeps_the_queue_wait_bound() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build();
+        assert!(runtime.is_ok());
+        let Ok(runtime) = runtime else {
+            return;
+        };
+        runtime.block_on(async {
+            let publication = Arc::new(Mutex::new(()));
+            // A later and an already expired join deadline: neither changes the bound.
+            for join in [Duration::from_secs(30), Duration::ZERO] {
+                let held = publication.clone().lock_owned().await;
+                let holder = tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(1_500)).await;
+                    drop(held);
+                });
+                let started = Instant::now();
+                let entered = crate::durability::with_holder_deadline(
+                    started + join,
+                    enter_lane(&publication),
+                )
+                .await;
+                let elapsed = started.elapsed();
+                assert_eq!(
+                    entered.err(),
+                    Some(EvidenceUnavailable::new("lane", "queue_wait")),
+                    "a lane held past the queue wait must not be entered"
+                );
+                assert!(
+                    elapsed >= PUBLICATION_QUEUE_WAIT
+                        && elapsed <= PUBLICATION_QUEUE_WAIT + Duration::from_millis(1),
+                    "lane wait ended at {elapsed:?}"
+                );
+                assert!(holder.await.is_ok());
+            }
         });
     }
 
