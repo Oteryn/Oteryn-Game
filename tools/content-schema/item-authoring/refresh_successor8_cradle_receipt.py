@@ -26,6 +26,7 @@ def main():
         BASE,
         "Train 5 admitted the appearance-only Cradle arena ground",
         receipts.HERE + Path(__file__).name,
+        regenerate_owned_successor=True,
     )
     rebuild_promotion()
 
