@@ -528,6 +528,34 @@ fn nbhold_scheduled_ordinary_passes_yield_to_foreground_within_command_window() 
     })
 }
 
+// GZVAC-1: the highscore job's own holder owner keeps the FIFO. A World-reset watcher that
+// took a ticket while the holder was busy is served before the due job.
+#[test]
+fn highscore_job_does_not_overtake_a_waiting_reset_watcher() -> TestResult {
+    use crate::durability::highscore_snapshot::job::HighscoreWorldJob;
+    run_postgres_test(async {
+        let (database, url) = migrated_database("highscore_job_fifo").await?;
+        let root = ready_root(&url).await?;
+        let held = root.try_issue_semantic_pass()?;
+        // The watcher found the holder busy and took a FIFO ticket.
+        let watcher = super::DurabilityRoot::with_holder_owner(async { root.holder_waiter() }).await;
+        assert!(watcher.is_some(), "the watcher must hold a ticket");
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        // The holder is idle and the job is due: it must not take the holder first.
+        let job = HighscoreWorldJob::holder_scope(async { root.try_issue_semantic_pass().map(drop) }).await;
+        assert!(
+            matches!(job, Err(crate::durability::DurabilityError::RootUnavailable)),
+            "the highscore job overtook the watcher's ticket: {job:?}"
+        );
+        drop(watcher);
+        HighscoreWorldJob::holder_scope(async {
+            root.try_issue_semantic_pass()?.run(|_, _| Box::pin(async { Ok(()) })).await
+        })
+        .await?;
+        database.cleanup().await
+    })
+}
+
 #[test]
 fn highscores_catalogue_reads_during_admission_write() -> TestResult {
     run_postgres_test(async {
