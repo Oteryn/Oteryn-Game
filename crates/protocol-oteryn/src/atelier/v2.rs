@@ -10,6 +10,65 @@ use crate::charm_wire::{
 };
 
 pub const CAPABILITY_GEM_ATELIER_V2: u32 = 483;
+pub const CAPABILITY_GEM_RESHAPE_CHOICE: u32 = 733;
+pub const COMMAND_TYPE_RESOLVE_RESHAPE: u32 = 6475;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReshapeOffer {
+    pub id: [u8; 16],
+    pub gem: [u8; 16],
+    pub position: u8,
+    pub current: u16,
+    pub draw: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolveReshape {
+    pub offer: [u8; 16],
+    pub take: bool,
+}
+
+pub fn encode_resolve(value: ResolveReshape) -> Vec<u8> {
+    let mut bytes = value.offer.to_vec();
+    bytes.push(u8::from(value.take));
+    bytes
+}
+
+pub fn decode_resolve(bytes: &[u8]) -> Result<ResolveReshape, Error> {
+    let (choice, offer) = bytes.split_last().ok_or(Error::Malformed)?;
+    Ok(ResolveReshape {
+        offer: offer.try_into().map_err(|_| Error::Malformed)?,
+        take: match choice {
+            0 => false,
+            1 => true,
+            _ => return Err(Error::Malformed),
+        },
+    })
+}
+
+impl ReshapeOffer {
+    fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let &[ref id @ .., a, b, c, d, position] = bytes else {
+            return Err(Error::Malformed);
+        };
+        if id.len() != 32 || !(1..=3).contains(&position) {
+            return Err(Error::Malformed);
+        }
+        let (id, gem) = id.split_at(16);
+        let offer = Self {
+            id: id.try_into().map_err(|_| Error::Malformed)?,
+            gem: gem.try_into().map_err(|_| Error::Malformed)?,
+            position,
+            current: u16::from_be_bytes([a, b]),
+            draw: u16::from_be_bytes([c, d]),
+        };
+        if offer.current == offer.draw {
+            return Err(Error::Malformed);
+        }
+        Ok(offer)
+    }
+}
+
 pub const COMMAND_TYPE_ATELIER_V2_QUERY: u32 = 6210;
 pub const COMMAND_TYPE_ATELIER_V2_SET_LOCK: u32 = 6211;
 pub const COMMAND_TYPE_ATELIER_V2_MUTATE: u32 = 6212;
@@ -348,13 +407,41 @@ pub fn encode_reply(value: &AtelierReply) -> Result<Vec<u8>, Error> {
     }
 }
 
+pub fn encode_choice_reply(
+    value: &AtelierReply,
+    offer: Option<&ReshapeOffer>,
+) -> Result<Vec<u8>, Error> {
+    let mut out = encode_reply(value)?;
+    if let Some(offer) = offer {
+        let mut row = offer.id.to_vec();
+        row.extend_from_slice(&offer.gem);
+        row.extend_from_slice(&offer.current.to_be_bytes());
+        row.extend_from_slice(&offer.draw.to_be_bytes());
+        row.push(offer.position);
+        ReshapeOffer::decode(&row)?;
+        push_message_field(&mut out, 14, &row);
+        if out.len() > MAX_REPLY_BYTES {
+            return Err(Error::LimitExceeded);
+        }
+    }
+    Ok(out)
+}
+
 pub fn decode_reply(bytes: &[u8]) -> Result<AtelierReply, Error> {
+    let (reply, offer) = decode_choice_reply(bytes)?;
+    if offer.is_some() {
+        return Err(Error::Malformed);
+    }
+    Ok(reply)
+}
+
+pub fn decode_choice_reply(bytes: &[u8]) -> Result<(AtelierReply, Option<ReshapeOffer>), Error> {
     if bytes.len() > MAX_REPLY_BYTES {
         return Err(Error::LimitExceeded);
     }
     let (mut refused, mut revision, mut wheel_revision) = (None, None, None);
     let (mut in_temple, mut premium, mut bonus) = (None, None, None);
-    let mut resistance_capped = None;
+    let (mut resistance_capped, mut offer) = (None, None);
     let (mut gems, mut grades, mut vessels, mut vessel_nodes) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut quality_quotes, mut grade_quotes) = (Vec::new(), Vec::new());
@@ -408,6 +495,10 @@ pub fn decode_reply(bytes: &[u8]) -> Result<AtelierReply, Error> {
                 u32::try_from(read_varint(bytes, &mut at)?).map_err(|_| Error::Malformed)?,
             )?,
             104 => set_once(&mut resistance_capped, read_bool(bytes, &mut at)?)?,
+            114 => set_once(
+                &mut offer,
+                ReshapeOffer::decode(read_bytes(bytes, &mut at)?)?,
+            )?,
             _ => return Err(Error::Malformed),
         }
     }
@@ -427,7 +518,7 @@ pub fn decode_reply(bytes: &[u8]) -> Result<AtelierReply, Error> {
         resistance_capped: resistance_capped.ok_or(Error::Malformed)?,
     };
     encode_reply(&value)?;
-    Ok(value)
+    Ok((value, offer))
 }
 
 fn decode_gem(bytes: &[u8]) -> Result<GemView, Error> {
@@ -539,6 +630,24 @@ mod tests {
             vessel_node_bonus: 1,
             resistance_capped: true,
         }
+    }
+
+    #[test]
+    fn reshape_choice_preserves_legacy_reply_golden() -> Result<(), Error> {
+        let legacy = [8, 0, 16, 7, 64, 3, 72, 1, 80, 1, 96, 1, 104, 1];
+        let reply = decode_reply(&legacy)?;
+        let offer = ReshapeOffer {
+            id: [4; 16],
+            gem: [5; 16],
+            position: 1,
+            current: 12,
+            draw: 40,
+        };
+        assert_eq!(encode_choice_reply(&reply, None)?, legacy);
+        let bytes = encode_choice_reply(&reply, Some(&offer))?;
+        assert_eq!(decode_choice_reply(&bytes)?, (reply, Some(offer)));
+        assert!(decode_reply(&bytes).is_err());
+        Ok(())
     }
 
     #[test]
