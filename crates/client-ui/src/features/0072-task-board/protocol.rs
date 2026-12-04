@@ -103,8 +103,16 @@ pub fn apply_full_result(panel: &mut TaskBoardPanel, result: &GatedCommandResult
         panel.feedback = Some(tr!("The server refused the Task Board action"));
         return;
     }
-    match task_board::full::decode_reply(&result.payload) {
-        Ok(reply) => super::apply_weekly(panel, reply),
+    let decoded = if panel.markers_selected {
+        task_board::full::decode_reply_with_markers(&result.payload)
+    } else {
+        task_board::full::decode_reply(&result.payload).map(|reply| (reply, Default::default()))
+    };
+    match decoded {
+        Ok((reply, markers)) => {
+            super::apply_weekly(panel, reply);
+            panel.markers = markers;
+        }
         Err(_) => panel.feedback = Some(tr!("The server returned an invalid Task Board reply")),
     }
 }

@@ -1,5 +1,5 @@
 //! Bounded projections of the immutable durable command result.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::durability::task_board::{TaskBoardCommit, TaskBoardItem, TaskBoardRefusal};
 use oteryn_gameplay_quests::quest::task_board::{self, full as rules};
@@ -125,8 +125,15 @@ pub(super) fn full(
                 .iter()
                 .map(|task| {
                     let item = match canonical_items {
-                        Some(items) => view.delivery_definition_refs.get(&task.item_id).copied()
-                            .or_else(|| items.get(&task.item_id).map(|item| item.definition_ref.get()))?,
+                        Some(items) => view
+                            .delivery_definition_refs
+                            .get(&task.item_id)
+                            .copied()
+                            .or_else(|| {
+                                items
+                                    .get(&task.item_id)
+                                    .map(|item| item.definition_ref.get())
+                            })?,
                         None => u32::from(task.item_id),
                     };
                     Some(full_wire::DeliveryTask {
@@ -243,4 +250,67 @@ pub(super) fn full(
         talisman,
         shop,
     })
+}
+
+pub(super) fn markers(
+    commit: &TaskBoardCommit,
+    generation: Option<([u8; 32], &[crate::domain::bestiary::BestiaryRace])>,
+    is_native_creature: impl Fn(&str) -> bool,
+) -> full_wire::Markers {
+    let generation_progress = generation.map(|(digest, races)| {
+        // The database stores stable keys. Convert to the one-based Bestiary
+        // IDs only within this generation's ordered catalogue.
+        let completed = commit
+            .view
+            .bestiary_counts
+            .iter()
+            .filter_map(|(key, count)| {
+                let index = races.binary_search_by(|race| race.key().cmp(key)).ok()?;
+                (*count >= races[index].final_kill_threshold()).then_some(index + 1)
+            })
+            .collect::<BTreeSet<_>>();
+        (digest, races, completed)
+    });
+    let complete = |task_generation: Option<[u8; 32]>, key: &str| -> Option<()> {
+        let (digest, races, completed) = generation_progress.as_ref()?;
+        if key.is_empty() || task_generation.as_ref() != Some(digest) || !is_native_creature(key) {
+            return None;
+        }
+        let index = races.binary_search_by(|race| race.key().cmp(key)).ok()?;
+        completed.contains(&(index + 1)).then_some(())
+    };
+    let mut markers = full_wire::Markers::default();
+    let data = &commit.view.data;
+    if let Some(weekly) = data.weekly.as_ref().filter(|board| !board.finished) {
+        for (index, task) in weekly
+            .kills
+            .iter()
+            .take(full_wire::MAX_KILL_TASKS)
+            .enumerate()
+        {
+            if complete(task.content_generation, &task.race).is_some() {
+                markers.weekly_bestiary |= 1 << index;
+            }
+        }
+    }
+    let bounty = &data.bounty;
+    let offers = bounty
+        .offers
+        .iter()
+        .take(full_wire::MAX_BOUNTY_OFFERS)
+        .enumerate()
+        .map(|(index, task)| (1 << index, task));
+    let active = bounty
+        .active
+        .iter()
+        .map(|task| (full_wire::ACTIVE_BOUNTY_MARKER, task));
+    for (bit, task) in offers.chain(active) {
+        if task.rarity_bonus_raised_grade == Some(true) && task.grade > 0 {
+            markers.bounty_rarity_bonus |= bit;
+        }
+        if complete(task.content_generation, &task.race).is_some() {
+            markers.bounty_bestiary |= bit;
+        }
+    }
+    markers
 }

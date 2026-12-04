@@ -105,6 +105,10 @@ pub(super) fn initialize<T: Stepper>(
     outbox.quest_initialize(session.quest_state());
     outbox.server_info_initialize(session.feature_selected(500));
     outbox.task_board_initialize(session.task_board_selected());
+    outbox.task_board_markers_initialize(
+        session
+            .feature_selected(oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_MARKERS_V1),
+    );
     outbox.task_board_weekly_results_initialize(session.feature_selected(474));
     outbox.task_board_daily_bounty_initialize(
         session.feature_selected(

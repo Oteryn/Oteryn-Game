@@ -162,6 +162,7 @@ fn completion_multiplier_uses_executable_thirteen_task_rule() -> Result<(), Task
         any_kills: 4000,
         kills: (0..8)
             .map(|i| WeeklyKillTask {
+                content_generation: None,
                 race: format!("race{i}"),
                 required: 300,
                 current: 300,
@@ -2074,5 +2075,98 @@ fn bounty_reroll_token_cap_10() -> Result<(), TaskBoardRefusal> {
         assert!(effects.experience > 0);
         assert_eq!(data.bounty.state, BountyStatus::Selection);
     }
+    Ok(())
+}
+
+#[test]
+fn bounty_offer_provenance_distinguishes_baseline_and_bonus()
+-> Result<(), Box<dyn std::error::Error>> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    data.bounty
+        .rarity
+        .extend(catalogue.iter().map(|creature| (creature.race.clone(), 1)));
+
+    let mut draws = [0, 0, 0, 99, 0, 0, 0, 600, 0, 0, 0, 9999].into_iter();
+    apply_action(
+        &mut data,
+        &mut balances,
+        &TaskBoardAction::OpenBounty,
+        &ctx,
+        &mut |_| draws.next().unwrap_or(u32::MAX),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(draws.next(), None);
+    let rolled = serde_json::to_value(&data)?;
+    let offers = rolled["bounty"]["offers"]
+        .as_array()
+        .ok_or("missing offers")?;
+    assert_eq!(offers[0]["grade"], 2);
+    assert_eq!(offers[1]["grade"], 1);
+    assert_eq!(offers[0]["rarity_bonus_raised_grade"], false);
+    assert_eq!(offers[1]["rarity_bonus_raised_grade"], true);
+    assert_eq!(offers[2]["rarity_bonus_raised_grade"], false);
+
+    let mut old_offers = rolled;
+    old_offers["bounty"]["offers"][1]
+        .as_object_mut()
+        .ok_or("missing legacy offer")?
+        .remove("rarity_bonus_raised_grade");
+    let mut old: TaskBoardData = serde_json::from_value(old_offers)?;
+    apply(
+        &mut old,
+        &mut balances,
+        TaskBoardAction::SelectBounty { slot: 1 },
+        &ctx,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        old.bounty
+            .active
+            .ok_or("missing selected legacy offer")?
+            .rarity_bonus_raised_grade,
+        None
+    );
+
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::SetElite { enabled: true },
+        &ctx,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::SetElite { enabled: false },
+        &ctx,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::SelectBounty { slot: 1 },
+        &ctx,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    data = serde_json::from_value(serde_json::to_value(&data)?)?;
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)
+        .map_err(|error| format!("{error:?}"))?;
+    let mut saved = serde_json::to_value(&data)?;
+    let active = saved["bounty"]["active"]
+        .as_object_mut()
+        .ok_or("missing active bounty")?;
+    assert_eq!(
+        active.remove("rarity_bonus_raised_grade"),
+        Some(serde_json::Value::Bool(true))
+    );
+    let old: TaskBoardData = serde_json::from_value(saved)?;
+    assert!(
+        serde_json::to_value(old)?["bounty"]["active"]
+            .get("rarity_bonus_raised_grade")
+            .is_none()
+    );
     Ok(())
 }

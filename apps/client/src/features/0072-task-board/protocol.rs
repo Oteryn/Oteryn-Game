@@ -8,6 +8,12 @@ impl Outbox {
         lock(&self.0).task_board.daily_bounty_selected = selected;
     }
 
+    pub(in crate::play) fn task_board_markers_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.task_board.markers_selected = selected;
+        mailbox.task_board.markers = Default::default();
+    }
+
     pub(in crate::play) fn task_board_initialize(&self, selected: bool) {
         let mut m = lock(&self.0);
         m.task_board.selected = selected;

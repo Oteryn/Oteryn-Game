@@ -20,6 +20,7 @@ fn expert_bounty_rolls_both_endpoints_and_selection_keeps_the_offer() -> Result<
         daily_reroll_at: 0,
         delivery_definition_refs: BTreeMap::new(),
         delivery_available: BTreeMap::new(),
+        bestiary_counts: BTreeMap::new(),
     };
     let context = TaskBoardContext {
         level: view.level,
@@ -48,6 +49,32 @@ fn expert_bounty_rolls_both_endpoints_and_selection_keeps_the_offer() -> Result<
     let offers = &view.data.bounty.offers;
     // TibiaWiki's archived Task Board table gives Expert Bounties 200–400 kills.
     assert_eq!((offers[0].required, offers[1].required), (400, 200));
+    // Pin the entire legacy draw sequence for seed 3260.
+    let rolls: Vec<_> = offers
+        .iter()
+        .map(|offer| {
+            (
+                offer.race.as_str(),
+                offer.required,
+                offer.experience,
+                offer.points,
+                offer.grade,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rolls,
+        [
+            ("oteryn:creature.warlock", 400, 16_800, 16, 0),
+            ("oteryn:creature.hydra", 200, 16_900, 16, 0),
+            ("oteryn:creature.dragon", 313, 33_000, 32, 1),
+        ]
+    );
+    assert!(
+        offers
+            .iter()
+            .all(|offer| offer.rarity_bonus_raised_grade == Some(false))
+    );
     let offer = offers[0].clone();
     apply_seeded_action(
         &mut view,
