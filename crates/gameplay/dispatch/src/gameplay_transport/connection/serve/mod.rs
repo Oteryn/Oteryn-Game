@@ -273,15 +273,15 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     frames: &[Vec<u8>],
     started: &mut bool,
 ) -> Option<std::io::Result<()>> {
-    fence
-        .publish(async {
-            for frame in frames {
-                write_frame_with_progress(stream, frame, started).await?;
-            }
-            join_published();
-            Ok(())
-        })
-        .await
+    super::join_wait(fence.publish(async {
+        for frame in frames {
+            write_frame_with_progress(stream, frame, started).await?;
+        }
+        join_published();
+        Ok(())
+    }))
+    .await
+    .flatten()
 }
 
 async fn serve_admitted_actor<S, A>(

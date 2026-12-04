@@ -322,8 +322,9 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
             &reply,
         )
         .ok_or(ServeEnd::Disconnected)?;
-        join_stage(deadline, write_frame(stream, &frame))
+        join_stage(deadline, super::join_wait(write_frame(stream, &frame)))
             .await
+            .flatten()
             .ok_or(ServeEnd::Disconnected)?
             .map_err(|_| ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;

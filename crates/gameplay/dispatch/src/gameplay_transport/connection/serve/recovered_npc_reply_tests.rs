@@ -262,3 +262,44 @@ fn channel_recovered_npc_reply_respects_join_deadline() -> Result<(), String> {
 fn house_recovered_npc_reply_respects_join_deadline() -> Result<(), String> {
     assert_reply_deadline(JoinPath::House)
 }
+
+#[test]
+fn expired_join_snapshot_stalled_peer_returns_unavailable() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(async {
+                    let authority = ReplyAuthority::default();
+                    authority.writing.set(Some(2));
+                    let mut peer = Peer {
+                        authority: &authority,
+                        stall_second: true,
+                        stalled: false,
+                    };
+                    let mut started = false;
+                    let frames = vec![vec![1]];
+                    let result = crate::durability::with_holder_deadline(Instant::now(), async {
+                        write_join_snapshot(
+                            &mut peer,
+                            crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::default(
+                            ),
+                            &frames,
+                            &mut started,
+                        )
+                        .await
+                    })
+                    .await;
+                    assert!(peer.stalled);
+                    assert!(result.is_none(), "stalled snapshot must be unavailable");
+                    Ok(())
+                })
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "stalled snapshot test thread panicked".to_owned())?
+}

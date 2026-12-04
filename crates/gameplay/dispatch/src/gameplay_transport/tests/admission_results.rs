@@ -214,6 +214,20 @@ fn stale_rounds_keep_their_round_bound() {
     });
 }
 
+#[test]
+fn stale_retry_does_not_sleep_or_restart_after_join_deadline() {
+    run_paused(async {
+        let session = GameSessionId::decode(&uuid_v7(0x41)).expect("session");
+        let mut budget = AdmissionRetryBudget::new(&session);
+        let deadline = tokio::time::Instant::now();
+        crate::durability::with_holder_deadline(deadline, async {
+            assert!(!budget.retries_stale().await);
+            assert_eq!(tokio::time::Instant::now(), deadline);
+        })
+        .await;
+    });
+}
+
 /// DEFLAKE-2: a silent admission or resume refusal leaves one closed-schema operator line
 /// naming its kind alone; a refusal that answers the client with a frame leaves none.
 #[test]

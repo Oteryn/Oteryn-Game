@@ -1960,8 +1960,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         if self.stale_rounds >= FRESH_ADMISSION_ROUNDS {
             return false;
         }
+        if crate::durability::holder_deadline()
+            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+        {
+            return false;
+        }
+        if connection::join_wait(tokio::time::sleep(self.backoff))
+            .await
+            .is_none()
+        {
+            return false;
+        }
         self.stale_rounds += 1;
-        tokio::time::sleep(self.backoff).await;
         true
     }
 }

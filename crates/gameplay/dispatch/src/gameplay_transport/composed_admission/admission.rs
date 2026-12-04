@@ -370,8 +370,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     self.rollback_runtime_player(reservation).await?;
                     connection::join_recovery::clear_join();
-                    budget.retries_stale().await;
-                    continue;
+                    if budget.retries_stale().await {
+                        continue;
+                    }
+                    return Err(AdmissionRefusal::Unavailable);
                 }
                 // N8: proven noncommits FND-04A names a row for.
                 Ok(
@@ -872,7 +874,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if storage_failures >= RECONCILE_ATTEMPTS {
                         return ReconciliationDisposition::Unknown;
                     }
-                    tokio::time::sleep(RECONCILE_BACKOFF).await;
+                    if connection::join_wait(tokio::time::sleep(RECONCILE_BACKOFF))
+                        .await
+                        .is_none()
+                    {
+                        return ReconciliationDisposition::Unknown;
+                    }
                 }
             }
         }

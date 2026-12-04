@@ -487,18 +487,46 @@ fn explicit_pass_budget_bounds_the_pass_and_expired_budget_refuses_start()
 
 #[test]
 fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn std::error::Error>> {
-    let root = DurabilityRoot::new(config()?)?;
+    let Ok(database_url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    let root = DurabilityRoot::connect_test_runtime(&database_url)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(with_holder_deadline(TokioInstant::now(), async {
-        // The join deadline bounds waits only: the start is gated by holder availability.
-        assert!(root.semantic_deadline().is_ok());
-        assert!(!matches!(
-            root.try_issue_semantic_pass_by(TokioInstant::now() + Duration::from_secs(1)),
-            Err(DurabilityError::RootPassDeadlineExceeded)
-        ));
-    }));
+    runtime.block_on(async {
+        let holder = root.pool.acquire().await?;
+        drop(holder);
+        let join_deadline = TokioInstant::now();
+        with_holder_deadline(join_deadline, async {
+            let issued = root
+                .try_issue_semantic_pass_by(TokioInstant::now() + Duration::from_secs(1))?;
+            assert!(issued.deadline > join_deadline);
+            Ok::<(), DurabilityError>(())
+        })
+        .await
+    })?;
+    Ok(())
+}
+
+#[test]
+fn postgres_lock_timeout_never_disables_an_expired_or_submillisecond_join_bound()
+-> Result<(), DurabilityError> {
+    let now = TokioInstant::now();
+    let pass = now + Duration::from_secs(2);
+    assert_eq!(postgres_lock_timeout_millis(pass, Some(now), now)?, 1);
+    assert_eq!(
+        postgres_lock_timeout_millis(
+            pass,
+            Some(now + Duration::from_micros(999)),
+            now,
+        )?,
+        1
+    );
+    assert_eq!(
+        postgres_lock_timeout_millis(pass, Some(now + Duration::from_millis(7)), now)?,
+        7
+    );
     Ok(())
 }
 

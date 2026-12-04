@@ -32,7 +32,6 @@ where
     // Retain the existing refused-actor bound, including retries and wire writes.
     let liveness_deadline =
         tokio::time::Instant::now() + policy.interval.saturating_mul(policy.missed_limit);
-    let deadline = join_deadline.map_or(liveness_deadline, |join| join.min(liveness_deadline));
     let mut partial_probe = false;
     let waiting = async {
         let repair = authority.repair_pending_spells(*admitted);
@@ -95,21 +94,13 @@ where
     let result = match join_deadline {
         Some(join) => {
             tokio::time::timeout_at(
-                deadline,
+                liveness_deadline,
                 crate::durability::with_holder_deadline(join, waiting),
             )
             .await
         }
-        None => tokio::time::timeout_at(deadline, waiting).await,
+        None => tokio::time::timeout_at(liveness_deadline, waiting).await,
     };
-    if join_deadline
-        .is_some_and(|join| join <= liveness_deadline && tokio::time::Instant::now() >= join)
-    {
-        if !partial_probe {
-            send_join_unavailable(stream, generation).await;
-        }
-        return Err(ServeEnd::Disconnected);
-    }
     match result {
         Ok(Ok(())) => {
             admitted.first_entry = FirstEntryOutcome::Reconciled;

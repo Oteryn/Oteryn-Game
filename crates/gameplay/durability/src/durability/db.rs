@@ -2691,10 +2691,18 @@ async fn begin_transaction<'a>(
         let millis = u64::try_from(remaining.as_millis().max(1))
             .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
         let timeout_value = format!("{millis}ms");
+        let lock_timeout_value = format!(
+            "{}ms",
+            postgres_lock_timeout_millis(
+                deadline,
+                holder_deadline(),
+                TokioInstant::now(),
+            )?
+        );
         let lock_timeout = if PERIODIC_LOCK_BUDGET.try_with(|()| ()).is_ok() {
             "1ms"
         } else {
-            &timeout_value
+            &lock_timeout_value
         };
         tokio::time::timeout_at(
             deadline,
@@ -2720,6 +2728,16 @@ async fn begin_transaction<'a>(
         span.set_code(DB_TRANSACTION_FAILED);
     }
     result
+}
+
+fn postgres_lock_timeout_millis(
+    pass_deadline: TokioInstant,
+    join_deadline: Option<TokioInstant>,
+    now: TokioInstant,
+) -> Result<u64, DurabilityError> {
+    let deadline = join_deadline.map_or(pass_deadline, |join| pass_deadline.min(join));
+    u64::try_from(deadline.saturating_duration_since(now).as_millis().max(1))
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
 }
 
 /// The opener of every transaction that can insert a type-2 audit event (GOLD-FEE-ACT-PACKET-1
