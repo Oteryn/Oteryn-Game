@@ -44,6 +44,7 @@ pub struct WheelPanel {
     /// Mod Reshaping context. `None` until the server reports it, which keeps Reshape disabled.
     pub in_temple: Option<bool>,
     pub premium: Option<bool>,
+    pub reshape_offer: Option<atelier::v2::ReshapeOffer>,
     pub pending: Option<WheelCommand>,
     /// Exact logical occurrence and expected revision survive an indeterminate response.
     pub retry: Option<WheelCommand>,
@@ -79,6 +80,7 @@ impl Default for WheelPanel {
             quality: 0,
             in_temple: None,
             premium: None,
+            reshape_offer: None,
             pending: None,
             retry: None,
             feedback: None,
@@ -102,6 +104,7 @@ impl WheelPanel {
     pub fn can_reshape(&self) -> bool {
         self.ready()
             && self.atelier_v2
+            && self.reshape_offer.is_none()
             && !self.dirty()
             && self.gems.pending.is_none()
             && self.diagram.pending.is_none()

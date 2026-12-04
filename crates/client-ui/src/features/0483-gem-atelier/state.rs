@@ -22,6 +22,7 @@ pub struct VesselBoard {
 /// its legacy `domain` field) plus the Gem Vessel facts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Projection {
+    pub offer: Option<v2::ReshapeOffer>,
     pub atelier: atelier::AtelierReply,
     pub board: VesselBoard,
 }
@@ -39,6 +40,7 @@ pub fn project(reply: &v2::AtelierReply) -> Projection {
         slots.truncate(8);
     }
     Projection {
+        offer: None,
         atelier: atelier::AtelierReply {
             refused: reply.refused,
             revision: reply.revision,

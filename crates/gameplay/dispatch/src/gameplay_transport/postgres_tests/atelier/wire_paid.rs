@@ -13,6 +13,8 @@ const ATELIER_WRITE_LOCK: &str = "LOCK TABLE game_character_atelier_state IN SHA
 
 #[path = "wire_paid/atelier_424.rs"]
 mod atelier_424;
+#[path = "wire_paid/reshape_choice.rs"]
+mod atelier_v2_6475;
 
 #[path = "wire_paid/audit.rs"]
 mod audit;
@@ -33,6 +35,7 @@ mod wheel_presentation;
 enum Case {
     Reveal,
     Reshape,
+    ReshapeChoice,
     Dismantle,
     NestedDismantle,
     SplitDismantle,
@@ -73,6 +76,7 @@ impl Case {
             self,
             Self::Reveal
                 | Self::Reshape
+                | Self::ReshapeChoice
                 | Self::Dismantle
                 | Self::SwitchDomain
                 | Self::GradeUp
@@ -566,7 +570,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
         let room = pin.qualified_room().clone();
         let (channel_pin, resource_bundle) = if matches!(
             case,
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape
+            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice
         ) {
             let (channel_pin, bundle) = resources::bundle_fixture(&h, &pin, world).await?;
             (channel_pin, Some(bundle))
@@ -650,6 +654,9 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             .await
             .map_err(debug)?;
         assert!(matches!(promoted, PurchaseOutcome::Committed(_)));
+        if matches!(case, Case::ReshapeChoice) {
+            fixture::higher_level(&h).await?;
+        }
         fixture::paid_assets(&h).await?;
         super::super::tutorial_vitals_fixture::native_asset_revisions(
             &h,
@@ -662,7 +669,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
                 .current_session_at(session)
                 .await?;
-        if matches!(case, Case::Resources | Case::Reshape) {
+        if matches!(case, Case::Resources | Case::Reshape | Case::ReshapeChoice) {
             deps.runtime
                 .lock()
                 .await
@@ -683,6 +690,12 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
                 wire::CAPABILITY_WHEEL_ALLOCATION_V1,
                 wire::resources::CAPABILITY_ATELIER_RESOURCES_V1,
             ]
+        } else if matches!(case, Case::ReshapeChoice) {
+            &[
+                wire::CAPABILITY_WHEEL_ALLOCATION_V1,
+                wire::v2::CAPABILITY_GEM_ATELIER_V2,
+                wire::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
+            ]
         } else if matches!(case, Case::Reshape) {
             &[
                 wire::CAPABILITY_WHEEL_ALLOCATION_V1,
@@ -692,7 +705,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             &[wire::CAPABILITY_WHEEL_ALLOCATION_V1]
         };
         admitted.continuity.selected_capabilities =
-            if matches!(case, Case::Resources | Case::Reshape) {
+            if matches!(case, Case::Resources | Case::Reshape | Case::ReshapeChoice) {
                 crate::gameplay_transport::connection::fresh_capability_selection(
                     &owner,
                     capabilities,
@@ -702,7 +715,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
                 SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
             }
             .ok_or("Atelier capabilities")?;
-        if matches!(case, Case::Reshape) {
+        if matches!(case, Case::Reshape | Case::ReshapeChoice) {
             assert!(
                 admitted
                     .continuity
@@ -719,11 +732,15 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
         assert_eq!(before.gems.len(), 8);
         assert_eq!(before.quality_quotes.len(), 3);
         assert_eq!(before.grade_quotes.len(), 6);
-        if matches!(case, Case::Reshape) {
+        if matches!(case, Case::Reshape | Case::ReshapeChoice) {
             owner.premium_coordinator = Some(&free);
             reshape::refused_without_premium(&h, &mut owner, &mut admitted, &before).await?;
             owner.premium_coordinator = Some(&gate);
-            reshape::exercise(&h, &mut owner, &mut admitted, &before).await?;
+            if matches!(case, Case::ReshapeChoice) {
+                atelier_v2_6475::exercise(&h, &mut owner, &mut admitted).await?;
+            } else {
+                reshape::exercise(&h, &mut owner, &mut admitted, &before).await?;
+            }
             drop(owner);
             drop(authority);
             drop(seal);
@@ -776,7 +793,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             1
         };
         let mutation = match case {
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape => {
+            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice => {
                 return Err("resource query reached a mutation planner".into());
             }
             Case::Reveal
@@ -917,7 +934,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             "paid resources stay with the existing item and stash owners"
         );
         let expected_fee = match case {
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape => {
+            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice => {
                 return Err("resource query reached mutation verification".into());
             }
             Case::Reveal
@@ -1015,7 +1032,7 @@ fn scenario_with_cut(case: Case, interrupt_commit: Option<bool>) -> TestResult {
             .bind(request.occurrence.as_slice()).fetch_optional(&h.pool).await?;
         assert_eq!(fee, expected_fee);
         let advertised_fee = match case {
-            Case::Resources | Case::ResourcesUnselected | Case::Reshape => {
+            Case::Resources | Case::ResourcesUnselected | Case::Reshape | Case::ReshapeChoice => {
                 return Err("resource query reached a paid quote".into());
             }
             Case::Reveal

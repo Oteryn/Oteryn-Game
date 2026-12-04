@@ -13,6 +13,7 @@ pub enum Intent {
     Reveal,
     ToggleLock,
     Reshape,
+    ResolveReshape(bool),
     Dismantle,
     GradeUp,
     /// Capability 483: put the selected gem into the selected Gem Vessel slot.
@@ -64,6 +65,10 @@ fn prepare(
         return Err(tr!(
             "Retry the unresolved request before making another change"
         ));
+    }
+    if let Intent::ResolveReshape(take) = intent {
+        let offer = panel.reshape_offer.ok_or("No pending reshape offer")?;
+        return gem_atelier::resolve(offer, take).ok_or("Could not send reshape choice");
     }
     if !panel.synchronized {
         return Err(tr!("Refresh the current Wheel and Atelier state first"));
@@ -146,6 +151,9 @@ fn prepare(
             return gem_atelier::replace_vessel(occurrence, board.wheel_revision, slot, gem);
         }
         Intent::Reshape => {
+            if panel.reshape_offer.is_some() {
+                return Err("Resolve the pending reshape offer first");
+            }
             let gem = panel.selected_gem().ok_or(tr!("Select a gem first"))?;
             if let Some(block) = super::reshape_block(panel, gem) {
                 return Err(block.reason());
@@ -221,6 +229,11 @@ fn operation_refused(response: &WheelResponse) -> Option<bool> {
         | atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE => {
             gem_atelier::decode_reply(&response.payload).map(|v| v.atelier.refused)
         }
+        atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE => match response.payload.as_slice() {
+            [0] => Some(false),
+            [1] => Some(true),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -322,7 +335,14 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     if pending.mutation {
         panel.retry = outcome.is_none().then_some(pending);
     }
+    let resolves_reshape = response.kind == atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE;
+    if resolves_reshape && outcome == Some(false) {
+        panel.reshape_offer = None;
+    }
     panel.feedback = match outcome {
+        Some(true) if resolves_reshape => {
+            Some("The reshape choice was refused. You can still Keep a pending offer.")
+        }
         Some(false) => Some(tr!("The server confirmed the request")),
         Some(true) => Some(tr!(
             "The server refused the change; check Premium, points, location and resources"
@@ -331,16 +351,16 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             "The outcome is not confirmed; Retry sends the same request without a second payment"
         )),
     };
-    let Some((wheel, (atelier, board))) = response
+    let Some((wheel, (atelier, board, offer))) = response
         .wheel
         .as_deref()
         .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
         .zip(response.atelier.as_deref().and_then(|bytes| {
             if panel.atelier_v2 {
                 let projection = gem_atelier::decode_reply(bytes)?;
-                Some((projection.atelier, Some(projection.board)))
+                Some((projection.atelier, Some(projection.board), projection.offer))
             } else {
-                Some((atelier::decode_reply(bytes).ok()?, None))
+                Some((atelier::decode_reply(bytes).ok()?, None, None))
             }
         }))
     else {
@@ -349,6 +369,15 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         ));
         return false;
     };
+    // Keep remains available if the Wheel projection lost eligibility after payment.
+    if !atelier.refused
+        && panel
+            .confirmed_atelier
+            .as_ref()
+            .is_none_or(|old| atelier.revision >= old.revision)
+    {
+        panel.reshape_offer = offer;
+    }
     if wheel.refused || atelier.refused {
         panel.feedback = Some(tr!(
             "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"

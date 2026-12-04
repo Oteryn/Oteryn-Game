@@ -237,3 +237,51 @@ fn load_preset_while_target_vessel_is_closed() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[test]
+fn reshape_choice_recovers_from_live_query_and_keeps_original_modifier() -> Result<(), Error> {
+    let mut panel = synced(true, true)?;
+    let live = v2_reply(5, true, true);
+    let offer = v2::ReshapeOffer {
+        id: occurrence(44),
+        gem: live.gems[0].id,
+        position: 1,
+        current: live.gems[0].modifiers[0],
+        draw: 7,
+    };
+    let (wheel, _) = current(5);
+    let mut response = WheelResponse {
+        kind: request(&mut panel, Intent::Refresh, occurrence(45))
+            .ok_or("refresh")?
+            .kind,
+        status: CommandStatus::Accepted,
+        payload: wire(wheel::encode_wheel_reply(&wheel))?,
+        wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
+        atelier: Some(wire(v2::encode_choice_reply(&live, Some(&offer)))?),
+        gift_activation: None,
+        resources: None,
+    };
+    assert!(apply_result(&mut panel, &response));
+    assert_eq!(panel.reshape_offer, Some(offer));
+    assert!(!panel.can_reshape());
+    let command =
+        request(&mut panel, Intent::ResolveReshape(false), occurrence(46)).ok_or("Keep")?;
+    assert_eq!(command.kind, v2::COMMAND_TYPE_RESOLVE_RESHAPE);
+    assert_eq!(
+        wire(v2::decode_resolve(&command.payload))?,
+        v2::ResolveReshape {
+            offer: offer.id,
+            take: false
+        }
+    );
+    response.kind = command.kind;
+    response.payload = vec![0];
+    response.atelier = Some(wire(v2::encode_choice_reply(&live, None))?);
+    assert!(apply_result(&mut panel, &response));
+    assert_eq!(panel.reshape_offer, None);
+    assert_eq!(
+        panel.selected_gem().ok_or("gem")?.modifiers[0],
+        offer.current
+    );
+    Ok(())
+}
