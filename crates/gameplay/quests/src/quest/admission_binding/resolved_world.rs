@@ -186,11 +186,11 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup and twelve Unnatural Selection viewpoints.
-        assert_eq!(base.len(), 1_695);
+        assert_eq!(base.len(), 1_696);
         // The authored bindings also admit train 9's two Temporal Tides lion statues.
         assert_eq!(bindings.world_callbacks().count(), 137);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_832);
+        assert_eq!(callbacks.len(), 1_833);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

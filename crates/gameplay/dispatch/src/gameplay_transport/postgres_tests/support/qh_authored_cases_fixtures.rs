@@ -486,7 +486,7 @@ async fn start_city(
 }
 
 // A local Say selects its NPC by proximity.
-async fn framed_talk(
+pub(super) async fn framed_talk(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc_actor: impl Into<Option<EntityRef>>,
@@ -495,7 +495,7 @@ async fn framed_talk(
     expected_line: Option<&str>,
 ) -> TestResult {
     use crate::foundation::{MessageType, decode_wire_envelope};
-    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::connection::ConnectionEnd;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_protocol_oteryn::chat;
     use oteryn_protocol_oteryn::npc_service::{
@@ -517,7 +517,9 @@ async fn framed_talk(
     // A fresh join snapshot ends the conversation, so the greeting and the words share one connection.
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
+        let ended =
+            super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, before, owner)
+                .await;
         drop(server);
         ended
     };
@@ -528,7 +530,9 @@ async fn framed_talk(
             != MessageType::SnapshotCommit
         {}
         let first = before.continuity.next_command_id;
-        let greeting = (npc_actor.is_some() && matches!(text, "quest" | "iriana")).then_some("hi");
+        let greeting = (npc_actor.is_some()
+            && matches!(text, "quest" | "iriana" | "lantern" | "report"))
+        .then_some("hi");
         for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
             let command_id = first + u64::try_from(offset)?;
             let (command_type, payload) = if let Some(npc_actor) = npc_actor {

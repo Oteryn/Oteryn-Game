@@ -402,12 +402,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         decided: &AdmissionPosition,
     ) -> Result<FirstEntryPosition, CarrierError> {
-        let (pinned_digest, frame_digest) = {
-            let pin = runtime.content_pin();
-            (pin.server_artifact_digest(), pin.frame_binding_digest())
+        let pin = runtime.content_pin();
+        let pinned_digest = pin.server_artifact_digest();
+        let frame_digest = pin.frame_binding_digest();
+        let cells = self.movement_cells();
+        let predecessor = if matches!(decided, AdmissionPosition::Stored(stored)
+            if stored.record.world_id == self.world_id
+                && stored.record.coordinate_frame_digest != frame_digest)
+        {
+            let bundle_scope = self
+                .bundle_map()
+                .filter(|map| {
+                    map.overlay.channel_id() == Some(self.channel_id)
+                        && map.overlay.runtime_scope() == runtime.binding().runtime_scope()
+                })
+                .map(|_| cells.scope());
+            bundle_position_predecessor(pin, bundle_scope)
+        } else {
+            None
         };
-        let input = first_entry_input(decided, self.world_id, frame_digest, |cell| {
-            house_cell(self.movement_cells(), cell)
+        let input = first_entry_input(decided, self.world_id, frame_digest, predecessor, |cell| {
+            house_cell(cells, cell)
         });
         // A respawn's fallback is DEATH-2b's; a stored cell's fallback never lands on a house
         // tile either.
