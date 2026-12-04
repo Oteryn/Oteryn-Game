@@ -548,3 +548,7 @@ pub(in crate::play) fn editor_active(mailbox: &crate::play::mailbox::Mailbox, sc
         && !mailbox.world_input_blocked()
         && !mailbox.custom_hotkeys_ended
 }
+
+#[cfg(test)]
+#[path = "tests/spell_wire.rs"]
+pub(crate) mod spell_wire_test;

@@ -5,6 +5,7 @@ use crate::charm_wire::{
 };
 
 pub const CAPABILITY_ACTOR_SPELL_CATALOG_V1: u32 = 287;
+pub const CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1: u32 = 731;
 pub const STATE_DOMAIN_ACTOR_SPELL_CATALOG: u32 = 100;
 pub const MAX_ENTRIES: usize = 1024;
 pub const MAX_TEXT_BYTES: usize = 128;
@@ -27,6 +28,8 @@ pub struct SpellCatalogEntry {
     /// S9 ordinals, matching presentation ActorCooldownKind::Group.
     pub cooldown_groups: Vec<u32>,
     pub rune_item: Option<u32>,
+    /// Whether an authored instant spell requires direction, when known.
+    pub needs_direction: Option<bool>,
 }
 
 fn validate(entries: &[SpellCatalogEntry]) -> Result<(), CatalogError> {
@@ -65,6 +68,13 @@ fn validate(entries: &[SpellCatalogEntry]) -> Result<(), CatalogError> {
 }
 
 pub fn encode_catalog(entries: &[SpellCatalogEntry]) -> Result<Vec<u8>, CatalogError> {
+    encode_catalog_for_session(entries, false)
+}
+
+pub fn encode_catalog_for_session(
+    entries: &[SpellCatalogEntry],
+    direction_selected: bool,
+) -> Result<Vec<u8>, CatalogError> {
     validate(entries)?;
     let mut output = Vec::new();
     for entry in entries {
@@ -87,6 +97,9 @@ pub fn encode_catalog(entries: &[SpellCatalogEntry]) -> Result<Vec<u8>, CatalogE
         }
         if let Some(item) = entry.rune_item {
             push_varint_field(&mut bytes, 11, u64::from(item));
+        }
+        if direction_selected && let Some(needs_direction) = entry.needs_direction {
+            push_varint_field(&mut bytes, 12, u64::from(needs_direction));
         }
         push_message_field(&mut output, 1, &bytes);
         if output.len() > MAX_CATALOG_BYTES {
@@ -112,14 +125,14 @@ pub fn decode_catalog(input: &[u8]) -> Result<Vec<SpellCatalogEntry>, CatalogErr
         let bytes = read_bytes(input, &mut cursor)?;
         let mut offset = 0;
         let mut seen = 0_u16;
-        let mut fields = [0; 12];
+        let mut fields = [0; 13];
         let mut name = String::new();
         let mut words = String::new();
         let mut groups = Vec::new();
         while offset < bytes.len() {
             let tag = read_varint(bytes, &mut offset)?;
             let field = usize::try_from(tag >> 3).map_err(|_| CatalogError::Malformed)?;
-            if !(1..=11).contains(&field) || (field != 10 && seen & (1 << field) != 0) {
+            if !(1..=12).contains(&field) || (field != 10 && seen & (1 << field) != 0) {
                 return Err(CatalogError::Malformed);
             }
             seen |= 1 << field;
@@ -171,6 +184,9 @@ pub fn decode_catalog(input: &[u8]) -> Result<Vec<SpellCatalogEntry>, CatalogErr
             available: boolean(fields[9])?,
             cooldown_groups: groups,
             rune_item: (seen & (1 << 11) != 0).then_some(fields[11]),
+            needs_direction: (seen & (1 << 12) != 0)
+                .then(|| boolean(fields[12]))
+                .transpose()?,
         });
     }
     validate(&entries)?;
@@ -195,6 +211,7 @@ mod tests {
             available: true,
             cooldown_groups: vec![1, 2],
             rune_item: None,
+            needs_direction: None,
         }
     }
 
@@ -216,7 +233,9 @@ mod tests {
         assert_eq!(decode_catalog(&fixture), Ok(vec![value]));
         for suffix in [
             &[8, 7][..],
-            &[96, 1][..],
+            &[104, 1][..],
+            &[96, 2][..],
+            &[96, 1, 96, 1][..],
             &[88, 0][..],
             &[80, 2][..],
             &[80, 17][..],
@@ -233,6 +252,41 @@ mod tests {
         }
         for end in 1..fixture.len() {
             assert!(decode_catalog(&fixture[..end]).is_err());
+        }
+    }
+
+    #[test]
+    fn spell_catalog_direction_compatibility() {
+        let legacy = [
+            10, 24, 8, 7, 18, 1, b'A', 26, 1, b'B', 32, 8, 40, 20, 48, 0, 56, 0, 64, 1, 72, 1, 80,
+            1, 80, 2,
+        ];
+        let mut extended = legacy.to_vec();
+        extended[1] += 2;
+        extended.extend_from_slice(&[96, 1]);
+        let mut value = SpellCatalogEntry {
+            name: "A".into(),
+            words: "B".into(),
+            ..entry()
+        };
+        assert_eq!(decode_catalog(&legacy), Ok(vec![value.clone()]));
+        assert_eq!(
+            encode_catalog_for_session(std::slice::from_ref(&value), true),
+            Ok(legacy.to_vec())
+        );
+
+        for directional in [true, false] {
+            value.needs_direction = Some(directional);
+            extended[legacy.len() + 1] = u8::from(directional);
+            assert_eq!(
+                encode_catalog_for_session(std::slice::from_ref(&value), false),
+                Ok(legacy.to_vec())
+            );
+            assert_eq!(
+                encode_catalog_for_session(std::slice::from_ref(&value), true),
+                Ok(extended.clone())
+            );
+            assert_eq!(decode_catalog(&extended), Ok(vec![value.clone()]));
         }
     }
 

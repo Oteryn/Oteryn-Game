@@ -18,6 +18,7 @@ fn magical_archive_assignments_persist_and_resolve_current_server_indices()
         available: true,
         cooldown_groups: vec![2],
         rune_item: None,
+        needs_direction: None,
     };
     outbox.spellbook_details_initialize(true);
     outbox.spell_catalog_initialize(
@@ -314,6 +315,7 @@ fn saved_rune_display_names_restore_only_verified_legacy_identities()
             available: true,
             cooldown_groups: vec![1],
             rune_item: current_item,
+            needs_direction: None,
         };
         let mut saved: super::archive::ArchiveBindings = serde_json::from_value(
             serde_json::json!({
@@ -365,6 +367,7 @@ fn saved_rune_aliases_refuse_ambiguous_current_catalog() -> Result<(), Box<dyn s
         available: true,
         cooldown_groups: vec![1],
         rune_item: Some(3153),
+        needs_direction: None,
     };
     let mut duplicate = spell.clone();
     duplicate.cast_index = 88;
@@ -433,6 +436,7 @@ fn projected_rune_names_keep_source_professions_through_real_catalog_filter()
             available: false,
             cooldown_groups: vec![1],
             rune_item: Some(item),
+            needs_direction: None,
         };
         let mut displayed = legacy_entry.clone();
         displayed.cast_index = 88;

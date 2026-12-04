@@ -26,6 +26,7 @@ fn renamed_rune_target_options_survive_settings_reload_and_multiaction()
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: Some(item),
+                needs_direction: None,
             };
             let (old_link, _, old_outbox) = play_channel();
             old_outbox.spell_catalog_initialize(
@@ -115,6 +116,7 @@ fn saved_spell_target_options_refuse_unproven_or_ambiguous_identity()
         available: true,
         cooldown_groups: vec![],
         rune_item,
+        needs_direction: None,
     };
     for (saved_words, entries) in [
         ("", vec![entry(71, "Unknown Rune", "", Some(3153))]),

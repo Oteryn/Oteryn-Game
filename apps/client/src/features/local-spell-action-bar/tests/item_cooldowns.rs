@@ -33,6 +33,7 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
             }])
             .map_err(|e| format!("{e:?}"))?,
         ),

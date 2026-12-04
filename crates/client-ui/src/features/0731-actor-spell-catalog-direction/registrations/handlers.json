@@ -1,0 +1,23 @@
+{
+  "mechanic": "0731-actor-spell-catalog-direction",
+  "kind": "handlers",
+  "id": "0731-actor-spell-catalog-direction-push",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 731,
+  "entry_owner": "native",
+  "entry": "bevy_shell/game_ui/actions/editor/catalog.rs::choose",
+  "push_messages": [
+    "GatedSnapshotReplaced"
+  ],
+  "reducer": "features/0287-actor-spell-catalog/protocol.rs::reduce",
+  "test": "bevy_shell/game_ui/actions/editor/catalog/tests.rs::fresh_native_spell_assignment_uses_current_direction_classification",
+  "not_applicable": {
+    "settings": "The existing slot stores the selected aim mode.",
+    "state": "Uses the existing actor spell catalog state.",
+    "protocol": "Uses the existing catalog replacement reducer and session decoder.",
+    "view": "The existing native action editor presents the assigned spell.",
+    "input": "The existing picker and action bar handle selection and activation."
+  }
+}
