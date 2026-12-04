@@ -803,7 +803,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => false,
             },
             Ok(false) => self.clear_source_boss(admission.id),
-            Err(_) => false,
+            Err(e) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "DBG-seam source_boss err={e:?}"
+                ));
+                false
+            }
         }
     }
 

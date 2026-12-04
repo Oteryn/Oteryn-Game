@@ -161,7 +161,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         let pending = match self.states.grizzly_boss.pending.lock() {
             Ok(pending) => pending.get(&session).cloned(),
-            Err(_) => return false,
+            Err(_) => {
+                crate::gameplay_transport::operator_event("DBG-seam grizzly pending_lock");
+                return false;
+            }
         };
         if let Some(pending) = pending {
             let Some(permit) = self.spell_lane_permit().await else {
@@ -208,17 +211,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root
                     .pending_grizzly_boss_entry_for_session(self.character, session)
                     .await
-                    .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(
-                            crate::durability::DurabilityError::RootUnavailable,
-                        ) => AdmissionRefusal::Unavailable,
-                        _ => AdmissionRefusal::Rejected,
+                    .map_err(|error| {
+                        crate::gameplay_transport::operator_event(&format!(
+                            "DBG-seam grizzly raw_err={error:?}"
+                        ));
+                        match error {
+                            CharacterProgressionError::Unavailable(
+                                crate::durability::DurabilityError::RootUnavailable,
+                            ) => AdmissionRefusal::Unavailable,
+                            _ => AdmissionRefusal::Rejected,
+                        }
                     })
             })
             .await
         {
             Ok(entry) => entry,
-            Err(_) => return false,
+            Err(e) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "DBG-seam grizzly lookup_err={e:?}"
+                ));
+                return false;
+            }
         };
         // Expiry and return reconciliation below acquire their own lane permits.
         drop(lookup_permit);
@@ -266,7 +279,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     Ok(Some(current)) => current,
                     Ok(None) => return self.remember_grizzly_session(session),
-                    Err(_) => return false,
+                    Err(_) => {
+                        crate::gameplay_transport::operator_event("DBG-seam grizzly current_err");
+                        return false;
+                    }
                 };
                 entry = current;
             }
