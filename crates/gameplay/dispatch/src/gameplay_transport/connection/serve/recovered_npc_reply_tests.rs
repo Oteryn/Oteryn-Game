@@ -75,6 +75,7 @@ struct Peer<'a> {
     authority: &'a ReplyAuthority,
     stall_second: bool,
     pending_once: bool,
+    pended: bool,
     stalled: bool,
 }
 
@@ -91,6 +92,7 @@ impl AsyncWrite for Peer<'_> {
         if self.authority.writing.get() == Some(2) {
             if self.pending_once {
                 self.pending_once = false;
+                self.pended = true;
                 context.waker().wake_by_ref();
                 return Poll::Pending;
             }
@@ -143,7 +145,7 @@ impl JoinPath {
                         stream,
                         &mut admitted,
                         authority,
-                        IDLE_LIVENESS,
+                        REPLY_LIVENESS,
                         actor,
                         observation(),
                         integrity,
@@ -162,7 +164,7 @@ impl JoinPath {
                     authority,
                     &mut messages,
                     house_transfer::Join {
-                        policy: IDLE_LIVENESS,
+                        policy: REPLY_LIVENESS,
                         integrity: &mut integrity,
                         require_session_binding: false,
                         deadline: Some(deadline),
@@ -175,6 +177,12 @@ impl JoinPath {
         }
     }
 }
+
+/// A liveness policy whose stall bound (300 ms) fits under the replay watchdog.
+const REPLY_LIVENESS: LivenessPolicy = LivenessPolicy {
+    interval: Duration::from_millis(100),
+    missed_limit: 3,
+};
 
 fn assert_reply_deadline(path: JoinPath) -> Result<(), String> {
     std::thread::Builder::new()
@@ -213,6 +221,7 @@ fn assert_reply_deadline(path: JoinPath) -> Result<(), String> {
                         authority: &authority,
                         stall_second: true,
                         pending_once: false,
+                        pended: false,
                         stalled: false,
                     };
                     let deadline = Instant::now() + Duration::from_secs(5);
@@ -233,9 +242,12 @@ fn assert_reply_deadline(path: JoinPath) -> Result<(), String> {
                     let ConnectionEnd::AdmittedThenDisconnected(mut reconnect) = *end else {
                         return Err("the reconnect must publish its snapshot before replay".into());
                     };
+                    // Decision A: a write started before the join deadline may run to its
+                    // own stall bound, never further.
                     assert!(
-                        Instant::now() <= deadline,
-                        "replay extended the join deadline"
+                        Instant::now()
+                            <= deadline + REPLY_LIVENESS.interval * REPLY_LIVENESS.missed_limit,
+                        "replay outlived the join deadline plus the write stall bound"
                     );
                     assert_eq!(authority.sent.get(), 1);
                     assert_eq!(
@@ -272,8 +284,8 @@ fn house_recovered_npc_reply_respects_join_deadline() -> Result<(), String> {
     assert_reply_deadline(JoinPath::House)
 }
 
-/// Write result, elapsed paused time and the peer flags the test reads.
-type SnapshotPeerOutcome = (Option<io::Result<()>>, Duration, bool, bool);
+/// Write result, elapsed paused time, and whether the write started, pended once and stalled.
+type SnapshotPeerOutcome = (Option<io::Result<()>>, Duration, bool, bool, bool);
 
 fn expired_join_snapshot_peer(
     policy: LivenessPolicy,
@@ -295,6 +307,7 @@ fn expired_join_snapshot_peer(
                         authority: &authority,
                         stall_second,
                         pending_once,
+                        pended: false,
                         stalled: false,
                     };
                     let mut started = false;
@@ -313,7 +326,13 @@ fn expired_join_snapshot_peer(
                         .await
                     })
                     .await;
-                    Ok((result, started_at.elapsed(), started, peer.stalled))
+                    Ok((
+                        result,
+                        started_at.elapsed(),
+                        started,
+                        peer.pended,
+                        peer.stalled,
+                    ))
                 })
         })
         .map_err(|error| error.to_string())?
@@ -323,10 +342,11 @@ fn expired_join_snapshot_peer(
 
 #[test]
 fn expired_join_snapshot_slow_peer_is_delivered() -> Result<(), String> {
-    let (result, elapsed, started, stalled) =
+    let (result, elapsed, started, pended, stalled) =
         expired_join_snapshot_peer(IDLE_LIVENESS, false, true)?;
     assert!(matches!(result, Some(Ok(()))));
     assert!(started, "the snapshot write must start");
+    assert!(pended, "the peer must return Pending before accepting");
     assert!(!stalled, "the peer must accept after one pending poll");
     assert_eq!(elapsed, Duration::ZERO);
     Ok(())
@@ -338,10 +358,17 @@ fn expired_join_snapshot_stalled_peer_ends_at_stall_bound() -> Result<(), String
         interval: Duration::from_millis(7),
         missed_limit: 3,
     };
-    let (result, elapsed, started, stalled) = expired_join_snapshot_peer(policy, true, false)?;
-    assert!(result.is_none(), "stalled snapshot must be unavailable");
+    let (result, elapsed, started, _, stalled) = expired_join_snapshot_peer(policy, true, false)?;
+    assert!(
+        matches!(&result, Some(Err(error)) if error.kind() == io::ErrorKind::TimedOut),
+        "stalled snapshot must time out"
+    );
     assert!(started, "the snapshot write must start");
     assert!(stalled, "the peer must remain stalled");
-    assert_eq!(elapsed, policy.interval * policy.missed_limit);
+    let bound = policy.interval * policy.missed_limit;
+    assert!(
+        elapsed >= bound && elapsed <= bound + Duration::from_millis(1),
+        "stalled snapshot ended at {elapsed:?}"
+    );
     Ok(())
 }

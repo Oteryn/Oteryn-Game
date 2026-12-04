@@ -696,7 +696,14 @@ fn check_handoff_bootstrap(case: HandoffBootstrapCase) -> Result<(), String> {
                             if retained.game_session_id == authority.destination.game_session_id
                     ));
                     if matches!(case, HandoffBootstrapCase::Timeout) {
-                        assert_eq!(bootstrap_started.elapsed(), ROOT_RECOVERY_WINDOW);
+                        // The bound starts after the explicit 2 ms advance; paused timers
+                        // also round up to the next millisecond.
+                        let elapsed = bootstrap_started.elapsed();
+                        assert!(
+                            elapsed >= ROOT_RECOVERY_WINDOW
+                                && elapsed <= ROOT_RECOVERY_WINDOW + std::time::Duration::from_millis(3),
+                            "stalled bootstrap ended at {elapsed:?}"
+                        );
                     }
                 }
                 Ok(())

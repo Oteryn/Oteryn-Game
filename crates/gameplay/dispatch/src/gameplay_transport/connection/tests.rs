@@ -224,8 +224,33 @@ fn expired_join_wait_for_runtime_mutex_uses_db_pass_floor() -> Result<(), Box<dy
                 })
                 .await;
                 assert!(acquired.is_some(), "the runtime lock must become available");
-                assert_eq!(started.elapsed(), release_after);
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed >= release_after
+                        && elapsed <= release_after + std::time::Duration::from_millis(1),
+                    "lock acquired at {elapsed:?}"
+                );
                 release.await.map_err(|error| error.to_string())?;
+
+                let _never_freed = runtime.clone().lock_owned().await;
+                let expired = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
+                let started = tokio::time::Instant::now();
+                let acquired = crate::durability::with_holder_deadline(expired, async {
+                    join_leaf_wait(crate::durability::DB_PASS_DEADLINE, runtime.lock()).await
+                })
+                .await;
+                assert!(
+                    acquired.is_none(),
+                    "a never-freed lock must end at the pass floor"
+                );
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed >= crate::durability::DB_PASS_DEADLINE
+                        && elapsed
+                            <= crate::durability::DB_PASS_DEADLINE
+                                + std::time::Duration::from_millis(1),
+                    "never-freed lock ended at {elapsed:?}"
+                );
                 Ok(())
             })
             .map_err(|error| error.to_string())

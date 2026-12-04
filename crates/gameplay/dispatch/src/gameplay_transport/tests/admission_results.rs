@@ -228,6 +228,23 @@ fn stale_retry_does_not_sleep_or_restart_after_join_deadline() {
     });
 }
 
+#[test]
+fn stale_retry_does_not_restart_when_backoff_reaches_join_deadline() {
+    run_paused(async {
+        let session = GameSessionId::decode(&uuid_v7(0x42)).expect("session");
+        let mut budget = AdmissionRetryBudget::new(&session);
+        // The backoff and the join deadline become ready together; the sleep is polled
+        // first, so only the re-check after it can refuse the next round.
+        let deadline = tokio::time::Instant::now() + budget.backoff;
+        let rounds = budget.stale_rounds;
+        crate::durability::with_holder_deadline(deadline, async {
+            assert!(!budget.retries_stale().await);
+        })
+        .await;
+        assert_eq!(budget.stale_rounds, rounds, "no new round after the join deadline");
+    });
+}
+
 /// DEFLAKE-2: a silent admission or resume refusal leaves one closed-schema operator line
 /// naming its kind alone; a refusal that answers the client with a frame leaves none.
 #[test]
