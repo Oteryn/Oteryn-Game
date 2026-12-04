@@ -128,14 +128,30 @@ impl StepPublications {
     /// close is keyed by actor and character session, never by the transport it began on.
     /// Its other phases belonged to the replaced transport and are dropped as before.
     /// The caller holds the spell states that carry `generation`, so no drain interleaves.
-    pub(super) fn resume(&self, actor: ExactActorRef, session: GameSessionId, generation: u64) {
+    /// Returns the blocked-source portal steps whose quest callback never ran, as
+    /// `(callback index, origin, entered)`: the replaced transport can no longer drain them,
+    /// so the caller returns the actor to its origin before control is restored.
+    pub(super) fn resume(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> Vec<(usize, MovementPositionSnapshot, MovementPositionSnapshot)> {
+        let mut stranded = Vec::new();
         let Ok(mut pending) = self.pending.lock() else {
-            return;
+            return stranded;
         };
         for step in pending
             .iter_mut()
             .filter(|step| step.actor == actor && step.session == session)
         {
+            if step.generation != generation
+                && step.phase <= StepCallback::Quest
+                && let (Some((callback, _)), Some(origin)) = (step.blocked_stateless, step.origin)
+            {
+                stranded.push((callback, origin, step.translated));
+                step.blocked_stateless = None;
+            }
             if step.generation != generation
                 && step.phase <= StepCallback::Door
                 && step.doorway.is_some()
@@ -146,6 +162,7 @@ impl StepPublications {
                 step.blocked_stateless = None;
             }
         }
+        stranded
     }
 }
 

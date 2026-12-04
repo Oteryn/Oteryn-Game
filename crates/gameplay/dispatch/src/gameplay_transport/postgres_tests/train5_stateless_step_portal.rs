@@ -24,11 +24,17 @@ enum Case {
     Hidden,
     BlockedLanding,
     Control,
+    BusyResume,
 }
 
 #[test]
 fn train5_stateless_step_portal_waterfall_route() -> TestResult {
     scenario(Case::Route)
+}
+
+#[test]
+fn train5_stateless_step_portal_busy_drain_resume_leaves_no_actor_on_the_source() -> TestResult {
+    scenario(Case::BusyResume)
 }
 
 #[test]
@@ -187,6 +193,8 @@ fn scenario(case: Case) -> TestResult {
                 .ok_or("Waterfall movement and use capabilities")?;
             if matches!(case, Case::Route) {
                 journey(&mut owner, &mut admitted, &h).await?;
+            } else if matches!(case, Case::BusyResume) {
+                busy_resume(&mut owner, &mut admitted, deps.actor).await?;
             } else {
                 reject_changed(&mut owner, &mut admitted, origin, case).await?;
             }
@@ -371,6 +379,67 @@ async fn journey(
     .await
 }
 
+/// A busy holder defers the cave-entry callback of a committed STEP; the same session then
+/// resumes on a new transport before any drain. The actor ends at the cave landing or back on
+/// the splash tile, never on the blocked source.
+async fn busy_resume(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let splash = source("waterfall-splash")?;
+    let cave = source("waterfall-cave-entry")?;
+    assert_eq!(at(owner, admitted).await?, splash);
+    let holder = owner.root.issue_ready_semantic_pass().await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    let _ = wire(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        1,
+        encode_step_intent(StepDirection::North),
+    )
+    .await?;
+    let session = admitted.game_session_id;
+    assert_eq!(
+        at(owner, admitted).await?,
+        cave,
+        "the busy drain deferred the callback with the STEP on the blocked source"
+    );
+    assert!(owner.states.step_publications.contains(actor, session));
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let predecessor = owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .cooldown_transport_generation(actor, session);
+    let mut resumed = *admitted;
+    resumed.continuity.connection_generation = predecessor + 1;
+    owner
+        .restore_committed_resume(
+            resumed,
+            crate::foundation::ControlLossEpochRefV1::new(1).map_err(debug)?,
+            false,
+            predecessor,
+        )
+        .await
+        .map_err(debug)?;
+    assert_ne!(
+        at(owner, admitted).await?,
+        cave,
+        "the resumed actor stayed on the blocked source"
+    );
+    assert!(owner.settle_step_publications(actor, session).await);
+    let settled = at(owner, admitted).await?;
+    assert!(
+        settled == splash || settled == landing("waterfall-cave-entry")?,
+        "the settled actor is at {settled:?}"
+    );
+    assert!(!owner.states.step_publications.contains(actor, session));
+    Ok(())
+}
+
 async fn reject_changed(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -456,7 +525,7 @@ async fn reject_changed(
             )
             .await;
         }
-        Case::Route => return Err("expected a changed-source case".into()),
+        Case::Route | Case::BusyResume => return Err("expected a changed-source case".into()),
     };
     assert!(owner.states.quest_callbacks.fixture.set(overrides).is_ok());
     step(

@@ -1221,19 +1221,15 @@ async fn waterfall_pool(
     step(owner, admitted, StepDirection::South).await?;
     let splash = p(32968, 32630, 7);
     assert_eq!(at(owner, admitted).await?, splash);
+    // The blocked cave-entry source is a stateless STEP portal to the cave landing.
     expect_step(
         owner,
         admitted,
         StepDirection::North,
-        StepDisposition::Blocked,
+        StepDisposition::Moved,
     )
     .await?;
-    assert_eq!(at(owner, admitted).await?, splash);
-
-    // The separate waterfall_access case exercises the cave-entry callback.
-    // Its source trigger is blocked here, so start the cave segment at its landing.
     let cave_landing = p(32968, 32631, 8);
-    relocate(owner, admitted, cave_landing).await?;
     assert_eq!(at(owner, admitted).await?, cave_landing);
 
     let chest = p(32970, 32646, 8);
