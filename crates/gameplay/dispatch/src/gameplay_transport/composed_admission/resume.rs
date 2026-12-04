@@ -161,7 +161,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fast_proof: Option<&VerifiedGameProof>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         // OPS-SAVE-2: no session begins while the node quiesces for its shutdown save.
-        let Some(permit) = self.states.input_gate.enter().await else {
+        let Some(Some(permit)) = connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
+            self.states.input_gate.enter(),
+        )
+        .await
+        else {
             return Err(AdmissionRefusal::Unavailable);
         };
         let mut input = Some(permit);

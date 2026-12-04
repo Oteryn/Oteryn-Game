@@ -387,8 +387,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         result: &ConsumeTransformResult,
     ) -> Result<(), ()> {
-        let (runtime, mut states) =
-            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let Some((runtime, mut states)) = self.join_runtime_with_spell_states().await else {
+            return Err(());
+        };
         let Some(index) = states.pending_house_clues.iter().position(|memo| {
             memo.actor == actor && memo.command == request.command && memo.intent == request.intent
         }) else {
@@ -424,8 +425,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
             return;
         };
-        let (runtime, mut states) =
-            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let Some((runtime, mut states)) = self.join_runtime_with_spell_states().await else {
+            return;
+        };
         if HouseActionContext::from_native_owner(&runtime, actor, admitted.game_session_id, fence)
             .is_err()
         {
@@ -460,9 +462,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         let actor = admitted.runtime_actor?;
         let fence = admitted.item_fence?;
-        let _lane = self.spell_lane_permit().await?;
+        let _lane = super::connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
+            self.spell_lane_permit(),
+        )
+        .await??;
         let (context, content_generation, index) = {
-            let runtime = self.runtime.lock().await;
+            let runtime = super::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                self.runtime.lock(),
+            )
+            .await?;
             (
                 HouseActionContext::from_native_owner(
                     &runtime,
@@ -501,7 +511,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         {
-            let runtime = self.runtime.lock().await;
+            let runtime = super::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                self.runtime.lock(),
+            )
+            .await?;
             let current = HouseActionContext::from_native_owner(
                 &runtime,
                 actor,

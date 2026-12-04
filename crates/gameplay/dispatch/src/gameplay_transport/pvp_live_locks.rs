@@ -1,5 +1,6 @@
 //! Live combat locks and their fenced readmission refresh.
 use super::*;
+use crate::gameplay_transport::connection;
 use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation};
 
 pub(in crate::gameplay_transport) fn lock_mut(
@@ -134,8 +135,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // select the named-House custody reader. Never hold its runtime lock
         // while waiting for the durability holder.
         let (house_scope, predecessor_generation) = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let Some((runtime, states)) = self.join_runtime_with_spell_states().await else {
+                return Err(DurabilityError::RootPassDeadlineExceeded);
+            };
             (
                 runtime.house_actor_state(actor, session).is_ok(),
                 states.cooldown_transport_generation(actor, session),
@@ -161,7 +163,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await?
             .ok_or(DurabilityError::CommitRejected)?;
         drop(budget);
-        let runtime = self.runtime.lock().await;
+        let Some(runtime) =
+            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
+                .await
+        else {
+            return Err(DurabilityError::RootPassDeadlineExceeded);
+        };
         if house_scope {
             let Ok(house) = runtime.house_actor_state(actor, session) else {
                 return Err(DurabilityError::CommitRejected);
@@ -188,7 +195,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(DurabilityError::CommitRejected);
             }
         }
-        let mut states = self.states.spell_states.lock().await;
+        let Some(mut states) = connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
+            self.states.spell_states.lock(),
+        )
+        .await
+        else {
+            return Err(DurabilityError::RootPassDeadlineExceeded);
+        };
         if generation.is_some_and(|generation| generation != predecessor_generation)
             || predecessor_generation != fence.connection_generation.get()
             || !states.current_cooldown_transport(actor, session, predecessor_generation)

@@ -52,7 +52,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
     ) -> Option<WorldSpatialObservation> {
-        let mut runtime = self.runtime.lock().await;
+        let mut runtime =
+            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
+                .await?;
         if let Some((_, state)) = runtime.house_observer(actor).ok()? {
             return self.wire_observation(
                 &runtime,
@@ -84,9 +86,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<world_spatial::ChannelEntities> {
         use world_spatial::VisibleKind;
         let own_session = if forecasts {
-            self.runtime
-                .lock()
-                .await
+            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.runtime.lock())
+                .await?
                 .positioned_melee_census()
                 .ok()
                 .and_then(|census| {
@@ -104,12 +105,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let legacy = if forecasts {
-            self.door.lock().await.blocking_cells().clone()
+            connection::join_leaf_wait(crate::durability::DB_PASS_DEADLINE, self.door.lock())
+                .await?
+                .blocking_cells()
+                .clone()
         } else {
             std::collections::BTreeSet::new()
         };
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
+        let (runtime, states) = self.join_runtime_with_spell_states().await?;
         let now = self.owner_now();
         if let Some(mut view) =
             house_hireling_view::entities(&runtime, actor, self.owner_now().get() / 1_000).ok()?
