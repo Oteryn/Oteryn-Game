@@ -168,6 +168,7 @@ struct State {
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
+        .init_resource::<super::market::shortcut::ShortcutFocus>()
         .add_systems(Update, (keyboard, project).chain());
 }
 fn project(

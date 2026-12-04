@@ -14,8 +14,21 @@ impl Mailbox {
 }
 
 impl PlayLink {
-    pub(crate) fn stash_request_prices(&self, expected: &StashPanel, handle: [u8; 16]) -> bool {
+    pub(crate) fn stash_request_prices(
+        &self,
+        expected: &StashPanel,
+        handle: [u8; 16],
+        reuse_quote: bool,
+    ) -> bool {
         let mut mailbox = lock(&self.mailbox);
+        if reuse_quote
+            && mailbox
+                .stash_price
+                .as_ref()
+                .is_some_and(|(row, _)| *row == handle)
+        {
+            return true;
+        }
         let panel = &mailbox.stash;
         if panel != expected
             || !panel.open
@@ -76,10 +89,19 @@ impl Outbox {
             && mailbox.stash_price == Some((handle, None))
             && let Some(row) = mailbox.stash.rows.iter().find(|row| row.handle == handle)
         {
-            mailbox.stash_price =
-                Some((handle, Some(format!("{}\n{result}", row.definition_key))));
+            mailbox.stash_price = Some((handle, Some(format!("{}\n{result}", row.definition_key))));
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn bevy_stash_price_fixture(&self, handle: [u8; 16], serial: u64, text: &str) {
+        let mut mailbox = lock(&self.0);
+        assert_eq!(mailbox.stash_price_serial, serial);
+        assert_eq!(mailbox.stash_price, Some((handle, None)));
+        mailbox.stash_price = Some((handle, Some(text.into())));
     }
 }
 

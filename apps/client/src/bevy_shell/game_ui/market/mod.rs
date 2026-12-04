@@ -3,6 +3,7 @@ mod actions;
 mod offers;
 mod purchase;
 mod refresh;
+pub(super) mod shortcut;
 mod statistics;
 #[cfg(test)]
 mod tests;
@@ -12,7 +13,12 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
+use bevy::{
+    input_focus::{FocusCause, InputFocus},
+    prelude::*,
+    text::EditableText,
+    ui_widgets::Activate,
+};
 use oteryn_client_ui::market::{
     Intent, MarketPanel, MarketView,
     details::{Query as MarketQuery, Ware, shortcut_book},
@@ -143,15 +149,25 @@ fn project(
     mut focus: ResMut<InputFocus>,
     fields: Query<(), Editors>,
     previous: Query<(Entity, &Draft)>,
+    mut shortcut: shortcut::Navigation,
 ) {
     let Ok((overlay, mut node)) = overlay.single_mut() else {
         return;
     };
-    let panel = owner.play.as_ref().map(|play| {
+    let generation = owner.generation();
+    let panel = owner.play.as_ref().and_then(|play| {
         play.link.market_request_hand();
-        play.link.market_panel()
+        let panel = play.link.market_panel();
+        let reply = shortcut.resolve(generation, focus.get(), &panel);
+        if let Some(shortcut::Reply::KeepMarketClosed(book)) = reply {
+            play.link.market_close_stale_shortcut(book);
+            return None;
+        }
+        if panel.open && matches!(reply, Some(shortcut::Reply::Focus)) {
+            focus.set(overlay, FocusCause::Navigated);
+        }
+        panel.open.then_some(panel)
     });
-    let panel = panel.filter(|panel| panel.open);
     let Some(panel) = panel else {
         node.display = Display::None;
         if let Some(root) = state.root.take() {
@@ -165,7 +181,6 @@ fn project(
     };
     node.display = Display::Flex;
     actions::finish_character_filter(&owner, &mut state);
-    let generation = owner.generation();
     if state.key.is_some_and(|key| key.generation == generation)
         && state.seen.as_ref() == Some(&panel)
         && !state.dirty
@@ -206,7 +221,16 @@ fn project(
             });
         }
     }
-    actions::focus_shortcut(&panel, &mut state, &mut focus, overlay);
+    if let Some(definition) = shortcut_book(&panel)
+        && panel.details.pending.is_none()
+    {
+        state.selected = panel
+            .details
+            .items
+            .iter()
+            .find(|ware| ware.definition == definition)
+            .cloned();
+    }
     let key = Key {
         generation,
         revision,

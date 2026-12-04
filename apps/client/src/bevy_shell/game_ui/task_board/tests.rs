@@ -314,6 +314,13 @@ fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std:
 }
 
 fn task_board_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+    task_board_app_with(link, |_| {})
+}
+
+fn task_board_app_with(
+    link: crate::play::PlayLink,
+    configure: impl FnOnce(&mut App),
+) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         link,
@@ -328,6 +335,7 @@ fn task_board_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    configure(&mut app);
     app.update();
     Ok(app)
 }
