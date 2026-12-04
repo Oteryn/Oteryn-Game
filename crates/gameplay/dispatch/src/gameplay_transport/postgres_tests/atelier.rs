@@ -620,6 +620,20 @@ async fn migration_reapplication(h: &Harness) -> TestResult {
     )))
     .execute(&mut *tx)
     .await?;
+    // 3606's initial DDL runs once. Reapply its receipt check and guard extensions.
+    let choice = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/3606_gem_reshape_choice.sql"
+    ));
+    let checks = choice
+        .find(" DROP CONSTRAINT IF EXISTS game_character_atelier_receipts_kind_check,")
+        .ok_or("3606 receipt check is missing")?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE game_character_atelier_receipts{}",
+        &choice[checks..]
+    )))
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     assert_eq!(definitions(h.pool.clone()).await?, before);
     assert_eq!(stored(h).await?, state);

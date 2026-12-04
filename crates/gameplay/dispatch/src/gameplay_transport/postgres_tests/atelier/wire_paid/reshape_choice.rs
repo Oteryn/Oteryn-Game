@@ -125,7 +125,100 @@ async fn pending_characters(h: &Harness, offer: [u8; 16]) -> TestResult<Vec<[u8;
         .collect()
 }
 
-async fn staging_immediate_reshape(h: &Harness, offer: v2::ReshapeOffer) -> TestResult {
+// The staging 6214 writer burns the carried material before calling the shared fee owner.
+async fn staging_reshape_payment(
+    tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
+    fence: &crate::durability::character_progression::CurrentCharacterGameplayFence,
+    mutation: &AtelierMutation,
+    occurrence: [u8; 16],
+    coins: crate::durability::item_fee_burn::FeeChangeFacts,
+    content_digest: [u8; 32],
+) -> TestResult {
+    use crate::durability::character_authority::{SERVER_BUILD_ID, uuid_text};
+    use crate::durability::item_fee_burn::{
+        FeeBurnCause, FeeBurnOutcome, FeeBurnRequest, burn_fee_in_transaction,
+    };
+    use serde_json::{Value, json};
+
+    let character = fence.character_id.as_bytes().as_slice();
+    let world = fence.runtime_scope.world_id();
+    let (transaction, event, now): (String, String, i64) = sqlx::query_as(
+        "SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint",
+    )
+    .fetch_one(&mut ***tx)
+    .await?;
+    // The paid fixture has a main-bag stack of basic fragments. Take a fresh
+    // inventory snapshot so the same-transaction custody guards verify the burn.
+    let (parent, input): (String, Value) = sqlx::query_as(
+        "SELECT e.parent_item_instance_id::text,
+          jsonb_build_object('item',i.item_instance_id::text,'ordinal',e.placement_ordinal::text,
+           'parent',e.parent_item_instance_id::text,'location','main','slot',0,'before',to_jsonb(i),'count',1)
+         FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id,world_id)
+         WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+          AND i.definition_production_key='oteryn:item.tibia.i46625' AND i.lifecycle=1
+         ORDER BY e.placement_ordinal LIMIT 1 FOR UPDATE OF i,e",
+    )
+    .bind(character)
+    .bind(world.as_bytes().as_slice())
+    .fetch_one(&mut ***tx)
+    .await?;
+    let before = &input["before"];
+    let remaining = before["quantity"].as_u64().ok_or("carried fragment quantity")?
+        .checked_sub(1).ok_or("empty fragment stack")?;
+    let proof = json!({
+        "character": character,
+        "occurrence": occurrence,
+        "mutation": mutation,
+        "character_lease_generation": fence.character_lease_generation,
+        "scope_ownership_generation": fence.scope_ownership_generation.get(),
+        "content_digest": content_digest,
+        "parent": parent,
+        "stash": null,
+        "outputs": [],
+        "inputs": [{
+            "item": input["item"], "ordinal": input["ordinal"], "parent": input["parent"],
+            "location": input["location"], "slot": input["slot"], "count": input["count"],
+            "before": {
+                "family": before["definition_family"], "key": before["definition_production_key"],
+                "revision": before["definition_revision_ref"], "quantity": before["quantity"],
+                "state_revision": before["state_revision"],
+            },
+            "quantity_after": remaining,
+        }],
+    });
+
+    sqlx::query("INSERT INTO game_atelier_item_records(transaction_id,event_id,character_id,world_id,occurrence,cause,parent_item_instance_id,inputs,outputs,occurred_at,envelope_sha256,stash_input,equipment_before) VALUES($1::uuid,$2::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6,$7::uuid,$8,$9,$10,sha256($11),$12,$13)")
+        .bind(&transaction).bind(&event).bind(character).bind(world.as_bytes().as_slice())
+        .bind(occurrence.as_slice()).bind("RESHAPE").bind(parent).bind(json!([input]))
+        .bind(json!([])).bind(now).bind(None::<&[u8]>).bind(None::<&Value>).bind(None::<&Value>)
+        .execute(&mut ***tx).await?;
+    assert_eq!(sqlx::query("UPDATE game_item_instances SET quantity=quantity-($1->>'count')::bigint,lifecycle=CASE WHEN quantity=($1->>'count')::bigint THEN 2 ELSE 1 END,last_transaction_id=$2::uuid WHERE item_instance_id=($1->>'item')::uuid")
+        .bind(&input).bind(&transaction).execute(&mut ***tx).await?.rows_affected(), 1);
+    for statement in ["DELETE FROM game_item_container_entries WHERE item_instance_id=($1->>'item')::uuid AND ($1->'before'->>'quantity')::bigint=($1->>'count')::bigint", "DELETE FROM game_item_nested_entries WHERE item_instance_id=($1->>'item')::uuid AND ($1->'before'->>'quantity')::bigint=($1->>'count')::bigint", "DELETE FROM game_character_equipment_slots WHERE item_instance_id=($1->>'item')::uuid AND ($1->'before'->>'quantity')::bigint=($1->>'count')::bigint"] {
+        sqlx::query(statement).bind(&input).execute(&mut ***tx).await?;
+    }
+    let outcome = burn_fee_in_transaction(tx, fence, &FeeBurnRequest {
+        cause: FeeBurnCause::GemReshape { occurrence, proof: serde_json::to_vec(&proof)? },
+        fee_gold_units: 125_000,
+        transaction_id: uuid_text(&transaction)?,
+        event_id: uuid_text(&event)?,
+        occurred_at_unix_ms: now,
+        server_build_id: SERVER_BUILD_ID.into(),
+        change: coins,
+    }).await.map_err(debug)?;
+    assert!(matches!(outcome, FeeBurnOutcome::Burned(_)));
+    Ok(())
+}
+
+async fn staging_immediate_reshape(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    offer: v2::ReshapeOffer,
+) -> TestResult {
+    use crate::durability::item_loop_move::ItemLoopContent;
+    use crate::durability::item_mint_audit::Type2Transaction;
+    use crate::gameplay_transport::{charm_progression, item_ref_admission::NativeItemWeights};
     use sha2::{Digest, Sha256};
 
     let character = id(41);
@@ -144,68 +237,54 @@ async fn staging_immediate_reshape(h: &Harness, offer: v2::ReshapeOffer) -> Test
     hash.update(b"oteryn:atelier:request:v1");
     hash.update(character);
     hash.update(before.to_be_bytes());
-    hash.update(serde_json::to_vec(&AtelierMutation::Reshape {
-        gem: offer.gem,
-        position: offer.position,
-    })?);
+    let mutation = AtelierMutation::Reshape { gem: offer.gem, position: offer.position };
+    hash.update(serde_json::to_vec(&mutation)?);
+
+    let fence = owner.current_quest_fence_durable(admitted.game_session_id).await?
+        .ok_or("staging reshape fence")?;
+    let backpack = owner.root.read_character_backpack(owner.character, fence.character_id).await?;
+    let native = owner.active_generation
+        .and_then(crate::content::ActiveGeneration::native_gameplay).ok_or("native item content")?;
+    let content = NativeItemWeights(native).for_admission(owner);
+    let coins = {
+        let runtime = owner.runtime.lock().await;
+        charm_progression::fee_change(owner, &runtime, backpack.as_ref(), [id(184), id(185)])
+            .ok_or("staging reshape coin facts")?
+    };
 
     let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
+    let mut tx = Type2Transaction::open(tx).await?;
     let original: String = sqlx::query_scalar(
         "SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
     )
     .bind(character.as_slice())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
+    assert_eq!(original, fence.expected_character_revision.get().to_string());
     let committed = (original.parse::<u64>()? + 1).to_string();
-    // Reuse the real paid command's custody evidence as fixture input. Keep the
-    // receipt binding, state, and commit-time guards active for the staging write.
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-    let fee: String = sqlx::query_scalar(
-        "INSERT INTO game_item_fee_burns
-         SELECT (jsonb_populate_record(NULL::game_item_fee_burns,to_jsonb(f)||jsonb_build_object(
-           'transaction_id',game_character_uuid_v7(),'event_id',game_character_uuid_v7(),
-           'cause_occurrence_id',encode($2,'hex')::uuid,'committed_character_revision',$4::text::numeric,
-           'created_xact_id',pg_current_xact_id()))).*
-         FROM game_item_fee_burns f WHERE f.character_id=encode($1,'hex')::uuid
-           AND f.cause_kind=483 AND f.cause_occurrence_id=encode($3,'hex')::uuid
-         RETURNING transaction_id::text",
-    ).bind(character.as_slice()).bind(occurrence.as_slice()).bind(offer.id.as_slice())
-        .bind(&committed).fetch_one(&mut *tx).await?;
-    let materials = sqlx::query(
-        "INSERT INTO game_atelier_item_records
-         SELECT (jsonb_populate_record(NULL::game_atelier_item_records,to_jsonb(r)||jsonb_build_object(
-           'transaction_id',$4::uuid,'event_id',f.event_id,'occurrence',encode($2,'hex')::uuid,
-           'created_xact_id',pg_current_xact_id()))).*
-         FROM game_atelier_item_records r CROSS JOIN game_item_fee_burns f
-         WHERE r.character_id=encode($1,'hex')::uuid AND r.occurrence=encode($3,'hex')::uuid
-           AND f.transaction_id=$4::uuid",
-    ).bind(character.as_slice()).bind(occurrence.as_slice()).bind(offer.id.as_slice())
-        .bind(fee).execute(&mut *tx).await?;
-    assert_eq!(materials.rows_affected(), 1);
-    sqlx::query("SET LOCAL session_replication_role=origin").execute(&mut *tx).await?;
-    sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
+    staging_reshape_payment(&mut tx, &fence, &mutation, occurrence, coins, content.loop_content_digest()).await?;
     let json = serde_json::to_value(&outcome)?;
     // Exact receipt statement from the staging 6214 writer at 5551f5bc.
     let written = sqlx::query("INSERT INTO game_character_atelier_receipts(character_id,occurrence,request_sha256,before_revision,after_revision,outcome_json,kind,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision) SELECT character_id,encode($2,'hex')::uuid,$3,$4,$5,$6,$7,$8::text::numeric,$9::text::numeric,level,level,total_experience,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
         .bind(character.as_slice()).bind(occurrence.as_slice()).bind(hash.finalize().to_vec())
         .bind(i64::try_from(before)?).bind(i64::try_from(outcome.revision)?)
-        .bind(&json).bind("RESHAPE").bind(original).bind(&committed)
-        .execute(&mut *tx).await?;
+        .bind(&json).bind("RESHAPE").bind(&original).bind(&committed)
+        .execute(&mut **tx).await?;
     assert_eq!(written.rows_affected(), 1);
     for statement in [
-        "UPDATE game_character_roots SET character_revision=$2::text::numeric WHERE character_id=encode($1,'hex')::uuid",
-        "UPDATE game_character_progression_state SET character_revision=$2::text::numeric WHERE character_id=encode($1,'hex')::uuid",
+        "UPDATE game_character_roots SET character_revision=$2::text::numeric WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric",
+        "UPDATE game_character_progression_state SET character_revision=$2::text::numeric WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric",
     ] {
-        assert_eq!(sqlx::query(statement).bind(character.as_slice()).bind(&committed)
-            .execute(&mut *tx).await?.rows_affected(), 1);
+        assert_eq!(sqlx::query(statement).bind(character.as_slice()).bind(&committed).bind(&original)
+            .execute(&mut **tx).await?.rows_affected(), 1);
     }
     let written = sqlx::query(
-        "UPDATE game_character_atelier_state SET atelier_revision=$2,state_json=$3
-         WHERE character_id=encode($1,'hex')::uuid",
+        "INSERT INTO game_character_atelier_state(character_id,atelier_revision,gold,fragments_basic,fragments_supreme,state_json) VALUES(encode($1,'hex')::uuid,$2,0,0,0,$3) ON CONFLICT(character_id) DO UPDATE SET atelier_revision=excluded.atelier_revision,state_json=excluded.state_json",
     ).bind(character.as_slice()).bind(i64::try_from(outcome.revision)?).bind(json)
-        .execute(&mut *tx).await?;
+        .execute(&mut **tx).await?;
     assert_eq!(written.rows_affected(), 1);
-    tx.commit().await?;
+    tx.into_inner().commit().await?;
     assert_eq!(stored(h).await?, outcome);
     Ok(())
 }
@@ -324,11 +403,14 @@ pub(super) async fn exercise(
             .await?,
             paid
         );
-        let charged = balances(h).await?;
+        let mut charged = balances(h).await?;
         assert_eq!(charged, (old.0 - 125_000, old.1 - 1));
         assert_eq!(offer.id, reshape.occurrence);
         if matches!(case, Case::StagingReshape) {
-            staging_immediate_reshape(h, offer).await?;
+            staging_immediate_reshape(h, owner, admitted, offer).await?;
+            let after_staging = balances(h).await?;
+            assert_eq!(after_staging, (charged.0 - 125_000, charged.1 - 1));
+            charged = after_staging;
         }
         if matches!(case, Case::SharedOccurrenceRace) {
             assert_eq!(pending_characters(h, offer.id).await?, [id(41), id(OTHER_CHARACTER)]);

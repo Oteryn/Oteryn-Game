@@ -1,5 +1,6 @@
 //! Named catalogue, offer books and confirmed purchases over the retained MARKET_V1 owner.
 mod actions;
+mod drafts;
 mod offers;
 mod purchase;
 mod refresh;
@@ -35,6 +36,7 @@ struct Action {
     kind: Kind,
 }
 use actions::Kind;
+use drafts::{Draft, DraftRole, Drafts};
 #[derive(Component)]
 struct Overlay;
 #[derive(Component)]
@@ -45,48 +47,6 @@ type Editors = Or<(
     With<widgets::FilterEditor>,
 )>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DraftRole {
-    Search,
-    Filter(widgets::FilterKind),
-    Depot,
-    Offer(Option<u32>, offers::Field),
-}
-
-#[derive(Component)]
-struct Draft {
-    role: DraftRole,
-    initial: String,
-}
-
-// Keep the editor entity (including selection, focus and pending edits) when
-// the same field still represents the same retained value after a projection.
-#[derive(Default)]
-struct Drafts<'a>(Vec<(Entity, &'a Draft)>);
-
-impl Drafts<'_> {
-    fn field(
-        &mut self,
-        commands: &mut Commands,
-        role: DraftRole,
-        initial: &str,
-        spawn: impl FnOnce(&mut Commands) -> Entity,
-    ) -> Entity {
-        if let Some(index) = self
-            .0
-            .iter()
-            .position(|(_, d)| d.role == role && d.initial == initial)
-        {
-            return self.0.swap_remove(index).0;
-        }
-        let field = spawn(commands);
-        commands.entity(field).insert(Draft {
-            role,
-            initial: initial.into(),
-        });
-        field
-    }
-}
 #[derive(Resource, Default)]
 struct State {
     key: Option<Key>,
