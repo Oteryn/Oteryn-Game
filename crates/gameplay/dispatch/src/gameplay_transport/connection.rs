@@ -944,6 +944,20 @@ where
                     )),
                 )
                 .await
+                .map(|(result, proof)| {
+                    // Decision A: the owner's leaf waits end at or after the join deadline with
+                    // `Unavailable`; the peer still learns the exchange state it reached.
+                    let expired = matches!(result, Err(AdmissionRefusal::Unavailable))
+                        && tokio::time::Instant::now() >= deadline;
+                    (
+                        if expired {
+                            Err(progress.timed_out())
+                        } else {
+                            result
+                        },
+                        proof,
+                    )
+                })
                 .unwrap_or_else(|| (Err(progress.timed_out()), None))
             } else {
                 (

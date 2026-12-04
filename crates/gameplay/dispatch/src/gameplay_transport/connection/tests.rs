@@ -231,6 +231,7 @@ fn expired_join_wait_for_runtime_mutex_uses_db_pass_floor() -> Result<(), Box<dy
                     "lock acquired at {elapsed:?}"
                 );
                 release.await.map_err(|error| error.to_string())?;
+                drop(acquired);
 
                 let _never_freed = runtime.clone().lock_owned().await;
                 let expired = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
