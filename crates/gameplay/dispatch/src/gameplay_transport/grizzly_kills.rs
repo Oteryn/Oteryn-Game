@@ -287,14 +287,14 @@ fn freeze_at(
                         };
                     }
                 }
-                if spike.is_some() {
+                if spike.is_some() || counter.death_area.is_some() {
                     let Some(at) = corpse.and_then(super::quest_callbacks::native) else {
                         continue;
                     };
                     death_source = NativeDeathSource::PositionedParty {
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
-                        hunt_at,
+                        hunt_at: hunt_at.filter(|_| spike.is_some()),
                     };
                 }
                 native.push(super::quest_kills::Recipient {
