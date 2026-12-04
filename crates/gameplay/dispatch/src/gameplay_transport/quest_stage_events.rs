@@ -50,7 +50,10 @@ pub(super) async fn commit_keys(
                     }
                     return false;
                 }
-                _ => return false,
+                _ => {
+                    owner.schedule_quest_refresh(command.game_session_id);
+                    return false;
+                }
             };
             if command.item_fence != Some(fence.item_fence()) {
                 return false;

@@ -22,8 +22,19 @@ pub(super) fn park_retry(
     frame: Vec<u8>,
     generation: u64,
     received_at: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+    mut holder_waiter: Option<crate::durability::HolderWaiter>,
+    root: Option<&crate::durability::DurabilityRoot>,
     _busy: crate::gameplay_transport::HolderBusy,
 ) -> Result<BufferedStep, ServeEnd> {
+    if tokio::time::Instant::now() >= deadline {
+        if let Some(waiter) = holder_waiter.as_ref() {
+            waiter.stop_waiting();
+        }
+        // The holder still prevents classifying the durable receipt: preserve Unknown by
+        // ending the connection instead of manufacturing a rejection or renewing the timer.
+        return Err(ServeEnd::Disconnected);
+    }
     let command = decode_wire_envelope(&frame)
         .and_then(|envelope| envelope.client_command(generation))
         .map_err(|_| ServeEnd::Disconnected)?;
@@ -33,10 +44,15 @@ pub(super) fn park_retry(
             .buffer_step(command)
             .ok_or(ServeEnd::Disconnected)?;
     }
+    if holder_waiter.is_none() {
+        holder_waiter = root.and_then(|root| root.holder_waiter_by(deadline));
+    }
     Ok(BufferedStep {
         frame,
-        due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+        due: deadline,
         received_at,
+        deadline,
+        holder_waiter,
         paced: false,
         eof_recovery,
     })
@@ -52,7 +68,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let sql_retry_until = input.received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+    let sql_retry_until = input.deadline;
     let budget = decode_wire_envelope(&input.frame)
         .ok()
         .and_then(|envelope| envelope.client_command(session.generation).ok())
@@ -111,6 +127,8 @@ where
         arrived_while_buffered,
         buffered_original,
         received_at,
+        deadline,
+        holder_waiter,
     } = input;
     // Also fence direct/previously buffered dispatch; this is before integrity,
     // command reservation, replay acknowledgement or any owner invocation.
@@ -282,6 +300,9 @@ where
                     frame,
                     session.generation,
                     received_at,
+                    deadline,
+                    holder_waiter,
+                    authority.item_move_holder_root(),
                     busy,
                 )?);
                 return Ok(());
@@ -305,6 +326,9 @@ where
                     frame,
                     session.generation,
                     received_at,
+                    deadline,
+                    holder_waiter,
+                    authority.item_move_holder_root(),
                     busy,
                 )?);
                 return Ok(());
@@ -503,6 +527,8 @@ where
                     frame,
                     due,
                     received_at,
+                    deadline,
+                    holder_waiter,
                     paced: true,
                     eof_recovery: true,
                 });
@@ -515,6 +541,9 @@ where
                     frame,
                     session.generation,
                     received_at,
+                    deadline,
+                    holder_waiter,
+                    authority.item_move_holder_root(),
                     busy,
                 )?);
                 return Ok(());
@@ -538,6 +567,9 @@ where
                     frame,
                     session.generation,
                     received_at,
+                    deadline,
+                    holder_waiter,
+                    authority.item_move_holder_root(),
                     busy,
                 )?);
                 return Ok(());
@@ -597,6 +629,9 @@ where
                             frame,
                             session.generation,
                             received_at,
+                            deadline,
+                            holder_waiter,
+                            authority.item_move_holder_root(),
                             busy,
                         )?);
                         return Ok(());
@@ -611,6 +646,9 @@ where
                     frame,
                     session.generation,
                     received_at,
+                    deadline,
+                    holder_waiter,
+                    authority.item_move_holder_root(),
                     busy,
                 )?);
                 return Ok(());

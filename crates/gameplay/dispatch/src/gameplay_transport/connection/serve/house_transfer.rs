@@ -298,6 +298,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 arrived_while_buffered,
                 buffered_original,
                 received_at,
+                deadline,
+                holder_waiter,
             } = match event {
                 house_hireling::step::Event::Services => {
                     authority.retry_house_login_awards(admitted).await;
@@ -407,18 +409,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
-            let retry_until = received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
-            let deadline =
-                if buffered_original && command.command_type != COMMAND_TYPE_LOGOUT_INTENT {
-                    tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
-                } else {
-                    received_at
-                        + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
-                            crate::durability::ROOT_RECOVERY_WINDOW
-                        } else {
-                            crate::gameplay_transport::COMMAND_HOLDER_WINDOW
-                        }
-                };
+            let retry_until = deadline;
+            let deadline = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
+                received_at + crate::durability::ROOT_RECOVERY_WINDOW
+            } else {
+                deadline
+            };
             let mut permit = if limited {
                 None
             } else {
@@ -457,6 +453,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             frame,
                             generation,
                             received_at,
+                            deadline,
+                            holder_waiter,
+                            authority.item_move_holder_root(),
                             busy,
                         )?);
                         continue;
@@ -482,6 +481,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             frame,
                             generation,
                             received_at,
+                            deadline,
+                            holder_waiter,
+                            authority.item_move_holder_root(),
                             busy,
                         )?);
                         continue;
@@ -595,6 +597,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 frame,
                                 generation,
                                 received_at,
+                                deadline,
+                                holder_waiter,
+                                authority.item_move_holder_root(),
                                 busy,
                             )?);
                             continue;
@@ -660,6 +665,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 frame,
                                 generation,
                                 received_at,
+                                deadline,
+                                holder_waiter,
+                                authority.item_move_holder_root(),
                                 busy,
                             )?);
                             continue;

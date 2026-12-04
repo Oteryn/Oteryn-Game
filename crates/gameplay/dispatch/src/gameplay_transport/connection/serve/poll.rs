@@ -61,11 +61,14 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         session.input_after_refresh = false;
         Next::Held(frame, behind_step, received_at)
     } else {
-        let due = session.buffered.as_ref().map(|step| step.due);
+        let buffered = session.buffered.as_ref();
         let reading = session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
         let mut step_due = std::pin::pin!(async {
-            match due {
-                Some(due) => tokio::time::sleep_until(due).await,
+            match buffered {
+                Some(step) => match step.holder_waiter.as_ref() {
+                    Some(waiter) => waiter.returned_or_deadline(step.deadline).await,
+                    None => tokio::time::sleep_until(step.due).await,
+                },
                 None => std::future::pending().await,
             }
         });

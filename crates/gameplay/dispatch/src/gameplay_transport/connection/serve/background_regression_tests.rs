@@ -9,6 +9,40 @@ use oteryn_protocol_oteryn::item_view::{
 use std::cell::RefCell;
 use std::num::NonZeroU32;
 
+#[test]
+fn parked_command_keeps_fifo_ticket_and_absolute_deadline_until_settlement() {
+    let command = include_str!("command.rs");
+    let poll = include_str!("poll.rs");
+    assert!(command.contains("holder_waiter: Option<crate::durability::HolderWaiter>"));
+    assert!(
+        command.contains("holder_waiter = root.and_then(|root| root.holder_waiter_by(deadline))")
+    );
+    assert!(poll.contains("waiter.returned_or_deadline(step.deadline).await"));
+    assert!(!command.contains(
+        "due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR"
+    ));
+}
+
+#[test]
+fn house_buffered_attempt_does_not_refresh_its_deadline() {
+    let house = include_str!("house_transfer.rs");
+    assert!(house.contains("let retry_until = deadline;"));
+    assert!(!house.contains(
+        "tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW"
+    ));
+}
+
+#[test]
+fn committed_map_mint_is_replayed_before_retryable_preflight() {
+    let pickup = include_str!("../../loop_map_pickup.rs");
+    let receipt = pickup.find("let committed_mint = match");
+    let preflight = pickup.find("preflight_map_item_loop_pickup");
+    assert!(receipt.is_some());
+    assert!(preflight.is_some());
+    assert!(receipt < preflight);
+    assert!(pickup.contains("if committed_mint.is_none()"));
+}
+
 #[derive(Default)]
 struct MoveOwner {
     holder: Option<crate::durability::DurabilityRoot>,

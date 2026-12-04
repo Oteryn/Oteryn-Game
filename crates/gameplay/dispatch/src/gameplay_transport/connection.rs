@@ -651,6 +651,10 @@ struct BufferedStep {
     frame: Vec<u8>,
     due: tokio::time::Instant,
     received_at: tokio::time::Instant,
+    /// Fixed at the command's first dispatch and retained through every redispatch.
+    deadline: tokio::time::Instant,
+    /// The existing durability holder queue position retained while this command is parked.
+    holder_waiter: Option<crate::durability::HolderWaiter>,
     paced: bool,
     /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
     /// This is independent of `paced`: holder parking did not consume a pacing turn.

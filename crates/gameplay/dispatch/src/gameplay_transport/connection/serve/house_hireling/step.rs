@@ -197,6 +197,8 @@ impl Queue {
             frame,
             due,
             received_at,
+            deadline: due,
+            holder_waiter: None,
             paced,
             eof_recovery: paced,
         });
@@ -222,10 +224,14 @@ impl Queue {
             PodiumWalk,
         }
         loop {
-            let mut due = self
-                .buffered
-                .as_ref()
-                .map(|step| Box::pin(tokio::time::sleep_until(step.due)));
+            let mut due = self.buffered.as_ref().map(|step| {
+                Box::pin(async move {
+                    match step.holder_waiter.as_ref() {
+                        Some(waiter) => waiter.returned_or_deadline(step.deadline).await,
+                        None => tokio::time::sleep_until(step.due).await,
+                    }
+                })
+            });
             let mut podium = self
                 .podium_due
                 .map(|due| Box::pin(tokio::time::sleep_until(due)));
@@ -264,7 +270,14 @@ impl Queue {
                 })
                 .await
             };
-            let (frame, arrived_while_buffered, buffered_original, received_at) = match ready {
+            let (
+                frame,
+                arrived_while_buffered,
+                buffered_original,
+                received_at,
+                deadline,
+                holder_waiter,
+            ) = match ready {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
                 Ready::PodiumWalk => {
@@ -273,12 +286,26 @@ impl Queue {
                 }
                 Ready::Due => {
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
-                    (step.frame, false, true, step.received_at)
+                    (
+                        step.frame,
+                        false,
+                        true,
+                        step.received_at,
+                        step.deadline,
+                        step.holder_waiter,
+                    )
                 }
                 Ready::Held => {
                     let (frame, behind, received_at) =
                         self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
-                    (frame, behind, false, received_at)
+                    (
+                        frame,
+                        behind,
+                        false,
+                        received_at,
+                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                        None,
+                    )
                 }
                 Ready::Frame(frame) => {
                     let frame = frame?;
@@ -291,7 +318,15 @@ impl Queue {
                             .push_back((frame, buffered.paced, tokio::time::Instant::now()));
                         continue;
                     }
-                    (frame, false, false, tokio::time::Instant::now())
+                    let received_at = tokio::time::Instant::now();
+                    (
+                        frame,
+                        false,
+                        false,
+                        received_at,
+                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                        None,
+                    )
                 }
             };
             return Ok(Event::Input(inbound::Input {
@@ -299,6 +334,8 @@ impl Queue {
                 arrived_while_buffered,
                 buffered_original,
                 received_at,
+                deadline,
+                holder_waiter,
             }));
         }
     }

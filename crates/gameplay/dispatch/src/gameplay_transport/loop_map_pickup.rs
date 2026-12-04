@@ -111,6 +111,19 @@ pub(super) async fn move_map_item(
         Ok(prepared) => prepared,
         Err(result) => return result,
     };
+    // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
+    // Once committed, this command must resume that write rather than be terminalized as a
+    // precommit rejection because a later read happens to fail.
+    let committed_mint = match admission
+        .root
+        .checkout_bound_map_item_mint_receipt(admission.character, &fence, &mint)
+        .await
+        .checkout_outcome()
+    {
+        super::super::CheckoutOutcome::Acquired(receipt) => receipt,
+        super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
+        super::super::CheckoutOutcome::Failed(error) => return precommit_mint_error(error),
+    };
     let ground = match loop_ground_in_lane(admission, permit, base, index).await {
         Ok(ground) => ground,
         Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
@@ -134,7 +147,7 @@ pub(super) async fn move_map_item(
             .tile(pos)
             .is_some_and(|tile| tile.is_hidden(ordinal));
     // A crash-retry is the sole exception to the hidden-origin gate. This probe writes nothing.
-    if hidden {
+    if hidden && committed_mint.is_none() {
         match admission
             .root
             .checkout_bound_map_item_mint_receipt(admission.character, &fence, &mint)
@@ -170,31 +183,33 @@ pub(super) async fn move_map_item(
         return LoopMoveResult::TooFar;
     }
     let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
-    match admission
-        .root
-        .preflight_map_item_loop_pickup(
-            permit,
-            admission.character,
-            admission.holder,
-            &fence,
-            &weights,
-            &mint,
-            &destination,
-        )
-        .await
-    {
-        Ok(Ok(())) => {}
-        Ok(Err(reason)) => return refused(reason),
-        // The preflight's holder checkout was refused before the MINT: queue in the FIFO.
-        Err(error) => {
-            if let Some(busy) = super::super::checkout_outcome(&error) {
-                return LoopMoveResult::HolderBusy(busy);
+    if committed_mint.is_none() {
+        match admission
+            .root
+            .preflight_map_item_loop_pickup(
+                permit,
+                admission.character,
+                admission.holder,
+                &fence,
+                &weights,
+                &mint,
+                &destination,
+            )
+            .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) => return refused(reason),
+            // The preflight's holder checkout was refused before the MINT: queue in the FIFO.
+            Err(error) => {
+                if let Some(busy) = super::super::checkout_outcome(&error) {
+                    return LoopMoveResult::HolderBusy(busy);
+                }
+                return if retryable_move_error(&error) {
+                    LoopMoveResult::Retry
+                } else {
+                    LoopMoveResult::Unknown
+                };
             }
-            return if retryable_move_error(&error) {
-                LoopMoveResult::Retry
-            } else {
-                LoopMoveResult::Unknown
-            };
         }
     }
     // Use the existing overlay budget admission against every currently hidden origin.
@@ -320,7 +335,9 @@ pub(super) async fn move_map_item(
             Err(error) => precommit_mint_error(error),
         };
     }
-    let committed = if hidden {
+    let committed = if let Some(minted) = committed_mint {
+        super::super::CheckoutOutcome::Acquired(Some(minted))
+    } else if hidden {
         admission
             .root
             .checkout_map_item_mint_receipt(admission.character, &mut candidate)

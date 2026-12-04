@@ -36,7 +36,9 @@ pub(super) async fn after_move(
     {
         return true;
     }
-    after_inventory_change(owner, actor, command, true).await
+    // The inventory receipt is already committed. Do not park the command between that write
+    // and its fenced quest consequences; a refused transition is owed to the refresh worker.
+    after_inventory_change(owner, actor, command, false).await
 }
 
 async fn after_inventory_change(

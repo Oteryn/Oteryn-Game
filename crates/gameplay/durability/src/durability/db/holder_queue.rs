@@ -284,6 +284,13 @@ pub struct HolderWaiter {
 }
 
 impl HolderWaiter {
+    /// Wait until this queued owner should retry, or until its absolute command deadline.
+    /// Holder returns may wake owners whose turn is still behind an older ticket; the
+    /// subsequent checkout preserves the ticket and will refuse those owners again.
+    pub async fn returned_or_deadline(&self, deadline: Instant) {
+        let _ = tokio::time::timeout_at(deadline, self.returned.notified()).await;
+    }
+
     /// Takes a place for the current owner, refused now. `None` when an outer retry of the
     /// same owner already holds its place, or the queue is full.
     pub(super) fn enqueue(

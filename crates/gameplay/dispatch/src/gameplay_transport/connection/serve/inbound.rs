@@ -9,6 +9,8 @@ pub(super) struct Input {
     pub(super) arrived_while_buffered: bool,
     pub(super) buffered_original: bool,
     pub(super) received_at: tokio::time::Instant,
+    pub(super) deadline: tokio::time::Instant,
+    pub(super) holder_waiter: Option<crate::durability::HolderWaiter>,
 }
 
 pub(super) async fn receive<S, A>(
@@ -90,14 +92,26 @@ where
         }
     }
     let buffered_original = matches!(&next, Next::StepDue);
-    let (frame, arrived_while_buffered, received_at) = match next {
+    let (frame, arrived_while_buffered, received_at, deadline, holder_waiter) = match next {
         // SPEED-1: the buffered step is due; its frame runs now, before any frame held
         // behind it.
         Next::StepDue => match session.buffered.take() {
-            Some(step) => (step.frame, false, step.received_at),
+            Some(step) => (
+                step.frame,
+                false,
+                step.received_at,
+                step.deadline,
+                step.holder_waiter,
+            ),
             None => return Ok(None),
         },
-        Next::Held(frame, behind_step, received_at) => (frame, behind_step, received_at),
+        Next::Held(frame, behind_step, received_at) => (
+            frame,
+            behind_step,
+            received_at,
+            received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            None,
+        ),
         Next::ServerMessage => {
             return match tokio::time::timeout(
                 session.policy.interval,
@@ -182,7 +196,16 @@ where
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
         }
-        Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
+        Next::Frame(Ok(frame)) => {
+            let received_at = tokio::time::Instant::now();
+            (
+                frame,
+                false,
+                received_at,
+                received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                None,
+            )
+        }
         Next::Frame(Err(_)) => {
             return Err(ServeEnd::Disconnected);
         }
@@ -251,6 +274,8 @@ where
         arrived_while_buffered,
         buffered_original,
         received_at,
+        deadline,
+        holder_waiter,
     }))
 }
 
