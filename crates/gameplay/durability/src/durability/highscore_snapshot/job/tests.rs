@@ -121,6 +121,29 @@ fn snapshot_checkout_retries_a_busy_holder_before_the_next_scheduled_pass() -> s
 }
 
 #[test]
+fn snapshot_checkout_does_not_spin_when_its_owner_may_not_wait() -> std::io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    let issued = std::cell::Cell::new(0_u32);
+    let result = runtime.block_on(async {
+        let _spell_lane = crate::durability::db::NoHolderWait::enter();
+        super::super::issue_snapshot_pass(
+            || {
+                issued.set(issued.get() + 1);
+                Err::<(), _>(DurabilityError::RootUnavailable)
+            },
+            // The production waiter returns at once for a forbidden owner.
+            |_, _| async {},
+        )
+        .await
+    });
+    assert!(matches!(result, Err(DurabilityError::RootUnavailable)), "{result:?}");
+    assert_eq!(issued.get(), 1);
+    Ok(())
+}
+
+#[test]
 fn snapshot_checkout_preserves_noncontention_errors() -> std::io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread().build()?;
     let waited = std::cell::Cell::new(false);
