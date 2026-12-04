@@ -26,18 +26,28 @@ impl Journal {
         &self,
         folder: &Path,
         credential: &DeviceCredential,
+        family: Option<&str>,
         process_only: bool,
     ) -> Result<bool, NativeLoginError> {
         let digest = self.keyed_reference(folder, credential.expose())?;
         let old_digest = legacy_reference(credential.expose());
-        let bytes = credential.expose().as_bytes();
+        let raw = credential.expose();
+        let entry = family.map(|family| format!("{raw} {family}"));
+        let bytes = entry.as_deref().unwrap_or(raw).as_bytes();
         let previous = current_slot(folder, &digest)?;
         // A healthy canonical intent can be reused. If readback fails, the
         // caller already has the credential needed to repair it durably.
         if let Some(slot) = previous.as_deref().filter(|slot| *slot != digest)
-            && (self.resolve)(slot)
-                .read()
-                .is_ok_and(|value| value.as_deref() == Some(bytes))
+            && (self.resolve)(slot).read().is_ok_and(|value| {
+                value.as_deref().is_some_and(|stored| {
+                    stored == bytes
+                        || (family.is_none()
+                            && nonce_slot(&digest, slot)
+                            && stored
+                                .strip_prefix(bytes)
+                                .is_some_and(|rest| rest.starts_with(b" ")))
+                })
+            })
         {
             let Some(_intent) = publication_intent_lock(folder, process_only)? else {
                 return Ok(false);
@@ -154,10 +164,9 @@ impl Journal {
             let slot = if old_slot == old_digest {
                 digest.to_owned()
             } else {
-                let slot = new_slot(digest)?;
-                queue_retired(folder, &slot)?;
-                slot
+                new_slot(digest)?
             };
+            queue_retired(folder, &slot)?;
             (self.resolve)(&slot)
                 .write(bytes)
                 .map_err(|_| storage_error())?;
@@ -171,17 +180,11 @@ impl Journal {
         Ok(true)
     }
 
-    pub(super) fn family_predecessors(
+    fn family_predecessors(
         &self,
         folder: &Path,
-        ending_session: Option<&DeviceSession>,
-        credential: &DeviceCredential,
+        family: &str,
     ) -> Result<Vec<String>, NativeLoginError> {
-        let Some(session) =
-            ending_session.filter(|session| &session.device_credential == credential)
-        else {
-            return Ok(Vec::new());
-        };
         let mut references = Vec::new();
         for entry in std::fs::read_dir(folder).map_err(|_| storage_error())? {
             let name = entry.map_err(|_| storage_error())?.file_name();
@@ -199,7 +202,7 @@ impl Journal {
                 .ok_or_else(storage_error)?;
             let raw = std::str::from_utf8(&bytes).map_err(|_| storage_error())?;
             if let Some((credential, stored_family)) = raw.split_once(' ')
-                && stored_family == session.family_id
+                && stored_family == family
                 && self.matches_reference(folder, credential, reference)?
             {
                 references.push(reference.to_owned());
@@ -208,7 +211,48 @@ impl Journal {
         Ok(references)
     }
 
-    pub(super) fn acknowledge_family(
+    pub(super) fn finish_family_revoke(
+        &self,
+        folder: &Path,
+        digest: &str,
+        slot: &str,
+        family: &str,
+        acknowledged: bool,
+    ) -> Result<bool, NativeLoginError> {
+        if !acknowledged {
+            let _intent = lock_intents(folder).map_err(|_| storage_error())?;
+            if current_slot(folder, digest)?.as_deref() != Some(slot) {
+                return Ok(false);
+            }
+            // Keep the active pointer and its family binding until all
+            // predecessors are retired. Replay can then retry only cleanup.
+            crate::atomic_file::publish_durable(
+                &marker(folder, digest),
+                format!("{slot}\n{}", self.keyed_reference(folder, slot)?).as_bytes(),
+            )
+            .map_err(|_| storage_error())?;
+        }
+        let Ok(predecessors) = self.family_predecessors(folder, family) else {
+            return Ok(false);
+        };
+        Ok(self.acknowledge_family(folder, &predecessors).is_ok())
+    }
+
+    pub(super) fn family_revoke_acknowledged(
+        &self,
+        folder: &Path,
+        digest: &str,
+        expected_slot: Option<&str>,
+    ) -> Result<bool, NativeLoginError> {
+        let Some((slot, Some(ack))) = slot_state(folder, digest)? else {
+            return Ok(false);
+        };
+        // A marker edit alone cannot attest that the platform revoked this slot.
+        Ok(expected_slot.is_none_or(|expected| expected == slot)
+            && ack == self.keyed_reference(folder, &slot)?)
+    }
+
+    fn acknowledge_family(
         &self,
         folder: &Path,
         references: &[String],
@@ -263,7 +307,7 @@ impl Journal {
         let _intent = lock_intents(folder).map_err(|_| storage_error())?;
         if current_slot(folder, digest)?.is_some_and(|slot| slot != digest) {
             // A concurrent explicit sign-out already owns this digest.
-            queue_retired(folder, digest)?;
+            // The fixed slot's reservation remains available for cleanup.
             return Ok(false);
         }
         crate::atomic_file::publish_durable(&marker(folder, digest), digest.as_bytes())
@@ -356,14 +400,6 @@ impl Journal {
     }
 }
 
-fn queue_retired(folder: &Path, reference: &str) -> Result<(), NativeLoginError> {
-    crate::atomic_file::publish_durable(
-        &folder.join(format!("{RETIRED_PREFIX}{reference}")),
-        b"delete\n",
-    )
-    .map_err(|_| storage_error())
-}
-
 fn remove_retirement(folder: &Path, path: &Path) -> Result<(), NativeLoginError> {
     match std::fs::remove_file(path) {
         Ok(()) => sync_directory(folder),
@@ -419,22 +455,34 @@ pub(super) fn current_slot(
     folder: &Path,
     digest: &str,
 ) -> Result<Option<String>, NativeLoginError> {
+    Ok(slot_state(folder, digest)?.map(|(slot, _)| slot))
+}
+
+type SlotState = (String, Option<String>);
+
+fn slot_state(folder: &Path, digest: &str) -> Result<Option<SlotState>, NativeLoginError> {
     let file = match std::fs::File::open(marker(folder, digest)) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(storage_error()),
     };
     let mut bytes = Vec::new();
-    file.take(128)
+    file.take(192)
         .read_to_end(&mut bytes)
         .map_err(|_| storage_error())?;
     // Old markers never selected the keyring entry by contents. Accept only an
     // exact, digest-bound pointer to a new item or a migrated legacy item.
-    let slot = std::str::from_utf8(&bytes)
-        .ok()
+    let raw = std::str::from_utf8(&bytes).ok();
+    let acknowledged = raw
+        .and_then(|raw| raw.split_once('\n'))
+        .filter(|(slot, _)| nonce_slot(digest, slot));
+    if let Some((slot, ack)) = acknowledged {
+        return Ok(Some((slot.to_owned(), Some(ack.to_owned()))));
+    }
+    let slot = raw
         .filter(|slot| *slot == legacy_slot(digest) || nonce_slot(digest, slot))
         .unwrap_or(digest);
-    Ok(Some(slot.to_owned()))
+    Ok(Some((slot.to_owned(), None)))
 }
 
 fn nonce_slot(digest: &str, slot: &str) -> bool {

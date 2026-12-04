@@ -279,6 +279,16 @@ pub(super) async fn exercise(
         );
         let (after, pending) = current(owner, admitted).await?;
         assert_eq!(pending, None);
+        let receipt = send_atelier(
+            owner,
+            admitted,
+            v2::COMMAND_TYPE_ATELIER_V2_RESHAPE,
+            &payload,
+        )
+        .await?;
+        let (receipt, resolved_offer) = v2::decode_choice_reply(&receipt).map_err(debug)?;
+        assert!(!receipt.refused);
+        assert_eq!(resolved_offer, None);
         let mut expected = original.modifiers.clone();
         if took {
             expected[0] = offer.draw;

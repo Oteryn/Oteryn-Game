@@ -302,7 +302,7 @@ fn apply_presentation(panel: &mut WheelPanel, pending: &WheelCommand, response: 
     }
 }
 
-/// Historical mutation replies settle identity; only the following live queries replace views.
+/// Live queries replace the views. A paid reshape reply can also recover its own pending choice.
 pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     let Some(pending) = panel.pending.take() else {
         return false;
@@ -332,6 +332,12 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         CommandStatus::Rejected => Some(true),
         CommandStatus::DuplicateOutcomeExpired => None,
     };
+    let paid_reshape = (panel.atelier_v2
+        && pending.kind == atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE
+        && response.status == CommandStatus::Accepted
+        && outcome == Some(false))
+    .then(|| atelier::v2::decode_reshape(&pending.payload).ok())
+    .flatten();
     if pending.mutation {
         panel.retry = outcome.is_none().then_some(pending);
     }
@@ -359,8 +365,24 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             Some((atelier::decode_reply(bytes).ok()?, None, None))
         }
     });
-    // The independent Atelier query supplies both choices even if Wheel is unavailable.
-    if let Some((atelier, _, offer)) = &atelier
+    // A fresh server reply carries only its unresolved offer. A transport-level
+    // duplicate can carry cached bytes, so only its live query may supply a choice.
+    let paid_choice = atelier
+        .is_none()
+        .then(|| {
+            let request = paid_reshape?;
+            let projection = gem_atelier::decode_reply(&response.payload)?;
+            let offer = projection
+                .offer
+                .filter(|offer| offer.id == request.occurrence);
+            (offer.is_some()
+                || panel
+                    .reshape_offer
+                    .is_some_and(|old| old.id == request.occurrence))
+            .then_some((projection.atelier, None, offer))
+        })
+        .flatten();
+    if let Some((atelier, _, offer)) = atelier.as_ref().or(paid_choice.as_ref())
         && !atelier.refused
         && panel
             .confirmed_atelier

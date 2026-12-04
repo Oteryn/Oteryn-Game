@@ -160,6 +160,37 @@ fn gem_current_catalogue_qualification_does_not_claim_old_values_are_active()
 }
 
 #[test]
+fn round3_reshape_labels_distinguish_stored_and_active_grades() -> Result<(), &'static str> {
+    let mut p = current();
+    let atelier = p.confirmed_atelier.as_ref().ok_or("atelier")?;
+    let gem = &atelier.gems[0];
+    let offer = atelier::v2::ReshapeOffer {
+        id: [2; 16],
+        gem: gem.id,
+        position: 1,
+        current: gem.modifiers[0],
+        draw: 31,
+    };
+    p.reshape_offer = Some(offer);
+    p.reshape_offer_grades = Some((atelier.revision, [3, 2]));
+    p.gems.reply = Some(wire::Reply {
+        request: wire::Request {
+            nonce: 1,
+            revision: atelier.revision,
+        },
+        catalogue: "current-source".into(),
+        vocation: "monk".into(),
+        grades_current: false,
+        qualified_gems: Vec::new(),
+        modifiers: Vec::new(),
+    });
+    let label = super::super::view::modifier_label;
+    assert!(label(&p, 0, offer.current).ends_with("Grade I (stored Grade IV)"));
+    assert!(label(&p, 0, offer.draw).ends_with("Grade I (stored Grade III)"));
+    Ok(())
+}
+
+#[test]
 fn gem_review_and_wheel_preview_requests_are_serialized() -> Result<(), &'static str> {
     let mut p = current();
     let mut id = [1; 16];

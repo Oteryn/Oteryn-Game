@@ -368,7 +368,7 @@ impl DeviceLogin {
             #[cfg(target_os = "linux")]
             {
                 if memory_only {
-                    let outcome = self.journal.replay_sign_out(client, None).await?;
+                    let outcome = self.journal.replay_sign_out(client).await?;
                     self.journal.finish()?;
                     self.forget_requested.store(false, Ordering::Release);
                     return if unavailable {
@@ -414,7 +414,7 @@ impl DeviceLogin {
             attempt.state.remembered = false;
             #[cfg(target_os = "linux")]
             {
-                self.journal.replay_sign_out(client, None).await?
+                self.journal.replay_sign_out(client).await?
             }
             #[cfg(not(target_os = "linux"))]
             SignOutOutcome::Complete

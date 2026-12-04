@@ -249,8 +249,9 @@ impl DeviceAttempt {
         &mut self,
         client: &NativeLoginClient,
     ) -> Result<SignOutOutcome, SignOutError> {
-        if let Some(session) = self.state.session.take() {
-            self.remember_revocation(session.device_credential);
+        let session = self.state.session.take();
+        if let Some(session) = &session {
+            self.remember_revocation(session.device_credential.clone());
         }
         self.state.key = None;
         self.state.remembered = false;
@@ -273,7 +274,10 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             staged?;
             #[cfg(target_os = "linux")]
-            self.journal.stage_sign_out(&self.state.pending)?;
+            let ending_session = stored.as_ref().or(session.as_ref());
+            #[cfg(target_os = "linux")]
+            self.journal
+                .stage_sign_out(&self.state.pending, ending_session)?;
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
@@ -284,10 +288,7 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
             #[cfg(target_os = "linux")]
-            return Ok(self
-                .journal
-                .replay_sign_out(client, stored.as_ref())
-                .await?);
+            return Ok(self.journal.replay_sign_out(client).await?);
         } else {
             self.revoke_pending(client).await?;
             #[cfg(not(target_os = "linux"))]

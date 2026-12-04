@@ -90,14 +90,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             };
             match self
                 .root
-                .read_reshape_offer(
-                    self.character,
-                    fence.character_id,
-                    reshape.map(|request| request.occurrence),
-                )
+                .read_reshape_offer(self.character, fence.character_id, None)
                 .await
             {
-                Ok(offer) => offer,
+                // A paid receipt can outlive its choice. Send only the unresolved
+                // offer, and bind mutation replies to their own occurrence.
+                Ok(offer) => offer.filter(|offer| {
+                    reshape
+                        .as_ref()
+                        .is_none_or(|request| offer.id == request.occurrence)
+                }),
                 Err(_) => return AtelierWireReply::Unavailable,
             }
         } else {

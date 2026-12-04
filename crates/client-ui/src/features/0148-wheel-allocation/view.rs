@@ -159,11 +159,8 @@ pub fn gem_label(gem: &atelier::GemView) -> String {
 
 pub fn modifier_label(panel: &WheelPanel, kind: u8, mod_id: u16) -> String {
     let names = ["I", "II", "III", "IV"];
-    let offer_grade = panel.reshape_grade(kind, mod_id);
     let grade = names
-        .get(usize::from(
-            offer_grade.unwrap_or_else(|| active_grade(panel, kind, mod_id)),
-        ))
+        .get(usize::from(active_grade(panel, kind, mod_id)))
         .copied()
         .unwrap_or("?");
     let mut label = lfmt!(
@@ -171,7 +168,7 @@ pub fn modifier_label(panel: &WheelPanel, kind: u8, mod_id: u16) -> String {
         catalogue::modifier_name(kind, mod_id),
         grade = grade
     );
-    if offer_grade.is_none() && gems::current(panel).is_some_and(|r| !r.grades_current) {
+    if gems::current(panel).is_some_and(|r| !r.grades_current) {
         let stored = names
             .get(usize::from(panel.grade(kind, mod_id)))
             .copied()

@@ -214,8 +214,9 @@ fn linux_process_sign_out_queues_during_another_journal_keyring_write() -> TestR
             let first =
                 revocation_journal::Journal::with_vault(Some(root.path().into()), resolve.clone());
             let worker_credential = prior.clone();
-            let worker =
-                tokio::task::spawn_blocking(move || first.stage_sign_out(&[worker_credential]));
+            let worker = tokio::task::spawn_blocking(move || {
+                first.stage_sign_out(&[worker_credential], None)
+            });
             written.recv_timeout(Duration::from_secs(2))?;
 
             let mut login =

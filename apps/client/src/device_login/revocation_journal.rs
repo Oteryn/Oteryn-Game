@@ -151,11 +151,21 @@ impl Journal {
     pub(super) fn stage_sign_out(
         &self,
         credentials: &[DeviceCredential],
+        ending_session: Option<&DeviceSession>,
     ) -> Result<(), NativeLoginError> {
         if let Some(folder) = &self.folder {
             for credential in credentials {
-                self.publish_sign_out(folder, credential, false)?;
+                let family = ending_session
+                    .filter(|session| &session.device_credential == credential)
+                    .map(|session| session.family_id.as_str());
+                self.publish_sign_out(folder, credential, family, false)?;
             }
+            // Once staged, the same credential has one replay owner.
+            self.process
+                .lock()
+                .map_err(|_| storage_error())?
+                .pending
+                .retain(|credential| !credentials.contains(credential));
         }
         Ok(())
     }
@@ -187,12 +197,14 @@ impl Journal {
         }
         #[cfg(target_os = "linux")]
         if process_only {
-            return self.publish_sign_out(folder, credential, true);
+            return self.publish_sign_out(folder, credential, None, true);
         }
         let _publication = publication_lock(folder).map_err(|_| storage_error())?;
         let reference = self.keyed_reference(folder, credential.expose())?;
         #[cfg(target_os = "linux")]
         {
+            // The publication lock also protects fixed-slot cleanup while we write.
+            queue_retired(folder, &reference)?;
             (self.resolve)(&reference)
                 .write(bytes)
                 .map_err(|_| storage_error())?;
@@ -211,6 +223,7 @@ impl Journal {
         process_only: bool,
     ) -> Result<bool, NativeLoginError> {
         let marker = folder.join(format!("{PREFIX}{reference}"));
+        queue_retired(folder, reference)?;
         let vault = (self.resolve)(reference);
         if process_only {
             if !vault.write_process(bytes).map_err(|_| storage_error())? {
@@ -234,8 +247,6 @@ impl Journal {
             deferred,
             #[cfg(target_os = "linux")]
             false,
-            #[cfg(target_os = "linux")]
-            None,
         )
         .await
         .map(|_| ())
@@ -246,11 +257,8 @@ impl Journal {
     pub(super) async fn replay_sign_out(
         self: &Arc<Self>,
         client: &NativeLoginClient,
-        ending_session: Option<&DeviceSession>,
     ) -> Result<SignOutOutcome, NativeLoginError> {
-        let replay = self
-            .replay_entries(client, &[], true, ending_session)
-            .await?;
+        let replay = self.replay_entries(client, &[], true).await?;
         let cleanup = self.finish_retired_cleanup().await;
         Ok(if cleanup == SignOutOutcome::Complete {
             replay
@@ -264,7 +272,6 @@ impl Journal {
         client: &NativeLoginClient,
         deferred: &[DeviceCredential],
         #[cfg(target_os = "linux")] signing_out: bool,
-        #[cfg(target_os = "linux")] ending_session: Option<&DeviceSession>,
     ) -> Result<SignOutOutcome, NativeLoginError> {
         let pending = self
             .process
@@ -278,8 +285,6 @@ impl Journal {
                 &credential,
                 #[cfg(target_os = "linux")]
                 !signing_out,
-                #[cfg(target_os = "linux")]
-                ending_session,
             )
             .await?;
             self.process
@@ -320,11 +325,16 @@ impl Journal {
                 .to_str()
                 .and_then(|name| name.strip_prefix(RETIRED_PREFIX))
                 && valid_reference(reference)
-                && !reference.starts_with(VERSION)
                 && let Ok(_publication) = publication_lock(folder)
                 && entry.path().is_file()
             {
-                self.clear_migrated_item(&entry.path(), reference);
+                let active = folder.join(format!("{PREFIX}{reference}"));
+                if active.try_exists().map_err(|_| storage_error())? {
+                    std::fs::remove_file(entry.path()).map_err(|_| storage_error())?;
+                    sync_directory(folder)?;
+                } else {
+                    self.clear_retired_item(&entry.path(), reference);
+                }
             }
             if let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) {
                 #[cfg(target_os = "linux")]
@@ -337,6 +347,19 @@ impl Journal {
             // The V2 pointer owns migration and replay until it is retired.
             references.sort_unstable();
             references.dedup();
+            // V2 owns its migration. After that, explicit sign-outs can
+            // retire predecessors even when their markers sort later or earlier.
+            references.sort_by_cached_key(|digest| {
+                if !digest.starts_with(VERSION) {
+                    0
+                } else if current_slot(folder, digest)
+                    .is_ok_and(|slot| slot.is_some_and(|slot| slot != *digest))
+                {
+                    1
+                } else {
+                    2
+                }
+            });
         }
         #[cfg(not(target_os = "linux"))]
         references.sort_by_key(|reference| reference.starts_with(VERSION));
@@ -367,12 +390,18 @@ impl Journal {
                     digest,
                     #[cfg(target_os = "linux")]
                     signing_out,
-                    #[cfg(target_os = "linux")]
-                    ending_session,
                 )
                 .await?;
             if replay != SignOutOutcome::Complete {
                 outcome = replay;
+            }
+            #[cfg(target_os = "linux")]
+            if replay == SignOutOutcome::DurableReplayDeferred
+                && self.family_revoke_acknowledged(folder, digest, None)?
+            {
+                // The family scan could not identify all covered predecessors.
+                // Leave the remaining markers for the next cleanup pass.
+                return Ok(replay);
             }
         }
         Ok(outcome)
@@ -384,7 +413,6 @@ impl Journal {
         folder: &Path,
         digest: &str,
         #[cfg(target_os = "linux")] signing_out: bool,
-        #[cfg(target_os = "linux")] ending_session: Option<&DeviceSession>,
     ) -> Result<SignOutOutcome, NativeLoginError> {
         let mut current = digest.to_owned();
         loop {
@@ -439,7 +467,7 @@ impl Journal {
                         let retired = folder.join(format!("{RETIRED_PREFIX}{slot}"));
                         crate::atomic_file::durable_rename(&old, &retired)
                             .map_err(|_| storage_error())?;
-                        self.clear_migrated_item(&retired, &slot);
+                        self.clear_retired_item(&retired, &slot);
                     }
                 }
                 current = keyed;
@@ -452,26 +480,37 @@ impl Journal {
                 return Ok(SignOutOutcome::DurableReplayDeferred);
             }
             #[cfg(target_os = "linux")]
+            let signing_out_family = family.filter(|_| slot != current);
+            #[cfg(target_os = "linux")]
             if let Some(family) = family
-                && (ending_session.is_some_and(|session| session.family_id == family)
-                    || self.has_remembered_successor(&credential, family))
+                && slot == current
+                && self.has_remembered_successor(&credential, family)
             {
                 // Keep the predecessor until recovery or sign-out has established
                 // that its successor was durably stored or revoked.
                 return Ok(SignOutOutcome::Complete);
             }
             #[cfg(target_os = "linux")]
-            if family.is_none() {
-                self.clear_matching_remembered(&credential)?;
+            let acknowledged = signing_out_family.is_some()
+                && self.family_revoke_acknowledged(folder, &current, Some(&slot))?;
+            #[cfg(not(target_os = "linux"))]
+            let acknowledged = false;
+            if !acknowledged {
+                #[cfg(target_os = "linux")]
+                if family.is_none() || signing_out_family.is_some() {
+                    self.clear_matching_remembered(&credential)?;
+                }
+                client
+                    .revoke_device(&credential, CancellationToken::new())
+                    .await?;
             }
             #[cfg(target_os = "linux")]
-            let retired_family = self.family_predecessors(folder, ending_session, &credential)?;
-            client
-                .revoke_device(&credential, CancellationToken::new())
-                .await?;
-            #[cfg(target_os = "linux")]
             {
-                self.acknowledge_family(folder, &retired_family)?;
+                if let Some(family) = signing_out_family
+                    && !self.finish_family_revoke(folder, &current, &slot, family, acknowledged)?
+                {
+                    return Ok(SignOutOutcome::DurableReplayDeferred);
+                }
                 self.acknowledge_slots(&current, !signing_out)?;
             }
             #[cfg(not(target_os = "linux"))]
@@ -481,7 +520,7 @@ impl Journal {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn clear_migrated_item(&self, record: &Path, reference: &str) {
+    fn clear_retired_item(&self, record: &Path, reference: &str) {
         if (self.resolve)(reference).clear().is_ok() {
             let _ = std::fs::remove_file(record);
         }
@@ -535,8 +574,6 @@ impl Journal {
             credential,
             #[cfg(target_os = "linux")]
             true,
-            #[cfg(target_os = "linux")]
-            None,
         )
         .await
     }
@@ -546,7 +583,6 @@ impl Journal {
         client: &NativeLoginClient,
         credential: &DeviceCredential,
         #[cfg(target_os = "linux")] clean_retired: bool,
-        #[cfg(target_os = "linux")] ending_session: Option<&DeviceSession>,
     ) -> Result<(), NativeLoginError> {
         #[cfg(target_os = "linux")]
         let mut marked = Vec::new();
@@ -569,19 +605,11 @@ impl Journal {
                 self.clear_matching_remembered(credential)?;
             }
         }
-        #[cfg(target_os = "linux")]
-        let retired_family = match &self.folder {
-            Some(folder) => self.family_predecessors(folder, ending_session, credential)?,
-            None => Vec::new(),
-        };
         client
             .revoke_device(credential, CancellationToken::new())
             .await?;
         #[cfg(target_os = "linux")]
         {
-            if let Some(folder) = &self.folder {
-                self.acknowledge_family(folder, &retired_family)?;
-            }
             for reference in marked {
                 self.acknowledge_slots(&reference, clean_retired)?;
             }
@@ -707,19 +735,33 @@ impl Journal {
             if marked == clear_only_unmarked {
                 return Ok(());
             }
+            let retired = folder.join(format!("{RETIRED_PREFIX}{reference}"));
             if marked {
-                std::fs::remove_file(marker).map_err(|_| storage_error())?;
-                sync_directory(folder)?;
+                crate::atomic_file::durable_rename(&marker, &retired)
+                    .map_err(|_| storage_error())?;
             }
             (self.resolve)(reference)
                 .clear()
-                .map_err(|_| storage_error())
+                .map_err(|_| storage_error())?;
+            if retired.try_exists().map_err(|_| storage_error())? {
+                std::fs::remove_file(retired).map_err(|_| storage_error())?;
+                sync_directory(folder)?;
+            }
+            Ok(())
         }
     }
 
     pub(super) fn has_folder(&self) -> bool {
         self.folder.is_some()
     }
+}
+
+fn queue_retired(folder: &Path, reference: &str) -> Result<(), NativeLoginError> {
+    crate::atomic_file::publish_durable(
+        &folder.join(format!("{RETIRED_PREFIX}{reference}")),
+        b"delete\n",
+    )
+    .map_err(|_| storage_error())
 }
 
 pub(super) fn sync_directory(path: &Path) -> Result<(), NativeLoginError> {

@@ -87,7 +87,7 @@ fn linux_sign_out_journals_while_retired_keyring_clear_holds_lock() -> TestResul
             assert_eq!(
                 vault::Vault::read(revocations.entry(&active_slot).as_ref())
                     .map_err(std::io::Error::other)?,
-                Some(session.device_credential.expose().as_bytes().to_vec())
+                Some(format!("{} {}", session.device_credential.expose(), session.family_id).into_bytes())
             );
             server.finish().await?;
 
@@ -141,7 +141,7 @@ async fn recover_after_interrupted_sign_out(begin_first: bool) -> TestResult {
         let _held = crate::atomic_file::try_lock(&folder.path().join("revocations"))?;
         first
             .journal
-            .stage_sign_out(std::slice::from_ref(credential))?;
+            .stage_sign_out(std::slice::from_ref(credential), None)?;
     }
     let marker = marker_path(folder.path(), credential);
     let slot = std::fs::read_to_string(&marker)?;
@@ -278,7 +278,7 @@ fn linux_process_and_remembered_sign_out_reuse_the_existing_slot() -> TestResult
                 let _held = crate::atomic_file::try_lock(&lock_path)?;
                 login
                     .journal
-                    .stage_sign_out(std::slice::from_ref(&credential))?;
+                    .stage_sign_out(std::slice::from_ref(&credential), None)?;
             }
             slot = std::fs::read_to_string(&canonical)?;
             assert!(login.journal.record_process_intent()?);
@@ -288,7 +288,7 @@ fn linux_process_and_remembered_sign_out_reuse_the_existing_slot() -> TestResult
             let _held = crate::atomic_file::try_lock(&lock_path)?;
             login
                 .journal
-                .stage_sign_out(std::slice::from_ref(&credential))?;
+                .stage_sign_out(std::slice::from_ref(&credential), None)?;
         }
         assert_eq!(std::fs::read_to_string(&canonical)?, slot);
         assert_eq!(
@@ -398,7 +398,7 @@ fn s6_journal_v2_and_v3_have_one_replay_owner_when_publication_is_busy() -> Test
                 DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
             login()
                 .journal
-                .stage_sign_out(std::slice::from_ref(&credential))?;
+                .stage_sign_out(std::slice::from_ref(&credential), None)?;
             let digest = legacy_reference(&credential);
             let old = folder.path().join(format!("revoke-credential-{digest}"));
             let slot = format!("{digest}.{}", "a".repeat(32));
@@ -413,10 +413,7 @@ fn s6_journal_v2_and_v3_have_one_replay_owner_when_publication_is_busy() -> Test
             {
                 let _busy = crate::atomic_file::try_lock(&folder.path().join("revocations"))?;
                 assert_eq!(
-                    login()
-                        .journal
-                        .replay_sign_out(&server.client, None)
-                        .await?,
+                    login().journal.replay_sign_out(&server.client).await?,
                     SignOutOutcome::DurableReplayDeferred
                 );
             }
@@ -471,7 +468,7 @@ fn recover_interrupted_nonce_publication(migrate: bool) -> TestResult {
                 assert!(
                     login()
                         .journal
-                        .stage_sign_out(std::slice::from_ref(&credential))
+                        .stage_sign_out(std::slice::from_ref(&credential), None)
                         .is_err()
                 );
             }
@@ -482,7 +479,7 @@ fn recover_interrupted_nonce_publication(migrate: bool) -> TestResult {
             if !migrate {
                 restarted
                     .journal
-                    .stage_sign_out(std::slice::from_ref(&credential))?;
+                    .stage_sign_out(std::slice::from_ref(&credential), None)?;
             }
             let after = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
             restarted.journal.replay(&after.client, &[]).await?;
@@ -497,6 +494,155 @@ fn recover_interrupted_nonce_publication(migrate: bool) -> TestResult {
                         "orphaned nonce slot after migration={migrate}"
                     );
                 }
+            }
+            Ok(())
+        })
+}
+
+#[test]
+fn round3_slow_predecessor_cannot_block_active_revoke() -> TestResult {
+    round3_family_sign_out(false, false, true)
+}
+
+#[test]
+fn round3_slow_predecessor_cannot_block_queued_active_revoke() -> TestResult {
+    round3_family_sign_out(false, true, true)
+}
+
+#[test]
+fn round3_restart_after_vault_clear_revokes_only_the_active_family_member() -> TestResult {
+    round3_family_sign_out(true, false, false)
+}
+
+fn round3_family_sign_out(restart: bool, queued: bool, timeout: bool) -> TestResult {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let folder = tempfile::tempdir()?;
+            let remembered = Arc::new(Vault::default());
+            let entries = Arc::new(RevocationVaults::default());
+            let login = || login_with_revocation_vault(folder.path(), &remembered, &entries);
+            let mut predecessor = DeviceSession::from_vault(&enrollment_response()?, now()?)?;
+            let mut active = predecessor.clone();
+            active.device_credential =
+                DeviceCredential::parse(&format!("otd1.{}E", "A".repeat(42)))?;
+            if (reference(&active.device_credential) < reference(&predecessor.device_credential)) == restart {
+                std::mem::swap(&mut predecessor, &mut active);
+            }
+            assert_eq!(reference(&active.device_credential) < reference(&predecessor.device_credential), !restart);
+            login().journal.stage_rotation(&predecessor)?;
+            vault::Vault::write(remembered.as_ref(), &active.vault_bytes()?)
+                .map_err(std::io::Error::other)?;
+            if timeout {
+                let item = entries.for_credential(&predecessor.device_credential);
+                let (_release, gate) = std::sync::mpsc::channel();
+                *item.read_gate.lock().map_err(|_| "read gate")? = Some(gate);
+                let first = login();
+                if queued {
+                    first.journal.observe_process_credential(Some(&active.device_credential))?;
+                    {
+                        let _busy = crate::atomic_file::try_lock(&folder.path().join("revocation-intents"))?;
+                        assert!(first.journal.record_process_intent()?);
+                        assert!(!marker_path(folder.path(), &active.device_credential).exists());
+                    }
+                    first.journal.observe_process_credential(None)?;
+                    first.block_remembered()?;
+                }
+                let server = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
+                let outcome = first.sign_out(&server.client).await;
+                assert_revocation_request(&server, &active.device_credential, 0)?;
+                assert_eq!(outcome?, SignOutOutcome::DurableReplayDeferred);
+                assert!(marker_path(folder.path(), &predecessor.device_credential).exists());
+                server.finish().await?;
+                // Retry the deferred cleanup with a readable predecessor.
+                let retry = Server::start(vec![]).await?;
+                login().journal.replay(&retry.client, &[]).await?;
+                assert!(!marker_path(folder.path(), &predecessor.device_credential).exists());
+                return retry.finish().await;
+            }
+            if restart {
+                let (_release, blocked) = tokio::sync::oneshot::channel();
+                let server =
+                    Server::start_with_blocked_ack(fixture("revoke-response.json")?, blocked)
+                        .await?;
+                let first = login();
+                let sign_out = first.sign_out(&server.client);
+                tokio::pin!(sign_out);
+                tokio::select! {
+                    result = &mut sign_out => return Err(format!("sign-out ended before interruption: {result:?}").into()),
+                    result = tokio::time::timeout(REQUEST_ARRIVAL_TIMEOUT, server.request_received.notified()) => result?,
+                }
+                assert!(vault::Vault::read(remembered.as_ref()).map_err(std::io::Error::other)?.is_none());
+            }
+            let server = server_rejecting_duplicate_revoke().await?;
+            login().journal.replay(&server.client, &[]).await?;
+            assert_eq!(server.requests.lock().map_err(|_| "requests")?.len(), 1);
+            assert_revocation_request(&server, &active.device_credential, 0)?;
+            assert!(!marker_path(folder.path(), &predecessor.device_credential).exists());
+            Ok(())
+        })
+}
+
+#[test]
+fn round3_interrupted_fixed_publications_are_cleaned_after_sign_out() -> TestResult {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            for migrate in [false, true] {
+                let folder = tempfile::tempdir()?;
+                let entries = Arc::new(RevocationVaults::default());
+                let remembered = Arc::new(Vault::default());
+                let login = || login_with_revocation_vault(folder.path(), &remembered, &entries);
+                let session = DeviceSession::from_vault(&enrollment_response()?, now()?)?;
+                let credential = &session.device_credential;
+                let marker = marker_path(folder.path(), credential);
+                let retired = folder
+                    .path()
+                    .join(format!("retired-revocation-{}", reference(credential)));
+                crate::atomic_file::fail_durable_rename_to(&marker);
+                let before = Server::start(vec![]).await?;
+                if migrate {
+                    let old = legacy_reference(credential);
+                    vault::Vault::write(
+                        entries.entry(&old).as_ref(),
+                        credential.expose().as_bytes(),
+                    )
+                    .map_err(std::io::Error::other)?;
+                    crate::atomic_file::publish_durable(
+                        &folder.path().join(format!("revoke-credential-{old}")),
+                        old.as_bytes(),
+                    )?;
+                    assert!(login().journal.replay(&before.client, &[]).await.is_err());
+                } else {
+                    assert!(login().journal.stage_rotation(&session).is_err());
+                }
+                before.finish().await?;
+                assert!(!marker.exists());
+                assert!(retired.is_file());
+                let item = entries.for_credential(credential);
+                assert!(
+                    vault::Vault::read(item.as_ref())
+                        .map_err(std::io::Error::other)?
+                        .is_some()
+                );
+                vault::Vault::write(remembered.as_ref(), &session.vault_bytes()?)
+                    .map_err(std::io::Error::other)?;
+                let after = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
+                assert_eq!(
+                    login().sign_out(&after.client).await?,
+                    SignOutOutcome::Complete
+                );
+                assert_revocation_request(&after, credential, 0)?;
+                after.finish().await?;
+                assert!(!retired.exists());
+                assert!(
+                    vault::Vault::read(item.as_ref())
+                        .map_err(std::io::Error::other)?
+                        .is_none(),
+                    "fixed slot orphaned after migration={migrate}"
+                );
             }
             Ok(())
         })

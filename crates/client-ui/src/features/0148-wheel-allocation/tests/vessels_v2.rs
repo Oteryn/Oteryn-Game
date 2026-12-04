@@ -354,3 +354,89 @@ fn atelier_reshape_offer_is_actionable_without_a_wheel_reply() -> Result<(), Err
     }
     Ok(())
 }
+
+#[test]
+fn round3_paid_reshape_survives_rejected_atelier_query() -> Result<(), Error> {
+    for (status, receipt_id, live_offer) in [
+        (CommandStatus::Accepted, Some(occurrence(44)), true),
+        (CommandStatus::Accepted, None, false),
+        (CommandStatus::Accepted, Some(occurrence(46)), false),
+        (CommandStatus::DuplicateReplay, Some(occurrence(44)), false),
+    ] {
+        let mut panel = synced(true, true)?;
+        panel.modifier = Some((0, 31));
+        let command = request(&mut panel, Intent::Reshape, occurrence(44)).ok_or("paid reshape")?;
+        let reply = v2_reply(5, true, true);
+        let offer = v2::ReshapeOffer {
+            id: occurrence(44),
+            gem: reply.gems[0].id,
+            position: 1,
+            current: reply.gems[0].modifiers[0],
+            draw: 7,
+        };
+        let included = receipt_id.map(|id| v2::ReshapeOffer { id, ..offer });
+        let response = WheelResponse {
+            kind: command.kind,
+            status,
+            payload: wire(v2::encode_choice_reply(&reply, included.as_ref()))?,
+            wheel: Some(wire(wheel::encode_wheel_reply(&current(5).0))?),
+            atelier: None,
+            gift_activation: None,
+            resources: None,
+        };
+        assert!(!apply_result(&mut panel, &response));
+        assert!(panel.retry.is_none());
+        assert_eq!(panel.reshape_offer, live_offer.then_some(offer));
+        for take in [false, true] {
+            let command = request(
+                &mut panel.clone(),
+                Intent::ResolveReshape(take),
+                occurrence(45),
+            );
+            assert_eq!(
+                wire(
+                    command
+                        .map(|command| v2::decode_resolve(&command.payload))
+                        .transpose()
+                )?,
+                live_offer.then_some(v2::ResolveReshape {
+                    offer: offer.id,
+                    take
+                })
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn round3_resolved_paid_receipt_dismisses_an_obsolete_choice() -> Result<(), Error> {
+    let mut panel = synced(true, true)?;
+    panel.modifier = Some((0, 31));
+    let occurrence = occurrence(44);
+    let command = request(&mut panel, Intent::Reshape, occurrence).ok_or("paid reshape")?;
+    let reply = v2_reply(5, true, true);
+    let offer = v2::ReshapeOffer {
+        id: occurrence,
+        gem: reply.gems[0].id,
+        position: 1,
+        current: reply.gems[0].modifiers[0],
+        draw: 7,
+    };
+    // The earlier observation can survive while the client waits on a receipt retry.
+    panel.reshape_offer = Some(offer);
+    panel.reshape_offer_grades = Some((reply.revision, [0; 2]));
+    let response = WheelResponse {
+        kind: command.kind,
+        status: CommandStatus::Accepted,
+        payload: wire(v2::encode_choice_reply(&reply, None))?,
+        wheel: Some(wire(wheel::encode_wheel_reply(&current(5).0))?),
+        atelier: None,
+        gift_activation: None,
+        resources: None,
+    };
+    assert!(!apply_result(&mut panel, &response));
+    assert!(panel.retry.is_none());
+    assert_eq!(panel.reshape_offer, None);
+    Ok(())
+}
