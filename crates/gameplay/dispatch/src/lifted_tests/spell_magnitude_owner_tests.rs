@@ -1647,6 +1647,78 @@ fn item_spell_augments_named_base_healing_critical_and_unchanged_owner_binding()
     );
 }
 
+#[test]
+fn authenticated_sanguine_legs_augment_fierce_berserk_critical_damage() {
+    use crate::content::native_gameplay::{NativeGameplayInput, compile_native_gameplay, decode};
+
+    let mut f = fixture();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut input = NativeGameplayInput::from_manifest(&root.join("content/spells.manifest.json"))
+        .expect("authenticated production Item and Spell inputs");
+    input.source_world = None;
+    let room = crate::content::qualify_native_entry_room(f.runtime.binding().world_id())
+        .expect("qualified entry room");
+    let native = decode(
+        &compile_native_gameplay(room.compiled(), &input)
+            .expect("native artifact")
+            .server_artifact,
+    )
+    .expect("decoded native artifact")
+    .state;
+    f.attributes.item_augments = native
+        .item_policy("oteryn:item.tibia.i43876", "definition-r1")
+        .expect("selected Item policy")
+        .record()
+        .attributes
+        .spell_augments
+        .clone();
+    f.attributes.fatal_chance_permyriad = Some(ExactRatio {
+        numerator: 0,
+        denominator: 1,
+    });
+    let mut plan = plan();
+    let NativeCombatPlan::Combat(combat) = &mut plan else {
+        panic!("combat");
+    };
+    combat.element = Element::Physical;
+    combat.block_armor = false;
+    combat.hits.truncate(1);
+    let hit = &mut combat.hits[0];
+    hit.magnitude = 100;
+    hit.bonus_percent = 0;
+    hit.side_percent = None;
+    let hit = hit.clone();
+
+    let mut stale = f.attributes.clone();
+    stale.item_augments.clear();
+    // Base and Avatar contribute 50 + 15 critical percentage points.
+    // The named augment adds 8 for Fierce Berserk only. Truncate the critical
+    // result (173 or 165), apply 5% mitigation and truncate, then add 4 flat.
+    for (key, damage) in [("fierce_berserk", 168), ("berserk", 160)] {
+        let spell_key = format!("candidate:spell/{key}");
+        let spell = native
+            .spell_book()
+            .spells
+            .iter()
+            .find(|spell| spell.key == spell_key)
+            .expect("accepted instant");
+        let mut owner = qualify(&f, &plan).expect("live magnitude owner");
+        owner.select_item_spell(spell).expect("published spell");
+        assert_eq!(
+            owner.finish(&plan, &hit, &f.bindings[1], &mut |low, _| low),
+            Ok(damage),
+            "{key}"
+        );
+        owner
+            .validate_current(&f.runtime, &f.state, &f.attributes, &[])
+            .expect("unchanged owner facts");
+        assert_eq!(
+            owner.validate_current(&f.runtime, &f.state, &stale, &[]),
+            Err(Error::SnapshotChanged)
+        );
+    }
+}
+
 fn wheel_healing_spell() -> crate::spell::SpellDefinition {
     let catalog: serde_json::Value = serde_json::from_slice(include_bytes!(
         "../../../../../tools/content-schema/spell-authoring/samples/executable-spell-catalog.json"
