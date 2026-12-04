@@ -645,6 +645,150 @@ fn a_reconnect_reopens_the_corpse_only_while_it_is_in_reach() {
     assert_eq!(carried.across_channel_transfer().open_corpse, None);
 }
 
+#[test]
+fn dr710_external_container_handles_require_fresh_observation_after_despawn()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::super::container_view::{ContainerObservation, ContainerPlan, ContainerViewState};
+    use super::super::world_spatial::{EntityKind, EntityRef};
+    use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
+
+    let debug = |error: ItemViewError| format!("{error:?}");
+    let here = at(10, 10, 7);
+    for kind in [EntityKind::Corpse, EntityKind::GroundItem] {
+        let object = |identity| WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind,
+            entity: EntityRef {
+                identity: [identity; ENTITY_IDENTITY_BYTES],
+                generation: 0,
+            },
+            position: here,
+            detail: EntityDetail::Object {
+                item_definition_ref: 2854,
+                quantity: 1,
+                item_handle: None,
+            },
+        };
+        let key = |id| {
+            if kind == EntityKind::Corpse {
+                corpse(id)
+            } else {
+                instance(u16::from(id))
+            }
+        };
+        let disclose = |view: &mut SessionItemView, id| {
+            if kind == EntityKind::Corpse {
+                view.attach_spatial_handles(&mut [object(id)])
+            } else {
+                view.map_view(&[key(id)], |_| Ok(()))
+            }
+        };
+        let open = |handle| ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        };
+        let observation = || ContainerObservation::Container {
+            parent: None,
+            capacity: 20,
+            entries: vec![item(instance(5))],
+        };
+        let mut before = SessionItemView::resume(ItemViewContinuity::default())
+            .with_container_tree()
+            .with_map_view();
+        before
+            .snapshot(InventoryItems::default(), None)
+            .map_err(debug)?;
+        before.views_snapshot().map_err(debug)?;
+        disclose(&mut before, 7).map_err(debug)?;
+        let old = before.table().handle(&key(7)).ok_or("original handle")?;
+        let mut views = ContainerViewState::default();
+        if kind == EntityKind::Corpse {
+            assert_eq!(
+                before
+                    .open(corpse(7), observe(here, here, &[5]))
+                    .map_err(debug)?
+                    .0,
+                OpenDecision::Open
+            );
+            assert!(
+                before
+                    .close(&CloseTrigger::Decayed { corpse: corpse(7) })
+                    .map_err(debug)?
+                    .is_some()
+            );
+        } else {
+            let ContainerPlan::Observe(pending) =
+                views.plan(&mut before, open(old)).map_err(debug)?
+            else {
+                return Err("original ground container did not resolve".into());
+            };
+            assert_eq!(
+                views
+                    .apply(&mut before, pending, Some(observation()))
+                    .map_err(debug)?
+                    .0,
+                ContainerViewOutcome::Opened
+            );
+            assert!(
+                views
+                    .refresh(&mut before, &[(key(7), Some(ContainerObservation::Gone))])
+                    .map_err(debug)?
+                    .is_some()
+            );
+        }
+        if kind == EntityKind::Corpse {
+            before.attach_spatial_handles(&mut []).map_err(debug)?;
+        } else {
+            before.map_view(&[], |_| Ok(())).map_err(debug)?;
+        }
+        assert_eq!(before.resolve(old), None);
+
+        let mut after = SessionItemView::resume(before.continuity())
+            .with_container_tree()
+            .with_map_view();
+        after
+            .snapshot(InventoryItems::default(), None)
+            .map_err(debug)?;
+        after.views_snapshot().map_err(debug)?;
+        let mut views = ContainerViewState::default();
+        assert_eq!(after.resolve(old), None);
+        assert!(after.table().handle(&key(8)).is_none());
+        disclose(&mut after, 8).map_err(debug)?;
+        let fresh = after.table().handle(&key(8)).ok_or("replacement handle")?;
+        assert_ne!(old, fresh);
+        assert_eq!(after.resolve(old), None);
+        if kind == EntityKind::Corpse {
+            let target = after.resolve(fresh).ok_or("fresh corpse observation")?;
+            assert_eq!(
+                after
+                    .open(target, observe(here, here, &[6]))
+                    .map_err(debug)?
+                    .0,
+                OpenDecision::Open
+            );
+        } else {
+            assert!(matches!(
+                views.plan(&mut after, open(old)).map_err(debug)?,
+                ContainerPlan::Decided(ContainerViewOutcome::Stale, None)
+            ));
+            let ContainerPlan::Observe(pending) =
+                views.plan(&mut after, open(fresh)).map_err(debug)?
+            else {
+                return Err("fresh ground observation did not resolve".into());
+            };
+            assert_eq!(
+                views
+                    .apply(&mut after, pending, Some(observation()))
+                    .map_err(debug)?
+                    .0,
+                ContainerViewOutcome::Opened
+            );
+        }
+    }
+    Ok(())
+}
+
 // The connection path: `serve_admitted` with capability 4 negotiated directly (it stays
 // `offered: false` in production).
 mod connection {

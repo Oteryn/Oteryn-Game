@@ -10,9 +10,13 @@ use oteryn_protocol_oteryn::item_view::{ItemHandle, MAX_LIVE_ITEM_HANDLES};
 use std::num::NonZeroU32;
 
 fn instance(n: u16) -> ItemKey {
+    ItemKey::Instance(instance_bytes(n))
+}
+
+fn instance_bytes(n: u16) -> [u8; 16] {
     let mut id = [0x5A; 16];
     id[..2].copy_from_slice(&n.to_be_bytes());
-    ItemKey::Instance(id)
+    id
 }
 
 fn item(key: ItemKey) -> ViewItem {
@@ -142,6 +146,80 @@ fn contiguous_rack_seeks_keep_scanned_handles_through_moves() {
         .expect("page result")
         .expect("ordinary seek");
     assert_eq!(session.resolve(last), None);
+}
+
+#[test]
+fn dr710_inbox_page_at_40_rewinds_after_shrink_and_closes_out_of_reach() -> Result<(), String> {
+    let mut view = session(0);
+    let mut state = ContainerViewState::default();
+    let debug = |error: ItemViewError| format!("{error:?}");
+    let width = MAX_CONTAINER_VIEW_ENTRIES as u8;
+    let observe = |total| ContainerObservation::Container {
+        parent: None,
+        capacity: width,
+        entries: (1..=total)
+            .map(|id| item(ItemKey::InboxEntry(instance_bytes(id))))
+            .collect(),
+    };
+    let (outcome, delta) = state
+        .apply(
+            &mut view,
+            PendingOpen::new_view(ItemKey::Inbox),
+            Some(observe(41)),
+        )
+        .map_err(debug)?;
+    assert_eq!(outcome, ContainerViewOutcome::Opened);
+    let view_id = shown(&delta.ok_or("open delta")?).views[0].view_id;
+    let seek = ContainerSeek {
+        view_id,
+        offset: 40,
+        page_size: width,
+    };
+    let (before, delta) = state
+        .apply_page(&mut view, seek, observe(41))
+        .map_err(debug)?
+        .ok_or("page 40")?;
+    assert_eq!((before.offset, before.total), (40, 41));
+    let old = shown(&delta).views[0].entries[0].handle;
+
+    let shrunk = state
+        .refresh(&mut view, &[(ItemKey::Inbox, Some(observe(21)))])
+        .map_err(debug)?
+        .ok_or("shrunk page delta")?;
+    assert_eq!(
+        state.views.get(&view_id).and_then(|view| view.page),
+        Some((20, width))
+    );
+    let projection = shown(&shrunk);
+    let [last] = projection.views[0].entries.as_slice() else {
+        return Err("last page must contain exactly the surviving row".into());
+    };
+    let ContainerObservation::Container { entries, .. } = observe(21) else {
+        return Err("locker observation".into());
+    };
+    assert_eq!(
+        view.resolve(last.handle),
+        entries.last().map(|item| item.key)
+    );
+    assert!(view.resolve(old).is_none());
+    assert!(
+        state
+            .apply_page(&mut view, seek, observe(21))
+            .map_err(debug)?
+            .is_none()
+    );
+
+    let closed = state
+        .refresh(
+            &mut view,
+            &[(ItemKey::Inbox, Some(ContainerObservation::TooFar))],
+        )
+        .map_err(debug)?
+        .ok_or("expired view delta")?;
+    assert!(shown(&closed).views.is_empty());
+    assert!(view.resolve(last.handle).is_none());
+    assert!(state.ordinary_page_container(view_id).is_none());
+    Ok(())
 }
 
 #[test]
