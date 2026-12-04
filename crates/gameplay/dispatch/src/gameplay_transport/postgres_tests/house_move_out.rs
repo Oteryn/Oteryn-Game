@@ -463,7 +463,7 @@ fn house_move_out_postgres_oversized_census() -> TestResult {
                 )
                 .await?;
                 prepare_current_session(&h).await?;
-                seed::house_and_items(&h, id(41), 2001).await?;
+                seed::oversized_house(&h).await?;
                 seed::overdue(&h).await?;
                 let seal = h.recovery.seal_current().map_err(debug)?;
                 let authority = h
@@ -630,7 +630,7 @@ fn dr710_nested_house_evacuation_conserves_ids_across_abort_and_retry() -> TestR
             let (mut h, _) = dr710_house(&admin, "nested", 4, false, WORLD).await?;
             let wrapped = seed::furniture_item(&h).await?;
             // The remaining three seeded identities form one two-level container tree.
-            // Seed historical location/provenance only, as the flat-house fixture does.
+            // Reparent the placed items to supply the historical nested custody for evacuation.
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
@@ -759,7 +759,8 @@ async fn dr710_house(
             .await?;
     let recipient = seed::reclaim_character(&h, 60, 70, world, now).await?;
     let recipient = *recipient.as_bytes();
-    seed::house_and_items_for_recipient(&h, recipient, count, recipient_owns_house).await?;
+    seed::house_and_items_for_recipient(&h, recipient, count, recipient_owns_house, world != WORLD)
+        .await?;
     Ok((h, recipient))
 }
 
