@@ -54,6 +54,7 @@ where
         baseline,
         integrity,
         &mut snapshot_started,
+        policy,
     );
     let result = match deadline {
         Some(deadline) => crate::durability::with_holder_deadline(deadline, setup).await,
@@ -63,7 +64,7 @@ where
         Ok(setup) => {
             *admitted = staged;
             if setup.sessions.npc_active {
-                recovered_npc_reply(stream, authority, admitted, deadline).await?;
+                recovered_npc_reply(stream, authority, admitted, deadline, policy).await?;
             }
             live(
                 authority, admitted, policy, actor, generation, revision, setup,
@@ -92,6 +93,7 @@ async fn join<S, A>(
     baseline: WorldSpatialObservation,
     integrity: integrity::Integrity,
     snapshot_started: &mut bool,
+    policy: LivenessPolicy,
 ) -> Result<LiveSetup, JoinFailure>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -270,7 +272,7 @@ where
         .await
         .ok_or_else(superseded)?;
     record_join_progress("snapshot_write", admitted.first_entry);
-    write_join_snapshot(stream, fence, &snapshot, snapshot_started)
+    write_join_snapshot(stream, fence, &snapshot, snapshot_started, policy)
         .await
         .ok_or_else(superseded)?
         .map_err(|_| JoinFailure::Transport)?;
@@ -313,6 +315,7 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
     authority: &A,
     admitted: &mut AdmittedSession,
     deadline: Option<tokio::time::Instant>,
+    policy: LivenessPolicy,
 ) -> Result<(), ServeEnd> {
     while let Some((command, reply)) = authority.recovered_npc_reply(admitted.game_session_id) {
         let (sequence, frame, revision) = npc_conversation_delta(
@@ -322,11 +325,17 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
             &reply,
         )
         .ok_or(ServeEnd::Disconnected)?;
-        join_stage(deadline, super::join_wait(write_frame(stream, &frame)))
-            .await
-            .flatten()
-            .ok_or(ServeEnd::Disconnected)?
-            .map_err(|_| ServeEnd::Disconnected)?;
+        join_stage(
+            deadline,
+            super::join_wait(
+                policy.interval.saturating_mul(policy.missed_limit),
+                write_frame(stream, &frame),
+            ),
+        )
+        .await
+        .flatten()
+        .ok_or(ServeEnd::Disconnected)?
+        .map_err(|_| ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.npc.conversation_revision = revision;
         authority.npc_reply_sent(admitted.game_session_id, command, sequence);

@@ -1943,9 +1943,15 @@ pub(super) async fn join_stage<T>(
 /// Bounds a single join wait without turning the shared deadline into a cap on
 /// productive work. `timeout_at` polls first, so an immediately ready wait is
 /// still accepted after the deadline.
-pub(super) async fn join_wait<T>(wait: impl Future<Output = T>) -> Option<T> {
+pub(super) async fn join_wait<T>(
+    floor: std::time::Duration,
+    wait: impl Future<Output = T>,
+) -> Option<T> {
     match crate::durability::holder_deadline() {
-        Some(deadline) => tokio::time::timeout_at(deadline, wait).await.ok(),
+        Some(deadline) => {
+            let deadline = deadline.max(tokio::time::Instant::now() + floor);
+            tokio::time::timeout_at(deadline, wait).await.ok()
+        }
         None => Some(wait.await),
     }
 }

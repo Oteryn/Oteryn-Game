@@ -510,24 +510,15 @@ fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn postgres_lock_timeout_never_disables_an_expired_or_submillisecond_join_bound()
+fn postgres_lock_timeout_uses_pass_bound_after_expired_join_and_never_disables()
 -> Result<(), DurabilityError> {
     let now = TokioInstant::now();
     let pass = now + Duration::from_secs(2);
-    assert_eq!(postgres_lock_timeout_millis(pass, Some(now), now)?, 1);
-    assert_eq!(
-        postgres_lock_timeout_millis(
-            pass,
-            Some(now + Duration::from_micros(999)),
-            now,
-        )?,
-        1
-    );
-    assert_eq!(
-        postgres_lock_timeout_millis(pass, Some(now + Duration::from_millis(7)), now)?,
-        7
-    );
-    Ok(())
+    with_holder_deadline(now, async {
+        assert_eq!(postgres_lock_timeout_millis(pass, now)?, 2_000);
+        assert_eq!(postgres_lock_timeout_millis(now, now)?, 1);
+        Ok::<(), DurabilityError>(())
+    })
 }
 
 #[test]

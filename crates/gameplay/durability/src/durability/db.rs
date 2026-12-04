@@ -2693,11 +2693,7 @@ async fn begin_transaction<'a>(
         let timeout_value = format!("{millis}ms");
         let lock_timeout_value = format!(
             "{}ms",
-            postgres_lock_timeout_millis(
-                deadline,
-                holder_deadline(),
-                TokioInstant::now(),
-            )?
+            postgres_lock_timeout_millis(deadline, TokioInstant::now())?
         );
         let lock_timeout = if PERIODIC_LOCK_BUDGET.try_with(|()| ()).is_ok() {
             "1ms"
@@ -2732,11 +2728,9 @@ async fn begin_transaction<'a>(
 
 fn postgres_lock_timeout_millis(
     pass_deadline: TokioInstant,
-    join_deadline: Option<TokioInstant>,
     now: TokioInstant,
 ) -> Result<u64, DurabilityError> {
-    let deadline = join_deadline.map_or(pass_deadline, |join| pass_deadline.min(join));
-    u64::try_from(deadline.saturating_duration_since(now).as_millis().max(1))
+    u64::try_from(pass_deadline.saturating_duration_since(now).as_millis().max(1))
         .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
 }
 

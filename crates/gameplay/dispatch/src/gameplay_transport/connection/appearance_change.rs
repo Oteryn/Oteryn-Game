@@ -7,6 +7,10 @@ use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
 use std::collections::BTreeMap;
 
+// Leave time in the join window to assemble and transmit the snapshot, or
+// fall back to deferred appearance if checkout stays busy.
+const JOIN_APPEARANCE_WINDOW: std::time::Duration = std::time::Duration::from_secs(3);
+
 fn note_none<T>(value: Option<T>, class: &'static str) -> Option<T> {
     if value.is_none() {
         crate::gameplay_transport::operator_event(&format!(
@@ -174,7 +178,11 @@ impl SessionAppearance {
                 players.clone(),
                 false,
             );
-            let projected = projected.await;
+            let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;
+            let projected = Box::pin(projected);
+            let projected = super::super::within_operation(deadline, projected)
+                .await
+                .unwrap_or(Err(ObservationError::Unavailable));
             let observation = match projected {
                 Ok(observation) => observation,
                 Err(ObservationError::HolderBusy) => authority

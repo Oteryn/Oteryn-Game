@@ -43,9 +43,12 @@ pub(super) async fn enter_with_retry(
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await => {}
             FirstEntryOutcome::RefusedStaleAuthority if stale_rounds < RECONCILE_ATTEMPTS => {
-                if connection::join_wait(tokio::time::sleep(RECONCILE_BACKOFF))
-                    .await
-                    .is_none()
+                if connection::join_wait(
+                    std::time::Duration::ZERO,
+                    tokio::time::sleep(RECONCILE_BACKOFF),
+                )
+                .await
+                .is_none()
                 {
                     break result;
                 }

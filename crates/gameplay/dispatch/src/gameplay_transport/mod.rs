@@ -1551,8 +1551,6 @@ async fn within_operation<F: std::future::Future>(
     deadline: tokio::time::Instant,
     operation: F,
 ) -> Result<F::Output, tokio::time::error::Elapsed> {
-    let deadline =
-        crate::durability::holder_deadline().map_or(deadline, |outer| deadline.min(outer));
     crate::durability::with_holder_deadline(deadline, tokio::time::timeout_at(deadline, operation))
         .await
 }
@@ -1965,7 +1963,7 @@ impl<'r> AdmissionRetryBudget<'r> {
         {
             return false;
         }
-        if connection::join_wait(tokio::time::sleep(self.backoff))
+        if connection::join_wait(std::time::Duration::ZERO, tokio::time::sleep(self.backoff))
             .await
             .is_none()
         {

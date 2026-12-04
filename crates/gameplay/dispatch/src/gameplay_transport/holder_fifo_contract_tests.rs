@@ -78,10 +78,11 @@ fn retired_pass_schedules_bounded_root_recovery() {
 }
 
 #[test]
-fn initial_join_appearance_is_not_capped_by_the_wait_deadline() {
+fn initial_join_appearance_uses_bounded_required_observation() {
     let initial = include_str!("connection/appearance_change.rs");
-    assert!(initial.contains("let projected = projected.await;"));
-    assert!(!initial.contains("within_operation(deadline, projected)"));
+    assert!(initial.contains("within_operation(deadline, projected)"));
+    assert!(initial.contains("JOIN_APPEARANCE_WINDOW"));
+    assert!(!initial.contains("crate::durability::holder_deadline().is_some(),"));
 }
 
 #[tokio::test(start_paused = true)]

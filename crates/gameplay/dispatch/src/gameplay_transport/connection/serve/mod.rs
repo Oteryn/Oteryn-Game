@@ -272,16 +272,23 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     fence: crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence,
     frames: &[Vec<u8>],
     started: &mut bool,
+    policy: LivenessPolicy,
 ) -> Option<std::io::Result<()>> {
-    super::join_wait(fence.publish(async {
-        for frame in frames {
-            write_frame_with_progress(stream, frame, started).await?;
-        }
-        join_published();
-        Ok(())
-    }))
-    .await
-    .flatten()
+    fence
+        .publish(async {
+            let stall_bound = policy.interval.saturating_mul(policy.missed_limit);
+            for frame in frames {
+                super::join_wait(
+                    stall_bound,
+                    write_frame_with_progress(stream, frame, started),
+                )
+                .await
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+            }
+            join_published();
+            Ok(())
+        })
+        .await
 }
 
 async fn serve_admitted_actor<S, A>(

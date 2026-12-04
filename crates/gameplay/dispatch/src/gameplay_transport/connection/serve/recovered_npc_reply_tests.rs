@@ -290,6 +290,7 @@ fn expired_join_snapshot_stalled_peer_returns_unavailable() -> Result<(), String
                             ),
                             &frames,
                             &mut started,
+                            IDLE_LIVENESS,
                         )
                         .await
                     })

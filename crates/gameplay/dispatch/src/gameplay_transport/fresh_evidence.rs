@@ -439,12 +439,11 @@ impl FreshEvidenceSource {
     }
 
     async fn enter_publication_lane(&self) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
-        super::connection::join_wait(tokio::time::timeout(
+        tokio::time::timeout(
             PUBLICATION_QUEUE_WAIT,
             self.publication.clone().lock_owned(),
-        ))
+        )
         .await
-        .ok_or_else(|| EvidenceUnavailable::new("lane", "join_wait"))?
         .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
     }
 
@@ -458,9 +457,12 @@ impl FreshEvidenceSource {
                 return Ok(permit);
             }
             if attempt + 1 < ACTIVATION_ATTEMPTS {
-                super::connection::join_wait(tokio::time::sleep(ACTIVATION_BACKOFF))
-                    .await
-                    .ok_or_else(|| EvidenceUnavailable::new("activate", "join_wait"))?;
+                super::connection::join_wait(
+                    std::time::Duration::ZERO,
+                    tokio::time::sleep(ACTIVATION_BACKOFF),
+                )
+                .await
+                .ok_or_else(|| EvidenceUnavailable::new("activate", "join_wait"))?;
             }
         }
         Err(EvidenceUnavailable::new("activate", "no_active_slot"))
