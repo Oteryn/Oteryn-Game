@@ -413,7 +413,8 @@ pub(super) async fn resolve(
             u16::try_from(row.try_get::<i32,_>("drawn_modifier")?).map_err(|_| DurabilityError::InvalidStoredState)?;
     }
     state.revision = state.revision.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
-    sqlx::query("UPDATE game_atelier_reshape_offers SET resolved=true WHERE offer_id=encode($1,'hex')::uuid")
-        .bind(offer.as_slice()).execute(&mut ***tx).await?;
+    sqlx::query("UPDATE game_atelier_reshape_offers SET resolved=true
+        WHERE character_id=encode($1,'hex')::uuid AND offer_id=encode($2,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(offer.as_slice()).execute(&mut ***tx).await?;
     Ok(true)
 }

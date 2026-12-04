@@ -6,11 +6,8 @@ pub trait Vault: Send + Sync {
     fn write(&self, bytes: &[u8]) -> Result<(), String>;
     /// A process-only family can retain its retry credential in memory when
     /// the optional persistent backend is unavailable.
-    fn process_write_available(&self) -> bool {
-        self.available()
-    }
     fn write_process(&self, bytes: &[u8]) -> Result<bool, String> {
-        if self.process_write_available() {
+        if self.available() {
             self.write(bytes)?;
             Ok(true)
         } else {
@@ -73,13 +70,6 @@ impl Vault for Unavailable {
     fn clear(&self) -> Result<(), String> {
         Ok(())
     }
-}
-
-pub(super) fn revocation_key(target: String) -> Arc<dyn Vault> {
-    #[cfg(target_os = "linux")]
-    return Arc::new(secret_service::SecretService::revocation_key(target));
-    #[cfg(not(target_os = "linux"))]
-    system(target)
 }
 
 pub(super) fn revocations(target: String) -> Arc<dyn Vault> {

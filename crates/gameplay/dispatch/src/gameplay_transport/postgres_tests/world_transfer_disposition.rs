@@ -1238,8 +1238,8 @@ async fn seed(h: &Harness, case: Case) -> TestResult {
                 ..Default::default()
             };
             sqlx::query(
-                "INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal)
-                 VALUES ($1::uuid,$2::uuid,$3,2,uuidv7(),1)",
+                "INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal,body_version)
+                 VALUES ($1::uuid,$2::uuid,$3,2,uuidv7(),1,1)",
             ).bind(&character).bind(&world).bind(serde_json::to_value(body)?).execute(&mut *tx).await?;
             sqlx::query(
                 "INSERT INTO game_character_pvp_state(character_id,world_id,adventurer_forfeited)

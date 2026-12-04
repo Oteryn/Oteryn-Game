@@ -123,7 +123,7 @@ fn linux_recovery_finishes_a_legacy_alias_after_remote_ack() -> TestResult {
                 let credential =
                     DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
                 login.block_remembered()?;
-                let legacy = format!("sign-out-{}", legacy_reference(&credential));
+                let legacy = format!("sign-out-{}", reference(&credential));
                 let marker = root.path().join(format!("revoke-credential-{legacy}"));
                 vault::Vault::write(
                     entries.entry(&legacy).as_ref(),
@@ -214,9 +214,8 @@ fn linux_process_sign_out_queues_during_another_journal_keyring_write() -> TestR
             let first =
                 revocation_journal::Journal::with_vault(Some(root.path().into()), resolve.clone());
             let worker_credential = prior.clone();
-            let worker = tokio::task::spawn_blocking(move || {
-                first.stage_sign_out(&[worker_credential], None)
-            });
+            let worker =
+                tokio::task::spawn_blocking(move || first.stage_sign_out(&[worker_credential]));
             written.recv_timeout(Duration::from_secs(2))?;
 
             let mut login =
@@ -257,132 +256,5 @@ fn linux_process_sign_out_queues_during_another_journal_keyring_write() -> TestR
                 }
             }
             server.finish().await
-        })
-}
-
-#[test]
-fn linux_replays_pending_keyring_delete_after_restart() -> TestResult {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let folder = tempfile::tempdir()?;
-            let remembered = Arc::new(Vault::default());
-            let entries = Arc::new(RevocationVaults::default());
-            let login = || login_with_revocation_vault(folder.path(), &remembered, &entries);
-            let first = login();
-            let session = DeviceSession::from_vault(&enrollment_response()?, now()?)?;
-            let item = entries.for_credential(&session.device_credential);
-            first.journal.stage_rotation(&session)?;
-            item.denied_deletes.store(1, Ordering::Relaxed);
-            first.journal.discard_family(&session.family_id, None);
-            let retired = folder.path().join(format!(
-                "retired-revocation-{}",
-                reference(&session.device_credential)
-            ));
-            assert!(retired.is_file());
-            assert!(
-                vault::Vault::read(item.as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_some()
-            );
-            drop(first);
-
-            let server = Server::start(vec![]).await?;
-            login().journal.replay(&server.client, &[]).await?;
-            assert!(
-                vault::Vault::read(item.as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_none()
-            );
-            assert!(!retired.exists());
-            server.finish().await
-        })
-}
-
-#[test]
-fn linux_new_revocation_marker_has_versioned_keyed_name() -> TestResult {
-    let credential = DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
-    let mut keys = Vec::new();
-    let mut markers = Vec::new();
-    for _ in 0..2 {
-        let folder = tempfile::tempdir()?;
-        let entries = Arc::new(RevocationVaults(Mutex::default()));
-        let login =
-            login_with_revocation_vault(folder.path(), &Arc::new(Vault::default()), &entries);
-        login.journal.stage(&credential)?;
-        let key: [u8; 64] = vault::Vault::read(
-            entries
-                .entry(revocation_journal::reference::KEY_REFERENCE)
-                .as_ref(),
-        )
-        .map_err(std::io::Error::other)?
-        .ok_or("missing marker key")?
-        .try_into()
-        .map_err(|_| "invalid marker key")?;
-        let marker = revocation_journal::reference::keyed_reference(&key, credential.expose());
-        assert!(marker.starts_with("v3-"));
-        assert!(
-            folder
-                .path()
-                .join(format!("revoke-credential-{marker}"))
-                .is_file()
-        );
-        assert!(
-            !folder
-                .path()
-                .join(format!(
-                    "revoke-credential-{}",
-                    legacy_reference(&credential)
-                ))
-                .exists()
-        );
-        keys.push(key);
-        markers.push(marker);
-    }
-    assert_ne!(keys[0], keys[1]);
-    assert_ne!(markers[0], markers[1]);
-    Ok(())
-}
-
-#[test]
-fn linux_v2_marker_migrates_before_replay_acknowledgment() -> TestResult {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let folder = tempfile::tempdir()?;
-            let remembered = Arc::new(Vault::default());
-            let entries = Arc::new(RevocationVaults::default());
-            let login = || login_with_revocation_vault(folder.path(), &remembered, &entries);
-            let credential =
-                DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
-            let digest = legacy_reference(&credential);
-            let old_marker = folder.path().join(format!("revoke-credential-{digest}"));
-            let old_slot = format!("{digest}.{}", "a".repeat(32));
-            vault::Vault::write(
-                entries.entry(&old_slot).as_ref(),
-                credential.expose().as_bytes(),
-            )
-            .map_err(std::io::Error::other)?;
-            crate::atomic_file::publish_durable(&old_marker, old_slot.as_bytes())?;
-
-            let refused = Server::start(vec![(503, Vec::new())]).await?;
-            assert!(login().journal.replay(&refused.client, &[]).await.is_err());
-            assert_revocation_request(&refused, &credential, 0)?;
-            refused.finish().await?;
-            assert!(!old_marker.exists());
-            assert!(marker_path(folder.path(), &credential).is_file());
-
-            let acknowledged = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
-            login().journal.replay(&acknowledged.client, &[]).await?;
-            assert_revocation_request(&acknowledged, &credential, 0)?;
-            assert!(!marker_path(folder.path(), &credential).exists());
-            assert!(
-                vault::Vault::read(entries.entry(&old_slot).as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_none()
-            );
-            acknowledged.finish().await
         })
 }

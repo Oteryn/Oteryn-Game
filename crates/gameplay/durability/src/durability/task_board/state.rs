@@ -420,7 +420,7 @@ pub(super) async fn advance(
         None
     };
     let body = serde_json::to_value(&view.data).map_err(|_| DurabilityError::InvalidStoredState)?;
-    sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4::text::numeric,encode($5,'hex')::uuid,$6::text::numeric) ON CONFLICT(character_id) DO UPDATE SET body=EXCLUDED.body,committed_character_revision=EXCLUDED.committed_character_revision,cause_id=EXCLUDED.cause_id,cause_ordinal=EXCLUDED.cause_ordinal")
+    sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal,body_version) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4::text::numeric,encode($5,'hex')::uuid,$6::text::numeric,2) ON CONFLICT(character_id) DO UPDATE SET body=EXCLUDED.body,body_version=EXCLUDED.body_version,committed_character_revision=EXCLUDED.committed_character_revision,cause_id=EXCLUDED.cause_id,cause_ordinal=EXCLUDED.cause_ordinal")
         .bind(character).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(body)
         .bind(committed.to_string()).bind(cause.as_slice()).bind(ordinal.to_string()).execute(&mut **tx).await?;
     Ok(CommittedQuestTransition {

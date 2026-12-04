@@ -41,14 +41,6 @@ impl SecretService {
         }
     }
 
-    pub(super) fn revocation_key(target: String) -> Self {
-        Self {
-            kind: "revocation-marker-key",
-            label: "--label=Oteryn revocation journal key",
-            ..Self::revocation(target)
-        }
-    }
-
     #[cfg(test)]
     pub(super) fn with_tool(path: std::path::PathBuf) -> Self {
         Self {
@@ -233,14 +225,6 @@ impl Vault for SecretService {
     }
 
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
-        if self.kind == "revocation-marker-key" {
-            return Ok(self.login_request("lookup", true)?.map(|mut key| {
-                if key.last() == Some(&b'\n') {
-                    key.pop();
-                }
-                key
-            }));
-        }
         if self.kind == "device-session" {
             return self.login_request("lookup", true);
         }
@@ -286,8 +270,9 @@ impl Vault for SecretService {
         success(status?)
     }
 
-    fn process_write_available(&self) -> bool {
-        false
+    fn write_process(&self, _: &[u8]) -> Result<bool, String> {
+        // Process-only credentials do not need a persistent revocation entry.
+        Ok(false)
     }
 
     fn credential_absent(&self) -> Result<bool, String> {
@@ -308,12 +293,7 @@ impl Vault for SecretService {
             .stdout(Stdio::null())
             .spawn()
             .map_err(|error| error.to_string())?;
-        if wait(&mut child)?.success()
-            || (self.login_request("lookup", true)?.is_none() && self.proves_absence()?)
-        {
-            return Ok(());
-        }
-        Err("Secret Service could not confirm revocation item removal".into())
+        success(wait(&mut child)?)
     }
 }
 

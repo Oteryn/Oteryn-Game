@@ -1,6 +1,12 @@
+-- 6214 fee receipts use the same Character-local occurrence as Atelier.
+-- Other fee kinds retain their existing global cause key.
+CREATE UNIQUE INDEX game_item_fee_burns_cause_scope
+ ON game_item_fee_burns (cause_kind,cause_occurrence_id,(CASE WHEN cause_kind=483 THEN character_id END)) NULLS NOT DISTINCT;
+ALTER TABLE game_item_fee_burns DROP CONSTRAINT game_item_fee_burns_cause_kind_cause_occurrence_id_key;
+
 -- Paid offers have no expiry. Session, death and restart flows leave them in custody.
 CREATE TABLE IF NOT EXISTS game_atelier_reshape_offers (
- offer_id UUID PRIMARY KEY CHECK (game_character_is_uuid_v7(offer_id)),
+ offer_id UUID NOT NULL CHECK (game_character_is_uuid_v7(offer_id)),
  character_id UUID NOT NULL REFERENCES game_character_roots(character_id) ON DELETE CASCADE,
  gem_id UUID NOT NULL,
  position SMALLINT NOT NULL CHECK (position BETWEEN 1 AND 3),
@@ -10,7 +16,7 @@ CREATE TABLE IF NOT EXISTS game_atelier_reshape_offers (
  vessel_slot SMALLINT CHECK (vessel_slot BETWEEN 0 AND 7),
  resolution_id UUID NOT NULL UNIQUE DEFAULT game_character_uuid_v7(),
  resolved BOOLEAN NOT NULL DEFAULT false,
- UNIQUE (character_id,offer_id),
+ PRIMARY KEY (character_id,offer_id),
  FOREIGN KEY(character_id,offer_id) REFERENCES game_character_atelier_receipts(character_id,occurrence)
   DEFERRABLE INITIALLY DEFERRED
 );
@@ -20,7 +26,10 @@ GRANT SELECT, INSERT, UPDATE ON game_atelier_reshape_offers TO oteryn_game_runti
 GRANT SELECT ON game_atelier_reshape_offers TO oteryn_game_control;
 
 ALTER TABLE game_character_atelier_receipts
- ADD COLUMN IF NOT EXISTS reshape_offer_id UUID UNIQUE REFERENCES game_atelier_reshape_offers(offer_id),
+ ADD COLUMN IF NOT EXISTS reshape_offer_id UUID,
+ ADD CONSTRAINT game_atelier_resolution_once UNIQUE (character_id,reshape_offer_id),
+ ADD CONSTRAINT game_atelier_resolution_offer_fk FOREIGN KEY (character_id,reshape_offer_id)
+  REFERENCES game_atelier_reshape_offers(character_id,offer_id),
  DROP CONSTRAINT IF EXISTS game_character_atelier_receipts_kind_check,
  ADD CONSTRAINT game_character_atelier_receipts_kind_check
  CHECK(kind IN ('GEM_INIT','SET_LOCK','REVEAL','SWITCH_DOMAIN','DISMANTLE','GRADE_UP','RESHAPE','RESHAPE_KEEP','RESHAPE_TAKE')
@@ -52,6 +61,21 @@ DO $guard$
 DECLARE body TEXT; anchor TEXT;
 BEGIN
  EXECUTE format('ALTER FUNCTION game_atelier_reshape_offer_guard() SET search_path=pg_catalog,%I,pg_temp',current_schema());
+ -- Both writers hold the Character root lock before inserting the receipt.
+ -- A paid offer already owns its occurrence in this transaction.
+ body:=pg_get_functiondef('game_atelier_bind_assets()'::regprocedure);
+ anchor:=' SELECT transaction_id INTO NEW.fee_transaction_id';
+ IF position(anchor IN body)=0 THEN RAISE EXCEPTION 'missing Atelier receipt asset binding'; END IF;
+ body:=replace(body,anchor,$pending$
+ IF NEW.kind='RESHAPE' AND EXISTS (
+     SELECT 1 FROM game_atelier_reshape_offers
+     WHERE character_id=NEW.character_id AND NOT resolved AND offer_id<>NEW.occurrence
+ ) THEN
+  RAISE EXCEPTION 'Atelier reshape blocked by a pending paid offer' USING ERRCODE='23514';
+ END IF;
+ SELECT transaction_id INTO NEW.fee_transaction_id$pending$);
+ EXECUTE body;
+
  body:=pg_get_functiondef('game_atelier_assets_guard()'::regprocedure);
  IF position('expected_gems JSONB;' IN body)>0 THEN RETURN; END IF;
  anchor:='reshape_at INT;';
@@ -108,3 +132,9 @@ BEGIN
  ELSIF a.kind='GRADE_UP' THEN$resolution$);
  EXECUTE body;
 END $guard$;
+
+-- Existing boards keep their legacy version. Every subsequent upsert must
+-- supply a version so staging cannot replace a board and strip provenance.
+ALTER TABLE game_character_task_boards
+ ADD COLUMN body_version SMALLINT NOT NULL DEFAULT 1 CHECK (body_version IN (1,2));
+ALTER TABLE game_character_task_boards ALTER COLUMN body_version DROP DEFAULT;

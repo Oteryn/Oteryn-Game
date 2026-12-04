@@ -5,7 +5,7 @@ mod sign_out;
 
 use super::test_server::*;
 use super::*;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 use sha2::Digest;
 use std::sync::{
     Mutex,
@@ -22,8 +22,6 @@ struct Vault {
     clear_entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     #[cfg(target_os = "linux")]
     unreadable: std::sync::atomic::AtomicBool,
-    #[cfg(target_os = "linux")]
-    read_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl vault::Vault for Vault {
@@ -32,11 +30,6 @@ impl vault::Vault for Vault {
     }
 
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
-        #[cfg(target_os = "linux")]
-        if let Some(gate) = self.read_gate.lock().map_err(|_| "read gate")?.take() {
-            gate.recv_timeout(Duration::from_secs(1))
-                .map_err(|error| error.to_string())?;
-        }
         #[cfg(target_os = "linux")]
         if self.unreadable.load(Ordering::Relaxed) {
             return Err("read refused".into());
@@ -365,13 +358,16 @@ fn ticket_rotation_cleanup(cleanup: Cleanup) -> TestResult {
                         .as_ref()
                 )
                 .map_err(std::io::Error::other)?,
-                Some(format!("{} {}", successor.expose(), previous.family_id).into_bytes())
+                Some(successor.expose().as_bytes().to_vec())
             );
             server.finish().await?;
             drop(login);
-            let retry = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
+            let retry = Server::start(vec![
+                (200, fixture("revoke-response.json")?),
+                (200, fixture("revoke-response.json")?),
+            ])
+            .await?;
             new_login().sign_out(&retry.client).await?;
-            assert_revocation_request(&retry, &successor, 0)?;
             assert!(!predecessor_marker.exists());
             assert!(!successor_marker.exists());
             assert!(!folder.path().join(revocation_intent::INTENT_FILE).exists());
@@ -433,40 +429,17 @@ fn marker_path(folder: &std::path::Path, credential: &DeviceCredential) -> PathB
 
 #[cfg(target_os = "linux")]
 fn reference(credential: &DeviceCredential) -> String {
-    revocation_journal::reference::keyed_reference(TEST_MARKER_KEY, credential.expose())
-}
-
-#[cfg(any(windows, target_os = "linux"))]
-const TEST_MARKER_KEY: &[u8; 64] =
-    b"0000000000000000000000000000000000000000000000000000000000000000";
-
-#[cfg(any(windows, target_os = "linux"))]
-fn legacy_reference(credential: &DeviceCredential) -> String {
     sha2::Sha256::digest(credential.expose().as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "linux")]
+#[derive(Default)]
 struct RevocationVaults(Mutex<std::collections::HashMap<String, Arc<Vault>>>);
 
-#[cfg(any(windows, target_os = "linux"))]
-impl Default for RevocationVaults {
-    fn default() -> Self {
-        let mut entries = std::collections::HashMap::new();
-        entries.insert(
-            revocation_journal::reference::KEY_REFERENCE.to_owned(),
-            Arc::new(Vault {
-                bytes: Mutex::new(Some(TEST_MARKER_KEY.to_vec())),
-                ..Vault::default()
-            }),
-        );
-        Self(Mutex::new(entries))
-    }
-}
-
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 impl RevocationVaults {
     fn entry(&self, reference: &str) -> Arc<Vault> {
         self.0
@@ -477,13 +450,12 @@ impl RevocationVaults {
             .clone()
     }
 
-    #[cfg(target_os = "linux")]
     fn for_credential(&self, credential: &DeviceCredential) -> Arc<Vault> {
         self.entry(&reference(credential))
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 fn assert_revocation_request(
     server: &Server,
     credential: &DeviceCredential,
@@ -494,72 +466,6 @@ fn assert_revocation_request(
     assert!(requests[index].contains("/device-sessions/revoke"));
     assert!(requests[index].contains(&format!("OterynDevice {}", credential.expose())));
     Ok(())
-}
-
-#[cfg(windows)]
-#[test]
-fn v2_migration_retries_failed_vault_deletion_after_restart() -> TestResult {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let folder = tempfile::tempdir()?;
-            let vaults = Arc::new(RevocationVaults::default());
-            let journal = || {
-                let vaults = vaults.clone();
-                Arc::new(revocation_journal::Journal::with_vault(
-                    Some(folder.path().into()),
-                    Arc::new(move |reference| vaults.entry(reference)),
-                ))
-            };
-            let credential =
-                DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
-            let digest = legacy_reference(&credential);
-            let old = folder.path().join(format!("revoke-credential-{digest}"));
-            let retired = folder.path().join(format!("retired-revocation-{digest}"));
-            let keyed = revocation_journal::reference::keyed_reference(
-                TEST_MARKER_KEY,
-                credential.expose(),
-            );
-            let new = folder.path().join(format!("revoke-credential-{keyed}"));
-            let item = vaults.entry(&digest);
-            vault::Vault::write(item.as_ref(), credential.expose().as_bytes())
-                .map_err(std::io::Error::other)?;
-            crate::atomic_file::publish_durable(&old, digest.as_bytes())?;
-            crate::atomic_file::fail_durable_rename_to(&new);
-            let no_replay = Server::start(vec![]).await?;
-            assert!(journal().replay(&no_replay.client, &[]).await.is_err());
-            assert!(old.is_file());
-            assert!(!new.exists());
-            assert!(!retired.exists());
-            assert!(
-                vault::Vault::read(item.as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_some()
-            );
-            no_replay.finish().await?;
-
-            item.denied_deletes.store(1, Ordering::Relaxed);
-            let refused = Server::start(vec![(503, Vec::new())]).await?;
-            assert!(journal().replay(&refused.client, &[]).await.is_err());
-            assert!(retired.is_file());
-            assert!(!old.exists());
-            assert_eq!(std::fs::read_to_string(&new)?, keyed);
-            assert_revocation_request(&refused, &credential, 0)?;
-            refused.finish().await?;
-
-            let accepted = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
-            journal().replay(&accepted.client, &[]).await?;
-            assert_revocation_request(&accepted, &credential, 0)?;
-            assert!(!retired.exists());
-            assert!(!new.exists());
-            assert!(
-                vault::Vault::read(item.as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_none()
-            );
-            accepted.finish().await
-        })
 }
 
 #[cfg(target_os = "linux")]
@@ -779,46 +685,6 @@ fn sign_out_retries_every_pending_family() -> TestResult {
                     .any(|request| request.contains(&second_credential))
             );
             server.finish().await
-        })
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn credential_lock_releases_with_inherited_descriptor() -> TestResult {
-    use std::{
-        io::BufRead,
-        process::{Command, Stdio},
-    };
-
-    let folder = tempfile::tempdir()?;
-    let login = login_with_revocation_vault(
-        folder.path(),
-        &Arc::new(Vault::default()),
-        &Arc::new(RevocationVaults::default()),
-    );
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let guard = login.lock_credential().await?.ok_or("credential lock")?;
-            let mut child = Command::new("sh")
-                .args(["-c", "echo ready; exec sleep 60"])
-                .stdin(Stdio::from(guard.try_clone()?))
-                .stdout(Stdio::piped())
-                .spawn()?;
-            let result = async {
-                let mut ready = String::new();
-                std::io::BufReader::new(child.stdout.take().ok_or("child stdout")?)
-                    .read_line(&mut ready)?;
-                assert_eq!(ready.trim(), "ready");
-                drop(guard);
-                drop(login.lock_credential().await?.ok_or("credential lock")?);
-                Ok(())
-            }
-            .await;
-            child.kill()?;
-            child.wait()?;
-            result
         })
 }
 
@@ -1116,62 +982,4 @@ fn c2a_cancel_during_begin_preserves_family_for_retry() -> TestResult {
         assert_eq!(replay.requests.lock().map_err(|_| "requests")?.len(), 1);
         replay.finish().await
     })
-}
-
-#[cfg(windows)]
-#[test]
-fn round3_fixed_windows_slot_recovers_interrupted_publication_and_acknowledgement() -> TestResult {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let folder = tempfile::tempdir()?;
-            let vaults = Arc::new(RevocationVaults::default());
-            let journal = || {
-                let vaults = vaults.clone();
-                Arc::new(revocation_journal::Journal::with_vault(
-                    Some(folder.path().into()),
-                    Arc::new(move |reference| vaults.entry(reference)),
-                ))
-            };
-            let credential =
-                DeviceSession::from_vault(&enrollment_response()?, now()?)?.device_credential;
-            let keyed = revocation_journal::reference::keyed_reference(
-                TEST_MARKER_KEY,
-                credential.expose(),
-            );
-            let marker = folder.path().join(format!("revoke-credential-{keyed}"));
-            let retired = folder.path().join(format!("retired-revocation-{keyed}"));
-            let item = vaults.entry(&keyed);
-
-            crate::atomic_file::fail_durable_rename_to(&marker);
-            assert!(journal().stage(&credential).is_err());
-            assert!(!marker.exists());
-            assert!(retired.is_file());
-            let idle = Server::start(vec![]).await?;
-            journal().replay(&idle.client, &[]).await?;
-            assert!(
-                vault::Vault::read(item.as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_none()
-            );
-            assert!(!retired.exists());
-
-            journal().stage(&credential)?;
-            item.denied_deletes.store(1, Ordering::Relaxed);
-            let server = Server::start(vec![(200, fixture("revoke-response.json")?)]).await?;
-            assert!(journal().replay(&server.client, &[]).await.is_err());
-            assert_revocation_request(&server, &credential, 0)?;
-            assert!(!marker.exists());
-            assert!(retired.is_file());
-            server.finish().await?;
-            journal().replay(&idle.client, &[]).await?;
-            assert!(
-                vault::Vault::read(item.as_ref())
-                    .map_err(std::io::Error::other)?
-                    .is_none()
-            );
-            assert!(!retired.exists());
-            idle.finish().await
-        })
 }

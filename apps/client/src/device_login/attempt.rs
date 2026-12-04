@@ -15,7 +15,7 @@ pub struct DeviceAttempt {
     pub(super) vault: Arc<dyn vault::Vault>,
     #[cfg(target_os = "linux")]
     pub(super) storage_notice: Arc<AtomicBool>,
-    pub(super) _lock: Option<crate::atomic_file::FileLock>,
+    pub(super) _lock: Option<std::fs::File>,
     pub(super) remembered: bool,
     pub(super) options: MiscellaneousPreferences,
     pub(super) folder: Option<PathBuf>,
@@ -244,14 +244,13 @@ impl DeviceAttempt {
         self.state.remembered = false;
     }
 
-    /// Persist sign-out before clearing the local credential and revoking remotely.
+    /// Returns true after remote revocation, or false when durable replay is queued.
     pub(super) async fn revoke_before_vault_clear(
         &mut self,
         client: &NativeLoginClient,
-    ) -> Result<SignOutOutcome, SignOutError> {
-        let session = self.state.session.take();
-        if let Some(session) = &session {
-            self.remember_revocation(session.device_credential.clone());
+    ) -> Result<bool, NativeLoginError> {
+        if let Some(session) = self.state.session.take() {
+            self.remember_revocation(session.device_credential);
         }
         self.state.key = None;
         self.state.remembered = false;
@@ -261,8 +260,10 @@ impl DeviceAttempt {
             .map_err(|_| storage_error())?
             .filter(|bytes| bytes.len() <= 1024)
             .and_then(|bytes| serde_json::from_slice::<DeviceSession>(&bytes).ok());
-        if let Some(session) = &stored {
-            self.remember_revocation(session.device_credential.clone());
+        #[cfg(target_os = "linux")]
+        let family = stored.as_ref().map(|session| session.family_id.clone());
+        if let Some(session) = stored {
+            self.remember_revocation(session.device_credential);
         }
         if self.journal.has_folder() {
             #[cfg(not(target_os = "linux"))]
@@ -274,10 +275,7 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             staged?;
             #[cfg(target_os = "linux")]
-            let ending_session = stored.as_ref().or(session.as_ref());
-            #[cfg(target_os = "linux")]
-            self.journal
-                .stage_sign_out(&self.state.pending, ending_session)?;
+            let deferred = self.journal.stage_sign_out(&self.state.pending)?;
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
@@ -285,19 +283,28 @@ impl DeviceAttempt {
             #[cfg(not(target_os = "linux"))]
             local?;
             self.state.pending.clear();
-            #[cfg(not(target_os = "linux"))]
-            self.journal.replay(client, &[]).await?;
             #[cfg(target_os = "linux")]
-            return Ok(self.journal.replay_sign_out(client).await?);
+            if deferred {
+                // Credentials already have durable journal entries. Recovery
+                // can replay them after the retired clear releases its lock.
+                return Ok(false);
+            }
+            #[cfg(not(target_os = "linux"))]
+            let remote = self.journal.replay(client, &[]).await;
+            #[cfg(target_os = "linux")]
+            let remote = match family {
+                Some(family) => self.journal.replay_sign_out(client, &family).await,
+                None => self.journal.replay(client, &[]).await,
+            };
+            remote.map(|()| true)
         } else {
             self.revoke_pending(client).await?;
             #[cfg(not(target_os = "linux"))]
             let local = self.clear_vault();
             #[cfg(target_os = "linux")]
             let local = self.clear_remembered_vault();
-            local?;
+            local.map(|()| true)
         }
-        Ok(SignOutOutcome::Complete)
     }
 
     #[cfg(target_os = "linux")]

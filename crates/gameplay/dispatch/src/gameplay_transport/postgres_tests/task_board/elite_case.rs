@@ -37,6 +37,45 @@ async fn save(harness: &Harness, data: &rules::TaskBoardData) -> TestResult {
     Ok(())
 }
 
+async fn staging_board_upsert_is_refused(
+    harness: &Harness,
+    cause: [u8; 16],
+    ordinal: u64,
+) -> TestResult {
+    let character = id(41);
+    let mut tx = harness.pool.begin().await?;
+    let (body, revision, body_version): (serde_json::Value, String, i16) = sqlx::query_as(
+        "SELECT body,committed_character_revision::text,body_version FROM game_character_task_boards
+         WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(body_version, 2);
+    let mut staging: rules::TaskBoardData = serde_json::from_value(body.clone())?;
+    for task in &mut staging.bounty.offers {
+        assert!(task.content_generation.take().is_some());
+        assert!(task.rarity_bonus_raised_grade.take().is_some());
+    }
+    assert!(!staging.bounty.offers.is_empty());
+    let next = (revision.parse::<u64>()? + 1).to_string();
+    // Exact state upsert from the staging Task Board writer at 5551f5bc.
+    let result = sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4::text::numeric,encode($5,'hex')::uuid,$6::text::numeric) ON CONFLICT(character_id) DO UPDATE SET body=EXCLUDED.body,committed_character_revision=EXCLUDED.committed_character_revision,cause_id=EXCLUDED.cause_id,cause_ordinal=EXCLUDED.cause_ordinal")
+        .bind(character.as_slice()).bind(id(42).as_slice()).bind(serde_json::to_value(staging)?)
+        .bind(next).bind(cause.as_slice()).bind(ordinal.to_string()).execute(&mut *tx).await;
+    match result {
+        Err(sqlx::Error::Database(error)) => {
+            let error = error.downcast_ref::<sqlx::postgres::PgDatabaseError>();
+            assert_eq!(error.code(), "23502");
+            assert_eq!(error.column(), Some("body_version"));
+        }
+        other => return Err(format!("expected Task Board version refusal, got {other:?}").into()),
+    }
+    tx.rollback().await?;
+    assert_eq!(serde_json::to_value(fixture_board_data(harness).await?)?, body);
+    Ok(())
+}
+
 pub(super) async fn run_case(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
@@ -66,6 +105,12 @@ pub(super) async fn run_case(
             .iter()
             .all(|task| task.elite && task.dust > 0)
     );
+    staging_board_upsert_is_refused(
+        harness,
+        *session.as_bytes(),
+        admitted.continuity.next_command_id,
+    )
+    .await?;
     let rerolled = full_board(owner, admitted, 11, 0, "").await?;
     assert_eq!((rerolled.refusal, rerolled.bounty.rerolls), (0, 0));
     assert_eq!(rerolled.bounty.offers.len(), 3);

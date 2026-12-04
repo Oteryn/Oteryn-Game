@@ -145,7 +145,7 @@ fn bounty_talisman_double_kill_keeps_one_receipt_revision_and_completion_cap() -
                     {"unlocked":false,"preferred":null,"unwanted":null}],
                 "next_free_reroll_unix": 0 }
         });
-        sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,2,encode($4,'hex')::uuid,0)")
+        sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal,body_version) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,2,encode($4,'hex')::uuid,0,1)")
             .bind(id(CHARACTER).as_slice()).bind(id(crate::bestiary_postgres_harness::WORLD).as_slice())
             .bind(body).bind(id(90).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,'oteryn:taskboard/bounty/talisman/bestiary','oteryn:taskboard/weekly',355,2)")

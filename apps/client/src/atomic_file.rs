@@ -71,37 +71,17 @@ fn staged_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<tempfile::Na
     Ok(temporary)
 }
 
-#[derive(Debug)]
-pub(crate) struct FileLock(File);
-
-impl FileLock {
-    #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn try_clone(&self) -> io::Result<File> {
-        self.0.try_clone()
-    }
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        // An inherited descriptor can keep the open file description alive
-        // after we close our descriptor.
-        let _ = self.0.unlock();
-    }
-}
-
 // Lock a separate inode, since publishing the data file replaces its inode.
-pub(crate) fn lock(path: &Path) -> io::Result<FileLock> {
+pub(crate) fn lock(path: &Path) -> io::Result<File> {
     lock_for(path, std::time::Duration::from_secs(1))
 }
 
-pub(crate) fn lock_for(path: &Path, timeout: std::time::Duration) -> io::Result<FileLock> {
-    lock_file_until(open_lock(path)?, std::time::Instant::now() + timeout)
-}
-
-pub(crate) fn lock_file_until(file: File, deadline: std::time::Instant) -> io::Result<FileLock> {
+pub(crate) fn lock_for(path: &Path, timeout: std::time::Duration) -> io::Result<File> {
+    let file = open_lock(path)?;
+    let deadline = std::time::Instant::now() + timeout;
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(FileLock(file)),
+            Ok(()) => return Ok(file),
             Err(std::fs::TryLockError::WouldBlock) => {
                 let remaining = deadline.saturating_duration_since(std::time::Instant::now());
                 if remaining.is_zero() {
@@ -117,10 +97,10 @@ pub(crate) fn lock_file_until(file: File, deadline: std::time::Instant) -> io::R
     }
 }
 
-pub(crate) fn try_lock(path: &Path) -> io::Result<FileLock> {
+pub(crate) fn try_lock(path: &Path) -> io::Result<File> {
     let file = open_lock(path)?;
     file.try_lock().map_err(io::Error::from)?;
-    Ok(FileLock(file))
+    Ok(file)
 }
 
 pub(crate) fn open_lock(path: &Path) -> io::Result<File> {
