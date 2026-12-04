@@ -112,6 +112,51 @@ fn response(status: CommandStatus, payload: &[u8]) -> ServerMechanicResponse {
     }
 }
 
+#[test]
+fn offer_unavailable_clears_confirmed_store_purchase() -> Result<(), Error> {
+    let mut request_id = [0x3e; 16];
+    request_id[6] = 0x7e;
+    request_id[8] = 0x8e;
+    let mut panel = StorePanel {
+        selected: true,
+        purchase_confirmed: true,
+        purchase_request_id: request_id,
+        catalogue: Some(StoreCataloguePage {
+            catalog_revision: "r1".into(),
+            offers: vec![StoreOffer {
+                offer_key: "store:blessing:twist_of_fate".into(),
+                title: "Twist of Fate".into(),
+                price: 8,
+                currency: "TIBIA_COIN".into(),
+            }],
+            next_page_cursor: String::new(),
+            total_coins: 25,
+            transferable_coins: 25,
+        }),
+        ..StorePanel::default()
+    };
+    let command = purchase(&mut panel).ok_or("purchase request")?;
+    assert_eq!(command.command_type, wire::COMMAND_TYPE_STORE_PURCHASE);
+    assert_eq!(
+        panel.confirmed_purchase.as_deref(),
+        Some(command.payload.as_slice())
+    );
+    assert!(!choose_payment(&mut panel, false));
+
+    let refusal = StorePurchaseResult {
+        code: StorePurchaseCode::OfferUnavailable,
+        order_id: None,
+        operation_id: None,
+    };
+    let payload = wire::encode_purchase_result(&refusal)
+        .map_err(|error| format!("Store refusal: {error:?}"))?;
+    apply_result(&mut panel, &response(CommandStatus::Accepted, &payload));
+    assert_eq!(panel.purchase, Some(refusal));
+    assert!(panel.confirmed_purchase.is_none());
+    assert!(choose_payment(&mut panel, false));
+    Ok(())
+}
+
 fn field<'a>(expected: &'a str, key: &str) -> Result<Vec<&'a str>, Error> {
     let prefix = format!("{key}=");
     Ok(expected

@@ -14,7 +14,7 @@ fn creatures() -> Vec<TaskBoardCreature> {
 
 fn context(creatures: &[TaskBoardCreature]) -> TaskBoardContext<'_> {
     TaskBoardContext {
-        level: 300,
+        level: 400,
         has_vocation: true,
         now_unix_seconds: 1_800_000_000,
         period: 42,
@@ -35,29 +35,47 @@ fn apply(
 }
 
 #[test]
-fn difficulty_gates_counts_and_caps_match_crystal() -> Result<(), TaskBoardRefusal> {
+fn task_board_tier_thresholds_match_reference() {
     let catalogue = creatures();
     let mut ctx = context(&catalogue);
-    for (difficulty, minimum, kills, any, cap) in [
-        (0, 8, 50, 1000, 200000),
-        (1, 30, 100, 2000, 800000),
-        (2, 150, 200, 3000, 3000000),
-        (3, 300, 300, 4000, 799999880000008),
+    for (difficulty, minimum) in [(0, 1), (1, 30), (2, 150), (3, 400)] {
+        for action in [
+            TaskBoardAction::StartWeekly { difficulty },
+            TaskBoardAction::ChangeBountyDifficulty { difficulty },
+        ] {
+            let mut data = TaskBoardData::default();
+            let mut balances = TaskBoardBalances::default();
+            ctx.level = minimum - 1;
+            assert_eq!(
+                apply_action(&mut data, &mut balances, &action, &ctx, &mut |_| 0),
+                Err(TaskBoardRefusal::LevelTooLow),
+                "{action:?} at level {}",
+                ctx.level
+            );
+            assert_eq!(data, TaskBoardData::default());
+            ctx.level = minimum;
+            assert!(
+                apply_action(&mut data, &mut balances, &action, &ctx, &mut |_| 0).is_ok(),
+                "{action:?} at level {}",
+                ctx.level
+            );
+        }
+    }
+}
+
+#[test]
+fn difficulty_counts_and_caps_match_crystal() -> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    for (difficulty, kills, any, cap) in [
+        (0, 50, 1000, 200000),
+        (1, 100, 2000, 800000),
+        (2, 200, 3000, 3000000),
+        (3, 300, 4000, 799999880000008),
     ] {
         let mut data = TaskBoardData::default();
         let mut balances = TaskBoardBalances::default();
-        ctx.level = minimum - 1;
-        assert_eq!(
-            apply(
-                &mut data,
-                &mut balances,
-                TaskBoardAction::StartWeekly { difficulty },
-                &ctx
-            ),
-            Err(TaskBoardRefusal::LevelTooLow)
-        );
-        assert_eq!(data, TaskBoardData::default());
-        ctx.level = minimum;
+        ctx.level = minimum_level(difficulty).ok_or(TaskBoardRefusal::InvalidInput)?;
         apply(
             &mut data,
             &mut balances,
@@ -346,6 +364,7 @@ fn second_weekly_start_preserves_progress_and_accrued_rewards_until_reset()
 -> Result<(), TaskBoardRefusal> {
     let catalogue = creatures();
     let mut ctx = context(&catalogue);
+    ctx.level = 400;
     let mut data = TaskBoardData::default();
     let mut balances = TaskBoardBalances::default();
     apply(
@@ -687,7 +706,7 @@ fn difficulty_changes_wait_for_reroll_and_preserve_active_reward() -> Result<(),
         Err(TaskBoardRefusal::InvalidInput)
     );
     assert_eq!(data.bounty.difficulty, 0);
-    ctx.level = 300;
+    ctx.level = 400;
     apply(
         &mut data,
         &mut balances,
@@ -797,6 +816,123 @@ fn token_owner_boundary_keeps_capped_balance_and_claims_completed_bounty()
 }
 
 #[test]
+fn master_bounties_require_400_for_new_rolls_and_pay_saved_completions()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    ctx.level = 399;
+    ctx.reroll_tokens = 1;
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    let master = TaskBoardAction::ChangeBountyDifficulty { difficulty: 3 };
+    assert_eq!(
+        apply(&mut data, &mut balances, master.clone(), &ctx),
+        Err(TaskBoardRefusal::LevelTooLow)
+    );
+    ctx.level = 400;
+    apply(&mut data, &mut balances, master, &ctx)?;
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    let roll = apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::RerollBounty,
+        &ctx,
+    )?;
+    assert_eq!(roll.reroll_tokens_spent, 1);
+    assert!(data.bounty.offers.iter().all(|offer| offer.difficulty == 3));
+    let reward = data.bounty.offers[0].clone();
+    ctx.level = 399;
+    let before = (data.clone(), balances.clone());
+    assert_eq!(
+        apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::RerollBounty,
+            &ctx
+        ),
+        Err(TaskBoardRefusal::LevelTooLow)
+    );
+    assert_eq!((&data, &balances), (&before.0, &before.1));
+    let mut unopened = TaskBoardData::default();
+    unopened.bounty.difficulty = 3;
+    assert_eq!(
+        apply(
+            &mut unopened,
+            &mut balances,
+            TaskBoardAction::OpenBounty,
+            &ctx
+        ),
+        Err(TaskBoardRefusal::LevelTooLow)
+    );
+    assert_eq!(unopened.bounty.state, BountyStatus::None);
+    assert!(unopened.bounty.offers.is_empty());
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::SelectBounty { slot: 0 },
+        &ctx,
+    )?;
+    let task = data
+        .bounty
+        .active
+        .as_mut()
+        .ok_or(TaskBoardRefusal::WrongState)?;
+    task.current = task.required - 1;
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::CreditKill {
+            race: reward.race.clone(),
+        },
+        &ctx,
+    )?;
+    assert_eq!(data.bounty.state, BountyStatus::Completed);
+    for (preferred, next) in [(3, 2), (1, 1)] {
+        let mut data = data.clone();
+        let mut balances = balances.clone();
+        if preferred != 3 {
+            apply(
+                &mut data,
+                &mut balances,
+                TaskBoardAction::ChangeBountyDifficulty {
+                    difficulty: preferred,
+                },
+                &ctx,
+            )?;
+        }
+        let claim_context = TaskBoardContext {
+            creatures: &[],
+            ..ctx
+        };
+        let claim = apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::ClaimBounty,
+            &claim_context,
+        )?;
+        assert_eq!(claim.experience, reward.experience);
+        assert_eq!(balances.bounty_points, i64::from(reward.points));
+        assert_eq!(claim.reroll_tokens_granted, 1);
+        assert_eq!(data.bounty.state, BountyStatus::None);
+        assert_eq!(data.bounty.difficulty, next);
+        assert!(data.bounty.active.is_none());
+        assert_eq!(
+            apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx),
+            Err(TaskBoardRefusal::WrongState)
+        );
+        apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+        assert_eq!(data.bounty.offers.len(), 3);
+        assert!(
+            data.bounty
+                .offers
+                .iter()
+                .all(|offer| offer.difficulty == next)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn bounty_open_uses_vocation_and_reroll_preserves_difficulty_after_level_loss()
 -> Result<(), TaskBoardRefusal> {
     let catalogue = creatures();
@@ -901,6 +1037,64 @@ fn bounty_rerolls_always_spend_one_token_and_refuse_without_mutating_state()
         ),
         Err(TaskBoardRefusal::RetiredAction)
     );
+    Ok(())
+}
+
+#[test]
+fn bounty_reroll_doubles_the_skipped_creature_bonus_and_preserves_saved_misses()
+-> Result<(), TaskBoardRefusal> {
+    let policy = elite::Policy::checked_in()?;
+    // Draw the first value that would have been ordinary after one pre-Winter miss.
+    let boundary = policy
+        .base_basis_points
+        .iter()
+        .chain(&policy.increment_basis_points)
+        .sum::<u32>();
+    let draw = &mut |width| if width == 10_000 { boundary } else { 0 };
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    ctx.reroll_tokens = 1;
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    apply_action(
+        &mut data,
+        &mut balances,
+        &TaskBoardAction::OpenBounty,
+        &ctx,
+        draw,
+    )?;
+    assert_eq!(data.bounty.offers.len(), 3);
+    assert!(data.bounty.offers.iter().all(|offer| offer.grade == 0));
+
+    let effects = apply_action(
+        &mut data,
+        &mut balances,
+        &TaskBoardAction::RerollBounty,
+        &ctx,
+        draw,
+    )?;
+    assert_eq!(effects.reroll_tokens_spent, 1);
+    assert!(
+        data.bounty
+            .offers
+            .iter()
+            .all(|offer| { offer.grade == 1 && data.bounty.rarity.get(&offer.race) == Some(&1) })
+    );
+
+    let race = data.bounty.offers[0].race.clone();
+    let saved_misses = 70;
+    data.bounty.rarity.insert(race.clone(), saved_misses);
+    let reopened = data.bounty.clone();
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    assert_eq!(data.bounty, reopened);
+    apply_action(
+        &mut data,
+        &mut balances,
+        &TaskBoardAction::RerollBounty,
+        &ctx,
+        draw,
+    )?;
+    assert_eq!(data.bounty.rarity.get(&race), Some(&saved_misses));
     Ok(())
 }
 
@@ -1440,6 +1634,7 @@ fn balances_round_trip_existing_quest_tracks_without_overwriting_other_quests() 
     let balances = TaskBoardBalances {
         points: 42,
         bounty_points: 7,
+        elite_bounty_points: 31,
         soulseals: 3,
         talisman_levels: [1, 2, 3, 4],
     };
@@ -1582,11 +1777,40 @@ fn bounty_points_last_valid_reward_then_overflow_keeps_completed_task()
 }
 
 #[test]
-fn elite_offers_freeze_rewards_and_rarity_survives_serialization_and_resets_per_race()
--> Result<(), Box<dyn std::error::Error>> {
+fn elite_toggle_overflow_preserves_every_offer_and_skips_random_draws()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut funds = TaskBoardBalances::default();
+    apply(&mut data, &mut funds, TaskBoardAction::OpenBounty, &ctx)?;
+    data.bounty.offers[1].experience = u64::MAX;
+    let original = (data.clone(), funds.clone());
+    let mut draws = 0;
+    assert_eq!(
+        apply_action(
+            &mut data,
+            &mut funds,
+            &TaskBoardAction::SetElite { enabled: true },
+            &ctx,
+            &mut |_| {
+                draws += 1;
+                0
+            }
+        ),
+        Err(TaskBoardRefusal::ArithmeticOverflow)
+    );
+    assert_eq!(draws, 0);
+    assert_eq!((data, funds), original);
+    Ok(())
+}
+
+#[test]
+fn elite_offers_toggle_in_place_and_freeze_on_selection() -> Result<(), Box<dyn std::error::Error>>
+{
     let policy = elite::Policy::checked_in().map_err(|e| format!("{e:?}"))?;
     assert_eq!(policy.weights(0), [500, 100, 0]);
-    assert_eq!(policy.weights(20), [2500, 1100, 200]);
+    assert_eq!(policy.weights(20), [4500, 2000, 400]);
     assert_eq!(policy.grade(0, 1), 2);
     assert_eq!(policy.grade(1, 1), 3);
     let catalogue = creatures();
@@ -1600,19 +1824,31 @@ fn elite_offers_freeze_rewards_and_rarity_survives_serialization_and_resets_per_
     run(&mut data, TaskBoardAction::OpenBounty)?;
     let original = data.bounty.offers.clone();
     run(&mut data, TaskBoardAction::SetElite { enabled: true })?;
+    for (offer, previous) in data.bounty.offers.iter().zip(&original) {
+        assert_eq!(offer.experience, previous.experience * 2);
+        assert!(offer.elite && offer.dust > 0);
+    }
+    let enabled = data.bounty.clone();
+    run(&mut data, TaskBoardAction::SetElite { enabled: true })?;
+    assert_eq!(data.bounty, enabled);
+    run(&mut data, TaskBoardAction::SetElite { enabled: false })?;
     assert_eq!(data.bounty.offers, original);
+    assert_eq!(data.bounty.rarity, enabled.rarity);
+    run(&mut data, TaskBoardAction::SetElite { enabled: true })?;
     run(&mut data, TaskBoardAction::RerollBounty)?;
     assert!(data.bounty.offers.iter().all(|task| task.elite
         && task.grade == 3
         && task.points == 24
         && task.experience == 48000
-        && task.dust == 40));
+        && task.dust == 8));
     let selected = data.bounty.offers[0].clone();
     let other = data.bounty.offers[1].race.clone();
     let loaded: TaskBoardData = serde_json::from_slice(&serde_json::to_vec(&data)?)?;
     assert_eq!(loaded, data);
-    run(&mut data, TaskBoardAction::SetElite { enabled: false })?;
     run(&mut data, TaskBoardAction::SelectBounty { slot: 0 })?;
+    let locked = data.clone();
+    assert!(run(&mut data, TaskBoardAction::SetElite { enabled: false }).is_err());
+    assert_eq!(data, locked);
     assert!(
         data.bounty
             .active
@@ -1624,20 +1860,18 @@ fn elite_offers_freeze_rewards_and_rarity_survives_serialization_and_resets_per_
     Ok(())
 }
 
-/// Winter Update 2026 test server (thread 560): offers generated at a fixed rarity
-/// build-up and grade roll, Elite on, return their frozen (grade, dust).
-fn elite_offer_rewards(
+/// Roll Elite offers at a fixed rarity build-up and grade roll.
+fn rolled_elite_board(
+    ctx: &TaskBoardContext<'_>,
     difficulty: u8,
     misses: u16,
     roll: u32,
-) -> Result<Vec<(u8, u32)>, TaskBoardRefusal> {
-    let catalogue = creatures();
-    let ctx = context(&catalogue);
+) -> Result<TaskBoardData, TaskBoardRefusal> {
     let mut data = TaskBoardData::default();
     let mut balances = TaskBoardBalances::default();
     data.bounty.difficulty = difficulty;
     data.bounty.elite = true;
-    for creature in &catalogue {
+    for creature in ctx.creatures {
         data.bounty.rarity.insert(creature.race.clone(), misses);
     }
     let mut count = 0;
@@ -1645,28 +1879,102 @@ fn elite_offer_rewards(
         &mut data,
         &mut balances,
         &TaskBoardAction::OpenBounty,
-        &ctx,
+        ctx,
         &mut |_| {
             count += 1;
             if count % 4 == 0 { roll - 1 } else { 0 }
         },
     )?;
-    Ok(data
-        .bounty
-        .offers
-        .iter()
-        .map(|offer| (offer.grade, offer.dust))
-        .collect())
+    Ok(data)
 }
 
 #[test]
-fn elite_dust_matches_published_examples() -> Result<(), TaskBoardRefusal> {
-    // Regular Beginner 5, Silver Adept 30, Platinum Master 560 (thread 560).
-    assert_eq!(elite_offer_rewards(0, 0, 10_000)?, vec![(0, 5); 3]);
-    assert_eq!(elite_offer_rewards(1, 70, 5_000)?, vec![(1, 30); 3]);
-    assert_eq!(elite_offer_rewards(3, 70, 1)?, vec![(3, 560); 3]);
-    // Gold Master: x4 of the base, Platinum is twice Gold.
-    assert_eq!(elite_offer_rewards(3, 70, 501)?, vec![(2, 280); 3]);
+fn elite_claim_uses_frozen_tier_and_preserves_a_completed_reward_on_overflow()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut funds = TaskBoardBalances::default();
+    data.bounty.elite = true;
+    apply(&mut data, &mut funds, TaskBoardAction::OpenBounty, &ctx)?;
+    let offer = &mut data.bounty.offers[0];
+    assert_eq!((offer.grade, offer.points), (2, 12));
+    // The pre-Winter Beginner award was five dust before the Gold multiplier.
+    offer.dust = 20;
+    apply(
+        &mut data,
+        &mut funds,
+        TaskBoardAction::ChangeBountyDifficulty { difficulty: 3 },
+        &ctx,
+    )?;
+    apply(
+        &mut data,
+        &mut funds,
+        TaskBoardAction::SelectBounty { slot: 0 },
+        &ctx,
+    )?;
+    assert_eq!(data.bounty.active.as_ref().map(|task| task.dust), Some(20));
+    data.bounty.state = BountyStatus::Completed;
+    funds.elite_bounty_points = i64::from(MAX_BOUNTY_POINTS) - 3;
+    let pending = (data.clone(), funds.clone());
+    assert_eq!(
+        apply(&mut data, &mut funds, TaskBoardAction::ClaimBounty, &ctx),
+        Err(TaskBoardRefusal::ArithmeticOverflow)
+    );
+    assert_eq!((&data, &funds), (&pending.0, &pending.1));
+    funds.elite_bounty_points = 0;
+    apply(&mut data, &mut funds, TaskBoardAction::ClaimBounty, &ctx)?;
+    assert_eq!((funds.bounty_points, funds.elite_bounty_points), (12, 4));
+    assert_eq!(
+        apply(&mut data, &mut funds, TaskBoardAction::ClaimBounty, &ctx),
+        Err(TaskBoardRefusal::WrongState)
+    );
+    assert_eq!(funds.elite_bounty_points, 4);
+    Ok(())
+}
+
+#[test]
+fn elite_claim_points_and_offer_dust_match_every_released_tier_and_grade()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    for (tier, ordinary_points, elite_points) in [(0, 3, 1), (1, 7, 10), (2, 16, 30), (3, 27, 60)] {
+        for (grade, misses, roll, multiplier) in [
+            (0, 0, 10_000, 1),
+            (1, 70, 5_000, 2),
+            (2, 70, 501, 4),
+            (3, 70, 1, 8),
+        ] {
+            let mut data = rolled_elite_board(&ctx, tier, misses, roll)?;
+            let mut funds = TaskBoardBalances::default();
+            assert_eq!(data.bounty.offers.len(), 3);
+            for offer in &data.bounty.offers {
+                assert_eq!(
+                    (offer.grade, offer.points, offer.dust),
+                    (
+                        grade,
+                        ordinary_points * multiplier,
+                        elite_points * multiplier
+                    )
+                );
+            }
+            apply(
+                &mut data,
+                &mut funds,
+                TaskBoardAction::SelectBounty { slot: 0 },
+                &ctx,
+            )?;
+            data.bounty.state = BountyStatus::Completed;
+            apply(&mut data, &mut funds, TaskBoardAction::ClaimBounty, &ctx)?;
+            assert_eq!(
+                (funds.bounty_points, funds.elite_bounty_points),
+                (
+                    i64::from(ordinary_points * multiplier),
+                    i64::from(elite_points * multiplier)
+                )
+            );
+        }
+    }
     Ok(())
 }
 
@@ -1700,7 +2008,16 @@ fn bounty_rarity_caps_75_20_5_and_always_at_least_silver() -> Result<(), TaskBoa
             "roll {roll} rolled ordinary"
         );
     }
-    assert_eq!(elite_offer_rewards(0, stored, 10_000)?, vec![(1, 10); 3]);
+    let catalogue = creatures();
+    let board = rolled_elite_board(&context(&catalogue), 0, stored, 10_000)?;
+    assert_eq!(board.bounty.offers.len(), 3);
+    assert!(
+        board
+            .bounty
+            .offers
+            .iter()
+            .all(|offer| (offer.grade, offer.dust) == (1, 2))
+    );
     Ok(())
 }
 
@@ -1709,7 +2026,9 @@ fn platinum_needs_one_miss() -> Result<(), TaskBoardRefusal> {
     let policy = elite::Policy::checked_in()?;
     assert!((1..=10_000).all(|roll| policy.grade(0, roll) != 3));
     assert_eq!(policy.grade(1, 1), 3);
-    assert_eq!(elite_offer_rewards(3, 0, 1)?[0].0, 2);
+    let catalogue = creatures();
+    let board = rolled_elite_board(&context(&catalogue), 3, 0, 1)?;
+    assert_eq!(board.bounty.offers[0].grade, 2);
     Ok(())
 }
 

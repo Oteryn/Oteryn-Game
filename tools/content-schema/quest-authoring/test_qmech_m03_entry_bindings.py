@@ -14,7 +14,11 @@ class M03EntryTests(unittest.TestCase):
         committed = json.loads((ROOT / 'content/quests/shared-access-callbacks.json').read_text())
         self.assertEqual(committed, qengine_access.document())
         rows = {row['key']: row for row in qengine_access.registered_callbacks() if '/m03/' in row['key'] or '/qm03/anniversary' in row['key']}
-        self.assertEqual(len(rows), 19)
+        # Nine entrances, nine returns, the Pits entrance, and both lion statues.
+        self.assertEqual(len(rows), 21)
+        self.assertIn('oteryn:quest-callback/m03/pits-of-inferno-entry', rows)
+        self.assertIn('oteryn:quest-callback/m03/25-years/lion-statue-33516', rows)
+        self.assertIn('oteryn:quest-callback/m03/25-years/lion-statue-33521', rows)
         entry = rows['oteryn:quest-callback/qm03/anniversary-25095']
         guards = entry['character_requirements']
         self.assertTrue(guards['premium'] and guards['promoted'])

@@ -259,6 +259,27 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "dispenser_cask_collision_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Dispenser use stopped because the cask collision projection could not be reconciled. The error is a durability failure classification."
+    },
+    {
+      "event": "equipment_clock_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "error"
+      ],
+      "codes": [],
+      "note": "The equipment clock checkpoint ended with a terminal refusal. Stage identifies a fixed equipment check; error describes a typed timing or proficiency refusal."
+    },
+    {
       "event": "exercise_commit_failed",
       "level": "warn",
       "span": false,
@@ -336,6 +357,27 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "holder_checkout_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "site",
+        "error"
+      ],
+      "codes": [],
+      "note": "A foreground checkout or scoped durable read failed definitively. Site, when available, is the server call location; error is a typed failure classification. Busy checkouts use the holder FIFO."
+    },
+    {
+      "event": "house_join_appearance_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Join appearance preparation refused with a classified observation outcome."
+    },
+    {
       "event": "hotkey_equip_rejected",
       "level": "info",
       "span": false,
@@ -345,6 +387,16 @@
       ],
       "codes": [],
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "join_appearance_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
       "event": "join_preparation_refused",
@@ -561,6 +613,16 @@
       "note": "NBEOF-2: closed-schema stage and failure kind after holder retry exhaustion or a non-retryable durability failure."
     },
     {
+      "event": "skinning_projection_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Skinning could not reconcile the current item projection. The error is a typed read failure."
+    },
+    {
       "event": "soulpit_owner_pass_failed",
       "level": "warn",
       "span": false,
@@ -593,6 +655,16 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "step_rejected_cask_collision",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Movement could not reconcile a cask collision projection. The error is a durability failure classification; a busy checkout parks instead of emitting a rejection."
     },
     {
       "event": "step_rejected_dawnport",
@@ -651,6 +723,22 @@
       ],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "step_rejected_operation_deadline",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The movement operation reached its deadline without a committed step outcome."
+    },
+    {
+      "event": "step_rejected_pending_publication",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The previous step publication could not be drained before processing the next step."
     },
     {
       "event": "step_rejected_pending_spell",

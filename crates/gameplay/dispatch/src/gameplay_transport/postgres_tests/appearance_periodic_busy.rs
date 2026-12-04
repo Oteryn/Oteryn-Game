@@ -30,6 +30,7 @@ use tokio::sync::Notify;
 enum Case {
     Busy,
     JoinBusy,
+    JoinBusyThenFree,
     JoinRefused,
     PartialSnapshot,
     Storage,
@@ -46,6 +47,11 @@ fn appearance_periodic_holder_busy_postgres_keeps_live_peer_and_discards_staged_
 fn busy_holder_enrichment_degrades_postgres() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     run_case(Case::JoinBusy)
+}
+
+#[test]
+fn join_appearance_waits_for_busy_holder_and_completes_without_1051_postgres() -> TestResult {
+    run_case(Case::JoinBusyThenFree)
 }
 
 #[test]
@@ -167,6 +173,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         session: GameSessionId,
         empty_outfit: bool,
         entities: Vec<appearance::EntityRef>,
+        periodic: bool,
     ) -> Result<Observation, ObservationError> {
         if self.refuse_initial {
             return Err(ObservationError::Unavailable);
@@ -177,7 +184,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         }
         let result = self
             .owner
-            .appearance_observation_projected_result(actor, session, empty_outfit, entities)
+            .appearance_observation_projected_result(actor, session, empty_outfit, entities, periodic)
             .await;
         match result {
             Err(ObservationError::HolderBusy) => {
@@ -186,9 +193,11 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
                 // reusing the originally rejected offset 1 still fails below.
                 self.item_offset.set(2);
             }
-            Err(ObservationError::Unavailable | ObservationError::RespawnPending) => {
-                self.unavailable.set(self.unavailable.get() + 1)
-            }
+            Err(
+                ObservationError::Unavailable
+                | ObservationError::Changed { .. }
+                | ObservationError::RespawnPending,
+            ) => self.unavailable.set(self.unavailable.get() + 1),
             Ok(_) => {}
         }
         result
@@ -200,6 +209,7 @@ fn scenario(case: Case) -> TestResult {
         let tag = match case {
             Case::Busy => "appearance_periodic_busy",
             Case::JoinBusy => "appearance_join_busy",
+            Case::JoinBusyThenFree => "appearance_join_busy_then_free",
             Case::JoinRefused => "appearance_join_refused",
             Case::PartialSnapshot => "appearance_partial_snapshot",
             Case::Storage => "appearance_periodic_storage",
@@ -313,8 +323,55 @@ fn scenario(case: Case) -> TestResult {
             return h.cleanup().await;
         }
 
+        if matches!(case, Case::JoinBusyThenFree) {
+            let initial = projection.appearance_observation_projected_result(
+                actor, session, false,
+                vec![appearance::EntityRef {
+                    identity: actor.placement_identity(),
+                    generation: actor.actor_local_generation(),
+                }],
+                false,
+            ).await.map_err(debug)?;
+            assert!(!initial.catalogue.outfits.is_empty());
+            let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
+            let (mut server, mut client) = tokio::io::duplex(1 << 20);
+            let serving = async {
+                let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                let end = crate::gameplay_transport::connection::serve_admitted_by(
+                    &mut server, admitted, &projection, IDLE_LIVENESS, Some(deadline),
+                ).await;
+                drop(server);
+                end
+            };
+            let reading = async {
+                let appearance = read_snapshot(&mut client).await?;
+                assert_eq!(appearance.bindings.len(), 1);
+                assert_eq!(appearance.catalogue, initial.catalogue, "join received the durable appearance");
+                client.shutdown().await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let release = async {
+                while !owner.root.has_holder_waiter() {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                held.return_to_pool_observed_until(
+                    std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+                ).await;
+            };
+            let (end, result, ()) = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, async {
+                tokio::join!(serving, reading, release)
+            }).await?;
+            result?;
+            assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+            drop(projection);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+
         if matches!(case, Case::JoinBusy) {
-            let mut held = owner.root.try_acquire_ready()?;
+            let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
             let _ = owner.chat_open(session).await;
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let serving = async {
@@ -382,9 +439,9 @@ fn scenario(case: Case) -> TestResult {
             assert!(owner.runtime.try_lock().is_ok());
             assert!(owner.states.spell_states.try_lock().is_ok());
             match case {
-                Case::JoinBusy | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live cadence".into()),
+                Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live cadence".into()),
                 Case::Busy => {
-                    let held = owner.root.try_issue_semantic_pass().map_err(debug)?;
+                    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
                     let held_at = tokio::time::Instant::now();
                     install_temporary(owner, actor, session).await?;
                     projection.clock_ms.set(150_000);
@@ -527,7 +584,7 @@ fn scenario(case: Case) -> TestResult {
             return Err(format!("responsive appearance peer lost control: {end:?}").into());
         };
         match case {
-            Case::JoinBusy | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live result".into()),
+            Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live result".into()),
             Case::Busy => {
                 assert_eq!(ended.continuity.server_sequence, 3);
                 assert_eq!(ended.continuity.spatial_revision, 2);
@@ -596,6 +653,11 @@ async fn read_snapshot(client: &mut DuplexStream) -> TestResult<appearance::Snap
             }
             MessageType::SnapshotCommit => {
                 return appearance.ok_or_else(|| "appearance snapshot missing".into());
+            }
+            MessageType::ProtocolError => {
+                let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+                    .map_err(debug)?;
+                return Err(format!("join refused with protocol error {}", error.error_code).into());
             }
             _ => {}
         }

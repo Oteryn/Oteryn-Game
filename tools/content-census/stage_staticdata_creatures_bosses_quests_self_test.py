@@ -77,13 +77,31 @@ def test_rejections() -> None:
 
 def test_tampered_input_rejected() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / f"staticdata-{stage.SHA}.dat").write_bytes(b"tampered")
+        (Path(tmp) / f"staticdata-{stage.base.STATICDATA_SHAS[stage.base.CLIENT_VERSION]}.dat").write_bytes(b"tampered")
         expect_reject(stage.base.read_input, Path(tmp), "staticdata")
 
 
 def test_committed_bytes_regenerate() -> None:
     expected = stage.build(stage.base.read_input(ROOT / stage.DEFAULT_INPUT_DIR, stage.ROLE))
     assert stage.base.compare(ROOT / stage.DEFAULT_OUTPUT, expected) == []
+
+
+def test_in_place_refresh_removes_superseded_shards() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        output = Path(tmp)
+        args = ["--input-dir", str(ROOT / stage.DEFAULT_INPUT_DIR), "--output", tmp]
+        assert stage.main([*args, "--client-version", stage.base.LEGACY_VERSION]) == 0
+        stale = [
+            output / "bosses/bosses-00250-00446.json",
+            output / "quest-lines/quest-lines-00000-00101.json",
+        ]
+        assert all(path.is_file() for path in stale)
+        readme = output / "bosses/README.md"
+        readme.write_text("keep", encoding="utf-8")
+        assert stage.main(args) == 0
+        assert all(not path.exists() for path in stale)
+        assert readme.read_text(encoding="utf-8") == "keep"
+        assert stage.main([*args, "--check"]) == 0
 
 
 if __name__ == "__main__":

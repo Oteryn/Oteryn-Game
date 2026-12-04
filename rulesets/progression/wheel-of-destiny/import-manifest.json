@@ -5,7 +5,7 @@
   "source_candidate_sha256": "01a8d04a493d50c9de18b3139c5bdf12f95fd685077a7ea83e66e694ca0fe061",
   "source": "tools/content-schema/wheel-authoring/samples/wheel-candidate.json",
   "files": {
-    "wheel.json": "20d4da43556702e90a62a2450a34796a7c3be30765a298d5b834c2cff850df40",
+    "wheel.json": "ec1066718f520bf6f067174bb277424670b8279d29bcf81486d3d2fd251c8e9d",
     "gems.json": "58f4d26c257d5454b6467de5fdb4aafed5a3d499ffb3c8be0109571397651348"
   },
   "coverage": {

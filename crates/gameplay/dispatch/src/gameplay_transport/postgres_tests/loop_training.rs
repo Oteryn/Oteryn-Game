@@ -1,5 +1,6 @@
 //! LOOP-TRAIN-1: real composed admission/dispatch against the registered PostgreSQL library tree.
 use super::fixture::{Harness, debug, id, run};
+use super::training_world_fixture as world;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_progression::loop_training::TrainingRates;
@@ -102,8 +103,6 @@ fn scenario() -> TestResult {
 
 #[path = "loop_training/exercise.rs"]
 mod exercise;
-#[path = "loop_training/world.rs"]
-mod world;
 
 #[test]
 fn loop_training_postgres_missing_progression_is_atomic_with_settlement() -> TestResult {

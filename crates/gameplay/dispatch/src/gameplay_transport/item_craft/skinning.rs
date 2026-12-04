@@ -1,14 +1,11 @@
 //! P01 skinning uses a current carried tool and the exact selected durable corpse handle.
+use super::terrain::{JamRouteError, checkout_failure as busy};
 use super::*;
 use crate::durability::item_craft::{SkinningOutcome, SkinningRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one ordinary use action keeps replay, exact corpse resolution and runtime fencing together"
-    )]
     pub(in crate::gameplay_transport) async fn use_skinning(
         &self,
         actor: ExactActorRef,
@@ -17,6 +14,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        self.retry_jam_route(async || {
+            self.use_skinning_once(actor, command, intent, source, target)
+                .await
+        })
+        .await
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one ordinary use action keeps replay, exact corpse resolution and runtime fencing together"
+    )]
+    async fn use_skinning_once(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, JamRouteError> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
@@ -44,7 +60,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+            crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
+                return Err(JamRouteError::Busy(holder));
+            }
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Err(JamRouteError::Failed);
+            }
+        };
         let outcome = |disposition| {
             Some(UseOutcome {
                 disposition,
@@ -55,7 +80,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             craft: ItemCraftRequest {
                 command: CommandRef::new(
                     command.game_session_id,
-                    CommandId::new(command.command_id).map_err(|_| ())?,
+                    CommandId::new(command.command_id).map_err(|_| JamRouteError::Failed)?,
                 ),
                 source: [0; 16],
                 tool: None,
@@ -64,7 +89,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 gathering: None,
                 enchanting: None,
                 intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
-                    .map_err(|_| ())?,
+                    .map_err(|_| JamRouteError::Failed)?,
             },
             corpse: [0; 16],
             actor_position: [0; 3],
@@ -85,22 +110,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true,
             )
             .await
-            .map_err(|_| ())?
+            .map_err(|error| busy(&error))?
         {
-            return Ok(Some(self.finish_skinning(permit, fence, result).await));
+            return self.finish_skinning(permit, fence, result).await.map(Some);
         }
         if hotkey.is_none() && !matches!(source, Some(ItemKey::Instance(_))) {
             return Ok(None);
         }
         let inventory = match self
             .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .checkout_item_use_inventory(self.character, self.holder, fence)
             .await
+            .checkout_outcome()
         {
-            Ok(inventory) => inventory,
+            crate::gameplay_transport::CheckoutOutcome::Acquired(inventory) => inventory,
             // The skinning receipt is absent. Let the remaining owners check their receipts.
-            Err(ItemUseError::AuthorityRejected) => return Ok(None),
-            Err(_) => return Err(()),
+            crate::gameplay_transport::CheckoutOutcome::Failed(ItemUseError::AuthorityRejected) => {
+                return Ok(None);
+            }
+            crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
+                return Err(JamRouteError::Busy(holder));
+            }
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=holder_checkout_failed error={error:?}"
+                ));
+                return Err(JamRouteError::Failed);
+            }
         };
         let entry = inventory
             .backpack
@@ -148,7 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .read_skinning_ground_source(self.character, fence, corpse)
             .await
-            .map_err(|_| ())?
+            .map_err(|e| busy(&e))?
         else {
             return Ok(None);
         };
@@ -175,7 +211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return Err(());
+                return Err(JamRouteError::Failed);
             };
             if !runtime
                 .player_control_facts(actor, command.game_session_id)
@@ -196,7 +232,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let position = runtime
                 .read_actor_position(actor)
-                .map_err(|_| ())?
+                .map_err(|_| JamRouteError::Failed)?
                 .position();
             request.actor_position = [position.x, position.y, i32::from(position.floor)];
             request.actor_map_revision_digest = runtime.content_pin().map_revision_digest();
@@ -222,7 +258,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return self
                 .commit_agent_jam(&permit, command, tool, request.craft.intent)
                 .await
-                .map(Some);
+                .map(Some)
+                .map_err(|busy| busy.map_or(JamRouteError::Failed, JamRouteError::Busy));
         }
         request.craft.source = tool;
         request.corpse = corpse;
@@ -240,9 +277,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
-        Ok(Some(self.finish_skinning(permit, fence, result).await))
+            .map_err(|error| busy(&error))?
+            .ok_or(JamRouteError::Failed)?;
+        self.finish_skinning(permit, fence, result).await.map(Some)
     }
 
     async fn finish_skinning(
@@ -250,10 +287,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: SpellLanePermit,
         fence: CurrentCharacterItemFence,
         result: SkinningOutcome,
-    ) -> UseOutcome {
+    ) -> Result<UseOutcome, JamRouteError> {
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
-            self.refresh_skinning_projection(fence, result.corpse).await;
+            self.refresh_skinning_projection(fence, result.corpse)
+                .await?;
         }
         drop(permit);
         if let Some(feet) = result.rabbit_feet {
@@ -268,10 +306,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .push_quest_feedback(fence.game_session_id, message);
         }
-        UseOutcome {
+        Ok(UseOutcome {
             disposition: result.disposition,
             ..UseOutcome::rejected()
-        }
+        })
     }
 
     /// Read the exact committed corpse even when older Ground exceeds the admission cap.
@@ -280,13 +318,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: CurrentCharacterItemFence,
         item: Option<[u8; 16]>,
-    ) {
-        let Ok(schedule) = self
+    ) -> Result<(), JamRouteError> {
+        let schedule = match self
             .root
-            .read_corpse_schedule_page(self.character, fence.runtime_scope, item)
+            .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
             .await
-        else {
-            return;
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(schedule) => schedule,
+            CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=skinning_projection_failed error={error}"
+                ));
+                return Err(JamRouteError::Failed);
+            }
         };
         let mut runtime = self.runtime.lock().await;
         if runtime.binding().runtime_scope() != fence.runtime_scope
@@ -294,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .owner_fence()
                 .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
         {
-            return;
+            return Ok(());
         }
         for corpse in &schedule.corpses {
             let _ = runtime.refresh_corpse_item(
@@ -304,5 +350,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &corpse.definition.revision_ref,
             );
         }
+        Ok(())
     }
 }

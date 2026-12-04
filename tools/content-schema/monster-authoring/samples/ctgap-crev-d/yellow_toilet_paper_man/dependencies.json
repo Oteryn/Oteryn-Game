@@ -1,0 +1,56 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.yellow_toilet_paper_man.melee",
+        "revision": "definition-r1"
+      },
+      "kind": "melee",
+      "range_tiles": 1,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.yellow_toilet_paper_man.melee",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "operation": "damage",
+      "damage_type": "physical",
+      "mitigated_by": [
+        "armor",
+        "shield"
+      ],
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.yellow_toilet_paper_man.melee",
+        "revision": "definition-r1"
+      },
+      "identity": {
+        "key": "oteryn:effect.creature.yellow_toilet_paper_man.melee",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.yellow_toilet_paper_man.melee",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 80
+      }
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

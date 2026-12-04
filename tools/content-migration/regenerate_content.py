@@ -290,9 +290,12 @@ def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
 
 
-def refresh_starter_attack_profiles() -> None:
+def refresh_starter_attack_profiles(*, defer_item_tree=False) -> None:
     run(["python3", "tools/content-schema/native-gameplay/build_newhaven_starter_profiles.py"])
-    run(["python3", "tools/content-migration/ranged_item_profiles.py"])
+    command = ["python3", "tools/content-migration/ranged_item_profiles.py"]
+    if defer_item_tree:
+        command.append("--report-only")
+    run(command)
 
 
 def refresh_world_metadata() -> None:
@@ -735,7 +738,8 @@ def bootstrap_item_index() -> None:
 
 
 def materialize_world() -> None:
-    bootstrap_item_index()
+    if "OTERYN_STAGED_ITEM_ROOT" not in os.environ:
+        bootstrap_item_index()
     with tempfile.TemporaryDirectory() as temp:
         output = Path(temp) / "world"
         predecessor = Path(temp) / "predecessor"
@@ -908,6 +912,9 @@ def source_cohort_extent(world: Path) -> dict[str, int | str]:
         "sources": len(provenance["sources"]),
         "imports": len(imports["batches"]),
         "creatures": sum(row["kind"] == "Creature" for row in records),
+        "creature_bindings": sum(
+            row["target"]["family"] == "Creature" for row in provenance["source_identity_bindings"]
+        ),
         "creature_records": sum(
             row["kind"] != "Item" and reference_id(row) not in npc_profiles for row in records
         ),
@@ -968,6 +975,12 @@ def refresh_source_cohort_extent(world: Path = WORLD, root: Path = ROOT) -> None
     rewrite_source_cohort_field(
         pin_test, r"max_import_records: [^,\n]+,", f"max_import_records: {measured['sources']:_},"
     )
+    shared_bindings = measured["creature_bindings"] - measured["creatures"]
+    rewrite_source_cohort_field(
+        pin_test,
+        r"const CREATURE_SOURCE_BINDINGS: usize = CREATURES \+ [\d_]+;",
+        f"const CREATURE_SOURCE_BINDINGS: usize = CREATURES + {shared_bindings:_};",
+    )
     rewrite_source_cohort_field(
         pin_test,
         r"assert_eq!\(project\.imports\(\)\.len\(\), [\d_]+\);",
@@ -1014,13 +1027,20 @@ def refresh_quest_callback_proof() -> None:
     receipt = json.loads(receipt_path.read_bytes())
     if approval["compiler_inputs"] != receipt["compiler_inputs"]:
         raise ValueError("source approval/receipt compiler inventory differs")
+    sys.path.insert(0, str(directory.parents[1]))
+    from source_fix_guard import frozen_compiler_path
+
     for document in (approval, receipt):
         for descriptor in document["compiler_inputs"]:
             relative = Path(descriptor["path"])
-            source = (ROOT / relative).resolve()
+            compiler_path = Path(frozen_compiler_path(ROOT, relative.as_posix()))
+            source = (ROOT / compiler_path).resolve()
             if relative.is_absolute() or ".." in relative.parts or not source.is_relative_to(ROOT):
                 raise ValueError("source compiler input escapes repository")
-            descriptor["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            if compiler_path != relative and digest != descriptor["sha256"]:
+                raise ValueError(f"frozen source compiler input drift: {compiler_path}")
+            descriptor["sha256"] = digest
     callback_path = "content/quests/world-callbacks.json"
     digest = hashlib.sha256((ROOT / callback_path).read_bytes()).hexdigest()
     for document in (approval, receipt):
@@ -1144,7 +1164,7 @@ def main() -> int:
         raise SystemExit("--no-stage requires a conflict-free worktree")
     conflicted = resolve_conflicts() if args.resolve and not args.no_stage else []
     bootstrap_item_index()
-    refresh_starter_attack_profiles()
+    refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])
@@ -1199,14 +1219,20 @@ def main() -> int:
     )
     # The materializer validates ranged facts against the complete Item tree.
     # Repair that derived prerequisite through its normal owner before reading it.
-    run(
-        [
-            "python3",
-            "tools/content-migration/world_project_v2_to_tree.py",
-            "--items-only",
-        ]
-    )
-    materialize_world()
+    with tempfile.TemporaryDirectory(prefix="oteryn-item-prerequisites-") as stage:
+        previous = os.environ.get("OTERYN_STAGED_ITEM_ROOT")
+        os.environ["OTERYN_STAGED_ITEM_ROOT"] = stage
+        try:
+            run([
+                "python3", "tools/content-migration/world_project_v2_to_tree.py",
+                "--items-only",
+            ])
+            materialize_world()
+        finally:
+            if previous is None:
+                del os.environ["OTERYN_STAGED_ITEM_ROOT"]
+            else:
+                os.environ["OTERYN_STAGED_ITEM_ROOT"] = previous
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/spawn_ground.py"])
     run(["python3", "tools/content-schema/world-authoring/scoped_spawn_ground.py"])
@@ -1217,7 +1243,7 @@ def main() -> int:
     run(["python3", "tools/world-bundle-compiler/convert_spawns.py"])
     refresh_source_cohort_extent()
     repin_rust_inventory()
-    run(["python3", "tools/content-migration/import_cyclopedia_global.py"])
+    run(["python3", "tools/content-migration/import_cyclopedia_global.py", "--defer-item-tree"])
     run(["python3", "tools/content-migration/world_project_v2_to_tree.py"])
     run(["python3", "tools/content-schema/npc-authoring/convert_placements.py"])
     # Native policies seal the complete regenerated creature root. Keep their
@@ -1258,15 +1284,14 @@ def main() -> int:
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.
-    run(
-        [
-            "python3",
-            "tools/content-schema/quest-authoring/quest_tree_authoring.py",
-            "content",
-            "--source-packet",
-            "tools/content-schema/quest-authoring/samples/migration/quest-source-packet.json",
-        ]
-    )
+    quest_tree = [
+        "python3",
+        "tools/content-schema/quest-authoring/quest_tree_authoring.py",
+        "content",
+        "--source-packet",
+        "tools/content-schema/quest-authoring/samples/migration/quest-source-packet.json",
+    ]
+    run(quest_tree)
     run(
         [
             "python3",
@@ -1294,7 +1319,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qmech_m24_kill_bindings.py"])
     # Claims above may add complete native container recipes. Rebuild their
     # Item closure only after those final claims exist, before census and pins.
-    run(["python3", "tools/content-migration/register_spell_families.py"])
+    run(["python3", "tools/content-migration/register_spell_families.py", "--finalise-items"])
     # Store admission checks the regenerated native Item profiles.
     run(
         [
@@ -1348,6 +1373,7 @@ def main() -> int:
             "tools/content-schema/reward-claim-authoring/reward_claim_variant_migration.py",
         ]
     )
+    run(quest_tree)
     for script in (
         "quest_rollout_authoring",
         "quest_binding_authoring",

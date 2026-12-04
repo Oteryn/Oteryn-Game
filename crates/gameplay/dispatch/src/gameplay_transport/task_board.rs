@@ -221,8 +221,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
         // lane only after checking that no intervening death remains unresolved.
-        let Some(permit) = self.task_board_lane_after_kills().await else {
-            return TaskBoardReply::Rejected;
+        let permit = match self.task_board_lane_after_kills().await {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return TaskBoardReply::Unavailable;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return TaskBoardReply::Rejected;
+            }
         };
         let Ok(Some(fence)) = self.current_quest_fence(admitted.game_session_id).await else {
             return TaskBoardReply::Rejected;

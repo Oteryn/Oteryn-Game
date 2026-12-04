@@ -28,6 +28,18 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use std::sync::Arc;
 
+// Construct delegated futures in a separate frame before keeping them on the heap.
+#[inline(never)]
+fn pin_reward_fixture<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
+macro_rules! pin_reward_fixture {
+    ($future:expr $(,)?) => {
+        pin_reward_fixture(|| $future)
+    };
+}
+
 const SPIRIT_QUEST: &str = "oteryn:quest.the_spirit_will_get_you_quest";
 const SPIRIT_STAGE: &str = "oteryn:quest-progress/l6/spirit/stage";
 const SPIRIT_COMPLETED_STAGE: i64 = 2;
@@ -108,6 +120,7 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
     use super::kill_reward_e2e_fixtures::scenario_thread;
     let result = if name.starts_with("qengine-rewards-qb-")
         || name.starts_with("qengine-rewards-l12-cave-explorer")
+        || name.starts_with("qengine-rewards-cq29-")
         || name.ends_with("-main-outfit-pin")
     {
         // Composed reward and item dispatch exceed the default stack in debug builds.
@@ -717,7 +730,8 @@ async fn wire_conversation_with_prefix_refusal(
         }
         Ok::<_, String>((result.ok_or("no reward result")?, catalogues, last))
     });
-    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+    let end =
+        pin_reward_fixture!(serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS)).await;
     if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
         eprintln!("qengine reward wire last_command={last} closed={error:?}");
     }
@@ -1065,7 +1079,7 @@ pub(super) async fn exercise(
         name,
         "qengine-rewards-frosty-sleighs" | "qengine-rewards-frosty-sleighs-legacy-dialogue"
     ) {
-        return Box::pin(super::s06_frosty_sleighs_fixtures::exercise(
+        return pin_reward_fixture!(super::s06_frosty_sleighs_fixtures::exercise(
             owner,
             admitted,
             h,
@@ -1074,68 +1088,79 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-stampor" {
-        return Box::pin(super::s06_stampor_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::s06_stampor_fixtures::exercise(owner, admitted, h))
+            .await;
     }
     if name == "qengine-rewards-cartography-held" {
-        return Box::pin(super::qengine_level_stories_fixtures::cartography_held(
+        return pin_reward_fixture!(super::qengine_level_stories_fixtures::cartography_held(
             owner, admitted, h,
         ))
         .await;
     }
     if name == super::afflicted_loot_fixtures::HUNT {
-        return Box::pin(super::afflicted_loot_fixtures::hunt(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::afflicted_loot_fixtures::hunt(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-black-bert-arthei" {
-        return Box::pin(questl2_djinn_journeys::black_bert(owner, admitted, h)).await;
+        return pin_reward_fixture!(questl2_djinn_journeys::black_bert(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-storkus-dust" {
-        return Box::pin(super::vampire_hunter_journey::dust(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::vampire_hunter_journey::dust(owner, admitted, h)).await;
     }
     if let Some(mission_stage) = match name {
         "qengine-rewards-storkus-direct-dust" => Some(1),
         "qengine-rewards-storkus-dust-without-referral" => Some(0),
         _ => None,
     } {
-        return Box::pin(super::vampire_hunter_journey::direct_dust(
+        return pin_reward_fixture!(super::vampire_hunter_journey::direct_dust(
             owner, admitted, h, mission_stage,
         ))
         .await;
     }
     if name == "qengine-rewards-storkus-empty-dust" {
-        return Box::pin(super::vampire_hunter_journey::empty_dust(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::vampire_hunter_journey::empty_dust(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name == "qengine-rewards-vampire-hunter" {
-        return Box::pin(super::vampire_hunter_journey::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::vampire_hunter_journey::exercise(owner, admitted, h))
+            .await;
     }
     if name == "qengine-rewards-vampire-hunter-loot" {
-        return Box::pin(super::vampire_hunter_journey::loot(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::vampire_hunter_journey::loot(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-classic-prisoner" {
-        return Box::pin(super::classic_prisoner_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::classic_prisoner_fixtures::exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-fibula-completion") {
-        return Box::pin(super::questpc6_fibula_completion_fixtures::exercise(
+        return pin_reward_fixture!(super::questpc6_fibula_completion_fixtures::exercise(
             owner, admitted, h, name,
         ))
         .await;
     }
     if name == "qengine-rewards-fibula-native-goals" {
-        return Box::pin(super::questpc6_native_goals_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::questpc6_native_goals_fixtures::exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-fibula-key-") {
-        return Box::pin(super::questpc6_fibula_purchase_fixtures::exercise(
+        return pin_reward_fixture!(super::questpc6_fibula_purchase_fixtures::exercise(
             owner, admitted, h, name,
         ))
         .await;
     }
     if name == cq29_quest_contacts::THIEVES || name == cq29_quest_contacts::SENTRY {
-        return Box::pin(cq29_quest_contacts::exercise(owner, admitted, h, name)).await;
+        return pin_reward_fixture!(cq29_quest_contacts::exercise(owner, admitted, h, name)).await;
     }
     if matches!(
         name,
         super::newhaven_gustavo_fixtures::NAME | super::newhaven_gustavo_fixtures::PUBLISHED_SAVE
     ) {
-        return Box::pin(super::newhaven_gustavo_fixtures::exercise(
+        return pin_reward_fixture!(super::newhaven_gustavo_fixtures::exercise(
             owner,
             admitted,
             h,
@@ -1144,62 +1169,76 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-l2-white-raven" {
-        return Box::pin(questl2_passages::white_raven(owner, admitted, h)).await;
+        return pin_reward_fixture!(questl2_passages::white_raven(owner, admitted, h)).await;
     }
     if name == super::classic_quest_parity_fixtures::NPC_CASE {
-        return Box::pin(super::classic_quest_parity_fixtures::npc_exercise(owner, admitted, h))
-            .await;
+        return pin_reward_fixture!(super::classic_quest_parity_fixtures::npc_exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-l2-djinn-") {
-        return Box::pin(questl2_djinn_journeys::exercise(owner, admitted, h, name)).await;
+        return pin_reward_fixture!(questl2_djinn_journeys::exercise(owner, admitted, h, name))
+            .await;
     }
     if name == super::ordinary_corpse_content_fixtures::NAME {
-        return Box::pin(super::ordinary_corpse_content_fixtures::exercise(owner, admitted, h)).await;
-    }
-    if name == super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO {
-        return Box::pin(super::ordinary_corpse_decay_fixtures::exercise_drag(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::ordinary_corpse_content_fixtures::exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name == super::ordinary_corpse_decay_fixtures::MINT_SCENARIO {
-        return Box::pin(super::ordinary_corpse_decay_fixtures::exercise_mint(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::ordinary_corpse_decay_fixtures::exercise_mint(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name == super::corpse_decay_fixtures::BATCH_SCENARIO {
-        return Box::pin(super::corpse_decay_fixtures::qualify_batch(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::corpse_decay_fixtures::qualify_batch(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name == super::ordinary_corpse_slice2_fixtures::NAME {
-        return Box::pin(super::ordinary_corpse_slice2_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::ordinary_corpse_slice2_fixtures::exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name == super::terrified_elephant_corpse_decay_fixtures::NAME {
-        return Box::pin(super::terrified_elephant_corpse_decay_fixtures::exercise(
+        return pin_reward_fixture!(super::terrified_elephant_corpse_decay_fixtures::exercise(
             owner, admitted, h,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-m25-galthen-native-deaths") {
-        return Box::pin(super::m25_galthen_native_death_fixtures::exercise(
+        return pin_reward_fixture!(super::m25_galthen_native_death_fixtures::exercise(
             owner, admitted, h, name,
         ))
         .await;
     }
     if name == "qengine-rewards-m09-rookie" {
-        return Box::pin(super::m09_rookie_reward_fixtures::exercise(
+        return pin_reward_fixture!(super::m09_rookie_reward_fixtures::exercise(
             owner, admitted, h, authority,
         ))
         .await;
     }
     if name == "qengine-rewards-m37-peter" {
-        return Box::pin(super::questpc8_npc_teleport_story_fixtures::exercise(
+        return pin_reward_fixture!(super::questpc8_npc_teleport_story_fixtures::exercise(
             owner, admitted, h, authority,
         ))
         .await;
     }
     if name == super::questpc8_npc_teleport_story_fixtures::RAPANAIO {
-        return Box::pin(super::questpc8_npc_teleport_story_fixtures::exercise_rapanaio(
-            owner, admitted, h, authority,
-        ))
+        return pin_reward_fixture!(
+            super::questpc8_npc_teleport_story_fixtures::exercise_rapanaio(
+                owner, admitted, h, authority,
+            )
+        )
         .await;
     }
     if name.starts_with("qengine-rewards-m56-wax") {
-        return Box::pin(super::m56_cursed_crystal_wax_fixtures::exercise(
+        return pin_reward_fixture!(super::m56_cursed_crystal_wax_fixtures::exercise(
             owner,
             admitted,
             h,
@@ -1208,100 +1247,113 @@ pub(super) async fn exercise(
         .await;
     }
     if name.starts_with("qengine-rewards-m09-tower-") {
-        return Box::pin(super::m09_multi_rewards_fixtures::exercise(
+        return pin_reward_fixture!(super::m09_multi_rewards_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-qworld-phase-") {
-        return Box::pin(super::qworld_phase_steps_fixtures::exercise(
+        return pin_reward_fixture!(super::qworld_phase_steps_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name == "qengine-rewards-questpc5-personal-map-query" {
-        return Box::pin(super::questpc5_personal_map_marks_fixtures::exercise(
+        return pin_reward_fixture!(super::questpc5_personal_map_marks_fixtures::exercise(
             owner, admitted, h,
         ))
         .await;
     }
     if name == "qengine-rewards-m23-last-creep" {
-        return Box::pin(super::m23_last_creep_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::m23_last_creep_fixtures::exercise(owner, admitted, h))
+            .await;
     }
     if name == "qengine-rewards-srvgap-disguise" {
-        return Box::pin(super::srvgap_quest_disguise_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::srvgap_quest_disguise_fixtures::exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-qworld-phase-") {
-        return Box::pin(super::qworld_phase_steps_fixtures::exercise(
+        return pin_reward_fixture!(super::qworld_phase_steps_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name == "qengine-rewards-m39-any-topic" {
-        return Box::pin(m39_any_topic::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(m39_any_topic::exercise(owner, admitted, h)).await;
     }
     if name.starts_with("qengine-rewards-m39-tomes") {
-        return Box::pin(super::m39_tomes_journey_fixtures::exercise(owner, admitted, h, name)).await;
+        return pin_reward_fixture!(super::m39_tomes_journey_fixtures::exercise(
+            owner, admitted, h, name
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-m39-bone") {
-        return Box::pin(super::m39_bone_journey_fixtures::exercise(
+        return pin_reward_fixture!(super::m39_bone_journey_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name == "qengine-rewards-m39-any-topic" {
-        return Box::pin(m39_any_topic::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(m39_any_topic::exercise(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-authored-imported-talk-group" {
-        return Box::pin(super::qengine_m01a_imported_talk_fixtures::exercise_group(
+        return pin_reward_fixture!(super::qengine_m01a_imported_talk_fixtures::exercise_group(
             owner, admitted, h,
         ))
         .await;
     }
     if name == "qengine-rewards-m01a-sven" {
-        return Box::pin(super::qengine_m01a_sven_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_m01a_sven_fixtures::exercise(
             owner, admitted, h, authority,
         ))
         .await;
     }
     if name == "qengine-rewards-m01a-starter-routes" {
-        return Box::pin(super::qengine_m01a_starter_routes_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_m01a_starter_routes_fixtures::exercise(
             owner, admitted, h, authority,
         ))
         .await;
     }
     if name == "qengine-rewards-m01a-production-pirate-talk" {
-        return Box::pin(super::qengine_m01a_production_talk_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_m01a_production_talk_fixtures::exercise(
             owner, admitted, h,
         ))
         .await;
     }
     if name == "qengine-rewards-authored-imported-talk-group" {
-        return Box::pin(super::qengine_m01a_imported_talk_fixtures::exercise_group(
+        return pin_reward_fixture!(super::qengine_m01a_imported_talk_fixtures::exercise_group(
             owner, admitted, h,
         ))
         .await;
     }
     if name == "qengine-rewards-authored-imported-talk" {
-        return Box::pin(super::qengine_m01a_imported_talk_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_m01a_imported_talk_fixtures::exercise(
             owner, admitted, h,
         ))
         .await;
     }
     if name == "qengine-rewards-m01c-collection" {
-        return Box::pin(super::m01c_collection_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::m01c_collection_fixtures::exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-qnpcfx-m10-") {
-        return Box::pin(super::qnpcfx_m10_fixtures::exercise(
+        return pin_reward_fixture!(super::qnpcfx_m10_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-rookgaard-") {
-        return Box::pin(super::rookgaard_exchanges_fixtures::exercise(owner, admitted, h, name)).await;
+        return pin_reward_fixture!(super::rookgaard_exchanges_fixtures::exercise(
+            owner, admitted, h, name
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-qnpcfx-koshei") {
-        return Box::pin(super::qnpcfx_koshei_fixtures::exercise(
+        return pin_reward_fixture!(super::qnpcfx_koshei_fixtures::exercise(
             owner,
             admitted,
             h,
@@ -1311,40 +1363,49 @@ pub(super) async fn exercise(
         .await;
     }
     if name.starts_with("qengine-rewards-questpc4-paradox-upper-") {
-        return Box::pin(super::l6_paradox_upper_fixtures::exercise(
+        return pin_reward_fixture!(super::l6_paradox_upper_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-questpc4-paradox-story-") {
-        return Box::pin(super::l6_paradox_story_fixtures::exercise(
+        return pin_reward_fixture!(super::l6_paradox_story_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-questpc4-native-tower-") {
-        return Box::pin(super::l6_paradox_native_fixtures::exercise(owner, admitted, h, name)).await;
+        return pin_reward_fixture!(super::l6_paradox_native_fixtures::exercise(
+            owner, admitted, h, name
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-questpc4-admission-") {
-        return Box::pin(super::l6_world_admission_fixtures::exercise(
+        return pin_reward_fixture!(super::l6_world_admission_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-questpc4-puzzle-") {
-        return Box::pin(super::l6_world_puzzles_fixtures::exercise(owner, admitted, h, name)).await;
+        return pin_reward_fixture!(super::l6_world_puzzles_fixtures::exercise(
+            owner, admitted, h, name
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-questpc4-paradox") {
-        return Box::pin(super::l6_paradox_fixtures::exercise(
+        return pin_reward_fixture!(super::l6_paradox_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name == "qengine-rewards-questpc4-spirit" {
-        return Box::pin(super::l6_spirit_fixtures::exercise(owner, admitted, h, authority)).await;
+        return pin_reward_fixture!(super::l6_spirit_fixtures::exercise(
+            owner, admitted, h, authority
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-world-clock") {
-        return Box::pin(super::world_callback_clocks_fixtures::exercise(
+        return pin_reward_fixture!(super::world_callback_clocks_fixtures::exercise(
             owner,
             admitted,
             h,
@@ -1353,16 +1414,16 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-authored-native-admission" {
-        return Box::pin(super::authored_world_rewards_fixtures::exercise_native_admission(
-            owner, admitted, h,
-        ))
+        return pin_reward_fixture!(
+            super::authored_world_rewards_fixtures::exercise_native_admission(owner, admitted, h,)
+        )
         .await;
     }
     if matches!(
         name,
         "qengine-rewards-authored-world-rewards" | "qengine-rewards-authored-world-rewards-full"
     ) {
-        return Box::pin(super::authored_world_rewards_fixtures::exercise(
+        return pin_reward_fixture!(super::authored_world_rewards_fixtures::exercise(
             owner,
             admitted,
             h,
@@ -1374,7 +1435,7 @@ pub(super) async fn exercise(
         name,
         "qengine-rewards-authored-kills" | "qengine-rewards-authored-kills-burst"
     ) {
-        return Box::pin(super::authored_kill_bindings_fixtures::exercise(
+        return pin_reward_fixture!(super::authored_kill_bindings_fixtures::exercise(
             owner,
             admitted,
             h,
@@ -1383,40 +1444,46 @@ pub(super) async fn exercise(
         .await;
     }
     if name == "qengine-rewards-authored-bindings" {
-        return Box::pin(super::authored_quest_bindings_fixtures::exercise(owner, admitted, h)).await;
+        return pin_reward_fixture!(super::authored_quest_bindings_fixtures::exercise(
+            owner, admitted, h
+        ))
+        .await;
     }
     if name == "qengine-rewards-forbidden-fruit" {
-        return Box::pin(forbidden_fruit(owner, admitted, h)).await;
+        return pin_reward_fixture!(forbidden_fruit(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-l13-rift-story" {
-        return Box::pin(super::qengine_endgame_stories_fixtures::rift(
+        return pin_reward_fixture!(super::qengine_endgame_stories_fixtures::rift(
             owner, admitted, h, authority,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-l12-") {
-        return Box::pin(super::qengine_kill_stories_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_kill_stories_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-l11-") {
-        return Box::pin(super::qengine_level_stories_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_level_stories_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name == super::between_the_lines_fixtures::PHILLIP_SCENARIO {
-        return Box::pin(super::between_the_lines_fixtures::phillip(owner, admitted, h, authority)).await;
+        return pin_reward_fixture!(super::between_the_lines_fixtures::phillip(
+            owner, admitted, h, authority
+        ))
+        .await;
     }
     if name.starts_with("qengine-rewards-l10-documents-") {
-        return Box::pin(super::qengine_document_stories_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_document_stories_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name.starts_with("qengine-rewards-l9-") {
-        return Box::pin(super::qengine_voucher_stories_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_voucher_stories_fixtures::exercise(
             owner, admitted, h, name,
         ))
         .await;
@@ -1431,13 +1498,13 @@ pub(super) async fn exercise(
         || name.starts_with("qengine-rewards-l6-")
         || name.starts_with("qengine-rewards-qb-")
     {
-        return Box::pin(super::qengine_outfit_stories_fixtures::exercise(
+        return pin_reward_fixture!(super::qengine_outfit_stories_fixtures::exercise(
             owner, admitted, h, authority, name,
         ))
         .await;
     }
     if name == "qengine-rewards-eroth-legacy" {
-        return Box::pin(eroth_legacy_save(owner, admitted, h, authority)).await;
+        return pin_reward_fixture!(eroth_legacy_save(owner, admitted, h, authority)).await;
     }
     if name == "qengine-rewards-eroth-start" || name == "qengine-rewards-joe-start" {
         let (npc, words, track, value) = if name.ends_with("eroth-start") {
@@ -1474,7 +1541,7 @@ pub(super) async fn exercise(
         return Ok(());
     }
     if name == "qengine-rewards-l1-legacy-decaying" {
-        return Box::pin(legacy_decaying(owner, admitted, h)).await;
+        return pin_reward_fixture!(legacy_decaying(owner, admitted, h)).await;
     }
     let account_set = name.ends_with("-account-set");
     let key = match name.trim_end_matches("-account-set") {

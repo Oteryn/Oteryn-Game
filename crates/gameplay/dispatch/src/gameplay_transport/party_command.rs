@@ -314,13 +314,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             binding_bytes.extend_from_slice(&encode_party_intent(intent).ok()?);
         }
         let binding: [u8; 32] = Sha256::digest(binding_bytes).into();
-        let pass = match self.root.try_issue_semantic_pass() {
-            Ok(pass) => pass,
-            Err(DurabilityError::RootUnavailable) => {
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(_) => {
                 *busy = true;
                 return bytes(PartyDisposition::Unavailable);
             }
-            Err(_) => return unavailable("holder_acquire"),
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return unavailable("holder_acquire");
+            }
         };
         let hunt_index = if hunt {
             Some(super::item_ref_admission::pinned_index(

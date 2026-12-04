@@ -312,6 +312,8 @@ pub struct SaveEventQuestProgress {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuestStateCopy {
     character_revision: Option<CharacterRevision>,
+    arena_paid_rank: u8,
+    arena_completed_rank: u8,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
     pirate_repeat_reported: bool,
@@ -329,6 +331,20 @@ pub struct QuestStateCopy {
 const PIRATE_REPEAT_REPORT: &str = "oteryn:quest-reward/hunting-tasks/pirates/repeat-report";
 
 impl QuestStateCopy {
+    /// Merge committed arena receipts or a root-locked snapshot. Retries and old
+    /// receipts cannot move a tier's journal backward.
+    pub fn observe_arena_journal(&mut self, paid_rank: u8, completed_rank: u8) -> bool {
+        let current = (self.arena_paid_rank, self.arena_completed_rank);
+        self.arena_paid_rank = self.arena_paid_rank.max(paid_rank);
+        self.arena_completed_rank = self.arena_completed_rank.max(completed_rank);
+        current != (self.arena_paid_rank, self.arena_completed_rank)
+    }
+
+    /// An overlapping copy read may have preceded a now-committed arena receipt.
+    pub fn retain_arena_journal(&mut self, previous: &Self) {
+        self.observe_arena_journal(previous.arena_paid_rank, previous.arena_completed_rank);
+    }
+
     /// Whether this copy contains a save-scoped profile or source-cycle quest.
     #[must_use]
     pub fn has_save_event_scope(&self) -> bool {

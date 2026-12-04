@@ -165,6 +165,7 @@ impl FreshAdmissionAuthority for AppearanceChannel {
         session: GameSessionId,
         _: bool,
         entities: Vec<EntityRef>,
+        _periodic: bool,
     ) -> Result<Observation, ObservationError> {
         if self.appearance_busy.get() {
             return Err(ObservationError::HolderBusy);

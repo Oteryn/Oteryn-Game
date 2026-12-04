@@ -207,7 +207,8 @@ async fn scenario(h: &Harness) -> TestResult {
     let outcomes = owner
         .apply_raid_wave(&wave, &selected, bundle_digest)
         .await
-        .map_err(|_| "real physical Cake wave")?;
+        .map_err(|_| "real physical Cake wave")?
+        .ok_or("physical Cake wave parked")?;
     assert_eq!(
         outcomes.len(),
         100,

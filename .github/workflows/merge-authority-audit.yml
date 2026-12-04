@@ -26,7 +26,7 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      EXPECTED_MERGE_GROUP_GATE_BLOB: "6a7f14fda50af0f39d58db38f0ea84ba416c2b30"
+      EXPECTED_MERGE_GROUP_GATE_BLOB: "a325a23527bfd417a3a04dc76b3fe1e278aa1f87"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
       EXPECTED_MERGE_GATE_BLOB: "2f66053f1bbe7808b91ac5502442e7ecc8f4fcde"
     steps:
@@ -262,6 +262,7 @@ jobs:
 
           merge_group_head_expression = '$' + '{{ github.event.merge_group.head_sha || github.sha }}'
           durability_result_expression = '$' + '{{ needs.durability_postgres.result }}'
+          linux_client_result_expression = '$' + '{{ needs.rust_linux_client.result }}'
           world_bundle_result_expression = '$' + '{{ needs.world_bundle.result }}'
           world_bundle_required_expression = '$' + '{{ needs.candidate.outputs.world_bundle }}'
           archive_matrix_expression = '$' + '{{ matrix.archive }}'
@@ -270,7 +271,7 @@ jobs:
               '  merge_group:\n    types: [checks_requested]\n  push:\n    branches: [main]\n',
               '    name: game-gate\n',
               '    if: always()\n',
-              '    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_supply_chain, node_boot, server_seam]\n',
+              '    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_linux_client, rust_supply_chain, node_boot, server_seam]\n',
               '    name: Merge Queue / candidate and governance\n',
               '          python tools/agents/tests/test_governance_lifecycle_discovery.py\n',
               '          python tools/repository/test_validate_merge_group_pg_sim.py\n',
@@ -341,6 +342,9 @@ jobs:
               f'          WORLD_BUNDLE: {world_bundle_result_expression}\n',
               '          if [[ "${WORLD_BUNDLE_REQUIRED:-}" == "false" ]]; then\n',
               '            test "${WORLD_BUNDLE:-}" = success\n',
+              '  rust_linux_client:\n',
+              '    name: Merge Queue / Rust Linux client release\n',
+              f'          RUST_LINUX_CLIENT: {linux_client_result_expression}\n',
               '    name: Merge Queue / Rust Windows client\n',
               "          $ErrorActionPreference = 'Stop'\n",
               '          $PSNativeCommandUseErrorActionPreference = $true\n',

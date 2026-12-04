@@ -39,6 +39,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return ControlLossResult::Unknown;
         }
+        if let Some(result) = Box::pin(self.finish_kept_logout(admitted, controller)).await {
+            return result;
+        }
         let result = match reset {
             Some(reset) => {
                 self.commit_loss_cause(
@@ -165,6 +168,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         controller: ControllerBinding,
         cause: ControlLossCauseV1,
     ) -> ControlLossResult {
+        if self
+            .states
+            .fence_holders
+            .finishing_logout(game_session_id)
+            .is_some()
+        {
+            return ControlLossResult::Unknown;
+        }
         let Ok(budget) = AdmissionRetryBudget::for_foreground_root(&game_session_id, self.root)
         else {
             return ControlLossResult::Unknown;

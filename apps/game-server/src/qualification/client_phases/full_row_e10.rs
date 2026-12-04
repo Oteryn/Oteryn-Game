@@ -259,6 +259,7 @@ fn request(
         catalog_revision: revision.into(),
         price,
         currency: offer.currency.clone(),
+        requested_name: None,
     }
 }
 

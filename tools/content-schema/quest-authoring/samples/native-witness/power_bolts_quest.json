@@ -1,0 +1,51 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.power_bolts_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.powerbolt1",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/powerbolt1"
+      },
+      "recipe_digest": "sha256:502b47b85712caa5aa7948798ac0aa0f298361d1fe0285fc0c0d7097151bda02",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.powerbolt1"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.powerbolt1"
+      },
+      "pg_case": "r4_c02_power_bolts_quest_source_claims_refuse_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.powerbolt2",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/powerbolt2"
+      },
+      "recipe_digest": "sha256:502b47b85712caa5aa7948798ac0aa0f298361d1fe0285fc0c0d7097151bda02",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.powerbolt2"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.powerbolt2"
+      },
+      "pg_case": "r4_c02_power_bolts_quest_source_claims_refuse_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

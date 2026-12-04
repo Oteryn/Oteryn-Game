@@ -129,6 +129,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         parameter: Option<&oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent>,
         feedback: CastFeedback<'_>,
     ) -> Option<actor_spell::SpellCastOutcome> {
+        if intent.target == actor_spell::SpellTarget::SelfOrigin
+            && (intent.aim_at_target
+                || !self.spells.indexed(intent.spell).is_some_and(
+                    actor_spell::native_combat_cast::ordinary_combat::permits_self_origin,
+                ))
+        {
+            return Some(actor_spell::SpellCastOutcome::rejected());
+        }
         // Convert once before all ordinary, native combat and world-item consumers.
         let mut intent = intent;
         if let actor_spell::SpellTarget::Position(position) = &mut intent.target {

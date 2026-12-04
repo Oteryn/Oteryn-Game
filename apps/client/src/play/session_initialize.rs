@@ -39,6 +39,8 @@ pub(super) fn initialize<T: Stepper>(
     {
         let mut mailbox = mailbox::lock(&outbox.0);
         mailbox.capture_observations.personal_boss_events = session.feature_selected(615);
+        mailbox.bar_actions.self_origin_selected =
+            session.feature_selected(oteryn_session::CAPABILITY_SPELL_SELF_ORIGIN_V1);
         mailbox.rune_use_selected = session.feature_selected(22);
         mailbox.party.typed_feedback = session.feature_selected(617);
     }
@@ -186,6 +188,7 @@ pub(super) fn initialize<T: Stepper>(
     outbox.highscores_initialize(
         session.server_mechanic_selected(9),
         session.feature_selected(498),
+        session.feature_selected(667),
     );
     outbox.highscores_catalogue_initialize(
         session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY),
@@ -234,4 +237,11 @@ pub(super) fn initialize<T: Stepper>(
     ));
     outbox.player_trade_items(session.player_trade_items());
     Ok(())
+}
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn bevy_self_origin_fixture(&self, selected: bool) {
+        mailbox::lock(&self.0).bar_actions.self_origin_selected = selected;
+    }
 }

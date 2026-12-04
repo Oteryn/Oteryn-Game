@@ -109,6 +109,10 @@ pub trait FreshAdmissionAuthority {
         async { false }
     }
 
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        None
+    }
+
     #[cfg(test)]
     fn test_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         None
@@ -712,6 +716,14 @@ pub trait FreshAdmissionAuthority {
 
     /// A live map handle can reach a specific world owner without being treated as carried.
     /// Unknown map uses retain the ordinary fail-closed container/item path.
+    fn use_multi_training_statue(
+        &self,
+        _admitted: AdmittedSession,
+        _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> impl Future<Output = Option<UseOutcome>> + Send {
+        async { None }
+    }
+
     fn use_map_item(
         &self,
         _actor: ExactActorRef,
@@ -1900,6 +1912,16 @@ pub trait FreshAdmissionAuthority {
         _world: WorldId,
         _session: GameSessionId,
         _query: HighscoresQuery,
+    ) -> impl Future<Output = HighscoresReply> {
+        async { HighscoresReply::Rejected }
+    }
+
+    fn loyalty_highscores_v2(
+        &self,
+        _world: WorldId,
+        _session: GameSessionId,
+        _query: HighscoresQuery,
+        _kind: Option<oteryn_protocol_oteryn::highscores_catalogue::WorldType>,
     ) -> impl Future<Output = HighscoresReply> {
         async { HighscoresReply::Rejected }
     }

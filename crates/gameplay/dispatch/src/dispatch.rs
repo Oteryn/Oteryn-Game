@@ -1,3 +1,5 @@
+mod r4_entries;
+
 #[allow(unused_imports)]
 use oteryn_gameplay_admission_evidence as admission_evidence;
 #[allow(unused_imports)]

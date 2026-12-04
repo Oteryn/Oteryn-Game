@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_queen_of_the_banshees_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stone_skin_amulet",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u7_2/the_queen_of_the_banshees/reward/stone_skin_amulet"
+      },
+      "recipe_digest": "sha256:01736efe93d9997ee26de4f3f2cfff344336b15822ee923de8ba2d4ba8813315",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claims-00100-00199.json",
+        "entry": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stone_skin_amulet"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stone_skin_amulet"
+      },
+      "pg_case": "quest_catalogue_chests_qchk5_the_queen_of_the_banshees_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

@@ -10,6 +10,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Craft,
+    RewardBag([u8; 16]),
     Harvest,
     House,
     MountTaming,
@@ -27,6 +28,12 @@ pub(in crate::gameplay_transport) enum RotationReply {
 }
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
+    Move,
+    HouseMove(crate::durability::house_scope_handoff::HouseId),
+    MailboxPost {
+        item: [u8; 16],
+        mailbox: u64,
+    },
     ChannelRotation {
         map: bool,
         intent: Vec<u8>,

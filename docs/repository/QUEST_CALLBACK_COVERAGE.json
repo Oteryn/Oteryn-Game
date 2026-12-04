@@ -5135,39 +5135,6 @@
     {
       "chests": [
         {
-          "claim": "oteryn:reward-claim.kv.legiondawnport",
-          "placements": [
-            {
-              "position": {
-                "x": 32143,
-                "y": 31910,
-                "z": 8
-              },
-              "sources": [
-                {
-                  "citation": "canary:data-otservbr-global/startup/tables/chest.lua:324",
-                  "reward_matches_current_source": true,
-                  "server": "canary",
-                  "unique_id": 6006
-                },
-                {
-                  "citation": "crystal:data-global/startup/tables/chest.lua:623",
-                  "reward_matches_current_source": true,
-                  "server": "crystalserver",
-                  "unique_id": 6006
-                }
-              ]
-            }
-          ],
-          "reason": "quest_catalogue_chests_qchk5_newhaven_legion_helmet_use_replay_and_refusal",
-          "status": "dispatch_pg_qualified"
-        }
-      ],
-      "quest": "canary:quest/newhaven_legion_helmet_quest"
-    },
-    {
-      "chests": [
-        {
           "claim": "oteryn:reward-claim.kv.nightmare_teddy_quest",
           "placements": [
             {
@@ -5940,6 +5907,39 @@
         }
       ],
       "quest": "canary:quest/ring_quest"
+    },
+    {
+      "chests": [
+        {
+          "claim": "oteryn:reward-claim.kv.legiondawnport",
+          "placements": [
+            {
+              "position": {
+                "x": 32143,
+                "y": 31910,
+                "z": 8
+              },
+              "sources": [
+                {
+                  "citation": "canary:data-otservbr-global/startup/tables/chest.lua:324",
+                  "reward_matches_current_source": true,
+                  "server": "canary",
+                  "unique_id": 6006
+                },
+                {
+                  "citation": "crystal:data-global/startup/tables/chest.lua:623",
+                  "reward_matches_current_source": true,
+                  "server": "crystalserver",
+                  "unique_id": 6006
+                }
+              ]
+            }
+          ],
+          "reason": "quest_catalogue_chests_qchk5_sanctuary_legion_helmet_use_replay_and_refusal",
+          "status": "dispatch_pg_qualified"
+        }
+      ],
+      "quest": "canary:quest/sanctuary_of_the_lizard_god"
     },
     {
       "chests": [

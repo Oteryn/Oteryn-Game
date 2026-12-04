@@ -168,6 +168,7 @@ struct TargetPhase {
     world: World<Direction>,
     operational: OperationalCastFacts,
     pvp_targets: Vec<(ExactActorRef, bool)>,
+    equipment: Vec<SpellTargetEquipment>,
     chain_start: ChainStart,
     bindings: Vec<LiveActorBinding>,
 }
@@ -182,7 +183,7 @@ struct PaidPreparation {
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare_inner(
     tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -206,9 +207,12 @@ pub(super) async fn prepare_inner(
     )>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    protection: &mut SpellProtection,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
+    let root = owner.root;
     if !applicable(spell)
+        || (intent.target == SpellTarget::SelfOrigin && !permits_self_origin(spell))
         || book.indexed(intent.spell) != Some(spell)
         || content.spell_book().indexed(intent.spell) != Some(spell)
         || (matches!(spell.carrier, crate::spell::Carrier::Rune { .. }) && rune.is_none())
@@ -325,10 +329,11 @@ pub(super) async fn prepare_inner(
         world,
         operational,
         pvp_targets,
+        equipment,
         chain_start,
         bindings,
     } = qualify_targets(
-        tx, root, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
+        tx, owner, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
         named, pvp_modes, &players, &creatures, spatial, now,
     )
     .await?;
@@ -361,10 +366,15 @@ pub(super) async fn prepare_inner(
         &world,
         &operational,
         &pvp_targets,
+        &equipment,
         chain_start,
         caster_position,
         draw,
     )?;
+    *protection = SpellProtection {
+        equipment,
+        spends: output.charge_spends,
+    };
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
         outgoing_charms: None,
@@ -489,7 +499,7 @@ async fn prepare_spatial(
             let (dx, dy) = delta(d);
             offset(caster_position, dx, dy)?
         }
-        (None, SpellTarget::None) => caster_position,
+        (None, SpellTarget::None | SpellTarget::SelfOrigin) => caster_position,
         (None, SpellTarget::AttackTarget) => {
             let target = attack_target_tile.ok_or(SpellCastDisposition::TargetRequired)?;
             attack_target_origin(caster_position, target, directional)?.0
@@ -646,7 +656,7 @@ async fn prepare_spatial(
 #[allow(clippy::too_many_arguments)]
 async fn qualify_targets(
     tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
@@ -679,6 +689,7 @@ async fn qualify_targets(
         caster_protection,
     } = spatial;
     let mut pvp_targets = Vec::new();
+    let mut equipment = Vec::new();
     // Direct damage and the single-target paralyze rune share the real PvP legality owner.
     let basic_pvp = spell.aggressive
         && spell.chain.is_none()
@@ -696,15 +707,33 @@ async fn qualify_targets(
             .iter()
             .all(|a| a.chain.is_none());
     if basic_pvp {
-        for (target, _, _) in players {
+        for (target, session, _) in players {
             if *target == actor {
                 continue;
             }
             if let Ok(facts) = crate::gameplay_transport::pvp_live::legal_player(
-                tx, root, authority, runtime, states, room, objects, actor, *target, pvp_modes,
+                tx, owner.root, authority, runtime, states, room, objects, actor, *target,
+                pvp_modes,
             )
             .await
             {
+                if profile
+                    .dependencies
+                    .effects
+                    .iter()
+                    .any(|effect| effect.operation == "damage")
+                    && let Some(gear) = owner
+                        .capture_spell_equipment(
+                            tx,
+                            &facts,
+                            *target,
+                            *session,
+                            runtime.content_pin().server_artifact_digest(),
+                        )
+                        .await?
+                {
+                    equipment.push(gear);
+                }
                 pvp_targets.push((*target, facts.target_black));
             }
         }
@@ -799,11 +828,23 @@ async fn qualify_targets(
             .find(|m| u64::from(m.actor.actor_local_id()) == c.id)
             .and_then(|m| m.state.master.map(|m| u64::from(m.actor.actor_local_id()))),
     });
+    // Self origin satisfies target qualification without adding the caster to damage selection.
+    let target = if intent.target == SpellTarget::SelfOrigin {
+        let caster = u64::from(actor.actor_local_id());
+        Some(crate::spell::target::CastTarget {
+            caster,
+            creature: caster,
+            actor: crate::spell::combat_execution::actor_atom(actor),
+            master: None,
+        })
+    } else {
+        target
+    };
     let operational = OperationalCastFacts {
         caster_position,
         target_position: matches!(
             intent.target,
-            SpellTarget::Position(_) | SpellTarget::AttackTarget
+            SpellTarget::Position(_) | SpellTarget::AttackTarget | SpellTarget::SelfOrigin
         )
         .then_some(origin),
         target,
@@ -838,6 +879,7 @@ async fn qualify_targets(
         world,
         operational,
         pvp_targets,
+        equipment,
         chain_start,
         bindings,
     })
@@ -868,6 +910,7 @@ fn prepare_payment(
     world: &World<Direction>,
     operational: &OperationalCastFacts,
     pvp_targets: &[(ExactActorRef, bool)],
+    equipment: &[SpellTargetEquipment],
     chain_start: ChainStart,
     caster_position: TilePosition,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
@@ -962,6 +1005,7 @@ fn prepare_payment(
         world,
         party,
         pvp_targets,
+        equipment,
         command,
         occurrence,
         now,
@@ -1054,6 +1098,7 @@ fn prepare_payment(
         world,
         party,
         pvp_targets,
+        equipment,
         command,
         occurrence,
         now,

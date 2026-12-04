@@ -1,0 +1,884 @@
+{
+  "wiki_title": "Ragged Rabid Wolf",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "display_name": "ragged rabid wolf",
+      "name_forms": {
+        "article": "a",
+        "plural": "Ragged Rabid Wolves"
+      },
+      "inspection": {
+        "description": "a ragged rabid wolf"
+      },
+      "stats": {
+        "max_health": 120,
+        "experience": 126,
+        "speed": 105,
+        "armor": 3,
+        "mitigation_percent": {
+          "numerator": 3,
+          "denominator": 25
+        },
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 120
+      },
+      "flags": {
+        "illusionable": true,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [],
+        "damage_types": []
+      },
+      "resistances": [
+        {
+          "damage_type": "physical",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "earth",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "fire",
+          "reduction_percent": {
+            "numerator": -10,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "death",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "energy",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "holy",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "ice",
+          "reduction_percent": {
+            "numerator": -10,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "life_drain",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "drowning",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "healing",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        }
+      ],
+      "bestiary": {
+        "class": "Mammal",
+        "taxonomy": "Mammals",
+        "difficulty": "Easy",
+        "occurrence": "Uncommon",
+        "kill_thresholds": [
+          25,
+          250,
+          500
+        ],
+        "charm_points": 15
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": false,
+          "fire": false,
+          "poison": false
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": false,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.ragged_rabid_wolf.ability-1",
+            "revision": "definition-r1"
+          },
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 50
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1684",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3031",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 19,
+          "probability_percent": 59.2881,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3447",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 9,
+          "probability_percent": 76.307,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3577",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 39.3771,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3582",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 60.2892,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i266",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 10.7898,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i268",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 10.1224,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3012",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 9.01,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5897",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 8.0089,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i7876",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 19.1324,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.ragged_rabid_wolf.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.ragged_rabid_wolf.ability-1",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.ragged_rabid_wolf.ability-1",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.ragged_rabid_wolf.ability-1",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.ragged_rabid_wolf.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3031",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3447",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3577",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3582",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i266",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i268",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3012",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i5897",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i7876",
+        "revision": "definition-r1"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/1684"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ragged Rabid Wolf", "page_id": 104577, "revision_id": 1192112, "content_sha256": "4d9d3b96ba41dc2e26cba4570f980125ea2684a7985434074b91162ee6a30c76"},
+      {"kind": "community_capture", "url": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "title": "Ragged Rabid Wolves", "captured": "2026-12-02", "content_sha256": "1bee9b337f7d8be8ec387f26b0b47bca2b112777b0487815cc4acd3927bb14a6"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Bestiary Table", "page_id": 85678, "revision_id": 1212355, "content_sha256": "c9ec32a3ba6f2989ff5726a0a983fab5427989ef5c7a1910fc001d28952ee05c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Ragged Rabid Wolf", "page_id": 104576, "revision_id": 1210601, "content_sha256": "c782eaf9308286697fafa099ba64eecc4dda54fac47a2c65780fca2246c32936"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Arrow", "page_id": 1657, "revision_id": 1195075, "content_sha256": "20c837d4a1b149a004530fa835df238b5aac450aae2a116a1f4f9ec68a941b55"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Meat", "page_id": 1208, "revision_id": 1113663, "content_sha256": "91ff4418a65cc061e96f5b2257999358b05177de52ac2132812e5046b65d6c0e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ham", "page_id": 1207, "revision_id": 1113656, "content_sha256": "2495901c12f6ed36c64d3853295df0697bdee52de51b9aa07a48298ca9daccfc"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Health Potion", "page_id": 20308, "revision_id": 1183252, "content_sha256": "cd78f3703e38cd8003908ecdc2ff9ffc18d556c9ed18b276ff252d248c83959e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mana Potion", "page_id": 20228, "revision_id": 1183192, "content_sha256": "31b033c29d86dbf2953106ba059dd490d47bee45ccd82c84857eed09f6112191"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Wolf Tooth Chain", "page_id": 2445, "revision_id": 1194191, "content_sha256": "8915f0bfdf4248c6b977fb9043f3a13995513f2c9d4de81091c34f262d0b1110"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Wolf Paw", "page_id": 8633, "revision_id": 1114217, "content_sha256": "17a55f1d024b189090e301ff96ac23102469d69cb80168581b216d107e629a9f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Health Potion", "page_id": 25576, "revision_id": 1139185, "content_sha256": "7e8d0f1447b5d6de2e7d4105e7181f6b19424ea1bf0fcb2a0fcc9cb959d9afe7"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.name", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /tibiadata_name."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.weakness", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /tibiadata_weakness."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.loot_list", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /tibiadata_loot_names."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2418].source_id/name/look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_2026_12_01."},
+      {"source_index": 3, "source_file": "imports/cipsoft-staticdata/creatures/creatures-00500-00749.json", "source_line": 1, "source_field": "records[source_id=2418]", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 29, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_race_id."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2418].source_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /race_id."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 28, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 19, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /spawntype."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 17, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /attacktype."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 24, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 23, "source_field": "usedelements", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /usedelements."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 20, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 21, "source_field": "isarenaboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /isarenaboss."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 18, "source_field": "usespells", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /usespells."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 49, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2418].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.name", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.hitpoints", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 5, "source_field": "hp", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_hp."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.experience_points", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 6, "source_field": "exp", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_exp."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 47, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 7, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 8, "source_field": "mitigation", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/mitigation_percent", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.be_summoned", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.be_convinced", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.be_paralysed", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /paralysis_immune."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.be_paralysed", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Paralysis is absent from the immunity list when the source explicitly allows paralysis."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 34, "source_field": "physicalDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 34, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 35, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 35, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 36, "source_field": "fireDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 36, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 37, "source_field": "deathDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 37, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 39, "source_field": "holyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 39, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 40, "source_field": "iceDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 40, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/6", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 41, "source_field": "hpDrainDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 41, "source_field": "hpDrainDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/7", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 42, "source_field": "drownDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 42, "source_field": "drownDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/8", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 43, "source_field": "healMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 43, "source_field": "healMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/9", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 25, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 26, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "https://api.tibiadata.com/v4/creature/raggedrabidwolf", "source_line": 1, "source_field": "creature.see_invisible", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 31, "source_field": "walksthrough", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksthrough."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 30, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 31, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 31, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 31, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2418].look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_outfit."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2418].look.1", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "imports/cipsoft-appearances/outfits/outfits-01200-01349.json", "source_line": 1, "source_field": "records[source_id=1684]", "kind": "field", "status": "metadata_only", "resolution": "The look type exists in the retained appearance catalogue."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2418].look.2", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "creatures[source_id=2418].look.3", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 14, "source_field": "bestiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/class", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/taxonomy", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 15, "source_field": "bestiarylevel", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/difficulty", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 16, "source_field": "occurrence", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/occurrence", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 4, "source_file": "Template:Bestiary Table", "source_line": 44, "source_field": "Easy/Ordinary", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/kill_thresholds", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 4, "source_file": "Template:Bestiary Table", "source_line": 47, "source_field": "Easy/Ordinary", "kind": "field", "status": "mapped", "destination": "/monster/creature/bestiary/charm_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 27, "source_field": "sounds", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /voices_observed."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "The cast magnitude is supplied by this creature’s stated damage or healing observation."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 52, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gold Coin."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 9, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gold Coin."},
+      {"source_index": 6, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3031 for Gold Coin."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3031 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 53, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Arrow."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 7, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Arrow."},
+      {"source_index": 7, "source_file": "Arrow", "source_line": 9, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3447 for Arrow."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3447 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 7, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 7, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Meat."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 10, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Meat."},
+      {"source_index": 8, "source_file": "Meat", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3577 for Meat."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3577 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 10, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 10, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 55, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Ham."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 8, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Ham."},
+      {"source_index": 9, "source_file": "Ham", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3582 for Ham."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3582 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 8, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 8, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 56, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Health Potion."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 12, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Health Potion."},
+      {"source_index": 10, "source_file": "Health Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 266 for Health Potion."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-15000-15499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 266 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 56, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 12, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 57, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Mana Potion."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 13, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Mana Potion."},
+      {"source_index": 11, "source_file": "Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 268 for Mana Potion."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-15000-15499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 268 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 57, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 13, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 13, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 58, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Wolf Tooth Chain."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 14, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Wolf Tooth Chain."},
+      {"source_index": 12, "source_file": "Wolf Tooth Chain", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3012 for Wolf Tooth Chain."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3012 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 14, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 14, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 59, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Wolf Paw."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 15, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Wolf Paw."},
+      {"source_index": 13, "source_file": "Wolf Paw", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 5897 for Wolf Paw."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-29500-29999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 5897 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 59, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 15, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 15, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 60, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Small Health Potion."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 11, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Small Health Potion."},
+      {"source_index": 14, "source_file": "Small Health Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 7876 for Small Health Potion."},
+      {"source_index": 3, "source_file": "content/items/definitions/items-31500-31999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 7876 exists in content/items."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 11, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Ragged Rabid Wolf", "source_line": 11, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},
+      {"source_index": 0, "source_file": "Ragged Rabid Wolf", "source_line": 18, "source_field": "usespells", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "The source explicitly lists no spells and only a melee attack."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": "ragged rabid wolf",
+    "wiki_infobox_name": "Ragged Rabid Wolf",
+    "tibiadata_name": "Ragged Rabid Wolves",
+    "tibiadata_url": "https://api.tibiadata.com/v4/creature/raggedrabidwolf",
+    "official_library_url": "https://www.tibia.com/library/?subtopic=creatures&race=raggedrabidwolf",
+    "tibiadata_weakness": [
+      "fire",
+      "ice"
+    ],
+    "tibiadata_loot_names": [
+      "arrows",
+      "gold coins",
+      "ham",
+      "health potions",
+      "mana potions",
+      "meat",
+      "small health potions",
+      "wolf paws and wolf teeth chain "
+    ],
+    "client_2026_12_01": {
+      "table": "creatures",
+      "source_index": 729,
+      "source_id": 2418,
+      "name": "ragged rabid wolf",
+      "record_sha256": "9041bc494e0c5782bd2ff6ad5f1bed915e0a0be64ee900a9ad0fe6e957995936",
+      "look_hex": "08940d120808001000180020001800"
+    },
+    "client_15_30": {
+      "file": "imports/cipsoft-staticdata/creatures/creatures-00500-00749.json",
+      "source_id": 2418,
+      "name": "ragged rabid wolf",
+      "record_sha256": "9041bc494e0c5782bd2ff6ad5f1bed915e0a0be64ee900a9ad0fe6e957995936"
+    },
+    "wiki_race_id": 2418,
+    "race_id": 2418,
+    "implemented": "13.32.14520",
+    "creatureclass": "Mammals",
+    "primarytype": "Canines",
+    "spawntype": "Regular",
+    "attacktype": "Melee",
+    "maxdmg": "{{Max Damage|physical=50}}",
+    "usedelements": "Physical",
+    "boss": false,
+    "isarenaboss": false,
+    "usespells": false,
+    "wiki_hp": 120,
+    "wiki_exp": 126,
+    "paralysis_immune": false,
+    "damage_taken_percent": {
+      "physical": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "earth": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "fire": {
+        "numerator": 110,
+        "denominator": 1
+      },
+      "death": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "energy": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "holy": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "ice": {
+        "numerator": 110,
+        "denominator": 1
+      },
+      "life_drain": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "drowning": {
+        "numerator": 100,
+        "denominator": 1
+      },
+      "healing": {
+        "numerator": 100,
+        "denominator": 1
+      }
+    },
+    "walksthrough": "--",
+    "walksaround": "Fire, Energy, Poison",
+    "client_outfit": {
+      "look_type": 1684,
+      "palette": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0
+    },
+    "voices_observed": true,
+    "abilities": [
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 22,
+        "observed_magnitude_or_effect": "0-50",
+        "element": "physical"
+      }
+    ],
+    "loot_sample": {
+      "kills": 899,
+      "version_label": "14.00.142f15",
+      "table_template": "Loot2",
+      "source_index": 5
+    },
+    "loot_observations": [
+      {
+        "name": "Gold Coin",
+        "infobox_line": 52,
+        "wiki_quantity": "1-19",
+        "rarity": "common",
+        "sample_drops": 533,
+        "sample_line": 9,
+        "item_ids": [
+          3031
+        ]
+      },
+      {
+        "name": "Arrow",
+        "infobox_line": 53,
+        "wiki_quantity": "1-8",
+        "rarity": "common",
+        "sample_drops": 686,
+        "sample_quantity": "1-9",
+        "sample_line": 7,
+        "item_ids": [
+          3447
+        ]
+      },
+      {
+        "name": "Meat",
+        "infobox_line": 54,
+        "rarity": "common",
+        "sample_drops": 354,
+        "sample_quantity": "1",
+        "sample_line": 10,
+        "item_ids": [
+          3577
+        ]
+      },
+      {
+        "name": "Ham",
+        "infobox_line": 55,
+        "rarity": "common",
+        "sample_drops": 542,
+        "sample_quantity": "1",
+        "sample_line": 8,
+        "item_ids": [
+          3582
+        ]
+      },
+      {
+        "name": "Health Potion",
+        "infobox_line": 56,
+        "rarity": "uncommon",
+        "sample_drops": 97,
+        "sample_quantity": "1",
+        "sample_line": 12,
+        "item_ids": [
+          266
+        ]
+      },
+      {
+        "name": "Mana Potion",
+        "infobox_line": 57,
+        "rarity": "uncommon",
+        "sample_drops": 91,
+        "sample_quantity": "1",
+        "sample_line": 13,
+        "item_ids": [
+          268
+        ]
+      },
+      {
+        "name": "Wolf Tooth Chain",
+        "infobox_line": 58,
+        "rarity": "uncommon",
+        "sample_drops": 81,
+        "sample_quantity": "1",
+        "sample_line": 14,
+        "item_ids": [
+          3012
+        ]
+      },
+      {
+        "name": "Wolf Paw",
+        "infobox_line": 59,
+        "rarity": "uncommon",
+        "sample_drops": 72,
+        "sample_quantity": "1",
+        "sample_line": 15,
+        "item_ids": [
+          5897
+        ]
+      },
+      {
+        "name": "Small Health Potion",
+        "infobox_line": 60,
+        "rarity": "uncommon",
+        "sample_drops": 172,
+        "sample_quantity": "1",
+        "sample_line": 11,
+        "item_ids": [
+          7876
+        ]
+      }
+    ]
+  },
+  "authoring_fallbacks": [
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/monster/loot/entries/0/skip_later_same_item_after_success",
+    "/monster/loot/entries/1/skip_later_same_item_after_success",
+    "/monster/loot/entries/2/skip_later_same_item_after_success",
+    "/monster/loot/entries/3/skip_later_same_item_after_success",
+    "/monster/loot/entries/4/skip_later_same_item_after_success",
+    "/monster/loot/entries/5/skip_later_same_item_after_success",
+    "/monster/loot/entries/6/skip_later_same_item_after_success",
+    "/monster/loot/entries/7/skip_later_same_item_after_success",
+    "/monster/loot/entries/8/skip_later_same_item_after_success",
+    "/monster/loot/algorithm",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/immunities/damage_types",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "modifiers for mana drain",
+    "voice timing and recording bindings",
+    "ability timing, chance and unquantified mechanics",
+    "loot algorithm, configured chances, and incomplete quantities"
+  ]
+}

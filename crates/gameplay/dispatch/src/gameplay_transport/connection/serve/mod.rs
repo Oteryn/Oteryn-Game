@@ -177,7 +177,9 @@ fn command_session_matches(
 
 impl Drop for ServeState {
     fn drop(&mut self) {
-        if let Some(buffered) = &self.buffered {
+        if let Some(buffered) = &self.buffered
+            && buffered.paced
+        {
             // Only a frame still waiting here is proven not to have entered its
             // movement owner. An in-flight STEP has already taken this buffer.
             let _ =
@@ -427,7 +429,8 @@ where
             };
         };
         record_join_progress("baseline", admitted.first_entry);
-        let Some(baseline) = join_stage(join_deadline, authority.observe(actor)).await else {
+        let Some(baseline) = join_stage(join_deadline, Box::pin(authority.observe(actor))).await
+        else {
             return join_unavailable(stream, admitted, generation).await;
         };
         let Some(baseline) = baseline else {

@@ -221,6 +221,7 @@ pub(in crate::play) fn edit_slot(
         let aim = match fields.get(5).map(|text| text.trim()) {
             Some("facing") => Some(super::view::SpellAim::Facing),
             Some("cursor") => Some(super::view::SpellAim::Cursor),
+            Some("self") => Some(super::view::SpellAim::SelfOrigin),
             Some("target") => Some(super::view::SpellAim::Target),
             _ => None,
         };

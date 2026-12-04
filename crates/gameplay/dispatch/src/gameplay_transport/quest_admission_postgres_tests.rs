@@ -114,9 +114,7 @@ fn execute(case: Case) -> TestResult {
             })
         };
         if matches!(case, Case::RuntimeRole) {
-            harness
-                .root
-                .try_issue_semantic_pass()
+            crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())
                 .map_err(debug)?
                 .run(|holder, _| {
                     Box::pin(async move {

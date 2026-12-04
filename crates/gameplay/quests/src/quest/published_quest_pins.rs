@@ -28,6 +28,12 @@ const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
 
 const HERO_OF_RATHLETON_PRE_NPC: DefinitionHash =
     hash(b"cab96523f101dda9dea22ea0b0c6b3a88054c5c5f71949e5f93f205fac1495f6");
+const HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION: DefinitionHash =
+    hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38");
+const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
+    hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
+const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
+    hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
 
 const TROLL_SABOTAGE_PRE_NPC: DefinitionHash =
     hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96");
@@ -347,6 +353,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"b5c362e28e85b935de1d7013a6cac14af4762101b7180dfa624a8199284ce206"),
             hash(b"bf08b3e67a14405a9e534c8030cb1a6dbb1bcb324d40feb10e8829fb4bf9f5de"),
+            hash(b"4cb4fb97f08bd127e0dc854cb58d77830c7a1b52de2fdb7e70209d4fb9e81d69"),
         ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
@@ -379,6 +386,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"5cbcc415adb5bb8ed3b77d0729ecff0950da236c0d0daa2aa03d4d1310241d18"),
             hash(b"3bdee16746deca8cdd330199b8a0d495d43b33eefa61adfa5cd88a1b1a8d5dff"),
+            hash(b"979d30cef6af5f4427051a8ccc3e2bb787d12a21522f3589c68122012d67f998"),
         ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
@@ -387,6 +395,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"4ccce72f5f05d84b3b7d08d6700eeb4870b3eb1fe51035c9a365a5eb8ce157ef"),
             hash(b"1340761bfbdacd2e05b795c423e911fd1f02ee51a231dde935656d42ac65e32b"),
+            hash(b"63858703f4c6acb6c77c4fac6862ff5769ce231d15e9516cda3ace5e170e536a"),
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
@@ -407,30 +416,34 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
-        &[hash(
-            b"f870f9bd8e845b28554a6cfc7d2b09a917de46b7ae302b7bbc882447806faa59",
-        )],
+        &[
+            hash(b"f870f9bd8e845b28554a6cfc7d2b09a917de46b7ae302b7bbc882447806faa59"),
+            hash(b"983ca7d7ec7db4c43718493cfd9cce425f48b13ae505f818cc0a24b8ebfa6dc8"),
+        ],
         FORGOTTEN_KNOWLEDGE_PREMIUM,
     ),
     (
         "oteryn:quest.formogar_mine_hoist",
-        &[hash(
-            b"5793c69f3f4292f99562de63251de77d79b564b279722c73ed9bc99fbd90f228",
-        )],
+        &[
+            hash(b"5793c69f3f4292f99562de63251de77d79b564b279722c73ed9bc99fbd90f228"),
+            hash(b"f5caa6d75827807c7ac05b75f56708a6e5b610374a7dbdc714ea1b5676f2c752"),
+        ],
         hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
     ),
     (
         "oteryn:quest.giant_smithhammer_quest",
-        &[hash(
-            b"31d63448cc3ba6af1d86ae5ea4682621d67d4bdde20120c553a017565ae63870",
-        )],
+        &[
+            hash(b"31d63448cc3ba6af1d86ae5ea4682621d67d4bdde20120c553a017565ae63870"),
+            hash(b"a7a0181e70602b56283e1ada157412987b097dd3f9d8e38c11c1615e36d131da"),
+        ],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
     (
         "oteryn:quest.goblin_merchant_quest",
-        &[hash(
-            b"070c30d713634e576dd534b627fab88bf309a04644fc2a6f57c15a70bc35fa01",
-        )],
+        &[
+            hash(b"070c30d713634e576dd534b627fab88bf309a04644fc2a6f57c15a70bc35fa01"),
+            hash(b"2298c74f2c60f700390552127b09ae41208d8863fe2d48d28b361ce69259936c"),
+        ],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
     (
@@ -442,16 +455,18 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.grimvale_quest",
-        &[hash(
-            b"cbfafe208ac50b4388b7aa17eaa5bcd00fe8c67f3d69a6c9c7d7edb93816ffc3",
-        )],
+        &[
+            hash(b"cbfafe208ac50b4388b7aa17eaa5bcd00fe8c67f3d69a6c9c7d7edb93816ffc3"),
+            hash(b"fa38e601a3933ba5dbf897edb895d552cd5464dec7dbc03056176bf890b512e4"),
+        ],
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
     (
         "oteryn:quest.heart_of_destruction_quest",
-        &[hash(
-            b"becbc71413ab034487e7d52d9875296d87b69c56f7c4ed9260285d9b0de6dbc7",
-        )],
+        &[
+            hash(b"becbc71413ab034487e7d52d9875296d87b69c56f7c4ed9260285d9b0de6dbc7"),
+            hash(b"a76804395e64caa7f24e6cfca2b47339cefabd53fe9fa1e2f7ec82b3b3798019"),
+        ],
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
     ),
     (
@@ -463,9 +478,10 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.hidden_threats_quest",
-        &[hash(
-            b"5c9939ebcf500ec027b7a75de3c18e375aab90bc98cdbc27fd7f65e328001863",
-        )],
+        &[
+            hash(b"5c9939ebcf500ec027b7a75de3c18e375aab90bc98cdbc27fd7f65e328001863"),
+            hash(b"3313df36289a231db2136c7d5dd01b96cdd9755d017647be47a76d1fb2572303"),
+        ],
         hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
     ),
     (
@@ -481,6 +497,13 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             b"93ee1418d94eee361735ab7c37fd1fafe27b48e3f637f19d5c55e7de3f988804",
         )],
         HERO_OF_RATHLETON_PRE_NPC,
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        &[hash(
+            b"9d777b5baabf6bd6b9b101f0ea0021e4ff5510421ff019adef67a3f069154b4d",
+        )],
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
     ),
 ];
 
@@ -506,6 +529,11 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+        &[HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION],
+    ),
     // Origin/staging 8da51e1ce, measured with quest_definition_hashes.
     (
         "oteryn:quest.authored.make_believe_quest",
@@ -530,10 +558,38 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         )],
     ),
     (
+        "oteryn:quest.dark_trails_quest",
+        hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
+        &[hash(
+            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
+        )],
+    ),
+    (
+        "oteryn:quest.feaster_of_souls_quest",
+        hash(b"7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2"),
+        &[hash(
+            b"8acd6fe89881104501808fa833169fcd09e67d205bb507260ace598c0760fdb5",
+        )],
+    ),
+    (
+        "oteryn:quest.liquid_black_quest",
+        hash(b"d892d8c9fc0570bce1884d7dc153a7556a2ce88cd91e1f64544abd51ac6d91cc"),
+        &[hash(
+            b"bc7dbd9fe4c0b359e6bbcb328266a29851425af32446b0b7e7894e5f0fdd6156",
+        )],
+    ),
+    (
         "oteryn:quest.the_gravedigger_of_drefia_quest",
         hash(b"35fe5d0a0cff3a0feee0c14d2d1c8a81bc1c86a3f676a450a33903202d0c7586"),
         &[hash(
             b"08c3c13a5037239a0a9d19a9b41f8b4ac6846d4569fe74897edbd10bc36a50d2",
+        )],
+    ),
+    (
+        "oteryn:quest.the_rookie_guard_quest",
+        hash(b"ef7f1632d834279c820ee761bf579d8d9cccfd8605c3f24f20df90484b9de545"),
+        &[hash(
+            b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
         )],
     ),
     (
@@ -1078,6 +1134,11 @@ const SOURCE_ROUTE_PREDECESSORS: &[(&str, DefinitionHash)] = &[
         "oteryn:quest.spike_task",
         hash(b"faa7ff22960c832126327a8d5f696fc32298fe8352d67e0cc6969dd5b6c1cc56"),
     ),
+    // Main afb49efefe2978a8 before the skull journey added new transitions.
+    (
+        "oteryn:quest.unnatural_selection_quest",
+        hash(b"6143e0af775791216c91763ca6ad944051c5000aa610ebd1a30b9d2c0d99e7c1"),
+    ),
 ];
 
 const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
@@ -1177,7 +1238,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_PRE_NPC,
-        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
     ),
     (
         "oteryn:quest.mad_mage_room_quest",
@@ -1293,7 +1354,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
-        hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831"),
+        OUTFITS_BEFORE_SHAMAN_ADDONS,
     ),
     (
         "oteryn:quest.the_ape_city_quest",
@@ -1403,14 +1464,23 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
         || is_content_train_successor(quest, current, active)
 }
 
-// Canonical loader output for the stable Farmine topic and its prior routes.
+// Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    // Temporal Tides before and after the two lion-statue Uses (dc87a3518).
+    (
+        "oteryn:quest.25_years_of_tibia_quest",
+        hash(b"62e672254ec06c84abe3dcff27345a1e760ec4db6d623054e6c6d264ab13fc42"),
+        &[hash(
+            b"b3c9c00ad772fce24335d2ce5574b2bb7c80721921c575c49657370acf499800",
+        )],
+    ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
         FORGOTTEN_KNOWLEDGE_PREMIUM,
-        &[hash(
-            b"7c8fb4db0fb8337f76845628b63801630f184e1f98105d1269b39adb9261015f",
-        )],
+        &[
+            hash(b"7c8fb4db0fb8337f76845628b63801630f184e1f98105d1269b39adb9261015f"),
+            hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
+        ],
     ),
     (
         "oteryn:quest.the_new_frontier_quest",
@@ -1443,8 +1513,8 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
-        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
-        hash(b"cab96523f101dda9dea22ea0b0c6b3a88054c5c5f71949e5f93f205fac1495f6"),
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+        HERO_OF_RATHLETON_PRE_NPC,
         hash(b"aec1fbb66d6cbb19a6d3d9fa5c3a51999d1f159c8d1cee8d427ad3075adea0a5"),
     ),
     (
@@ -1467,10 +1537,10 @@ fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
                 .map(|track| (track.key.clone(), track.initial))
                 .collect(),
             "oteryn:quest.hero_of_rathleton_quest" => {
-                let revised =
-                    hash(b"ff35b12cadbb49906f18eb3bc278667569849055d3a1ae1ad753720b86fcd025");
-                let Some(defaults) = super::npc_rules::legacy_defaults(catalogue, quest, &saved)
-                    .or_else(|| super::npc_rules::legacy_defaults(catalogue, quest, &revised))
+                let Some(defaults) = super::npc_rules::legacy_definition_hash(catalogue, quest)
+                    .and_then(|latest| {
+                        super::npc_rules::legacy_defaults(catalogue, quest, &latest)
+                    })
                 else {
                     continue;
                 };
@@ -1994,10 +2064,7 @@ mod tests {
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let catalogue = loaded.catalogue();
         let quest = "oteryn:quest.hero_of_rathleton_quest";
-        assert_eq!(
-            npc_rules::legacy_definition_hash(catalogue, quest),
-            Some(HERO_OF_RATHLETON_PRE_NPC)
-        );
+        let pre_npc = npc_rules::legacy_definition_hash(catalogue, quest).ok_or(quest)?;
         let expected = [
             ("chosen-source/hero_of_rathleton_quest/s1", 0),
             ("chosen-source/hero_of_rathleton_quest/s1/visited/entry", 0),
@@ -2013,10 +2080,12 @@ mod tests {
         .into_iter()
         .map(|(track, value)| (format!("oteryn:quest-progress/{track}"), value))
         .collect();
-        assert_eq!(
-            npc_rules::legacy_defaults(catalogue, quest, &HERO_OF_RATHLETON_PRE_NPC),
-            Some(&expected)
-        );
+        for pin in [pre_npc, HERO_OF_RATHLETON_PRE_NPC] {
+            assert_eq!(
+                npc_rules::legacy_defaults(catalogue, quest, &pin),
+                Some(&expected)
+            );
+        }
         Ok(())
     }
 
@@ -2319,4 +2388,30 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn corrected_rewards_accept_published_character_progress() -> Result<(), String> {
+    let state = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    let hero = "oteryn:quest.hero_of_rathleton_quest";
+    assert_eq!(
+        catalogue.definition_hash(hero),
+        Some(HERO_OF_RATHLETON_WITH_CORRECT_REWARD)
+    );
+    assert_eq!(
+        super::npc_rules::legacy_defaults(
+            catalogue,
+            hero,
+            &HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION,
+        ),
+        Some(&Default::default())
+    );
+    assert_eq!(
+        catalogue.definition_hash("oteryn:quest.outfit_and_addon_quests"),
+        Some(OUTFITS_BEFORE_SHAMAN_ADDONS)
+    );
+    Ok(())
 }

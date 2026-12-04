@@ -140,7 +140,7 @@ fn run_outburst_entry(scenario: Scenario) -> TestResult {
                         () = barrier.0.notified() => {}
                     }
                     super::boss_encounter_fixtures::maintain_ready(&owner).await?;
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     barrier.1.notify_one();
                     let result = exchange.await;
                     held.run(|_, _| Box::pin(async { Ok(()) })).await?;

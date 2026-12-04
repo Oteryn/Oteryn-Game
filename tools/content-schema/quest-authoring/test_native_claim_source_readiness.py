@@ -94,9 +94,16 @@ class NativeClaimSourceReadinessTests(unittest.TestCase):
             if witness['_source_baseline_item_hold'] is False:
                 del witness['_source_baseline_item_hold']
             source_witnesses[key] = witness
+        # NHPKG's live owner correction preserves the historical UID 6006 recipe.
+        dawnport = 'oteryn:reward-claim.kv.legiondawnport'
+        historical = source_witnesses[dawnport]
+        self.assertEqual(historical['quest']['key'], 'canary:quest/newhaven_legion_helmet_quest')
+        self.assertEqual(native[dawnport], historical | {
+            'quest': historical['quest'] | {'key': 'canary:quest/sanctuary_of_the_lizard_god'},
+        })
         changed = {key for key in native if native[key] != source_witnesses[key]}
         self.assertEqual(changed, {
-            'oteryn:reward-claim.kv.madmageroom3', triangle, desert, draconia,
+            'oteryn:reward-claim.kv.madmageroom3', triangle, desert, draconia, dawnport,
             'oteryn:reward-claim.kv.ornamentedshield',
             'oteryn:reward-claim.kv.present_box',
             'oteryn:reward-claim.kv.edrongoblin1', 'oteryn:reward-claim.kv.ghoulroom1',

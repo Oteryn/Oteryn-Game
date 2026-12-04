@@ -43,7 +43,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(()) => FenceStep::Fenced,
             Err(CarrierError::WriteFenceBusy) => FenceStep::Wait,
             Err(error) => {
-                self.states.fence_holders.release(hold);
+                if !hold.finish_logout {
+                    self.states.fence_holders.release(hold);
+                }
                 FenceStep::Refused(error)
             }
         }

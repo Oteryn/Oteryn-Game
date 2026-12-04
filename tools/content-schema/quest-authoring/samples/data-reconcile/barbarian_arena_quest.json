@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.barbarian_arena_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The arena death, pit and door callbacks depend on per-character arena indices, monster ownership and arena lifecycle. The donors furnish Lua parts, while the rounds and map binding required by the coverage check remain unverified and the wiki does not document those bindings."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The arena death, pit and door callbacks depend on per-character arena indices, monster ownership and arena lifecycle. The donors furnish Lua parts, while the rounds and map binding required by the coverage check remain unverified and the wiki does not document those bindings."
+    }
+  ]
+}

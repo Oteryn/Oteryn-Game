@@ -7,7 +7,7 @@ pub(super) async fn observe_house_root(
     fence: &CurrentCharacterGameplayFence,
     node: &NodeIncarnationProof,
     origin_channel: [u8; 16],
-) -> Result<Result<FencedCharacterRoot, CharacterProgressionError>, DurabilityError> {
+) -> Result<Result<FencedCharacterRoot, AppearanceWriteError>, DurabilityError> {
     let Some(house) = crate::durability::house_hireling::fence::observe_house_custody_fence(
         tx,
         node,
@@ -16,10 +16,10 @@ pub(super) async fn observe_house_root(
     )
     .await?
     else {
-        return Ok(Err(CharacterProgressionError::AuthorityRejected));
+        return Ok(Err(CharacterProgressionError::AuthorityRejected.into()));
     };
     // Use the native access owner for both personal Houses and guildhalls.
-    let access: bool = sqlx::query_scalar(
+    let access: bool = match sqlx::query_scalar(
         "SELECT COALESCE(count(*) = 1 AND bool_and(content_fenced IS FALSE AND role IN ('OWNER','SUBOWNER','GUEST')), false) \
          FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
     )
@@ -28,16 +28,17 @@ pub(super) async fn observe_house_root(
     .bind(fence.character_id.as_bytes().as_slice())
     .fetch_one(&mut **tx)
     .await
-    .map_err(|error| {
-        // A property change after the snapshot began must be reobserved.
-        if error.as_database_error().and_then(|error| error.code()).as_deref() == Some("40001") {
-            DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)
-        } else {
-            error.into()
+    {
+        Ok(access) => access,
+        // This view specifically reports a changing or locked ACL. Other
+        // statement failures retain their original issued-SQL outcome.
+        Err(error) if matches!(error.as_database_error().and_then(|error| error.code()).as_deref(), Some("40001" | "55P03")) => {
+            return Ok(Err(AppearanceWriteError::HouseAccessChanged));
         }
-    })?;
+        Err(error) => return Err(error.into()),
+    };
     if !access {
-        return Ok(Err(CharacterProgressionError::AuthorityRejected));
+        return Ok(Err(CharacterProgressionError::AuthorityRejected.into()));
     }
     let row = sqlx::query(
         "SELECT character_revision::text,profile_revision,ruleset_revision,content_revision \
@@ -48,7 +49,9 @@ pub(super) async fn observe_house_root(
     .await?;
     let revision = numeric_u64(&row, "character_revision")?;
     if revision != fence.expected_character_revision.get() {
-        return Ok(Err(CharacterProgressionError::CharacterRevisionMismatch));
+        return Ok(Err(AppearanceWriteError::ProjectionChanged {
+            current_revision: Some(revision),
+        }));
     }
     Ok(Ok(FencedCharacterRoot {
         revision,

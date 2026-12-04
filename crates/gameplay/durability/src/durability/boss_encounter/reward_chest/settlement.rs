@@ -11,7 +11,9 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
-use oteryn_gameplay_encounter_rules::boss::reward_chest::reward_expiry;
+use oteryn_gameplay_encounter_rules::boss::reward_chest::{
+    difficulty_allows_reward, reward_expiry,
+};
 use serde_json::json;
 
 impl DurabilityRoot {
@@ -253,11 +255,9 @@ impl DurabilityRoot {
         };
         // The encounter's committed selection is the authority for threshold
         // loot. Keep the frozen roll in the replay intent and preserve its
-        // ordinals so a suppressed scrap cannot renumber other entitlements.
-        // https://www.tibiawiki.com.br/wiki/Scraps_of_a_Radiant_Attire
+        // ordinals so a suppressed item cannot renumber other entitlements.
         let eligible_item = |item: &BossRewardItem| {
-            item.definition.production_key != "oteryn:item.tibia.i54640"
-                || difficulty.is_some_and(|level| level >= 5)
+            difficulty_allows_reward(&item.definition.production_key, difficulty)
         };
         let earned_item_count = |chest: &BossRewardChestPlan| {
             chest

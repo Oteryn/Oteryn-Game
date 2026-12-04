@@ -20,14 +20,14 @@ pub fn home(panel: &mut StorePanel) -> Option<[ServerMechanicCommand; 2]> {
     ])
 }
 
-/// Store v1 supplies a displayed product title and no service-kind discriminator.
+/// Identify the personal rename by its stable Store offer key.
 pub fn is_name_change(panel: &StorePanel) -> bool {
     panel.name_input_supported
         && panel
             .catalogue
             .as_ref()
-            .and_then(|quote| quote.offers.first())
-            .is_some_and(|offer| offer.title == "Character Name Change")
+            .and_then(|quote| quote.offers.get(panel.selected_offer))
+            .is_some_and(|offer| offer.offer_key == store::CHARACTER_NAME_CHANGE_OFFER)
 }
 
 pub fn name_input(panel: &mut StorePanel, name: &str) -> Option<ServerMechanicCommand> {

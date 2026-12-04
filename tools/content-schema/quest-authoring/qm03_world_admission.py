@@ -120,6 +120,50 @@ def machine_returns(root):
     return rows
 
 
+def lion_statues(root, quest):
+    """Bind Crystal's two flower-gated Uses to the retained statue placements."""
+    import sys
+    sys.path.insert(0, str(Path(root) / 'tools/content-schema/world-authoring'))
+    import world_region_codec
+
+    placements = Path(root) / 'content/world/placements'
+    region = 'region-z08-x130-y121.b3'
+    palette = json.loads((placements / 'index.json').read_text())['palette']
+    tiles = {(tile[0], tile[1]): tile for _, sector in world_region_codec.decode_region(
+        (placements / region).read_bytes())[3] for tile in sector}
+    source = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
+    appearance = 34015
+    for x, other_x in ((33516, 33521), (33521, 33516)):
+        y, floor = 31043, -8
+        tile = tiles[x, y]
+        objects = [(entry, attrs) for entry, depth, attrs in tile[5] if depth == 0]
+        matches = [ordinal for ordinal, (entry, attrs) in enumerate(objects)
+                   if palette[entry]['source_item_id'] == appearance and attrs is None]
+        if tile[3] or len(matches) != 1 or (other_x, y + 1) not in tiles:
+            raise ValueError(f'unbound Temporal Tides lion statue at {x},{y},{floor}')
+        ordinal, = matches
+        position = dict(x=x, y=y, floor=floor)
+        destination = dict(x=other_x, y=y + 1, floor=floor)
+        name = f'lion-statue-{x}'
+        callback = dict(
+            key='oteryn:quest-callback/m03/25-years/' + name, quest=quest,
+            trigger='use', selector=dict(position=position, unique=None, action=None,
+                appearance=appearance, native=dict(position=position, ordinal=ordinal,
+                                                    appearance=appearance)),
+            lever=None, reversible=False, passages=[], teleport=destination,
+            storage=[dict(track='oteryn:quest-progress/chosen-source/25_years_of_tibia_quest/s1',
+                          minimum=0, maximum=1, set=0, preserve=True)],
+            offerings=[],
+            present=[dict(item='oteryn:item.tibia.i34008', count=1)],
+            return_on_failure=False, failure_message='Carry a white silk flower to pass.',
+            effects=dict(scripted_teleport=True, teleport_effect=12),
+            sources=[source + 'data-global/scripts/quests/25_years_of _tibia_quest/actions_lion_statue.lua:1-42',
+                     source + 'src/utils/utils_definitions.hpp:67',
+                     'https://www.tibiawiki.com.br/index.php?curid=53542&oldid=445621',
+                     f'content/world/placements/{region}:{x},{y},8/ordinal{ordinal}'])
+        yield dict(key=name, completes=False, trigger=dict(kind='map_use', callback=callback))
+
+
 def machine_document(root):
     """Keep all counterparts under the same catalogue-scoped counter owner.
 
@@ -159,4 +203,5 @@ def machine_document(root):
                         character_requirements=source['character_requirements'],
                         storage=source['storage'], return_on_failure=source['return_on_failure'])
         callback['sources'] = sorted(set(callback['sources'] + source['sources']))
+    quest['stages'].extend(lion_statues(root, quest['quest']))
     return document

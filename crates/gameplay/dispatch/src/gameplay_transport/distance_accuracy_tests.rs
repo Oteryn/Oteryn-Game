@@ -51,7 +51,7 @@ fn distance_accuracy_adds_fifty_only_below_level_twenty() {
         })
         .collect(),
     };
-    let loadout = ranged::loadout(&native, &equipment, &[])
+    let loadout = ranged::loadout(&native, &equipment, &[], FACTS.level)
         .flatten()
         .expect("bow and simple arrow loadout");
     let ranged::RangedDamage::Distance {

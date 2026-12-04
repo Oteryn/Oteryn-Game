@@ -498,6 +498,11 @@ impl SessionMapView {
         }
     }
 
+    /// Whether the next update must be a snapshot: no window was sent on this view yet.
+    pub(super) fn awaiting_snapshot(&self) -> bool {
+        self.sent.is_none()
+    }
+
     pub(super) fn with_training_statues(mut self, enabled: bool) -> Self {
         self.training_statues_enabled = enabled;
         self

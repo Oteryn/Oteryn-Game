@@ -25,6 +25,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             crate::foundation::CommandId::new(command.command_id).ok()?,
         );
         ledger.remember_use_wire(reference, command.payload)?;
+        ledger.set_use_receipt(
+            reference,
+            Some(transport::session_ingress::UseReceipt::ItemMutation(
+                std::sync::Arc::new(transport::session_ingress::ItemMutationReceipt::Move),
+            )),
+        );
     }
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
@@ -43,21 +49,21 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 };
                 // Foundation has already classified replay. Observe the reservation before
                 // legacy receipt reads can yield to the partner's observation cadence.
-                let stack_count = selected_capabilities.contains(
-                    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
-                );
-                if let Ok((intent, _)) = item_move::decode_move(command.payload, selection, stack_count)
+                let stack_count = selected_capabilities
+                    .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1);
+                if let Ok((intent, _)) =
+                    item_move::decode_move(command.payload, selection, stack_count)
                     && !authority
-                    .player_trade_item_available(
-                        actor,
-                        UseCommand {
-                            game_session_id: admitted.game_session_id,
-                            command_id: command.command_id,
-                            item_fence: admitted.item_fence,
-                        },
-                        view.resolve(intent.source),
-                    )
-                    .await?
+                        .player_trade_item_available(
+                            actor,
+                            UseCommand {
+                                game_session_id: admitted.game_session_id,
+                                command_id: command.command_id,
+                                item_fence: admitted.item_fence,
+                            },
+                            view.resolve(intent.source),
+                        )
+                        .await?
                 {
                     return Some(Dispatch::ItemMove(
                         ItemMoveOutcome::Rejected,
@@ -65,7 +71,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         None,
                     ));
                 }
-                let retry_until = tokio::time::Instant::now() + transport::COMMAND_HOLDER_WINDOW;
+                let retry_until = transport::operation_deadline(transport::COMMAND_HOLDER_WINDOW);
+                let mut holder_budget = None;
                 let step = loop {
                     let result = item_move::item_move_with_house_capacity(
                     authority,
@@ -82,10 +89,29 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     view,
                 )
                 .await;
-                    if result != ItemMoveStep::Retry || tokio::time::Instant::now() >= retry_until {
-                        break result;
+                    match result {
+                        ItemMoveStep::HolderBusy(busy) => {
+                            let Some(root) = authority.item_move_holder_root() else {
+                                break ItemMoveStep::HolderBusy(busy);
+                            };
+                            let budget = holder_budget.get_or_insert_with(|| {
+                                transport::AdmissionRetryBudget {
+                                    deadline: retry_until,
+                                    ..transport::AdmissionRetryBudget::for_command(root)
+                                }
+                            });
+                            if !budget
+                                .retries_unavailable(transport::AdmissionRefusal::Unavailable)
+                                .await
+                            {
+                                break result;
+                            }
+                        }
+                        ItemMoveStep::Retry if tokio::time::Instant::now() < retry_until => {
+                            tokio::time::sleep(transport::HOLDER_RETRY_FLOOR).await;
+                        }
+                        _ => break result,
                     }
-                    tokio::time::sleep(transport::HOLDER_RETRY_FLOOR).await;
                 };
                 admitted.continuity.item_view = view.continuity();
                 match step {
@@ -113,9 +139,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     ItemMoveStep::Refused(outcome, detail) => {
                         Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
                     }
-                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => {
-                        return None;
-                    }
+                    ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
+                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => return None,
                 }
             }
             None => Dispatch::Unregistered,

@@ -193,7 +193,7 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                     assert_eq!(admitted.continuity.connection_generation, generation);
                     // Force the original-work lookup to meet an occupied holder. Its first poll
                     // must wait, not report an unknown original and close the resumed stream.
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     let command = UseCommand {
                         game_session_id: admitted.game_session_id,
                         command_id: admitted.continuity.next_command_id,

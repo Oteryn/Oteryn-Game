@@ -353,21 +353,25 @@ async fn make_believe_contacts(
     let entry = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
     assert_eq!((entry.x, entry.y, entry.floor), (i32::from(WAYLAND.x) - 1, i32::from(WAYLAND.y), -i16::from(WAYLAND.floor)));
     let words = [
-        (wayland, "hi"),
-        (wayland, "further"),
-        (wayland, "yes"),
-        (wayland, "infiltration"),
-        (wayland, "yes"),
-        (wayland, "infiltration"),
-        (wayland, "yes"),
-        (wayland, "bye"),
-        (pocaro, "hi"),
-        (pocaro, "help"),
+        (wayland, "hi", 0, None),
+        (wayland, "further", 0, Some(110)),
+        (wayland, "no", 0, Some(0)),
+        (wayland, "further", 0, Some(110)),
+        (wayland, "yes", 1, Some(0)),
+        (wayland, "infiltration", 1, Some(111)),
+        (wayland, "no", 1, Some(0)),
+        (wayland, "infiltration", 1, Some(111)),
+        (wayland, "yes", 2, Some(0)),
+        (wayland, "infiltration", 2, Some(111)),
+        (wayland, "yes", 2, Some(0)),
+        (wayland, "bye", 2, None),
+        (pocaro, "hi", 2, None),
+        (pocaro, "help", 2, None),
     ];
     let commands = words
         .into_iter()
         .zip(admitted.continuity.next_command_id..)
-        .map(|((npc_actor, text), id)| {
+        .map(|((npc_actor, text, _, _), id)| {
             let payload = encode_npc_talk_intent(&NpcTalkIntent {
                 npc_actor,
                 text: text.into(),
@@ -399,11 +403,18 @@ async fn make_believe_contacts(
             .bind(DEFENCE)
             .fetch_all(&h.pool)
             .await?;
-            let expected: &[&str] = match index {
-                0..=1 => &[],
-                2..=3 => &[START],
-                _ => &[START, READY],
-            };
+            let (_, word, stage, topic) = words[index];
+            if let Some(topic) = topic {
+                assert_eq!(
+                    owner
+                        .states
+                        .npc_conversations
+                        .fixture_quest_topic(session)?,
+                    topic,
+                    "Wayland topic after {word} at command {index}",
+                );
+            }
+            let expected = &[START, READY][..stage];
             assert_eq!(receipts, expected, "progress after NPC command {index}");
             let QuestLogObservation::Changed(journal) =
                 owner.quest_log_observation(actor, session, None).await
@@ -426,7 +437,7 @@ async fn make_believe_contacts(
                 recovery_cell.unwrap_or(entry),
                 "the NPC commands do not relocate the player",
             );
-            if index == 7 {
+            if word == "bye" {
                 // Also prove Pocaro refuses progression for a character already
                 // near him with a saved briefing, independent of the held passage.
                 for (x, y) in [

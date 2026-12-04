@@ -1,0 +1,50 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.small_health_potion",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "pan_acquisition": {
+          "claim_key": "goblintemple2",
+          "unique_id": 6119,
+          "position": [
+            31977,
+            32209,
+            12
+          ],
+          "container_item_id": 2853,
+          "pan_item_id": 3466,
+          "pan_count": 1,
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/startup/tables/chest.lua",
+            "line": 1499
+          }
+        },
+        "exchange": {
+          "keyword": "pan",
+          "confirmation": "yes",
+          "consume": {
+            "item_id": 3466,
+            "count": 1
+          },
+          "grant": {
+            "item_id": 7876,
+            "count": 1
+          },
+          "repeat": "Every confirmed exchange with a pan."
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/billy.lua",
+        "line": 134
+      }
+    }
+  ],
+  "unresolved": []
+}

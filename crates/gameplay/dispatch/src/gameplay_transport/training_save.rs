@@ -7,8 +7,9 @@ use crate::durability::character_build::{BuildCommitOutcome, BuildFormula, Build
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
+use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::spell::mana_training::RetainedTrainingCheckpoint;
 #[cfg(test)]
@@ -25,21 +26,57 @@ pub(in crate::gameplay_transport) enum TrainingSave {
     Unknown,
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn lock_training_turn(
+        &self,
+        character: crate::domain::CharacterId,
+    ) -> Result<
+        (
+            RevisionSlot,
+            tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+            tokio::sync::MutexGuard<'_, super::ChannelSpellStates>,
+        ),
+        DurabilityError,
+    > {
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(deadline, async {
+            loop {
+                let slot = self
+                    .root
+                    .without_holder_reservation(self.revision_sequencer.acquire(character))
+                    .await;
+                let Ok(runtime) = self.runtime.try_lock() else {
+                    drop(slot);
+                    drop(
+                        self.root
+                            .without_holder_reservation(self.runtime.lock())
+                            .await,
+                    );
+                    continue;
+                };
+                let Ok(states) = self.states.spell_states.try_lock() else {
+                    drop((runtime, slot));
+                    drop(
+                        self.root
+                            .without_holder_reservation(self.states.spell_states.lock())
+                            .await,
+                    );
+                    continue;
+                };
+                return (slot, runtime, states);
+            }
+        })
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
+    }
+
     pub(in crate::gameplay_transport) async fn save_spell_training(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         force: bool,
     ) -> TrainingSave {
-        let Ok(_foreground) = self.root.foreground_demand() else {
-            return TrainingSave::Unknown;
-        };
-        // Let an already running profile finish under its existing locks before
-        // starting the unchanged command read deadline.
-        {
-            let _runtime = self.runtime.lock().await;
-            let _states = self.states.spell_states.lock().await;
-        }
         let budget = AdmissionRetryBudget::for_command(self.root);
         self.save_spell_training_with_budget(actor, session, force, &budget)
             .await
@@ -50,7 +87,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> TrainingSave {
-        if self.root.holder_contended() {
+        if !self.root.background_holder_ready() {
             return TrainingSave::NotApplicable;
         }
         let budget = AdmissionRetryBudget::for_optional_read(self.root);
@@ -59,6 +96,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(in crate::gameplay_transport) async fn save_spell_training_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> TrainingSave {
+        crate::gameplay_transport::within_operation(
+            budget.deadline,
+            self.save_spell_training_until(actor, session, force, budget),
+        )
+        .await
+        .unwrap_or(TrainingSave::Unknown)
+    }
+
+    async fn save_spell_training_until(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -206,9 +258,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Keep the existing reservation order. The writer independently verifies
         // the readback's generation and root revision when this slot is acquired.
-        let mut slot = self.revision_sequencer.acquire(character).await;
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let Ok((slot, runtime, mut states)) = self.lock_training_turn(character).await else {
+            return TrainingSave::Unknown;
+        };
         let binding = runtime.binding();
         if current_fence.runtime_scope != binding.runtime_scope()
             || current_fence.scope_ownership_generation != binding.scope_generation()
@@ -243,32 +295,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None) => return TrainingSave::NotApplicable,
                 Err(_) => return TrainingSave::Unknown,
             };
-            let retained = RetainedTrainingCheckpoint {
-                fence: current_fence,
-                prepared,
-                formula_digest: formula.digest(),
-            };
+            let retained =
+                RetainedTrainingCheckpoint::new(current_fence, prepared, formula.digest());
             if state.retain_training_checkpoint(retained.clone()).is_err() {
                 return TrainingSave::Unknown;
             }
             retained
         };
+        // The retained checkpoint reserves the exact live predecessor. SQL
+        // independently verifies its durable session and Character fence.
         drop(states);
         drop(runtime);
-        // The retained checkpoint and its durable fences identify the exact predecessor.
         let outcome = slot
-            .commit_build(
+            .commit_training_checkpoint(
                 self.root,
                 self.character,
                 self.holder,
                 retained.fence,
                 retained.prepared.request.clone(),
                 formula,
-                Some(retained.fence.expected_character_revision),
             )
             .await;
-        // Only the readback retries. Installation revalidates the exact occurrence.
-        drop(slot);
+        // The write consumed the revision slot. Readback revalidates the exact occurrence.
         if matches!(outcome, Err(CharacterProgressionError::RespawnPending)) {
             return TrainingSave::FencedOut;
         }
@@ -340,12 +388,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let _slot = self
-            .revision_sequencer
-            .acquire(expected.fence.character_id)
-            .await;
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (_slot, runtime, mut states) =
+            self.lock_training_turn(expected.fence.character_id).await?;
         if runtime.owner_fence().is_err() || runtime.player_control_facts(actor, session).is_err() {
             return Ok(TrainingSave::FencedOut);
         }
@@ -353,6 +397,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A newly reserved spell is not proof of stale authority.
             return Ok(TrainingSave::Unknown);
         };
+        let binding = runtime.binding();
+        if let Some(fresh) = &fresh
+            && (fresh.session_state() == GameSessionState::Terminal
+                || fresh.current_connection_generation() != expected.fence.connection_generation
+                || fresh.current_character_lease().generation()
+                    != expected.fence.character_lease_generation
+                || fresh.current_runtime_scope() != expected.fence.runtime_scope
+                || fresh.current_scope_generation() != expected.fence.scope_ownership_generation
+                || fresh.current_runtime_scope() != binding.runtime_scope()
+                || fresh.current_scope_generation() != binding.scope_generation())
+        {
+            return Ok(TrainingSave::FencedOut);
+        }
+        if receipt.is_some() && expected.was_installed() {
+            return Ok(TrainingSave::Saved);
+        }
         let Some(retained) = state.pending_training_checkpoint() else {
             return Ok(TrainingSave::Unknown);
         };
@@ -365,7 +425,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Hits may bank while the readback waits. Keep their current retained
         // copy; the physical request, formula and authority above must not move.
         let retained = retained.clone();
-        let binding = runtime.binding();
         if let Some((fence, refence)) = refresh {
             if fence.runtime_scope != binding.runtime_scope()
                 || fence.scope_ownership_generation != binding.scope_generation()
@@ -388,20 +447,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(TrainingSave::Unknown);
         }
-        let (Some(fresh), Some(receipt)) = (fresh, receipt) else {
+        let Some(receipt) = receipt else {
             return Ok(TrainingSave::Unknown);
         };
-        if fresh.session_state() == GameSessionState::Terminal
-            || fresh.current_connection_generation() != retained.fence.connection_generation
-            || fresh.current_character_lease().generation()
-                != retained.fence.character_lease_generation
-            || fresh.current_runtime_scope() != retained.fence.runtime_scope
-            || fresh.current_scope_generation() != retained.fence.scope_ownership_generation
-            || fresh.current_runtime_scope() != binding.runtime_scope()
-            || fresh.current_scope_generation() != binding.scope_generation()
-        {
-            return Ok(TrainingSave::FencedOut);
-        }
         if state
             .commit_training_checkpoint(retained.prepared, &receipt)
             .is_err()

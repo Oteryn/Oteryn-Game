@@ -93,7 +93,7 @@ async fn exercise(h: &Harness) -> TestResult {
             .await
     };
     let before = count_receipts().await?;
-    let held = h.root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
     assert_eq!(
         owner.save_periodic_spell_training(actor, session).await,
         TrainingSave::NotApplicable
@@ -143,7 +143,7 @@ async fn exercise(h: &Harness) -> TestResult {
         result = forced.as_mut() => return Err(format!("forced checkpoint ended before reconciliation: {result:?}").into()),
         () = barrier.0.notified() => {}
     }
-    let held = h.root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
     barrier.1.notify_one();
     assert!(
         std::future::poll_fn(|cx| std::task::Poll::Ready(std::future::Future::poll(

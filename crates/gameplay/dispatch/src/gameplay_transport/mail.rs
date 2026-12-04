@@ -4,10 +4,11 @@
 mod text;
 
 use super::item_move::{LoopMoveRefusal, LoopMoveResult};
+use super::session_ingress::ItemMutationReceipt;
 use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_durability::durability::mail::{
     MailPostOutcome, MailPostRefusal, MailPostTarget,
@@ -116,6 +117,11 @@ const MAILBOX_KEYS: [&str; 6] = [
     "oteryn:item.tibia.i23402",
 ];
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static MAILBOX_MOVE_RESPONSE_WITHHELD: std::cell::Cell<bool>;
+}
+
 /// A carried letter or parcel moved onto a mailbox tile posts it, as Canary `Tile::addThing`
 /// hands the thing to the tile's mailbox (`tile.cpp:1695`) and `Mailbox::sendItem` moves it into
 /// the recipient's Inbox (`mailbox.cpp:74`). `None` for an item that is no unstamped letter or
@@ -123,27 +129,41 @@ const MAILBOX_KEYS: [&str; 6] = [
 pub(super) async fn post_moved(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
-    command_id: u64,
+    command: CommandRef,
     item: [u8; 16],
     mailbox: u64,
 ) -> Option<LoopMoveResult> {
-    match owner
-        .root
-        .post_admitted_mail(
-            owner.character,
-            owner.holder,
-            fence,
-            command_id,
-            item,
-            mailbox,
-        )
-        .await
-    {
+    owner.mark_item_mutation(command, ItemMutationReceipt::MailboxPost { item, mailbox });
+    let post = owner.root.post_admitted_mail(
+        owner.character,
+        owner.holder,
+        fence,
+        command.command_id().get(),
+        item,
+        mailbox,
+    );
+    #[cfg(test)]
+    let post = async {
+        if MAILBOX_MOVE_RESPONSE_WITHHELD.try_with(|_| ()).is_ok() {
+            let (result, reached) = crate::durability::with_stalled_commit_response(post).await;
+            let _ = MAILBOX_MOVE_RESPONSE_WITHHELD.try_with(|withheld| withheld.set(reached));
+            result
+        } else {
+            post.await
+        }
+    };
+    match post.await {
         Ok(MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted) => {
             Some(LoopMoveResult::Committed)
         }
-        Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)) => None,
+        Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)) => {
+            owner.mark_item_mutation(command, ItemMutationReceipt::Move);
+            None
+        }
         Ok(MailPostOutcome::Refused(_)) => Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
+        Err(error) if super::checkout_outcome(&error).is_some() => {
+            Some(LoopMoveResult::HolderBusy(super::HolderBusy))
+        }
         Err(_) => Some(LoopMoveResult::Unknown),
     }
 }

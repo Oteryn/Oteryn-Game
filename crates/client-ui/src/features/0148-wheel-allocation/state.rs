@@ -157,9 +157,16 @@ impl WheelPanel {
             .map_or(0, |grade| grade.grade)
     }
 
-    /// Selectable Gem Vessel slots: twelve with capability 483, else the four draft vessels.
+    /// Selectable Gem Vessel slots in the received layout, or the four legacy draft vessels.
     pub fn vessel_slot_count(&self) -> u8 {
-        if self.atelier_v2 { 12 } else { 4 }
+        if self.atelier_v2 {
+            self.vessel_board
+                .as_ref()
+                .and_then(|b| u8::try_from(b.slots.len()).ok())
+                .unwrap_or(8)
+        } else {
+            4
+        }
     }
 
     /// The wire still reports a vessel's slot index in the gem's legacy `domain` field. With

@@ -65,9 +65,11 @@ the local view dirty; complete replacements correct remote edits and deletions.
 Listener loss immediately invalidates local confirmations. Restoration forces
 a fresh read without announcing transitions that might have happened while down.
 
-Fresh VIP mutations on sessions selecting capability 258 return UNAVAILABLE
+Fresh character VIP mutations on sessions selecting capability 258 return UNAVAILABLE
 while the World relay is not ready. This refusal is retained by the existing VIP
 command owner under the original session, CommandId and canonical request hash.
+Account Friends commands use the independent durable social owner and do not
+require World relay readiness.
 With capability 513, a confirmed Online contact whose Channel changes also sets
 the announcement bit when the contact's stored notify preference is enabled.
 The full presence read supplies this preference independently of management pages.

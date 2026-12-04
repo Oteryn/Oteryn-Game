@@ -18,13 +18,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ItemKey::Instance(instance) = key else {
             return None;
         };
-        let permit = self.spell_lane_permit().await?;
+        use crate::gameplay_transport::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
         let fence = command.item_fence?;
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let (permit, inventory) = loop {
+            let busy = match self.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => match self
+                    .root
+                    .checkout_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(inventory) => break (permit, inventory),
+                    CheckoutOutcome::Busy(busy) => busy,
+                    CheckoutOutcome::Failed(error) => {
+                        crate::gameplay_transport::operator_event(&format!(
+                            "event=holder_checkout_failed error={error:?}"
+                        ));
+                        return None;
+                    }
+                },
+                CheckoutOutcome::Busy(busy) => busy,
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None;
+                }
+            };
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                crate::gameplay_transport::park_command(busy);
+                return Some(UseOutcome::rejected());
+            }
+        };
         let action = inventory.key_action(instance)?;
         let observes_door = self.quest_catalogue.as_ref()
             .and_then(|catalogue| catalogue.authored_bindings())
@@ -35,11 +62,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Freeze source authority before the World action; a later scope/lease
         // change must not reframe this opening under a refreshed gameplay fence.
         let quest_fence = if observes_door {
-            self.current_quest_fence(command.game_session_id)
-                .await
-                .ok()
-                .flatten()
-                .filter(|captured| captured.item_fence() == fence)
+            match crate::gameplay_transport::CheckoutResult::classify(
+                self.current_quest_fence_durable(command.game_session_id)
+                    .await,
+            )
+            .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(captured) => {
+                    captured.filter(|captured| captured.item_fence() == fence)
+                }
+                CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::park_command(busy);
+                    return Some(UseOutcome::rejected());
+                }
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    None
+                }
+            }
         } else {
             None
         };
@@ -132,6 +172,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &crate::map::boot::BundleMap,
         target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     ) -> UseOutcome {
+        let outcome = self
+            .use_bundle_door_in_lane(actor, command, map, target)
+            .await;
+        // The lane is released: a departed-door close deferred by a busy holder is
+        // retried here through the holder FIFO, keyed by the committed movement.
+        if outcome.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+            let _ = self
+                .settle_step_publications(actor, command.game_session_id)
+                .await;
+        }
+        outcome
+    }
+
+    async fn use_bundle_door_in_lane(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        map: &crate::map::boot::BundleMap,
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> UseOutcome {
         use oteryn_protocol_oteryn::world_object::UseDisposition;
         let session = command.game_session_id;
         let key = target
@@ -140,18 +200,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|bytes| bytes.try_into().ok())
             .map(u64::from_be_bytes);
         let doors = map.facts.doors();
-        let permit = if key.and_then(|key| doors.opening_requirement(key)).is_some() {
-            let Some(permit) = self.spell_lane_permit().await else {
+        let (permit, optional_pvp) = if key.and_then(|key| doors.opening_requirement(key)).is_some()
+        {
+            let Some((permit, policy)) = self
+                .command_special_movement_policy(actor, session, false)
+                .await
+            else {
                 return UseOutcome::rejected();
             };
-            Some(permit)
+            (Some(permit), policy)
         } else {
-            None
-        };
-        let optional_pvp = if let Some(permit) = &permit {
-            self.special_movement_policy(permit, actor, session).await
-        } else {
-            None
+            (None, None)
         };
         let (mut runtime, mut spell_states) =
             crate::gameplay_transport::lock_runtime_and_spell_states(
@@ -327,15 +386,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, snapshot.position()),
             );
             self.states.chat.close_out_of_range(&runtime, session);
+            // Pinned at the commit, under the same owner turn as the movement.
+            let doorway = self.departed_doorway(expected.position());
             drop((spell_states, runtime));
-            self.close_departed_door(
-                permit,
-                actor,
-                session,
-                expected.position(),
-                snapshot.revision(),
-            )
-            .await;
+            if !matches!(
+                self.close_departed_door(permit, actor, session, doorway, snapshot.revision())
+                    .await,
+                Ok(crate::gameplay_transport::paced_movement::special_movement::DoorClose::Done)
+            ) {
+                // The movement stays committed; its close is settled after the lane.
+                self.defer_departed_door(actor, session, doorway, snapshot)
+                    .await;
+            }
             return outcome(UseDisposition::Committed);
         }
         map_door::use_door(

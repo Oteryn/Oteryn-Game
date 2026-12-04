@@ -36,6 +36,7 @@ pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
+mod transcendence;
 
 use crate::foundation::encode_state_delta;
 #[cfg(test)]
@@ -235,6 +236,8 @@ struct ActorAttack {
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
     momentum_tick_us: Option<u64>,
+    last_offensive_action: Option<SemanticTimeMicros>,
+    transcendence_tick_us: Option<u64>,
     imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
 }
 
@@ -250,6 +253,10 @@ impl ActorAttack {
                     .map_or(0, SemanticTimeMicros::get),
             );
         }
+    }
+
+    fn record_offensive_action(&mut self, now: SemanticTimeMicros) {
+        self.last_offensive_action = self.last_offensive_action.max(Some(now));
     }
 
     fn clear_target(&mut self) {
@@ -636,6 +643,8 @@ impl ChannelAttackStates {
                     shared_experience_activity: None,
                     defence_blocks: None,
                     momentum_tick_us: None,
+                    last_offensive_action: None,
+                    transcendence_tick_us: None,
                     imbuement_fight: None,
                 });
                 self.entries.len() - 1
@@ -949,6 +958,19 @@ impl ChannelAttackStates {
         now: SemanticTimeMicros,
     ) {
         self.record_in_fight(runtime, actor, session, now);
+    }
+
+    pub(super) fn record_aggressive_spell(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
+        self.record_in_fight(runtime, actor, session, now);
+        if let Some(entry) = self.entry(runtime, actor, session) {
+            entry.record_offensive_action(now);
+        }
     }
 
     /// Start or extend the existing fight window at the committed action time.
@@ -1449,7 +1471,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries) else {
+        let level = if quiver_entries.is_empty() {
+            0
+        } else {
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return;
+            };
+            let Some(state) = states.get(&runtime, actor, session) else {
+                return;
+            };
+            state.character_facts().level
+        };
+        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries, level) else {
             return;
         };
         let Some(weapon) = swing_weapon(content, &equipment.items) else {

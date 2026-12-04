@@ -1407,7 +1407,7 @@ async fn exercise_remorse_step(
         )
         .map_err(|_| "completed raw movement replay")?;
     }
-    assert!(owner.resolve_spite_steps(&permit).await);
+    assert!(owner.resolve_spite_steps(&permit).await.map_err(debug)?);
     let runtime = owner.runtime.lock().await;
     assert_eq!(
         owner

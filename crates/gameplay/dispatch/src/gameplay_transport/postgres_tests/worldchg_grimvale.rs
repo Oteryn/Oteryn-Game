@@ -828,7 +828,8 @@ async fn producer_scenario(harness: &Harness, proofs: ProducerProofs) -> TestRes
     let outcomes = owner
         .apply_raid_wave(&wave, &selected, bundle_digest)
         .await
-        .map_err(|_| "physical raid wave")?;
+        .map_err(|_| "physical raid wave")?
+        .ok_or("physical raid wave parked")?;
     assert_eq!(outcomes.len(), expected);
     assert!(outcomes.iter().all(|outcome| outcome.placed != block_spawn));
     assert_eq!(
@@ -886,7 +887,8 @@ async fn producer_scenario(harness: &Harness, proofs: ProducerProofs) -> TestRes
         owner
             .apply_raid_wave(&wave, &selected, bundle_digest)
             .await
-            .map_err(|_| "physical raid replay")?,
+            .map_err(|_| "physical raid replay")?
+            .ok_or("physical raid replay parked")?,
         outcomes
     );
     assert_eq!(deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),
@@ -916,7 +918,8 @@ async fn producer_scenario(harness: &Harness, proofs: ProducerProofs) -> TestRes
         owner
             .apply_raid_wave(&wave, &selected, bundle_digest)
             .await
-            .map_err(|_| "replay")?,
+            .map_err(|_| "replay")?
+            .ok_or("raid replay parked")?,
         outcomes
     );
     assert_eq!(

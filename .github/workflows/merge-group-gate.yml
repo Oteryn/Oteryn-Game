@@ -618,9 +618,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for package in oteryn-client oteryn-game-server; do
-            cargo +1.100.0 tree --locked -p "$package" --edges normal,build > "${package}-production-tree.txt"
-          done
+          cargo +1.100.0 tree --locked -p oteryn-client --features bevy-shell --edges normal,build > oteryn-client-production-tree.txt
+          cargo +1.100.0 tree --locked -p oteryn-game-server --edges normal,build > oteryn-game-server-production-tree.txt
           python - <<'PY'
           import re
           from pathlib import Path
@@ -1455,6 +1454,74 @@ jobs:
         shell: pwsh
         run: cargo +1.100.0 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc
 
+  rust_linux_client:
+    name: Merge Queue / Rust Linux client release
+    needs: candidate
+    if: needs.candidate.outputs.windows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check out exact merge-group candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact merge-group SHA
+        env:
+          TARGET_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+
+      - name: Install Rust toolchain and native client dependencies
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb xauth
+
+      - name: Derive release identity
+        env:
+          TARGET_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          version=$(cargo +1.100.0 metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "oteryn-client") | .version')
+          echo "OTERYN_RELEASE_ID=$version+dev.ci.g${TARGET_SHA:0:12}" >> "$GITHUB_ENV"
+          echo "CLIENT_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and smoke production client package
+        env:
+          TARGET_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+          WGPU_BACKEND: vulkan
+        run: |
+          set -euo pipefail
+          cargo +1.100.0 build --locked --release -p oteryn-client --features bevy-shell
+          payload="$RUNNER_TEMP/oteryn-client-linux"
+          mkdir -p "$payload/licenses"
+          cp target/release/oteryn-client "$payload/"
+          cp -R apps/client/installer/ui-assets "$payload/"
+          cp apps/client/installer/client.env.dev "$payload/client.env"
+          cp apps/client/src/features/0451-personal-map-marks/caption-font-OFL.txt "$payload/licenses/"
+          jq -n --arg release_id "$OTERYN_RELEASE_ID" --arg client_version "$CLIENT_VERSION" \
+            --arg game_commit "$TARGET_SHA" \
+            '{schema:"oteryn.client.packages.v1",release:{$release_id,$client_version,channel:"dev",$game_commit,target:"x86_64-unknown-linux-gnu"},packages:[]}' \
+            > "$payload/packages.json"
+          mkdir -m 700 "$RUNNER_TEMP/oteryn-client-runtime"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/oteryn-client-runtime"
+          "$payload/oteryn-client" --check-packages
+          xvfb-run -a "$payload/oteryn-client" --smoke
+          tar -czf "$RUNNER_TEMP/oteryn-client-linux-x86_64.tar.gz" -C "$payload" .
+
+      - name: Upload Linux client package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: oteryn-client-linux-x86_64
+          path: ${{ runner.temp }}/oteryn-client-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   rust_supply_chain:
     name: Merge Queue / Rust supply chain
     needs: candidate
@@ -1947,7 +2014,7 @@ jobs:
   game_gate:
     name: game-gate
     if: always()
-    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_supply_chain, node_boot, server_seam]
+    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_linux_client, rust_supply_chain, node_boot, server_seam]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -1970,6 +2037,7 @@ jobs:
           PG_REQUIRED: ${{ needs.candidate.outputs.postgres }}
           DURABILITY_POSTGRES: ${{ needs.durability_postgres.result }}
           RUST_WINDOWS: ${{ needs.rust_windows.result }}
+          RUST_LINUX_CLIENT: ${{ needs.rust_linux_client.result }}
           RUST_SUPPLY_CHAIN: ${{ needs.rust_supply_chain.result }}
           SERVER_QUALIFICATION_REQUIRED: ${{ needs.candidate.outputs.server_qualification }}
           NODE_BOOT: ${{ needs.node_boot.result }}
@@ -2024,8 +2092,10 @@ jobs:
           fi
           if [[ "$WINDOWS_REQUIRED" == "true" ]]; then
             test "$RUST_WINDOWS" = success
+            test "${RUST_LINUX_CLIENT:-}" = success
           else
             [[ "$RUST_WINDOWS" == success || "$RUST_WINDOWS" == skipped ]]
+            [[ "${RUST_LINUX_CLIENT:-}" == success || "${RUST_LINUX_CLIENT:-}" == skipped ]]
           fi
           # Physical server qualifications fail closed: only an explicit false skips them.
           if [[ "${SERVER_QUALIFICATION_REQUIRED:-}" == "false" ]]; then

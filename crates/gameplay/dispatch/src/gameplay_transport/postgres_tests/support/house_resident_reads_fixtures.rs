@@ -40,6 +40,27 @@ pub(super) async fn appearance_revoked(
     let observe = || owner.appearance_observation(actor, admitted.game_session_id, vec![entity]);
     assert_eq!(observe().await.ok_or("guest appearance")?.bindings.len(), 1);
     let house = super::house_balloon_fixtures::HOUSE;
+    use crate::gameplay_transport::appearance_change::observation::APPEARANCE_HOUSE_READ_BUSY;
+    use std::sync::Arc;
+    let busy = Arc::new(tokio::sync::Notify::new());
+    let mut acl_update = h.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM game_house_properties WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 FOR UPDATE")
+        .bind(id(42).as_slice()).bind(house).fetch_one(&mut *acl_update).await?;
+    let projection = APPEARANCE_HOUSE_READ_BUSY.scope(
+        Arc::clone(&busy),
+        owner.appearance_observation_projected_result(
+            actor, admitted.game_session_id, false, vec![entity], false,
+        ),
+    );
+    tokio::pin!(projection);
+    tokio::select! {
+        _ = busy.notified() => {},
+        done = &mut projection => return Err(format!("House refresh ended before retry: {done:?}").into()),
+    }
+    acl_update.commit().await?;
+    assert_eq!(projection.await.map_err(debug)?.bindings.len(), 1);
+    eprintln!("HOUSE_APPEARANCE_ACL_RETRY POSTGRES_CASE_COMPLETED");
+
     for operation in [Some(id(201)), None] {
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")

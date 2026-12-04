@@ -22,6 +22,20 @@ pub struct CurrentCharacterAppearance {
     pub familiar_looks: Vec<u32>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AppearancePredecessorState {
+    Visible,
+    RespawnPending,
+    Unavailable,
+}
+
+pub struct AppearancePredecessor {
+    pub session: crate::foundation::GameSessionId,
+    pub reconnectable: bool,
+    pub fence: Option<CurrentCharacterGameplayFence>,
+    pub state: AppearancePredecessorState,
+}
+
 impl DurabilityRoot {
     /// Read stored selection DATA under the current native DB gameplay fence.
     /// This proves neither active content/sex compatibility nor current runtime actor/condition
@@ -82,6 +96,70 @@ impl DurabilityRoot {
         .await
     }
 
+    /// Validate every detached player input in one snapshot. Scope ACLs
+    /// and pending-respawn state are included for published bindings.
+    pub async fn validate_appearance_projection(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        house_origin: Option<[u8; 16]>,
+        inputs: Vec<AppearancePredecessor>,
+    ) -> Result<(), AppearanceWriteError> {
+        use super::super::character_authority::{self, CharacterAuthorityError};
+        use super::super::fresh_admission::FreshAdmissionStore;
+        let recovery = authority.record_for(self).map_err(|_| {
+            AppearanceWriteError::Fence(CharacterProgressionError::AuthorityRejected)
+        })?;
+        let root = self.clone();
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = if house_origin.is_some() {
+                super::super::db::begin_locking_observation_transaction(holder, deadline).await?
+            } else {
+                super::super::db::begin_observation_transaction(holder, deadline).await?
+            };
+            character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
+            let store = FreshAdmissionStore::from_root(root);
+            for input in inputs {
+                let current = match character_authority::current_gameplay_fence_in_transaction(
+                    &store, &mut tx, input.session, input.reconnectable,
+                ).await {
+                    Ok(current) => current,
+                    Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
+                    Err(_) => None,
+                };
+                if current != input.fence {
+                    return Ok(Err(AppearanceWriteError::ProjectionChanged {
+                        current_revision: current.map(|fence| fence.expected_character_revision.get()),
+                    }));
+                }
+                let Some(fence) = current else { continue };
+                if input.state == AppearancePredecessorState::Unavailable {
+                    continue;
+                }
+                if let Some(origin) = house_origin
+                    && let Err(error) = observe_house_root(&mut tx, &fence, &node, origin).await?
+                {
+                    return Ok(Err(match error {
+                        AppearanceWriteError::HouseAccessChanged => error,
+                        _ => AppearanceWriteError::ProjectionChanged {
+                            current_revision: Some(fence.expected_character_revision.get()),
+                        },
+                    }));
+                }
+                let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns WHERE character_id=encode($1,'hex')::uuid)")
+                    .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                if pending != (input.state == AppearancePredecessorState::RespawnPending) {
+                    return Ok(Err(AppearanceWriteError::ProjectionChanged {
+                        current_revision: Some(fence.expected_character_revision.get()),
+                    }));
+                }
+            }
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(()))
+        })).await?
+    }
+
     async fn read_appearance_state_in_scope(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -113,16 +191,21 @@ impl DurabilityRoot {
                     super::super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
                     let root = match scope {
                         ReadScope::Channel { .. } => super::super::character_progression::observe_fenced_root(
-                            &mut tx, &fence.item_fence(), Some(fence.expected_character_revision.get()), &node,
-                        ).await?,
+                            &mut tx, &fence.item_fence(), None, &node,
+                        ).await?.map_err(AppearanceWriteError::from),
                         ReadScope::House { origin_channel } => {
                             observe_house_root(&mut tx, &fence, &node, origin_channel).await?
                         }
                     };
                     let root = match root {
                         Ok(root) => root,
-                        Err(error) => return Ok(Err(error.into())),
+                        Err(error) => return Ok(Err(error)),
                     };
+                    if root.revision != fence.expected_character_revision.get() {
+                        return Ok(Err(AppearanceWriteError::ProjectionChanged {
+                            current_revision: Some(root.revision),
+                        }));
+                    }
                     let state = sqlx::query("SELECT character_revision::text, profile_revision, ruleset_revision, content_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
                         .bind(fence.character_id.as_bytes().as_slice())
                         .fetch_optional(&mut *tx).await?;

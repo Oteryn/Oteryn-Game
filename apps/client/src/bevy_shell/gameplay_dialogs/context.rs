@@ -35,6 +35,11 @@ impl HostOwner {
                 panel.selected && !panel.pending
             })
             .map(|play| (tile, play.view.satellite_player().2));
+        let marker = if from_row {
+            None
+        } else {
+            viewport_marker::Target::capture(self, tile).map(Box::new)
+        };
         let npc = npc::target(self, tile).map(|entity| (tile, entity));
         let player = self
             .play
@@ -67,6 +72,7 @@ impl HostOwner {
                 || report.is_some()
                 || inspection.is_some()
                 || trade.is_some()
+                || marker.is_some()
                 || browse.is_some())
         {
             self.dialogs.open(
@@ -78,6 +84,7 @@ impl HostOwner {
                     report,
                     trade,
                     browse,
+                    marker,
                     npc,
                     player,
                     attack,
@@ -136,6 +143,7 @@ impl HostOwner {
                     report: None,
                     trade: None,
                     browse: None,
+                    marker: None,
                     npc: None,
                     player: None,
                     attack,

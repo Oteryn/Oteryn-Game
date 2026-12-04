@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_cursed_crystal",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The miscellaneous action writes an item text attribute across several counted fragments. The complete item-attribute, area and vortex branch mapping across the retained Crystal and Canary callbacks remains unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The miscellaneous action writes an item text attribute across several counted fragments. The complete item-attribute, area and vortex branch mapping across the retained Crystal and Canary callbacks remains unverified."
+    }
+  ]
+}

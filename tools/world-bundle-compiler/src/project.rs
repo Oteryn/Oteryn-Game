@@ -9,6 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use std::num::NonZeroU32;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -96,6 +98,7 @@ pub struct SpawnPoint {
     pub direction: Direction,
     pub respawn_ms: u32,
     pub boss_policy: Option<spawn::BossPolicy>,
+    pub weight: Option<NonZeroU32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -298,6 +301,7 @@ struct PointRecord {
     respawn_ms: u32,
     #[serde(default)]
     boss_policy: Option<spawn::BossPolicy>,
+    weight: Option<NonZeroU32>,
 }
 
 #[derive(Deserialize)]
@@ -385,6 +389,7 @@ impl Families {
                     direction,
                     respawn_ms: point.respawn_ms,
                     boss_policy: point.boss_policy,
+                    weight: point.weight,
                 });
             }
             self.spawns.push(SpawnSource {

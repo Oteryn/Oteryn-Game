@@ -318,7 +318,7 @@ fn scenario(position_before_change: bool) -> TestResult {
                 .await
                 .set_riding(dependencies.actor, command.game_session_id, 140, 99)
                 .map_err(debug)?;
-            let held = harness.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())?;
             let mut refresh = std::pin::pin!(owner.refresh_riding(dependencies.actor, command));
             let first = std::future::poll_fn(|cx| Poll::Ready(refresh.as_mut().poll(cx))).await;
             let runtime_free = owner.runtime.try_lock().is_ok();

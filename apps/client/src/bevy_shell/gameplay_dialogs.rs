@@ -41,6 +41,7 @@ enum Content {
         report: Option<Box<rule_violation::Target>>,
         trade: Option<(TileCoord, oteryn_session::EntityRef)>,
         browse: Option<(TileCoord, i16)>,
+        marker: Option<Box<viewport_marker::Target>>,
         npc: Option<(TileCoord, oteryn_session::EntityRef)>,
         /// The name of the clicked player other than the own character.
         player: Option<String>,
@@ -64,6 +65,7 @@ enum Choice {
     Report,
     Trade,
     Browse,
+    MarkTile,
     Talk,
     NpcTrade,
     Rotate,
@@ -167,6 +169,13 @@ impl HostOwner {
             return self.choose_channel_switch(request, choice);
         }
         match (request.content, choice) {
+            (
+                Content::Context {
+                    marker: Some(target),
+                    ..
+                },
+                Choice::MarkTile,
+            ) => target.open_editor(self),
             (
                 Content::Context {
                     inspection: Some((tile, entity)),
@@ -468,6 +477,7 @@ mod npc;
 pub(super) mod popup;
 mod projection;
 pub(super) mod scale;
+mod viewport_marker;
 use projection::project;
 
 #[cfg(test)]

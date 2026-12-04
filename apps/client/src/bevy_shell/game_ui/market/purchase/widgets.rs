@@ -56,7 +56,7 @@ pub(super) fn build(
             panel,
             &format!(
                 "Buy {amount} × {} at {} gold each (total {total} gold)?",
-                quote.ware.name, quote.offer.price
+                quote.item_name, quote.offer.price
             ),
             "market.purchase.confirmation",
         );
@@ -76,7 +76,7 @@ pub(super) fn build(
             panel,
             &format!(
                 "{} — {} gold each. Available: {}.",
-                quote.ware.name, quote.offer.price, quote.offer.amount
+                quote.item_name, quote.offer.price, quote.offer.amount
             ),
             "market.purchase.item",
         );

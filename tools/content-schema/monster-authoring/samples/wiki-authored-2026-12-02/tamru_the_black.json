@@ -1,0 +1,1009 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "canary:creature/tamru_the_black",
+        "revision": "wiki-2026-12-02"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "canary:presentation/tamru_the_black",
+        "revision": "wiki-2026-12-02"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "canary:behavior/tamru_the_black",
+        "revision": "wiki-2026-12-02"
+      },
+      "display_name": "Tamru the Black",
+      "stats": {
+        "max_health": 15500,
+        "experience": 11200,
+        "initial_health": 15500,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "bosstiary": {
+        "category": "archfoe",
+        "prowess_kills": 5,
+        "prowess_points": 10,
+        "expertise_kills": 20,
+        "expertise_points": 30,
+        "mastery_kills": 60,
+        "mastery_points": 60
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {
+          "damage_type": "fire",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "death",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        }
+      ],
+      "immunities": {
+        "damage_types": [
+          "energy"
+        ],
+        "conditions": [
+          "paralyze"
+        ]
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "canary:loot/tamru_the_black",
+        "revision": "wiki-2026-12-02"
+      },
+      "inspection": {
+        "description": "Tamru the Black"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "system_eligibility": {
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true,
+        "reward_boss": false
+      },
+      "spawn_eligibility": {
+        "period": "all",
+        "ignore_period_underground": false,
+        "blocked_by_nearby_players": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "canary:behavior/tamru_the_black",
+        "revision": "wiki-2026-12-02"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 0,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/tamru_the_black/spell-1",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 400
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/tamru_the_black/spell-2",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 800
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/tamru_the_black/spell-3",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 550
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/tamru_the_black/spell-4",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 540
+          }
+        }
+      ],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "canary:presentation/tamru_the_black",
+        "revision": "wiki-2026-12-02"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1646",
+        "palette_bindings": [
+          {
+            "slot": "head",
+            "palette_binding": "canary.appearance:palette/76"
+          },
+          {
+            "slot": "legs",
+            "palette_binding": "canary.appearance:palette/114"
+          },
+          {
+            "slot": "feet",
+            "palette_binding": "canary.appearance:palette/113"
+          }
+        ],
+        "attachment_bindings": [
+          {
+            "slot": "addon",
+            "asset_binding": "canary.appearance:outfit/1646/addon-1"
+          },
+          {
+            "slot": "addon",
+            "asset_binding": "canary.appearance:outfit/1646/addon-2"
+          }
+        ],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "canary:loot/tamru_the_black",
+        "revision": "wiki-2026-12-02"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3035",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 32,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3028",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 3,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/816",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/22083",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 8,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/43730",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/43732",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/43739",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3037",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/7456",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/43736",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3333",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/32769",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3567",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/30061",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3041",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "canary:ability/tamru_the_black/spell-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "area": {
+          "matrix": {
+            "north": [
+              ".xxx.",
+              "xxxxx",
+              "xxcxx",
+              "xxxxx",
+              ".xxx."
+            ]
+          }
+        },
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/tamru_the_black/effect-1",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/tamru_the_black/spell-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 3,
+        "area": {
+          "matrix": {
+            "north": [
+              "..xxx..",
+              ".xxxxx.",
+              "xxxxxxx",
+              "xxxCxxx",
+              "xxxxxxx",
+              ".xxxxx.",
+              "..xxx.."
+            ]
+          }
+        },
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/tamru_the_black/effect-2",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/tamru_the_black/spell-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "area": {
+          "matrix": {
+            "north": [
+              "...xxx...",
+              "..xxxxx..",
+              ".xxxxxxx.",
+              "xxx...xxx",
+              "xxx.c.xxx",
+              "xxx...xxx",
+              ".xxxxxxx.",
+              "..xxxxx..",
+              "...xxx..."
+            ]
+          }
+        },
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/tamru_the_black/effect-3",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/tamru_the_black/spell-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "area": {
+          "matrix": {
+            "north": [
+              ".......x.......",
+              ".....xxxxx.....",
+              "....xxxxxxx....",
+              "...xxxxxxxxx...",
+              "..xxxxxxxxxxx..",
+              ".xxxxx...xxxxx.",
+              ".xxxx.....xxxx.",
+              "xxxxx..c..xxxxx",
+              ".xxxx.....xxxx.",
+              ".xxxxx...xxxxx.",
+              "..xxxxxxxxxxx..",
+              "...xxxxxxxxx...",
+              "....xxxxxxx....",
+              ".....xxxxx.....",
+              ".......x......."
+            ]
+          }
+        },
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/tamru_the_black/effect-4",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "canary:effect/tamru_the_black/effect-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "energy",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/tamru_the_black/ability-1",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/tamru_the_black/effect-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/tamru_the_black/ability-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "mitigated_by": [
+          "armor"
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:effect/tamru_the_black/effect-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "energy",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/tamru_the_black/ability-3",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/tamru_the_black/effect-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "ice",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/tamru_the_black/ability-4",
+          "revision": "wiki-2026-12-02"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "canary:formula/tamru_the_black/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/tamru_the_black/ability-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/tamru_the_black/ability-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/tamru_the_black/ability-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "canary:item/3035",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3028",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/816",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/22083",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/43730",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/43732",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/43739",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3037",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/7456",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/43736",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3333",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/32769",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3567",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/30061",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3041",
+        "revision": "wiki-2026-12-02"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/1646",
+      "canary.appearance:outfit/1646/addon-1",
+      "canary.appearance:outfit/1646/addon-2",
+      "canary.appearance:palette/113",
+      "canary.appearance:palette/114",
+      "canary.appearance:palette/76"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Tamru the Black", "page_id": 102846, "revision_id": 1135992, "content_sha256": "2aba3719872222e22c42220982433c606de18765806986c6a8f87e5445bf511d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Melee", "page_id": 65065, "revision_id": 930251, "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Module:SceneBuilder/data", "page_id": 94734, "revision_id": 1195246, "content_sha256": "b3f42ea0eb1a4f710c331de8c3cf3b0f0589d76678bb5c0803bfe19477dd1a3f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Tamru the Black", "page_id": 103266, "revision_id": 1209823, "content_sha256": "f1fe020392cbe1ea0c46a7cb5c1a3685aed70788919c9f78baac987379de975d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Diamond", "page_id": 2957, "revision_id": 1113921, "content_sha256": "83fdfb638443199b90f2d2de6d63f576f1bdf0a29b2f3378036ccdbd138ca827"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Lightning Pendant", "page_id": 30558, "revision_id": 1194238, "content_sha256": "93e42aed1d751ceea113291d8bb2bd33cb4585691b723ae2118eff4335dfc125"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Moonlight Crystals", "page_id": 75578, "revision_id": 1123314, "content_sha256": "46951b787653be12850d3b9ed720da80e498d4aa0e96b6a6963309719012f0ee"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Weretiger Tooth", "page_id": 102986, "revision_id": 1203201, "content_sha256": "80bd72ba586e80c86e906360cea33ac7833bee7af180868e838b3658181834d5"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Silver Moon Coin", "page_id": 102988, "revision_id": 1203128, "content_sha256": "90a50716252807f8e782dff55971f6686a0e5bbb94ddd22a8c058d9c40092442"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Moon Compass", "page_id": 102995, "revision_id": 1037283, "content_sha256": "e48d36ee015a9aa0a58e87c3fc3ac47316019feb9222f3d79b86854e3c70eba8"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Yellow Gem", "page_id": 3650, "revision_id": 1051517, "content_sha256": "3e020adc6b950f5b4c07bdbf3a9207ec17fcedf26961c85b9b359f3f3c5d8896"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Noble Axe", "page_id": 20311, "revision_id": 1147514, "content_sha256": "63fdf9f0939a75559ba34d5ab54fb7d41f5d0a0ca0a1a28c62a4e2f629cd6bd0"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Moon Pin", "page_id": 102992, "revision_id": 1035834, "content_sha256": "7e7ed1f0709adc166d02b580f5370169096e205d321bdb4705d523e54b5a5df0"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crystal Mace", "page_id": 2693, "revision_id": 1202776, "content_sha256": "a522e3c037255234fb2e2f40409e17c9e1ab81b8f639fca0a24ca13e6644ea20"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "White Gem", "page_id": 89888, "revision_id": 1010910, "content_sha256": "498fad9902431ef020ad53c0e690e24f82af31c8b497513f26d23f1925461b43"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Blue Robe", "page_id": 1620, "revision_id": 1147410, "content_sha256": "962c18b5889e638483c1c3e85155a8016d38b3c054e46997e5191955c1ccf128"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Sapphire", "page_id": 86763, "revision_id": 1011761, "content_sha256": "b4e17b4bb806582be9e7e860487b99c4b8f686bd47a28dae1c1234ed3e616181"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Blue Gem", "page_id": 4801, "revision_id": 1051520, "content_sha256": "4f9b2ce4f4a78d05678eb69e761e11dfb9592099a50a0dbbc07d562b6aa36dbc"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/behavior/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/presentation/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/presentation", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/behavior", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[393] (source_id 2405).name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 18, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 35, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 36, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 40, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 56, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 38, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 38, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 38, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 45, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 46, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 47, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "Explicit 0% damage taken."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 39, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Oteryn ability identity and kind for the stated Small Electricity Ball ability."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/area", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/magnitude", "resolution": "Stated upper bound with an unstated lower bound."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2676, "source_field": "minDamage default", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/magnitude/minimum", "resolution": "The converter uses zero when minDamage is absent (Global minimum unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Oteryn ability identity and kind for the stated Stone Throwing ability."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 317, "source_field": "SceneBuilder 3sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 317, "source_field": "SceneBuilder 3sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 317, "source_field": "SceneBuilder 3sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 317, "source_field": "SceneBuilder 3sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/area", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2686, "source_field": "physical mitigation", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1/mitigated_by", "resolution": "Established mitigation rule for the modeled physical ability. Global configuration is unverified."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/magnitude", "resolution": "Stated upper bound with an unstated lower bound."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2676, "source_field": "minDamage default", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/magnitude/minimum", "resolution": "The converter uses zero when minDamage is absent (Global minimum unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 22, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Oteryn ability identity and kind for the stated Energy Ring ability."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 429, "source_field": "SceneBuilder 4sqmring3", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 429, "source_field": "SceneBuilder 4sqmring3", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 429, "source_field": "SceneBuilder 4sqmring3", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 429, "source_field": "SceneBuilder 4sqmring3", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/area", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/magnitude", "resolution": "Stated upper bound with an unstated lower bound."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2676, "source_field": "minDamage default", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/magnitude/minimum", "resolution": "The converter uses zero when minDamage is absent (Global minimum unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 24, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Oteryn ability identity and kind for the stated Giant Ice Ring ability."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 468, "source_field": "SceneBuilder 7sqmring", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 468, "source_field": "SceneBuilder 7sqmring", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 468, "source_field": "SceneBuilder 7sqmring", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 4, "source_file": "Module:SceneBuilder/data", "source_line": 468, "source_field": "SceneBuilder 7sqmring", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/area", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/magnitude", "resolution": "Stated upper bound with an unstated lower bound."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2676, "source_field": "minDamage default", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/magnitude/minimum", "resolution": "The converter uses zero when minDamage is absent (Global minimum unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 64, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/identity", "resolution": "Oteryn identity allocated for the source loot table."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 64, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/creature/loot", "resolution": "Exact reference to this candidate’s loot definition."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 65, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 66, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 67, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 68, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 69, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 70, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 71, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 72, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 73, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 74, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 75, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 76, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 77, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 78, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 79, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Inspection is derived from the archived article and actualname/name, following D44 wiki_authored.py:135."},
+      {"source_index": 0, "source_file": "Tamru the Black", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 wiki_authored.py:137–138 initializes health to the archived HP."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for attackable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for hidden health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for absent summon, convince or familiar flags."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "exclusive_prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "forge", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "reward_boss", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 934, "source_field": "period", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/period", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 935, "source_field": "ignore_period_underground", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/ignore_period_underground", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 936, "source_field": "blocked_by_nearby_players", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/blocked_by_nearby_players", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[393] (source_id 2405).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Client look type projected using the existing converter outfit binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[393] (source_id 2405).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Nonzero client palette colors projected using the existing converter palette binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[393] (source_id 2405).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Client addon bit mask projected separately for each selected addon, per canary_batch.py:1155–1158."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Omit unobserved visual effects."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "level", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback (Global unverified). Unstated light defaults to zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Unstated presentation audio event bindings default to empty."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1175, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Oteryn authoring fallback (Global unverified). Registered per-entry loot algorithm."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."}
+    ]
+  },
+  "source_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2",
+    "identity_namespace": "mediawiki/page_id",
+    "external_id": "102846"
+  },
+  "source_facts": {
+    "wiki_title": {"state": "KNOWN", "value": "Tamru the Black", "source_index": 0, "source_file": "Tamru the Black", "source_line": 1, "source_field": "page_title"},
+    "wiki_actualname": {"state": "KNOWN", "value": "Tamru the Black", "source_index": 0, "source_file": "Tamru the Black", "source_line": 4, "source_field": "actualname"},
+    "wiki_race_id": {"state": "KNOWN", "value": 2405, "source_index": 0, "source_file": "Tamru the Black", "source_line": 55, "source_field": "race_id"},
+    "race_id": {"state": "KNOWN", "value": 2405, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[393] (source_id 2405).source_id"},
+    "client_table": {"state": "KNOWN", "value": "bosses", "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[393] (source_id 2405)"},
+    "client_15_30": {"state": "KNOWN", "value": {"source_id": 2405, "source_index": 393, "name": "Tamru the Black", "look": {"hex": "08ee0c1208084c1000187220711803"}}, "source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json", "source_line": 1, "source_field": "records[393] (source_id 2405)"},
+    "outfit": {"state": "KNOWN", "value": {"look_type": 1646, "head": 76, "body": 0, "legs": 114, "feet": 113, "addons": 3, "source_hex": "08ee0c1208084c1000187220711803"}, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[393] (source_id 2405).look"},
+    "outfit_appearance_membership": {"state": "KNOWN", "value": 1646, "source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-01200-01349.json", "source_line": 1, "source_field": "records[source_id=1646]"},
+    "speed": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 61, "source_field": "speed"},
+    "armor": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 8, "source_field": "armor"},
+    "mitigation": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 9, "source_field": "mitigation"},
+    "spawn_type": {"state": "KNOWN", "value": "Regular", "source_index": 0, "source_file": "Tamru the Black", "source_line": 17, "source_field": "spawntype"},
+    "implemented": {"state": "KNOWN", "value": "13.20.13560", "source_index": 0, "source_file": "Tamru the Black", "source_line": 54, "source_field": "implemented"},
+    "taxonomy_class": {"state": "KNOWN", "value": "Mammals", "source_index": 0, "source_file": "Tamru the Black", "source_line": 13, "source_field": "creatureclass"},
+    "taxonomy": {"state": "KNOWN", "value": "Felines", "source_index": 0, "source_file": "Tamru the Black", "source_line": 14, "source_field": "primarytype"},
+    "secondary_taxonomy": {"state": "KNOWN", "value": "Lycanthropes", "source_index": 0, "source_file": "Tamru the Black", "source_line": 15, "source_field": "secondarytype"},
+    "attack_type": {"state": "KNOWN", "value": "Melee", "source_index": 0, "source_file": "Tamru the Black", "source_line": 41, "source_field": "attacktype"},
+    "uses_spells": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Tamru the Black", "source_line": 42, "source_field": "usespells"},
+    "is_boss": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Tamru the Black", "source_line": 16, "source_field": "isboss"},
+    "modifier.physical": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 43, "source_field": "physicalDmgMod", "source_text": "100%?"},
+    "modifier.earth": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 44, "source_field": "earthDmgMod", "source_text": "80%?"},
+    "modifier.fire": {"state": "KNOWN", "value": 100, "source_index": 0, "source_file": "Tamru the Black", "source_line": 45, "source_field": "fireDmgMod"},
+    "modifier.death": {"state": "KNOWN", "value": 100, "source_index": 0, "source_file": "Tamru the Black", "source_line": 46, "source_field": "deathDmgMod"},
+    "modifier.energy": {"state": "KNOWN", "value": 0, "source_index": 0, "source_file": "Tamru the Black", "source_line": 47, "source_field": "energyDmgMod"},
+    "modifier.holy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 48, "source_field": "holyDmgMod", "source_text": "100%?"},
+    "modifier.ice": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 49, "source_field": "iceDmgMod", "source_text": "50%?"},
+    "modifier.life_drain": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 50, "source_field": "hpDrainDmgMod", "source_text": "100%?"},
+    "modifier.drowning": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 51, "source_field": "drownDmgMod", "source_text": "100%?"},
+    "modifier.healing": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 52, "source_field": "healMod", "source_text": "100%?"},
+    "paralyze_immune": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Tamru the Black", "source_line": 39, "source_field": "paraimmune"},
+    "ability.1.Melee": {"state": "KNOWN", "value": {"name": "Melee", "wikitext": "{{Melee}}"}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 19, "source_field": "abilities"},
+    "ability_omission.Melee": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 19, "source_field": "abilities"},
+    "ability.2.Small Electricity Ball": {"state": "KNOWN", "value": {"name": "Small Electricity Ball", "wikitext": "{{Ability|Small Electricity Ball|?-400|Energy\n  |scene={{Scene|spell=2sqmballself|effect=Blue Electricity Effect|caster=Tamru the Black|edge_size=32}} }}"}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 20, "source_field": "abilities"},
+    "ability.3.Stone Throwing": {"state": "KNOWN", "value": {"name": "Stone Throwing", "wikitext": "{{Ability|Stone Throwing|?-800|Physical\n  |scene={{Scene|spell=3sqmballtarget|effect=Stone Shower Single Field Effect|caster=Tamru the Black|missile=Stone Missile|missile_direction=south-east|missile_distance=2/2|edge_size=32}} }}"}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 22, "source_field": "abilities"},
+    "ability.4.Energy Ring": {"state": "KNOWN", "value": {"name": "Energy Ring", "wikitext": "{{Ability|Energy Ring|?-550|Energy\n  |scene={{Scene|spell=4sqmring3|effect=Energy Effect|caster=Tamru the Black|edge_size=32}} }}"}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 24, "source_field": "abilities"},
+    "ability.5.Giant Sparkly Ball": {"state": "KNOWN", "value": {"name": "Giant Sparkly Ball", "wikitext": "{{Ability|Giant Sparkly Ball|?|?\n  |scene={{Scene|spell=6sqmballself|effect=Blue Sparkles Effect|caster=Tamru the Black|edge_size=32}} }}"}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 26, "source_field": "abilities"},
+    "ability_omission.Giant Sparkly Ball": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 26, "source_field": "abilities"},
+    "ability.6.Mana Drain Chain": {"state": "KNOWN", "value": {"name": "Mana Drain Chain", "wikitext": "{{Ability|Mana Drain Chain|300+|Mana Drain\n  |scene={{Scene|spell=chainspell|effect=Chain Effect (Purple)|caster=Tamru the Black|edge_size=32}} }}"}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 28, "source_field": "abilities"},
+    "ability_omission.Mana Drain Chain": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 28, "source_field": "abilities"},
+    "ability.7.Giant Ice Ring": {"state": "KNOWN", "value": {"name": "Giant Ice Ring", "wikitext": "{{Ability|Giant Ice Ring|?-540|Ice\n  |scene={{Scene|spell=7sqmring|effect=Ice Explosion Effect|caster=Tamru the Black|edge_size=32}} }}"}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 30, "source_field": "abilities"},
+    "summons": {"state": "UNKNOWN", "reason": "The archive provides no complete summon list or summon behavior.", "source_index": 0, "source_file": "Tamru the Black", "source_line": 19, "source_field": "abilities"},
+    "excluded_loot_sample": {"state": "KNOWN", "value": "8.6", "source_index": 5, "source_file": "Loot Statistics:Tamru the Black", "source_line": 4, "source_field": "version"},
+    "loot.item.Platinum Coin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3035 (platinum coin)"},
+    "loot.item.Platinum Coin.itemid": {"state": "KNOWN", "value": 3035, "source_index": 6, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Platinum Coin": {"state": "KNOWN", "value": {"item_name": "Platinum Coin", "quantity_as_stated": "1-32", "item_id": 3035}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 65, "source_field": "loot"},
+    "loot.item.Small Diamond.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3028", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3028 (small diamond)"},
+    "loot.item.Small Diamond.itemid": {"state": "KNOWN", "value": 3028, "source_index": 7, "source_file": "Small Diamond", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Small Diamond": {"state": "KNOWN", "value": {"item_name": "Small Diamond", "quantity_as_stated": "1-3", "item_id": 3028}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 66, "source_field": "loot"},
+    "loot.item.Lightning Pendant.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i816", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i816 (lightning pendant)"},
+    "loot.item.Lightning Pendant.itemid": {"state": "KNOWN", "value": 816, "source_index": 8, "source_file": "Lightning Pendant", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Lightning Pendant": {"state": "KNOWN", "value": {"item_name": "Lightning Pendant", "item_id": 816}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 67, "source_field": "loot"},
+    "loot.item.Moonlight Crystals.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i22083", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-11000-11499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i22083 (moonlight crystals)"},
+    "loot.item.Moonlight Crystals.itemid": {"state": "KNOWN", "value": 22083, "source_index": 9, "source_file": "Moonlight Crystals", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Moonlight Crystals": {"state": "KNOWN", "value": {"item_name": "Moonlight Crystals", "quantity_as_stated": "1-8", "item_id": 22083}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 68, "source_field": "loot"},
+    "loot.item.Weretiger Tooth.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i43730", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-25000-25499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i43730 (weretiger tooth)"},
+    "loot.item.Weretiger Tooth.itemid": {"state": "KNOWN", "value": 43730, "source_index": 10, "source_file": "Weretiger Tooth", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Weretiger Tooth": {"state": "KNOWN", "value": {"item_name": "Weretiger Tooth", "item_id": 43730}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 69, "source_field": "loot"},
+    "loot.item.Silver Moon Coin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i43732", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-25000-25499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i43732 (silver moon coin)"},
+    "loot.item.Silver Moon Coin.itemid": {"state": "KNOWN", "value": 43732, "source_index": 11, "source_file": "Silver Moon Coin", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Silver Moon Coin": {"state": "KNOWN", "value": {"item_name": "Silver Moon Coin", "item_id": 43732}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 70, "source_field": "loot"},
+    "loot.item.Moon Compass.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i43739", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-25000-25499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i43739 (None)"},
+    "loot.item.Moon Compass.itemid": {"state": "KNOWN", "value": 43739, "source_index": 12, "source_file": "Moon Compass", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Moon Compass": {"state": "KNOWN", "value": {"item_name": "Moon Compass", "item_id": 43739}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 71, "source_field": "loot"},
+    "loot.item.Yellow Gem.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3037", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3037 (yellow gem)"},
+    "loot.item.Yellow Gem.itemid": {"state": "KNOWN", "value": 3037, "source_index": 13, "source_file": "Yellow Gem", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Yellow Gem": {"state": "KNOWN", "value": {"item_name": "Yellow Gem", "item_id": 3037}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 72, "source_field": "loot"},
+    "loot.item.Noble Axe.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i7456", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-31000-31499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i7456 (noble axe)"},
+    "loot.item.Noble Axe.itemid": {"state": "KNOWN", "value": 7456, "source_index": 14, "source_file": "Noble Axe", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Noble Axe": {"state": "KNOWN", "value": {"item_name": "Noble Axe", "item_id": 7456}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 73, "source_field": "loot"},
+    "loot.item.Moon Pin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i43736", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-25000-25499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i43736 (moon pin)"},
+    "loot.item.Moon Pin.itemid": {"state": "KNOWN", "value": 43736, "source_index": 15, "source_file": "Moon Pin", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Moon Pin": {"state": "KNOWN", "value": {"item_name": "Moon Pin", "item_id": 43736}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 74, "source_field": "loot"},
+    "loot.item.Crystal Mace.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3333", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3333 (crystal mace)"},
+    "loot.item.Crystal Mace.itemid": {"state": "KNOWN", "value": 3333, "source_index": 16, "source_file": "Crystal Mace", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Crystal Mace": {"state": "KNOWN", "value": {"item_name": "Crystal Mace", "item_id": 3333}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 75, "source_field": "loot"},
+    "loot.item.White Gem.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i32769", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-19500-19999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i32769 (white gem)"},
+    "loot.item.White Gem.itemid": {"state": "KNOWN", "value": 32769, "source_index": 17, "source_file": "White Gem", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.White Gem": {"state": "KNOWN", "value": {"item_name": "White Gem", "item_id": 32769}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 76, "source_field": "loot"},
+    "loot.item.Blue Robe.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3567", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3567 (blue robe)"},
+    "loot.item.Blue Robe.itemid": {"state": "KNOWN", "value": 3567, "source_index": 18, "source_file": "Blue Robe", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Blue Robe": {"state": "KNOWN", "value": {"item_name": "Blue Robe", "item_id": 3567}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 77, "source_field": "loot"},
+    "loot.item.Giant Sapphire.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i30061", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i30061 (giant sapphire)"},
+    "loot.item.Giant Sapphire.itemid": {"state": "KNOWN", "value": 30061, "source_index": 19, "source_file": "Giant Sapphire", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Giant Sapphire": {"state": "KNOWN", "value": {"item_name": "Giant Sapphire", "item_id": 30061}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 78, "source_field": "loot"},
+    "loot.item.Blue Gem.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3041", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3041 (blue gem)"},
+    "loot.item.Blue Gem.itemid": {"state": "KNOWN", "value": 3041, "source_index": 20, "source_file": "Blue Gem", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Blue Gem": {"state": "KNOWN", "value": {"item_name": "Blue Gem", "item_id": 3041}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 79, "source_field": "loot"},
+    "voice_observations": {"state": "KNOWN", "value": {"entry_count": 1, "notes": "Mode, timing and chance are unstated."}, "source_index": 0, "source_file": "Tamru the Black", "source_line": 53, "source_field": "sounds"}
+  }
+}

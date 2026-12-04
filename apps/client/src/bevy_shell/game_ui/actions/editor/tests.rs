@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "self_origin_tests.rs"]
+mod self_origin_tests;
+
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) fn control(

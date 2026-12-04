@@ -83,6 +83,20 @@ class ProvisioningTests(unittest.TestCase):
         (self.root / 'input.json').write_bytes(b' ' * (8 * 1024 * 1024 + 1))
         self.assert_refused()
 
+    def test_item_section_provisioning_accepts_v2_bound(self):
+        source = self.root / 'items.json'
+        raw = b' ' * (24 * 1024**2 - 2) + b'{}'
+        source.write_bytes(raw)
+        pin = {'path': source.name, 'sha256': hashlib.sha256(raw).hexdigest()}
+        self.manifest['item_profiles'] = pin
+        self.run_prepare()
+        self.assertEqual((self.root / 'output/item_profiles.json').read_bytes(), raw)
+        raw += b' '
+        source.write_bytes(raw)
+        pin['sha256'] = hashlib.sha256(raw).hexdigest()
+        (self.root / 'manifest.json').write_text(json.dumps(self.manifest))
+        with self.assertRaisesRegex(ValueError, 'input exceeds provisioning bound'):
+            prepare(self.root / 'manifest.json', self.root / 'oversize', 'strict', None)
     def test_valid_pins_and_exclusive_output(self):
         result = self.run_prepare()
         self.assertFalse(result['runtime_activation'])

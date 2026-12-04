@@ -1,6 +1,9 @@
 //! Source parties are the players standing on the exact staging tiles, not a social-party id.
 use super::super::grizzly_kills::{KosheiVisitClaim, PreparedEncounter};
-use super::*;
+use super::{
+    scheduler::{QuestScheduler, add_event_deadline},
+    *,
+};
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 use oteryn_gameplay_entities::carrier::encounter_access::{
@@ -18,6 +21,11 @@ pub(super) struct PreparedPhase {
 }
 
 type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
+type EncounterCensus = [(
+    ExactActorRef,
+    MovementPositionSnapshot,
+    Option<GameSessionId>,
+)];
 
 pub(super) struct ReservedEncounter {
     pub(super) slots: EncounterSpawnReservation,
@@ -37,11 +45,7 @@ enum PaidEncounter<'a> {
 pub(super) fn koshei_defender(
     runtime: &ChannelRuntimeV1,
     encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
-    census: &[(
-        ExactActorRef,
-        MovementPositionSnapshot,
-        Option<GameSessionId>,
-    )],
+    census: &EncounterCensus,
 ) -> Result<ExactActorRef, UseDisposition> {
     let [monster] = encounter.monsters.as_slice() else {
         return Err(UseDisposition::Rejected);
@@ -92,18 +96,58 @@ type EncounterScope = (
 );
 
 struct RoomReturn {
-    due: u64,
     exit: MovementLocalPosition,
+    entrant: (ExactActorRef, GameSessionId),
+    lease_generation: u64,
     scope: EncounterScope,
 }
 
-pub(super) struct EncounterVisit {
-    room_return: Option<RoomReturn>,
+struct EncounterVisit {
     abandonment_scope: Option<EncounterScope>,
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
     native_claim: Option<Arc<KosheiVisitClaim>>,
+}
+
+struct ReturningVisit {
+    visit: EncounterVisit,
+    timer: RoomReturn,
+}
+
+#[derive(Default)]
+pub(super) struct EncounterVisits {
+    live: Vec<EncounterVisit>,
+    returns: QuestScheduler<ReturningVisit>,
+}
+
+impl EncounterVisits {
+    fn iter(&self) -> impl Iterator<Item = &EncounterVisit> {
+        self.live
+            .iter()
+            .chain(self.returns.iter().map(|pending| &pending.visit))
+    }
+
+    pub(super) fn next_due_us(&self) -> Option<u64> {
+        self.returns.next_due_us()
+    }
+
+    fn expire_returns(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        now: u64,
+        mut eject: impl FnMut(&mut ChannelRuntimeV1, EncounterPlayer, MovementLocalPosition) -> bool,
+    ) {
+        let scope = runtime.encounter_owner_scope();
+        self.returns.run_due(
+            now,
+            |pending| pending.timer.scope.0 != scope.0 || pending.timer.scope == scope,
+            |deadline, pending| {
+                (pending.timer.scope != scope || pending.expire(runtime, &mut eject))
+                    .then_some(deadline)
+            },
+        );
+    }
 }
 
 impl EncounterVisit {
@@ -115,6 +159,10 @@ impl EncounterVisit {
                 .creatures
                 .iter()
                 .any(|actor| runtime.contains_live_creature(*actor))
+    }
+
+    fn same_room(&self, encounter: &world_callbacks::Encounter) -> bool {
+        self.room.room_min == encounter.room_min && self.room.room_max == encounter.room_max
     }
 
     fn remove_live_defenders(&mut self, runtime: &mut ChannelRuntimeV1) {
@@ -152,7 +200,65 @@ impl EncounterVisit {
     }
 }
 
+impl ReturningVisit {
+    fn expire(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        eject: &mut impl FnMut(&mut ChannelRuntimeV1, EncounterPlayer, MovementLocalPosition) -> bool,
+    ) -> bool {
+        self.visit.remove_live_defenders(runtime);
+        let Ok(census) = runtime.positioned_melee_census() else {
+            return true;
+        };
+        let mut needs_retry = !self.visit.creatures.is_empty();
+        let (actor, session) = self.timer.entrant;
+        if let Some((_, before, _)) = census.into_iter().find(|(who, before, occupant)| {
+            *who == actor
+                && *occupant == Some(session)
+                && room_contains(&self.visit.room, before.position())
+        }) {
+            match runtime.present_player_lease(actor) {
+                Ok((current, lease))
+                    if current == session && lease.generation() == self.timer.lease_generation =>
+                {
+                    needs_retry |= !eject(runtime, (actor, session, before), self.timer.exit);
+                }
+                Ok(_) => {}
+                Err(_) => needs_retry = true,
+            }
+        }
+        needs_retry
+    }
+}
+
 impl PendingCallbacks {
+    fn boss_room_occupied(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        encounter: &world_callbacks::Encounter,
+        census: &EncounterCensus,
+        entrant: (ExactActorRef, GameSessionId, Option<MovementLocalPosition>),
+    ) -> bool {
+        let (actor, session, personal_entry) = entrant;
+        let [min, max] = encounter
+            .spectator_bounds
+            .unwrap_or([encounter.room_min, encounter.room_max]);
+        census.iter().any(|(who, pos, occupant_session)| {
+            occupant_session.is_some()
+                && bounds_contain(min, max, pos.position())
+                && !(Some(pos.position()) == personal_entry
+                    && *who == actor
+                    && *occupant_session == Some(session))
+        }) || self.encounters.lock().map_or(true, |visits| {
+            let scope = runtime.encounter_owner_scope();
+            visits.returns.iter().any(|pending| {
+                pending.timer.scope == scope
+                    && pending.visit.same_room(encounter)
+                    && pending.visit.active(runtime)
+            })
+        })
+    }
+
     /// Called after the fenced temple placement and the matching vitals refill.
     /// A defender already killed keeps its existing settlement.
     pub(in crate::gameplay_transport) fn retire_respawned_koshei_visit(
@@ -618,13 +724,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 projection,
             );
         }
+        let room_return = if let Some(delay) = encounter.return_after_ms {
+            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
+                return UseDisposition::Rejected;
+            };
+            if room_contains(encounter, exit) {
+                return UseDisposition::Rejected;
+            }
+            let Some(deadline) = add_event_deadline(self.owner_now().get(), delay) else {
+                return UseDisposition::Exhausted;
+            };
+            let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
+                return UseDisposition::Rejected;
+            };
+            Some((
+                deadline,
+                RoomReturn {
+                    exit,
+                    entrant: (actor, session),
+                    lease_generation: lease.generation(),
+                    scope: runtime.encounter_owner_scope(),
+                },
+            ))
+        } else {
+            None
+        };
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
         if preflight && cradle {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
             // The next entrant can arrive before the periodic encounter sweep.
-            visits.retain_mut(|visit| visit.retain_after_departure(runtime, states));
+            visits
+                .live
+                .retain_mut(|visit| visit.retain_after_departure(runtime, states));
         }
         let Ok(mut census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
@@ -636,17 +769,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || !states.is_dead(*actor)
             });
         }
-        let personal_entry = callback.personal_room_entry().map(local);
-        let [min, max] = encounter
-            .spectator_bounds
-            .unwrap_or([encounter.room_min, encounter.room_max]);
-        if census.iter().any(|(who, pos, occupant_session)| {
-            occupant_session.is_some()
-                && bounds_contain(min, max, pos.position())
-                && !(Some(pos.position()) == personal_entry
-                    && *who == actor
-                    && *occupant_session == Some(session))
-        }) {
+        if self.states.quest_callbacks.boss_room_occupied(
+            runtime,
+            encounter,
+            &census,
+            (actor, session, callback.personal_room_entry().map(local)),
+        ) {
             return UseDisposition::Occupied;
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
@@ -924,10 +1052,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
-            visits.retain(|visit| visit.room_return.is_some() || visit.active(runtime));
-            if visits.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
-                || visits.try_reserve(1).is_err()
+            visits.live.retain(|visit| visit.active(runtime));
+            if visits.live.len() + visits.returns.len()
+                >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
             {
+                return UseDisposition::Exhausted;
+            }
+            let reserved = if room_return.is_some() {
+                visits.returns.try_reserve_one()
+            } else {
+                visits.live.try_reserve(1)
+            };
+            if reserved.is_err() {
                 return UseDisposition::Exhausted;
             }
             Some(visits)
@@ -963,22 +1099,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actors: actors.to_vec(),
                     roster,
                 })
-        };
-        // The timed return belongs to the exact STEP that entered the room.
-        let room_return = if let Some(delay) = encounter.return_after_ms {
-            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
-                return UseDisposition::Rejected;
-            };
-            Some(RoomReturn {
-                due: self
-                    .owner_now()
-                    .get()
-                    .saturating_add(u64::from(delay) * 1_000),
-                exit,
-                scope: runtime.encounter_owner_scope(),
-            })
-        } else {
-            None
         };
         let paid = staged_source_boss.is_some();
         let result = if let Some(action) = staged_source_boss {
@@ -1056,25 +1176,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(phases);
         if let Some(visits) = &mut visits {
-            if let Some(timer) = &room_return {
-                // A hunter can finish a repeat hunt and enter again before
-                // the old timer fires. Only the new visit owns the return.
-                visits.retain(|visit| {
-                    visit.room != *encounter
-                        || visit
-                            .room_return
-                            .as_ref()
-                            .is_none_or(|previous| previous.scope != timer.scope)
-                });
-            }
-            visits.push(EncounterVisit {
-                room_return,
+            let visit = EncounterVisit {
                 abandonment_scope: cradle.then(|| runtime.encounter_owner_scope()),
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
                 native_claim,
-            });
+            };
+            if let Some((deadline, timer)) = room_return {
+                // A hunter can enter again before the old return fires.
+                visits.returns.cancel_where(|pending| {
+                    pending.visit.same_room(encounter) && pending.timer.scope == timer.scope
+                });
+                visits
+                    .returns
+                    .enqueue(deadline, ReturningVisit { visit, timer });
+                states.owner_wake.notify_one();
+            } else {
+                visits.live.push(visit);
+            }
         }
         drop(visits);
         // The ordinary spawn owner retains the ambient defender through both
@@ -1102,50 +1222,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let now = self.owner_now().get();
-        visits.retain_mut(|visit| {
-            let Some(timer) = &visit.room_return else {
-                return visit.retain_after_departure(runtime, states);
+        visits
+            .live
+            .retain_mut(|visit| visit.retain_after_departure(runtime, states));
+        let doors = crate::map::floor::BundleDoors(&map.facts);
+        visits.expire_returns(runtime, now, |runtime, player, exit| {
+            let (actor, session, before) = player;
+            let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
+                runtime,
+                self.movement_cells(),
+                actor,
+                session,
+                before,
+                exit,
+                &doors,
+            ) else {
+                return false;
             };
-            let scope = runtime.encounter_owner_scope();
-            if timer.scope != scope {
-                return timer.scope.0 != scope.0;
-            }
-            if now < timer.due {
-                return true;
-            }
-            let exit = timer.exit;
-            visit.remove_live_defenders(runtime);
-            let [(actor, _)] = visit.participants.as_slice() else {
-                return !visit.creatures.is_empty();
+            let Ok(after) = runtime.commit_source_step(proof) else {
+                return false;
             };
-            if let Ok(before) = runtime.read_actor_position(*actor)
-                && room_contains(&visit.room, before.position())
-                && let Ok((session, _)) = runtime.present_player_lease(*actor)
-            {
-                let doors = crate::map::floor::BundleDoors(&map.facts);
-                let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
-                    runtime,
-                    self.movement_cells(),
-                    *actor,
-                    session,
-                    before,
-                    exit,
-                    &doors,
-                ) else {
-                    return true;
-                };
-                let Ok(after) = runtime.commit_source_step(proof) else {
-                    return true;
-                };
-                self.project_encounter_movements(
-                    runtime,
-                    states,
-                    map,
-                    vec![(*actor, session, before)],
-                    vec![after],
-                );
-            }
-            !visit.creatures.is_empty()
+            self.project_encounter_movements(runtime, states, map, vec![player], vec![after]);
+            true
         });
     }
 
@@ -1245,7 +1343,6 @@ mod departure_tests {
             .admit_encounter_actor(&boss.creature, 20, local(boss.position))
             .map_err(|e| format!("{e:?}"))?;
         let mut visit = EncounterVisit {
-            room_return: None,
             abandonment_scope: Some(previous.encounter_owner_scope()),
             room,
             participants: Vec::new(),

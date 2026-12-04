@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.factions",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "premium",
+      "reason": "Neither donor gives a premium predicate for the whole Factions quest-log group. The wiki category page supplies no group-wide premium boolean."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Factions is a donor quest-log group with Marid and Efreet branches. Neither the group registration nor the wiki category page gives a quest-wide minimum for the group."
+    }
+  ]
+}

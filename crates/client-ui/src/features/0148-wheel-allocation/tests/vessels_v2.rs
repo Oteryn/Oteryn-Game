@@ -199,6 +199,29 @@ fn locked_revealed_gem_cannot_stage_or_confirm_reshape() -> Result<(), Error> {
 }
 
 #[test]
+fn old_twelve_slot_preset_moves_a_greater_gem_to_the_current_board() -> Result<(), Error> {
+    let mut panel = synced(true, true)?;
+    let board = panel.vessel_board.as_mut().ok_or("board")?;
+    for row in &mut board.slots {
+        row.gem = None;
+    }
+    board.slots[8].gem = Some([17; 16]);
+    let old = panel.named_build_code();
+    let board = panel.vessel_board.as_mut().ok_or("board")?;
+    board.slots.truncate(8);
+    for (row, quality) in board.slots.iter_mut().zip([0, 1, 2, 0, 2, 1, 2, 2]) {
+        row.quality = quality;
+        row.gem = None;
+    }
+    panel.load_named_build(&old)?;
+    let target = panel.preset_vessels.as_ref().ok_or("targets")?;
+    assert_eq!(target.len(), 8);
+    assert_eq!(target[2], Some([17; 16]));
+    assert!(panel.named_build_code().contains("#v3:"));
+    Ok(())
+}
+
+#[test]
 fn load_preset_while_target_vessel_is_closed() -> Result<(), Error> {
     let mut panel = synced(true, true)?;
     let board = panel.vessel_board.as_mut().ok_or("board")?;

@@ -23,6 +23,7 @@ fn nbeof_logout_storage_and_unknown_commit_fail_without_retry()
             let budget = super::AdmissionRetryBudget {
                 deadline: tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW,
                 backoff: super::RECONCILE_BACKOFF,
+                retry_holder: true,
                 stale_rounds: super::FRESH_ADMISSION_ROUNDS,
                 root: None,
                 _foreground: None,
@@ -63,6 +64,7 @@ fn nbeof_holder_reads_share_one_absolute_retry_deadline() -> Result<(), Box<dyn 
         let budget = super::AdmissionRetryBudget {
             deadline: started + super::COMMAND_HOLDER_WINDOW,
             backoff: super::RECONCILE_BACKOFF,
+            retry_holder: true,
             stale_rounds: super::FRESH_ADMISSION_ROUNDS,
             root: None,
             _foreground: None,

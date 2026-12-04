@@ -4,8 +4,8 @@ use super::super::ComposedFreshAdmission;
 use super::super::container_view::ContainerObservation;
 use super::super::item_ref_admission::{definition_ref, generation_item_facts, pinned_index};
 use super::super::item_view::{ItemKey, ViewItem};
-use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::{CheckoutOutcome, consume_transform::HouseActionContext};
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::container_tree::MAX_CONTAINER_VIEW_ENTRIES;
 use std::num::NonZeroU32;
@@ -135,6 +135,18 @@ pub(super) async fn observe(
     })
 }
 
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum HouseMoveCommitFault {
+    LostResponse,
+    Rollback,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static HOUSE_MOVE_COMMIT_FAULT: HouseMoveCommitFault;
+}
+
 pub(super) async fn move_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -184,29 +196,47 @@ pub(super) async fn move_item(
     let Ok(id) = crate::foundation::CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
     };
+    let command_ref = crate::foundation::CommandRef::new(command.game_session_id, id);
+    admission.mark_item_mutation(
+        command_ref,
+        super::super::session_ingress::ItemMutationReceipt::HouseMove(context.house().clone()),
+    );
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
         .for_pickup(admission, fence.game_session_id);
-    let result = admission
-        .root
-        .commit_house_item_loop_move_at(
-            permit,
-            admission.character,
-            admission.holder,
-            &context,
-            crate::foundation::CommandRef::new(command.game_session_id, id),
-            &weights,
-            LoopMoveRequest {
-                item,
-                count: request.count,
-                pickup_cell: None,
-                destination,
-            },
-            house_capacity_v2,
-            // Capability 510: the placed entry takes the requested slot in the same transaction.
-            request.slot,
-        )
-        .await;
-    if matches!(result, Ok(Ok(_))) {
+    let write = admission.root.commit_house_item_loop_move_at(
+        permit,
+        admission.character,
+        admission.holder,
+        &context,
+        command_ref,
+        &weights,
+        LoopMoveRequest {
+            item,
+            count: request.count,
+            pickup_cell: None,
+            destination,
+        },
+        house_capacity_v2,
+        // Capability 510: the placed entry takes the requested slot in the same transaction.
+        request.slot,
+    );
+    #[cfg(test)]
+    let write = async {
+        match HOUSE_MOVE_COMMIT_FAULT.try_with(|fault| *fault) {
+            Ok(HouseMoveCommitFault::LostResponse) => {
+                crate::durability::with_stalled_commit_response(write)
+                    .await
+                    .0
+            }
+            Ok(HouseMoveCommitFault::Rollback) => {
+                let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                crate::durability::with_commit_transport_loss(armed, write).await
+            }
+            Err(_) => write.await,
+        }
+    };
+    let result = write.await.checkout_outcome();
+    if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
         admission
             .states
             .attack
@@ -215,8 +245,12 @@ pub(super) async fn move_item(
             .forget_weapon(actor, command.game_session_id);
     }
     match result {
-        Ok(Ok(_)) => LoopMoveResult::Committed,
-        Ok(Err(error)) => refused(error),
-        Err(_) => LoopMoveResult::Unknown,
+        CheckoutOutcome::Acquired(Ok(_)) => LoopMoveResult::Committed,
+        CheckoutOutcome::Acquired(Err(error)) => refused(error),
+        CheckoutOutcome::Busy(busy) => LoopMoveResult::HolderBusy(busy),
+        CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
+            LoopMoveResult::Unknown
+        }
     }
 }

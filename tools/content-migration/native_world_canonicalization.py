@@ -75,6 +75,27 @@ def install_trade_successors(repo_root: Path, package: Path) -> None:
     install_crystal_npc_trade(repo_root, package)
 
 
+def install_creature_display_names(package: Path) -> None:
+    # CTGAP-WIKICRE. Crystal's blood_brothers_quest/armenius.lua registration
+    # and the Wiki actualname agree. Keep the existing Canary file binding.
+    path = package / "definitions/declarations.json"
+    declarations = json.loads(path.read_bytes())
+    for row in declarations["authoring_profiles"]:
+        if row["target"]["key"] != "oteryn:creature.armenius_creature":
+            continue
+        details = row["data"]["profile"]["details"]
+        if details["display_name"] == "Armenius":
+            return
+        if details["display_name"] != "Armenius (Creature)":
+            raise ValueError("Armenius display-name predecessor drift")
+        details["display_name"] = "Armenius"
+        path.write_text(
+            json.dumps(declarations, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        return
+
+
 def complete_world_project(
     repo_root: Path,
     input_root: Path,
@@ -88,6 +109,8 @@ def complete_world_project(
     from crystal_creature_parity import install_documents as install_parity
     from crystal_spawn_creatures import PATH as SPAWN_PACKET
     from crystal_spawn_creatures import install as install_spawn_creatures
+    from ctgap_creature_admission import DIRECTORIES as CTGAP_DIRECTORIES
+    from ctgap_creature_admission import install as install_ctgap_creatures
     from questpc7_thaian_authoring import _install_documents
     from regenerate_content import source_cohort_extent
     from travel_route_corrections import project_routes
@@ -143,7 +166,10 @@ def complete_world_project(
             install_trade_successors(repo_root, staging_root)
             install_prices(repo_root, staging_root)
             install_dialogue(repo_root, staging_root)
+            install_creature_display_names(staging_root)
             refresh(repo_root, staging_root)
+            if (repo_root / CTGAP_DIRECTORIES[0]).is_dir():
+                install_ctgap_creatures(repo_root, staging_root)
         authored_extent = source_cohort_extent(staging_root)
         # Native capture enforces the existing bounded source limits before serialization.
         output_args = ["--output-root", str(output_root)]

@@ -1,7 +1,7 @@
 //! Bounded admission for foreground owners between separate semantic passes.
 use super::{
     DurabilityError, DurabilityRoot, HOLDER_RETURN_POLL, IssuedSemanticPass, ROOT_RECOVERY_WINDOW,
-    Site, holder_deadline,
+    Site, holder_deadline, holder_wait_forbidden,
 };
 use crate::durability::SqlxFailureClass;
 use std::{future::Future, panic::Location};
@@ -55,10 +55,10 @@ impl DurabilityRoot {
             };
             match pass {
                 Ok(pass) => return Ok(pass),
-                Err(DurabilityError::RootUnavailable) => {}
+                Err(DurabilityError::RootUnavailable) if !holder_wait_forbidden() => {}
                 Err(error) => return Err(error),
             }
-            let _ = waiter.get_or_insert_with(|| self.holder_waiter());
+            let _ = waiter.get_or_insert_with(|| self.holder_waiter_by(deadline));
             // A live holder, busy or kept for an older owner: wait for this owner's turn.
             let now = tokio::time::Instant::now();
             if self

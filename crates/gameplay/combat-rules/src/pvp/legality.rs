@@ -14,6 +14,22 @@ pub enum WorldPvpType {
     Optional,
     Open,
     Hardcore,
+    RetroOpen,
+    RetroHardcore,
+}
+
+impl WorldPvpType {
+    pub fn is_retro(self) -> bool {
+        matches!(self, Self::RetroOpen | Self::RetroHardcore)
+    }
+
+    pub fn is_hardcore(self) -> bool {
+        matches!(self, Self::Hardcore | Self::RetroHardcore)
+    }
+
+    pub fn uses_frag_penalties(self) -> bool {
+        matches!(self, Self::Open | Self::RetroOpen)
+    }
 }
 
 /// ATTACK-0 fight modes' `expert_mode` (Dove 0, White Hand 1, Yellow Hand 2, Red Fist 3).
@@ -88,12 +104,23 @@ pub fn check_pvp_legality(
     target: &PvpTarget,
     relation: &PvpRelation,
 ) -> Result<(), PvpRefusal> {
+    check_pvp_legality_with_protection_level(world, actor, target, relation, PVP_MIN_LEVEL)
+}
+
+/// Apply the published World protection level for field harm.
+pub fn check_pvp_legality_with_protection_level(
+    world: WorldPvpType,
+    actor: &PvpActor,
+    target: &PvpTarget,
+    relation: &PvpRelation,
+    protection_level: u32,
+) -> Result<(), PvpRefusal> {
     // 1. World type: Hardcore allows, Open follows the rules, Optional only in a war.
     if world == WorldPvpType::Optional && !relation.war_between {
         return Err(PvpRefusal::WorldType);
     }
     // 2. Level.
-    if actor.level < PVP_MIN_LEVEL || target.level < PVP_MIN_LEVEL {
+    if actor.level < protection_level || target.level < protection_level {
         return Err(PvpRefusal::Level);
     }
     // 3. Protection zone.
@@ -111,20 +138,22 @@ pub fn check_pvp_legality(
     // 5. Party and guild, except friendly fire.
     match relation.same_party_or_guild {
         None => return Err(PvpRefusal::PartyState),
-        Some(true) if !relation.friendly_fire => return Err(PvpRefusal::PartyMember),
+        Some(true) if !world.is_retro() && !relation.friendly_fire => {
+            return Err(PvpRefusal::PartyMember);
+        }
         Some(_) => {}
     }
-    let hardcore = world == WorldPvpType::Hardcore;
+    let hardcore = world.is_hardcore();
     // 6. Secure mode (always off on Hardcore).
     if !hardcore && actor.secure_mode && !target.marked {
         return Err(PvpRefusal::SecureMode);
     }
     // 6b. Expert mode (Hardcore is locked to Red Fist, which restricts nothing).
-    if !hardcore && !expert_allows(actor.expert_mode, target, relation) {
+    if !hardcore && !world.is_retro() && !expert_allows(actor.expert_mode, target, relation) {
         return Err(PvpRefusal::ExpertMode);
     }
     // 7. A black-skulled actor cannot harm an unmarked character.
-    if actor.black_skull && !target.marked {
+    if world != WorldPvpType::RetroHardcore && actor.black_skull && !target.marked {
         return Err(PvpRefusal::BlackSkull);
     }
     Ok(())

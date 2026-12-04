@@ -352,28 +352,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Unavailable);
         }
-        if !super::hireling::recover_pending_lamp_ingress(self, &lost).await
-            || tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                self.recover_pending_use_receipt(&lost),
-            )
-            .await
-            .ok()
-            .flatten()
-            .is_none()
-        {
+        if !super::hireling::recover_pending_lamp_ingress(self, &lost).await {
             return Err(Unavailable);
-        }
-        self.states
-            .command_ingress
-            .recover_trade_continuity(&mut lost)
-            .ok_or(Rejected)?;
-        if !self.states.command_ingress.resumable(&lost) {
-            return Err(Rejected);
-        }
-        // The client can only resume from what the server already sent.
-        if attempt.last_applied_server_sequence > lost.continuity.server_sequence {
-            return Err(Rejected);
         }
         let token = std::str::from_utf8(attempt.recovery_material).map_err(|_| Rejected)?;
         let key_id = if game_key.is_some() {
@@ -623,46 +603,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        // PREPARE is decided at a durable time sampled after verification, as COMMIT does with
-        // `final_now`: the verifier stamps `verified_at` from its own later clock sample and
-        // revalidation refuses any earlier `now`, so a sample taken before `verify()` loses the
-        // resume whenever a second boundary falls between the two.
-        let (_, now) = retry
-            .retry_unavailable(async || {
-                store
-                    .current_session_at(session_id)
-                    .await
-                    .map_err(resume_read_refusal)
-            })
-            .await?;
-        // NBW0: `now` is sampled after the loss decision and the verification, so it is earlier
-        // than either only when the wall clock stepped back in between. The Foundation refuses
-        // such a time as stale authority; that is readiness, not a rejection of the credential.
-        // Nothing is written yet: the caller repeats the attempt from fresh reads.
-        if now < loss_decided_at
-            || verified
-                .as_ref()
-                .is_some_and(|verified| now < verified.verified_at())
-        {
-            return Err(Unavailable);
-        }
         #[cfg(test)]
         if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone) {
             if barrier.delay {
                 // Model a pre-lock read still owning the root on a slow runner.
                 let delayed = Arc::clone(&barrier);
-                self.root
-                    .try_issue_semantic_pass()
-                    .map_err(|_| Unavailable)?
-                    .run(move |_, _| {
-                        Box::pin(async move {
-                            delayed.entered.notify_one();
-                            delayed.release.notified().await;
-                            Ok(())
-                        })
+                (match self.root.checkout_semantic_pass().checkout_outcome() {
+                    crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+                    crate::durability::CheckoutOutcome::Busy(busy) => {
+                        crate::gameplay_transport::flag_busy(busy);
+                        Err(Unavailable)
+                    }
+                    crate::durability::CheckoutOutcome::Failed(error) => {
+                        crate::gameplay_transport::report_checkout_failure(&error);
+                        Err(Unavailable)
+                    }
+                })?
+                .run(move |_, _| {
+                    Box::pin(async move {
+                        delayed.entered.notify_one();
+                        delayed.release.notified().await;
+                        Ok(())
                     })
-                    .await
-                    .map_err(|_| Unavailable)?;
+                })
+                .await
+                .map_err(|_| Unavailable)?;
             }
             barrier.ready.notify_one();
             if barrier.pause_before_house_placement {
@@ -709,6 +674,77 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if facts.control_loss.map(|mark| mark.epoch) != Some(epoch.get()) {
             return Err(Rejected);
         }
+        let proof_deadline = match (&verified, &fast_authority) {
+            (Some(verified), None) => verified.accepted_deadline(),
+            (None, Some((fast, _, _))) => fast.accepted_deadline,
+            _ => return Err(Rejected),
+        };
+        // PREPARE is decided at a durable time sampled after verification, as COMMIT does with
+        // `final_now`: the verifier stamps `verified_at` from its own later clock sample and
+        // revalidation refuses any earlier `now`, so a sample taken before `verify()` loses the
+        // resume whenever a second boundary falls between the two.
+        let sample_time = || async {
+            let (_, now) = retry
+                .retry_unavailable(async || {
+                    store
+                        .current_session_at(session_id)
+                        .await
+                        .map_err(resume_read_refusal)
+                })
+                .await?;
+            Ok::<_, AdmissionRefusal>(now)
+        };
+        let check_time = |now| {
+            if now < loss_decided_at
+                || verified
+                    .as_ref()
+                    .is_some_and(|verified| now < verified.verified_at())
+            {
+                return Err(Unavailable);
+            }
+            if now > loss.observation.original_grace_deadline {
+                return Err(fast_or(
+                    fast_proof.is_some(),
+                    Error::ReconnectGraceExpired,
+                    Rejected,
+                ));
+            }
+            if now > proof_deadline {
+                return Err(fast_or(
+                    fast_proof.is_some(),
+                    Error::ReconnectProofInvalid,
+                    Rejected,
+                ));
+            }
+            Ok(())
+        };
+        check_time(sample_time().await?)?;
+        // Item receipt recovery can finish the original command's collection write.
+        // Require authenticated replacement authority and the original loss epoch first.
+        if tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            self.recover_pending_use_receipt(&lost),
+        )
+        .await
+        .ok()
+        .flatten()
+        .is_none()
+        {
+            return Err(Unavailable);
+        }
+        self.states
+            .command_ingress
+            .recover_trade_continuity(&mut lost)
+            .ok_or(Rejected)?;
+        if !self.states.command_ingress.resumable(&lost) {
+            return Err(Rejected);
+        }
+        // The client can only resume from what the server already sent.
+        if attempt.last_applied_server_sequence > lost.continuity.server_sequence {
+            return Err(Rejected);
+        }
+        let now = sample_time().await?;
+        check_time(now)?;
         let identity = ReconnectIdentityV1::new(
             session_id,
             attempt_ref,
@@ -720,11 +756,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .map_err(|_| Rejected)?;
         let predecessor = session.current_connection_generation();
         let successor = predecessor.get().checked_add(1).ok_or(Unavailable)?;
-        let proof_deadline = match (&verified, &fast_authority) {
-            (Some(verified), None) => verified.accepted_deadline(),
-            (None, Some((fast, _, _))) => fast.accepted_deadline,
-            _ => return Err(Rejected),
-        };
         let candidate = ReconnectCandidateBindingV1::new(
             session_id,
             attempt_ref,
@@ -1300,6 +1331,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // before the resumed actor's first command. An actor without spell state has none.
             let mut states = self.states.spell_states.lock().await;
             states.replace_cooldown_transport(actor, session_id, successor);
+            // M06-CLOSE: the resumed transport takes over the session's pending door closes.
+            self.states.step_publications.resume(
+                actor,
+                session_id,
+                states.cooldown_transport_generation(actor, session_id),
+            );
             if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false

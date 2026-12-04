@@ -174,6 +174,20 @@ pub fn validate_for_catalogue(
     let mut protected = BTreeSet::new();
     if let Some(bindings) = &catalogue.authored_bindings {
         for quest in &bindings.source.quests {
+            if let Some(occurrence) = &quest.occurrence
+                && transition.key
+                    == super::shared_world_progress::save_event_restart_key(&quest.quest)
+            {
+                if world_context
+                    || *transition != occurrence.transition()?
+                    || transition.effects.iter().any(|effect| {
+                        changes(effect.effect) && global.protected_tracks.contains(&effect.track)
+                    })
+                {
+                    return Err("authored save restart or NPC context mismatch".into());
+                }
+                return Ok(());
+            }
             for stage in &quest.stages {
                 if stage.is_native_encounter() || !stage.owns_transition(&transition.key) {
                     continue;

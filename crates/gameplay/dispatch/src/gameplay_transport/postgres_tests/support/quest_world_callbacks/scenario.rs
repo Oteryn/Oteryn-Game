@@ -1,6 +1,18 @@
 // Keep delegated lane futures off the shared scenario stack as the integration grows.
 use super::*;
 
+// Box large delegated futures without constructing their values in this poll frame.
+#[inline(never)]
+fn pin_scenario_future<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
+macro_rules! pin_scenario_future {
+    ($future:expr $(,)?) => {
+        pin_scenario_future(|| $future)
+    };
+}
+
 async fn latch_premium(
     root: &crate::durability::DurabilityRoot,
     activation_id: &str,
@@ -34,6 +46,15 @@ async fn latch_premium(
 
 pub(crate) fn scenario(name: &str, trigger: Position, lever_fixture: bool) -> TestResult {
     scenario_case(name, trigger, lever_fixture, None)
+}
+
+pub(crate) fn install_rooms<'a>(
+    owner: &mut super::super::ComposedFreshAdmission<'a, '_, '_>,
+    room: &'a crate::content::QualifiedNativeEntryRoom,
+    native_crop: bool,
+) {
+    owner.rooms =
+        crate::gameplay_transport::SeamRooms::new(native_crop.then_some(room), Some(room));
 }
 
 #[allow(
@@ -147,7 +168,7 @@ fn scenario_case(
     let m03_use = name == super::super::qengine_m03_use_fixtures::NAME;
     let qd_world = name.starts_with(super::super::qd_world_fixtures::PREFIX);
     let elemental_pin = name.starts_with("qn1-elemental-");
-    let qm50 = name == "goblin-merchant-elevator-upper";
+    let qm50 = matches!(name, "goblin-merchant-elevator-upper" | "goblin-merchant-elevator-upper-busy");
     let m03_pits = name == super::super::qengine_m03_pits_fixtures::NAME;
     let nomads_window = name.starts_with(super::super::qengine_m02_use_fixtures::NAME);
     let m01b_explore = name.starts_with("m01b/");
@@ -210,12 +231,15 @@ fn scenario_case(
     );
     let hot_cuisine_books = name == "m42-hot-cookbooks";
     let katana_lever = name == "katana-hidden-lever";
+    use super::super::courtyard_sightline_fixtures as courtyard;
+    let courtyard_sightline = name == courtyard::NAME;
     let hunter_hymn = name == "hunter-hymn-piano";
     use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
     let spike_pad = name.starts_with("spike/transform-");
     let native_crop = make_believe
         || spike_pad
+        || courtyard_sightline
         || classic_native.is_some()
         || hot_cuisine_books
         || pinned_qc_world
@@ -329,6 +353,8 @@ fn scenario_case(
             y: 32254,
             floor: -8,
         }
+    } else if courtyard_sightline {
+        courtyard::START
     } else if m03_use {
         Position {
             x: 32429,
@@ -730,6 +756,8 @@ fn scenario_case(
             "qm48/mammoth"
         } else if qm47 {
             "barbarian-test-mead"
+        } else if qm50 {
+            "goblin-merchant-elevator-upper"
         } else {
             name.strip_suffix("-expiry").unwrap_or(name)
         })?
@@ -1322,6 +1350,14 @@ fn scenario_case(
                     .ok_or("classic quest policies")?,
                 route,
                 start,
+            )?
+        } else if courtyard_sightline {
+            super::super::qc_pinned_world::crop(
+                generation
+                    .native_gameplay()
+                    .ok_or("courtyard native policies")?,
+                start,
+                &[trigger, courtyard::DIAL],
             )?
         } else if bigfoot_daily {
             super::super::bigfoot_dailies_fixtures::world(
@@ -2284,8 +2320,7 @@ fn scenario_case(
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         if let Some(room) = bundle_room.as_ref() {
-            owner.rooms =
-                crate::gameplay_transport::SeamRooms::new(native_crop.then_some(room), Some(room));
+            install_rooms(&mut owner, room, native_crop);
         }
         use oteryn_gameplay_quests::quest::{authored_bindings::Bindings, loader};
         let lowered = if name == "qengine-rewards-eroth-start" {
@@ -2303,7 +2338,12 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait) || make_believe {
+        if courtyard_sightline
+            || koshei
+            || alawars_vault
+            || (frontier && !recover_bait)
+            || make_believe
+        {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
@@ -2498,7 +2538,7 @@ fn scenario_case(
             // Initialization uses common cast fixtures; project the actually seeded
             // durable level before evaluating source NPC eligibility.
             owner.states.level_refresh.mark([fence.character_id]);
-            Box::pin(owner.refresh_level_up_vitals(deps.actor, admitted.game_session_id)).await;
+            pin_scenario_future!(owner.refresh_level_up_vitals(deps.actor, admitted.game_session_id)).await;
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
             assert_eq!(
@@ -2542,8 +2582,10 @@ fn scenario_case(
             );
         }
         owner.admit_quest_session(&admitted).await;
-        if let Some(route) = classic_native {
-            Box::pin(super::super::classic_quest_native_fixtures::exercise(
+        if courtyard_sightline {
+            pin_scenario_future!(courtyard::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if let Some(route) = classic_native {
+            pin_scenario_future!(super::super::classic_quest_native_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2551,7 +2593,7 @@ fn scenario_case(
             ))
             .await?;
         } else if koshei {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::koshei_the_deathless_journey_fixtures::exercise(
                     &mut owner,
                     &mut admitted,
@@ -2562,14 +2604,14 @@ fn scenario_case(
             )
             .await?;
         } else if explorer {
-            Box::pin(super::super::explorer_society_journey_fixtures::exercise(
+            pin_scenario_future!(super::super::explorer_society_journey_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if m03_use {
-            Box::pin(super::super::qengine_m03_use_fixtures::exercise(
+            pin_scenario_future!(super::super::qengine_m03_use_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2577,7 +2619,7 @@ fn scenario_case(
             ))
             .await?;
         } else if qd_world {
-            Box::pin(super::super::qd_world_fixtures::exercise(
+            pin_scenario_future!(super::super::qd_world_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2586,7 +2628,7 @@ fn scenario_case(
             ))
             .await?;
         } else if engenc_asura {
-            Box::pin(super::super::engenc_asura_dispatch_fixtures::exercise(
+            pin_scenario_future!(super::super::engenc_asura_dispatch_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2594,7 +2636,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m03_pits {
-            Box::pin(super::super::qengine_m03_pits_fixtures::exercise(
+            pin_scenario_future!(super::super::qengine_m03_pits_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2602,7 +2644,7 @@ fn scenario_case(
             ))
             .await?;
         } else if nomads_window {
-            Box::pin(super::super::qengine_m02_use_fixtures::exercise(
+            pin_scenario_future!(super::super::qengine_m02_use_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2611,7 +2653,7 @@ fn scenario_case(
             ))
             .await?;
         } else if elemental_pin {
-            Box::pin(super::super::qn1_elemental_world_pin_fixtures::exercise(
+            pin_scenario_future!(super::super::qn1_elemental_world_pin_fixtures::exercise(
                 &owner,
                 &h,
                 name,
@@ -2621,7 +2663,7 @@ fn scenario_case(
             ))
             .await?;
         } else if qready_workbench {
-            Box::pin(super::super::qready1_workbenches_fixtures::exercise(
+            pin_scenario_future!(super::super::qready1_workbenches_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -2630,7 +2672,7 @@ fn scenario_case(
             ))
             .await?;
         } else if source_reward {
-            Box::pin(super::super::cq07_source_rewards::exercise(
+            pin_scenario_future!(super::super::cq07_source_rewards::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -2638,7 +2680,7 @@ fn scenario_case(
             ))
             .await?;
         } else if spike_pad {
-            Box::pin(super::super::qengine_kill_stories_fixtures::transform_pad(
+            pin_scenario_future!(super::super::qengine_kill_stories_fixtures::transform_pad(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2646,7 +2688,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name.starts_with("spike/nest-") {
-            Box::pin(super::super::qengine_kill_stories_fixtures::recover_nest(
+            pin_scenario_future!(super::super::qengine_kill_stories_fixtures::recover_nest(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2654,7 +2696,7 @@ fn scenario_case(
             ))
             .await?;
         } else if qready_craft {
-            Box::pin(super::super::qready1_crafting_fixtures::exercise(
+            pin_scenario_future!(super::super::qready1_crafting_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -2667,7 +2709,7 @@ fn scenario_case(
                 | "qready1-threatened-raven-herb"
                 | "captain-iglues-left-chest"
         ) {
-            Box::pin(super::super::qready1_world_clocks_fixtures::exercise(
+            pin_scenario_future!(super::super::qready1_world_clocks_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2675,7 +2717,7 @@ fn scenario_case(
             ))
             .await?;
         } else if qm47 {
-            Box::pin(super::super::qm47_mead_dispatch_fixtures::exercise(
+            pin_scenario_future!(super::super::qm47_mead_dispatch_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2684,12 +2726,12 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "barbarian-test-mead" {
-            Box::pin(super::super::qm47_mead_fixtures::exercise(
+            pin_scenario_future!(super::super::qm47_mead_fixtures::exercise(
                 &mut owner, &admitted, &h, fence, &callback,
             ))
             .await?;
         } else if qm03 {
-            Box::pin(super::super::qm03_world_admission_fixtures::exercise(
+            pin_scenario_future!(super::super::qm03_world_admission_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2698,20 +2740,21 @@ fn scenario_case(
             ))
             .await?;
         } else if qm50 {
-            Box::pin(super::super::qm50_elevator_fixtures::exercise(
+            pin_scenario_future!(super::super::qm50_elevator_fixtures::exercise(
                 &owner,
                 &mut admitted,
+                name.ends_with("-busy"),
             ))
             .await?;
         } else if alawars_vault {
-            Box::pin(super::super::alawars_vault_journey_fixtures::exercise(
+            pin_scenario_future!(super::super::alawars_vault_journey_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if m01b_explore {
-            Box::pin(super::super::m01b_explore_fixtures::exercise(
+            pin_scenario_future!(super::super::m01b_explore_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2719,7 +2762,7 @@ fn scenario_case(
             ))
             .await?;
         } else if tower_defence {
-            Box::pin(super::super::tower_defence_journey_fixtures::exercise(
+            pin_scenario_future!(super::super::tower_defence_journey_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2727,7 +2770,7 @@ fn scenario_case(
             ))
             .await?;
         } else if too_hot_research {
-            Box::pin(super::super::too_hot_research_fixtures::exercise(
+            pin_scenario_future!(super::super::too_hot_research_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2736,7 +2779,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m07_too_hot {
-            Box::pin(super::super::m07_too_hot_columns_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_too_hot_columns_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2745,7 +2788,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m07_repair {
-            Box::pin(super::super::m07_machinery_repairs_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_machinery_repairs_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2754,7 +2797,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m07_machinery {
-            Box::pin(super::super::m07_machinery_burn_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_machinery_burn_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2763,7 +2806,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m07_realm {
-            Box::pin(super::super::m07_realm_trials_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_realm_trials_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2772,7 +2815,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m07_lion {
-            Box::pin(super::super::m07_lion_offerings_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_lion_offerings_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2781,7 +2824,7 @@ fn scenario_case(
             ))
             .await?;
         } else if dread_lord {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::m07_dreamer_levers_fixtures::exercise_dread_lord(
                     &mut owner,
                     &mut admitted,
@@ -2794,7 +2837,7 @@ fn scenario_case(
             )
             .await?;
         } else if m07_dreamer {
-            Box::pin(super::super::m07_dreamer_levers_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_dreamer_levers_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2848,12 +2891,12 @@ fn scenario_case(
             )
             .await?;
         } else if outlaw_treasure {
-            Box::pin(super::super::outlaw_camp_treasure_fixtures::exercise(
+            pin_scenario_future!(super::super::outlaw_camp_treasure_fixtures::exercise(
                 &owner, admitted, &h,
             ))
             .await?;
         } else if mead {
-            Box::pin(super::super::l6_mead_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_mead_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2862,12 +2905,12 @@ fn scenario_case(
             ))
             .await?;
         } else if reward_fluids {
-            Box::pin(super::super::l6_reward_fluids_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_reward_fluids_fixtures::exercise(
                 &owner, admitted, &h, &authority,
             ))
             .await?;
         } else if small_ruby {
-            Box::pin(super::super::l6_world_pickups_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_world_pickups_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -2951,7 +2994,7 @@ fn scenario_case(
                     .ok_or("active reset epoch")?;
                 deps.initialize(&owner).await;
                 owner.admit_progression_session(&mut next).await;
-                Box::pin(super::super::l6_world_pickups_fixtures::exercise(
+                pin_scenario_future!(super::super::l6_world_pickups_fixtures::exercise(
                     &owner, &mut next, &h, 1,
                 ))
                 .await?;
@@ -2963,7 +3006,7 @@ fn scenario_case(
             }
         } else if let Some(source_id) = super::super::l6_treasure_rewards_fixtures::source_id(name)
         {
-            Box::pin(super::super::l6_treasure_rewards_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_treasure_rewards_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2972,7 +3015,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m49 {
-            Box::pin(super::super::m49_elemental_arrival_fixtures::exercise(
+            pin_scenario_future!(super::super::m49_elemental_arrival_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -2981,7 +3024,7 @@ fn scenario_case(
             ))
             .await?;
         } else if m44_flower {
-            Box::pin(super::super::m44_flower_lifecycle_fixtures::exercise(
+            pin_scenario_future!(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -2990,14 +3033,14 @@ fn scenario_case(
             ))
             .await?;
         } else if m44_amphora {
-            Box::pin(super::super::m44_amphora_lifecycle_fixtures::exercise(
+            pin_scenario_future!(super::super::m44_amphora_lifecycle_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if m44_lions {
-            Box::pin(super::super::m44_lions_lifecycle_fixtures::exercise(
+            pin_scenario_future!(super::super::m44_lions_lifecycle_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -3008,28 +3051,28 @@ fn scenario_case(
             ))
             .await?;
         } else if m44_children {
-            Box::pin(super::super::m44_children_lifecycle_fixtures::exercise(
+            pin_scenario_future!(super::super::m44_children_lifecycle_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if curos {
-            Box::pin(super::super::m44_source_lifecycle_fixtures::exercise_curos(
+            pin_scenario_future!(super::super::m44_source_lifecycle_fixtures::exercise_curos(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if m44 {
-            Box::pin(super::super::m44_source_lifecycle_fixtures::exercise(
+            pin_scenario_future!(super::super::m44_source_lifecycle_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if barbarian_horn {
-            Box::pin(super::super::qm48_mammoth_fixtures::exercise_horn(
+            pin_scenario_future!(super::super::qm48_mammoth_fixtures::exercise_horn(
                 &owner,
                 &mut admitted,
                 &h,
@@ -3037,7 +3080,7 @@ fn scenario_case(
             ))
             .await?;
         } else if qm48 {
-            Box::pin(super::super::qm48_mammoth_fixtures::exercise(
+            pin_scenario_future!(super::super::qm48_mammoth_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3045,7 +3088,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "l6-stag-item-profile" {
-            Box::pin(super::super::l6_stag_item_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_stag_item_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3053,9 +3096,9 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "l6-ruby-profile" {
-            Box::pin(super::super::l6_ruby_profile_fixtures::exercise(&owner, &h)).await?;
+            pin_scenario_future!(super::super::l6_ruby_profile_fixtures::exercise(&owner, &h)).await?;
         } else if floor_profiles {
-            Box::pin(super::super::l6_floor_profiles_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_floor_profiles_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3063,7 +3106,7 @@ fn scenario_case(
             ))
             .await?;
         } else if diprath_room {
-            Box::pin(super::super::l6_diprath_room_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_diprath_room_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3071,7 +3114,7 @@ fn scenario_case(
             ))
             .await?;
         } else if native_signs {
-            Box::pin(super::super::l6_native_signs_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_native_signs_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3079,7 +3122,7 @@ fn scenario_case(
             ))
             .await?;
         } else if native_flames {
-            Box::pin(super::super::l6_native_flames_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_native_flames_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3087,7 +3130,7 @@ fn scenario_case(
             ))
             .await?;
         } else if native_room {
-            Box::pin(super::super::l6_native_rooms_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_native_rooms_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3095,7 +3138,7 @@ fn scenario_case(
             ))
             .await?;
         } else if room_raise {
-            Box::pin(super::super::l6_room_raise_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_room_raise_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3103,7 +3146,7 @@ fn scenario_case(
             ))
             .await?;
         } else if native_altar {
-            Box::pin(super::super::l6_floor_native_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_floor_native_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3112,7 +3155,7 @@ fn scenario_case(
             ))
             .await?;
         } else if floor_assembly {
-            Box::pin(super::super::l6_floor_assembly_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_floor_assembly_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3121,7 +3164,7 @@ fn scenario_case(
             ))
             .await?;
         } else if native_gate {
-            Box::pin(super::super::l6_shared_gate_native_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_shared_gate_native_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3129,7 +3172,7 @@ fn scenario_case(
             ))
             .await?;
         } else if shared_gate {
-            Box::pin(super::super::l6_shared_gates_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_shared_gates_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3140,7 +3183,7 @@ fn scenario_case(
             ))
             .await?;
         } else if native_switch {
-            Box::pin(super::super::l6_shared_switch_native_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_shared_switch_native_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -3149,7 +3192,7 @@ fn scenario_case(
             ))
             .await?;
         } else if shared_switch && name.contains("-treasure-") {
-            Box::pin(super::super::l6_shared_switch_treasure_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_shared_switch_treasure_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3159,7 +3202,7 @@ fn scenario_case(
             ))
             .await?;
         } else if shared_switch && name.contains("-timer-") {
-            Box::pin(super::super::l6_shared_switch_timers_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_shared_switch_timers_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3168,7 +3211,7 @@ fn scenario_case(
             ))
             .await?;
         } else if shared_switch {
-            Box::pin(super::super::l6_shared_switches_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_shared_switches_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -3182,7 +3225,7 @@ fn scenario_case(
                     .find(|r| Some(r.unique) == callback.selector.unique)
                     .ok_or("source key recipe")?;
                 if tomb_native {
-                    Box::pin(super::super::l6_tomb_native_fixtures::hunt_pass(
+                    pin_scenario_future!(super::super::l6_tomb_native_fixtures::hunt_pass(
                         &owner, &admitted, &h, recipe,
                     ))
                     .await?;
@@ -3202,13 +3245,14 @@ fn scenario_case(
                 }
             }
             if carried_control_loss {
-                Box::pin(super::super::l6_carried_step_fixtures::control_loss(
+                let destination = stateless_destination.ok_or("source branch destination")?;
+                pin_scenario_future!(super::super::l6_carried_step_fixtures::control_loss(
                     &owner,
                     &mut admitted,
                     &h,
                     deps.actor,
                     fence,
-                    stateless_destination.ok_or("source branch destination")?,
+                    destination,
                 ))
                 .await?;
                 drop(owner);
@@ -3216,14 +3260,15 @@ fn scenario_case(
                 drop(seal);
                 return h.cleanup().await;
             }
-            Box::pin(super::stateless::exercise(
+            let destination = stateless_destination.ok_or("source branch destination")?;
+            pin_scenario_future!(super::stateless::exercise(
                 &owner,
                 &mut admitted,
                 &h,
                 deps.actor,
                 fence,
                 &callback,
-                stateless_destination.ok_or("source branch destination")?,
+                destination,
             ))
             .await?;
             super::super::l6_carried_step_fixtures::verify(
@@ -3237,7 +3282,7 @@ fn scenario_case(
             )
             .await?;
         } else if ancient_instruments {
-            Box::pin(super::super::l6_ancient_tombs_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_ancient_tombs_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3247,7 +3292,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "triangle-tower-wall" {
-            Box::pin(super::super::triangle_tower_fixtures::exercise(
+            pin_scenario_future!(super::super::triangle_tower_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &world,
@@ -3256,7 +3301,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "m05-gnomus" {
-            Box::pin(super::super::m05_gnomus_fixtures::exercise(
+            pin_scenario_future!(super::super::m05_gnomus_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3264,7 +3309,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "engoutfit-rock-steady" {
-            Box::pin(super::super::engoutfit_fixtures::exercise_rock(
+            pin_scenario_future!(super::super::engoutfit_fixtures::exercise_rock(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3272,7 +3317,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name.starts_with("engoutfit-source") {
-            Box::pin(super::super::engoutfit_fixtures::exercise_source(
+            pin_scenario_future!(super::super::engoutfit_fixtures::exercise_source(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3281,14 +3326,14 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "m16-marker" {
-            Box::pin(super::super::m16_personal_map_marker_fixtures::exercise(
+            pin_scenario_future!(super::super::m16_personal_map_marker_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "engnpc-m04" {
-            Box::pin(super::super::engnpc_m04_completion_fixtures::exercise(
+            pin_scenario_future!(super::super::engnpc_m04_completion_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3296,7 +3341,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "npc-item-exchanges" {
-            Box::pin(super::super::npc_item_exchanges_fixtures::exercise(
+            pin_scenario_future!(super::super::npc_item_exchanges_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3304,7 +3349,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "m42-hot-final" {
-            Box::pin(super::super::m42_hot_cuisine_fixtures::exercise_final(
+            pin_scenario_future!(super::super::m42_hot_cuisine_fixtures::exercise_final(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3312,7 +3357,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "m42-hot-typed" {
-            Box::pin(super::super::m42_hot_cuisine_fixtures::exercise(
+            pin_scenario_future!(super::super::m42_hot_cuisine_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3320,7 +3365,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "catalogue-npc-xp" {
-            Box::pin(super::super::npc_program_fixtures::exercise_xp(
+            pin_scenario_future!(super::super::npc_program_fixtures::exercise_xp(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3328,20 +3373,20 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "catalogue-npc-calendar" {
-            Box::pin(super::super::npc_program_fixtures::exercise_calendar(
+            pin_scenario_future!(super::super::npc_program_fixtures::exercise_calendar(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "catalogue-npc-end" {
-            Box::pin(super::super::npc_program_fixtures::exercise_end(
+            pin_scenario_future!(super::super::npc_program_fixtures::exercise_end(
                 &mut owner,
                 &mut admitted,
             ))
             .await?;
         } else if name == "catalogue-npc-inventory" {
-            Box::pin(super::super::npc_program_inventory_fixtures::exercise(
+            pin_scenario_future!(super::super::npc_program_inventory_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &authority,
@@ -3349,7 +3394,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "catalogue-npc" {
-            Box::pin(super::super::npc_program_fixtures::exercise(
+            pin_scenario_future!(super::super::npc_program_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3357,7 +3402,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "engitem-native-seal-paint" {
-            Box::pin(super::super::engitem_seal_paint_fixtures::exercise(
+            pin_scenario_future!(super::super::engitem_seal_paint_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3366,7 +3411,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == super::super::engitem_seal_paint_lost_ack_fixtures::NAME {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::engitem_seal_paint_lost_ack_fixtures::exercise(
                     &mut owner,
                     &mut admitted,
@@ -3376,7 +3421,7 @@ fn scenario_case(
             )
             .await?;
         } else if name == "engitem-targuna-selected-tool" {
-            Box::pin(super::super::srv7_reliable_ram_fixtures::exercise_selected(
+            pin_scenario_future!(super::super::srv7_reliable_ram_fixtures::exercise_selected(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3385,7 +3430,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "srv7-reliable-ram" {
-            Box::pin(super::super::srv7_reliable_ram_fixtures::exercise(
+            pin_scenario_future!(super::super::srv7_reliable_ram_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3402,7 +3447,7 @@ fn scenario_case(
             super::super::questpc7_goblin_slug_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if name == "qengine-rewards-goblin-perfume-finish" {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::questpc7_goblin_fixtures::exercise_perfume_finish(
                     &mut owner,
                     &mut admitted,
@@ -3504,7 +3549,7 @@ fn scenario_case(
             super::super::questpc7_hoist_story_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if regional_hunt_dialogue {
-            Box::pin(super::super::regional_hunt_save_fixtures::dialogue(
+            pin_scenario_future!(super::super::regional_hunt_save_fixtures::dialogue(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3512,11 +3557,21 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "regional-hunt-save" {
-            Box::pin(super::super::regional_hunt_save_fixtures::exercise(
+            pin_scenario_future!(super::super::regional_hunt_save_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
                 variant,
+            ))
+            .await?;
+        } else if name == "token-exchanges" && variant == "emael" {
+            pin_scenario_future!(super::super::emael_catalysts_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            ))
+            .await?;
+        } else if name == "token-exchanges" && variant.starts_with("banner-return-") {
+            pin_scenario_future!(super::super::banner_return_fixtures::exercise(
+                &mut owner, &mut admitted, &h, variant,
             ))
             .await?;
         } else if name == "token-exchanges" {
@@ -3589,7 +3644,7 @@ fn scenario_case(
             )
             .await?;
         } else if twenty_miles {
-            Box::pin(super::super::qc_twenty_miles_fixtures::exercise(
+            pin_scenario_future!(super::super::qc_twenty_miles_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3597,7 +3652,7 @@ fn scenario_case(
             ))
             .await?;
         } else if super::super::qc_lizard_sanctuary_fixtures::matches_world(name) {
-            Box::pin(super::super::qc_lizard_sanctuary_fixtures::exercise(
+            pin_scenario_future!(super::super::qc_lizard_sanctuary_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3624,7 +3679,7 @@ fn scenario_case(
                 .await?;
             }
         } else if outfit_world {
-            Box::pin(super::super::qengine_access_fixtures::exercise(
+            pin_scenario_future!(super::super::qengine_access_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3635,7 +3690,7 @@ fn scenario_case(
             ))
             .await?;
         } else if super::super::qc_chests_fixtures::matches(name) {
-            Box::pin(super::super::qc_chests_fixtures::exercise(
+            pin_scenario_future!(super::super::qc_chests_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3644,7 +3699,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name.starts_with("m09-treasure-") {
-            Box::pin(super::super::m09_treasure_rewards_fixtures::exercise(
+            pin_scenario_future!(super::super::m09_treasure_rewards_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3653,7 +3708,7 @@ fn scenario_case(
             ))
             .await?;
         } else if paradox_journey {
-            Box::pin(super::super::paradox_tower_journey_fixtures::exercise(
+            pin_scenario_future!(super::super::paradox_tower_journey_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3662,7 +3717,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name.starts_with("qengine-rewards-tibia-tales-") {
-            Box::pin(super::super::tibia_tales_fixtures::exercise(
+            pin_scenario_future!(super::super::tibia_tales_fixtures::exercise(
                 name,
                 &mut owner,
                 &mut admitted,
@@ -3671,7 +3726,7 @@ fn scenario_case(
             ))
             .await?;
         } else if let Some(access) = classic_access {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::classic_quest_parity_fixtures::access_exercise(
                     &mut owner,
                     &mut admitted,
@@ -3680,8 +3735,17 @@ fn scenario_case(
                 ),
             )
             .await?;
+        } else if name == super::super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO {
+            // Keep this nested native settlement out of the general reward
+            // dispatcher's active poll frame.
+            pin_scenario_future!(super::super::ordinary_corpse_decay_fixtures::exercise_drag(
+                &owner,
+                &admitted,
+                &h,
+            ))
+            .await?;
         } else if qengine_reward || shared_rewards {
-            Box::pin(super::super::qengine_rewards_fixtures::exercise(
+            pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3690,7 +3754,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME {
-            Box::pin(super::super::m07_dreamer_ring_lost_ack_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_dreamer_ring_lost_ack_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3698,7 +3762,7 @@ fn scenario_case(
             ))
             .await?;
         } else if ring_offering {
-            Box::pin(super::super::m07_dreamer_ring_offering_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_dreamer_ring_offering_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3706,7 +3770,7 @@ fn scenario_case(
             ))
             .await?;
         } else if callback.key == oteryn_gameplay_quests::quest::dreamer_death_ring::RESET {
-            Box::pin(super::super::m07_dreamer_ring_reset_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_dreamer_ring_reset_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &callback,
@@ -3714,7 +3778,7 @@ fn scenario_case(
             ))
             .await?;
         } else if carrot {
-            Box::pin(super::super::m07_dreamer_carrot_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_dreamer_carrot_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3726,7 +3790,7 @@ fn scenario_case(
             ))
             .await?;
         } else if lion_trial {
-            Box::pin(super::super::m07_trials_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_trials_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3737,7 +3801,7 @@ fn scenario_case(
             ))
             .await?;
         } else if callback.key == oteryn_gameplay_quests::quest::dreamer_fire_bug::IGNITE {
-            Box::pin(super::super::m07_dreamer_fire_bug_fixtures::exercise(
+            pin_scenario_future!(super::super::m07_dreamer_fire_bug_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3749,28 +3813,28 @@ fn scenario_case(
             .await?;
         } else if name == "authored-magic-sword" {
             // Keep each full native route's nested connection futures off this shared future.
-            Box::pin(super::super::questpc8_magic_sword_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_magic_sword_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "authored-trader" {
-            Box::pin(super::super::questpc8_trader::exercise(
+            pin_scenario_future!(super::super::questpc8_trader::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "authored-treasure-island" {
-            Box::pin(super::super::questpc8_treasure_island_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_treasure_island_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if frontier {
-            Box::pin(new_frontier_journey_fixtures::exercise(
+            pin_scenario_future!(new_frontier_journey_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3778,7 +3842,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "authored-secret-library" {
-            Box::pin(super::super::questpc8_secret_library_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_secret_library_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -3787,14 +3851,14 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "authored-anniversary" {
-            Box::pin(super::super::questpc8_anniversary_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_anniversary_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "authored-torch" {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::questpc8_bridge_routes_fixtures::exercise_torch(
                     &mut owner,
                     &mut admitted,
@@ -3803,20 +3867,20 @@ fn scenario_case(
             )
             .await?;
         } else if name == "authored-life-ring-entry" {
-            Box::pin(super::super::questpc8_life_ring_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_life_ring_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "authored-life-ring-bridge" {
-            Box::pin(super::super::questpc8_life_ring_bridge_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_life_ring_bridge_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
             ))
             .await?;
         } else if let Some(route) = super::super::questpc8_retrieval_routes_fixtures::route(name) {
-            Box::pin(super::super::questpc8_retrieval_routes_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_retrieval_routes_fixtures::exercise(
                 route,
                 &mut owner,
                 &mut admitted,
@@ -3824,7 +3888,7 @@ fn scenario_case(
             ))
             .await?;
         } else if super::super::qh_authored_cases_fixtures::is_case(name) {
-            Box::pin(super::super::qh_authored_cases_fixtures::exercise(
+            pin_scenario_future!(super::super::qh_authored_cases_fixtures::exercise(
                 name,
                 variant,
                 &mut owner,
@@ -3833,7 +3897,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "authored-braindeath" {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::questpc8_authored_programmes_fixtures::exercise_braindeath(
                     &mut owner,
                     &mut admitted,
@@ -3842,21 +3906,21 @@ fn scenario_case(
             )
             .await?;
         } else if name == "authored-kormarak" {
-            Box::pin(super::super::questpc8_kormarak_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_kormarak_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "authored-smith-cache" {
-            Box::pin(super::super::questpc8_smith_cache_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_smith_cache_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "authored-tinder-box" {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::questpc8_authored_programmes_fixtures::exercise_tinder_box(
                     &mut owner,
                     &mut admitted,
@@ -3951,7 +4015,7 @@ fn scenario_case(
                 );
             }
         } else if vampire_coffin {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::inquisition_coffin_recovery_fixtures::exercise(
                     &mut owner,
                     &mut admitted,
@@ -3962,7 +4026,7 @@ fn scenario_case(
             )
             .await?;
         } else if name == super::super::serpentine_tower_fixtures::NAME {
-            Box::pin(super::super::serpentine_tower_fixtures::exercise(
+            pin_scenario_future!(super::super::serpentine_tower_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &world,
@@ -3978,7 +4042,7 @@ fn scenario_case(
             )
             .await?;
         } else if name == "mintwallin-cyclops-scene" {
-            Box::pin(super::super::questpc8_native_scenes_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_native_scenes_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &world,
@@ -4031,7 +4095,7 @@ fn scenario_case(
             || (callback.effects != Default::default() && !name.starts_with("crystal-stairs-"))
             || callback.quest == "oteryn:quest.waterfall_quest" && stateless_destination.is_none()
         {
-            Box::pin(super::super::qengine_access_fixtures::exercise(
+            pin_scenario_future!(super::super::qengine_access_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4042,7 +4106,7 @@ fn scenario_case(
             ))
             .await?;
         } else if let Some(expected_destination) = stateless_destination {
-            Box::pin(super::stateless::exercise(
+            pin_scenario_future!(super::stateless::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -4053,7 +4117,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name.starts_with("dryad-garden-") {
-            Box::pin(super::super::srvwld_dryad_garden_fixtures::exercise(
+            pin_scenario_future!(super::super::srvwld_dryad_garden_fixtures::exercise(
                 &owner,
                 &mut admitted,
                 deps.actor,
@@ -4062,7 +4126,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "srv6-schrodinger-island" {
-            Box::pin(super::super::srv6_island_title_fixtures::exercise(
+            pin_scenario_future!(super::super::srv6_island_title_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4072,7 +4136,7 @@ fn scenario_case(
             ))
             .await?;
         } else if bigfoot_daily {
-            Box::pin(super::super::bigfoot_dailies_fixtures::exercise(
+            pin_scenario_future!(super::super::bigfoot_dailies_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4088,7 +4152,7 @@ fn scenario_case(
             )
             .await?;
         } else if name == "authored-wrath-hunt" {
-            Box::pin(super::super::questpc8_wrath_hunt_fixtures::exercise(
+            pin_scenario_future!(super::super::questpc8_wrath_hunt_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4097,7 +4161,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "nx6-wayfarer" {
-            Box::pin(super::super::nx6_wayfarer_fixtures::exercise(
+            pin_scenario_future!(super::super::nx6_wayfarer_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4105,21 +4169,21 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "npcfix-m38-minzy" {
-            Box::pin(super::super::npcfix_m38_minzy_fixtures::exercise(
+            pin_scenario_future!(super::super::npcfix_m38_minzy_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "npcfix-m38-rascalio" {
-            Box::pin(super::super::npcfix_m38_rascalio_fixtures::exercise(
+            pin_scenario_future!(super::super::npcfix_m38_rascalio_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name.starts_with("npcfix-m38-mistrock") {
-            Box::pin(super::super::npcfix_m38_mistrock_fixtures::exercise(
+            pin_scenario_future!(super::super::npcfix_m38_mistrock_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4251,7 +4315,7 @@ fn scenario_case(
             )
             .await?;
         } else if name == "conditional-quest-greetings" {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::conditional_quest_greetings_fixtures::exercise(
                     &mut owner,
                     &mut admitted,
@@ -4261,7 +4325,7 @@ fn scenario_case(
             )
             .await?;
         } else if name == "threatened-dreams-npc" {
-            Box::pin(super::super::threatened_dreams_fixtures::exercise(
+            pin_scenario_future!(super::super::threatened_dreams_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4269,7 +4333,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "classic-rottin-disrepair" {
-            Box::pin(super::super::classic_quests_fixtures::exercise_rottin(
+            pin_scenario_future!(super::super::classic_quests_fixtures::exercise_rottin(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4335,14 +4399,14 @@ fn scenario_case(
             )
             .await?;
         } else if name == "explorer-society-enrollment" {
-            Box::pin(
+            pin_scenario_future!(
                 super::super::classic_quests_fixtures::exercise_explorer_enrollment(
                     &mut owner, &admitted, &authority,
                 ),
             )
             .await?;
         } else if classic_npc {
-            Box::pin(super::super::classic_quests_fixtures::exercise(
+            pin_scenario_future!(super::super::classic_quests_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4356,7 +4420,7 @@ fn scenario_case(
                 | "banshees-second-seal"
                 | "banshees-final-battle-exit"
         ) {
-            Box::pin(super::super::classic_quests_fixtures::exercise_step(
+            pin_scenario_future!(super::super::classic_quests_fixtures::exercise_step(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4368,7 +4432,7 @@ fn scenario_case(
             ))
             .await?;
         } else if monk {
-            Box::pin(super::super::monk_shrines_fixtures::exercise(
+            pin_scenario_future!(super::super::monk_shrines_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4379,7 +4443,7 @@ fn scenario_case(
             ))
             .await?;
         } else if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
-            Box::pin(super::rotten_blood::exercise(
+            pin_scenario_future!(super::rotten_blood::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4391,7 +4455,7 @@ fn scenario_case(
             ))
             .await?;
         } else if reusable_tool {
-            Box::pin(super::super::l6_reusable_tools_fixtures::exercise(
+            pin_scenario_future!(super::super::l6_reusable_tools_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4408,7 +4472,7 @@ fn scenario_case(
             || name == "outlaw-camp-door"
             || name == "travelling-trader-delivery"
         {
-            Box::pin(super::actions::exercise(
+            pin_scenario_future!(super::actions::exercise(
                 &owner,
                 &mut admitted,
                 &h,
@@ -4474,7 +4538,7 @@ fn scenario_case(
                 .map_err(debug)?;
             assert_eq!(copy.tracks().get(&callback.storage[0].track), Some(&1));
         } else if name == "lions-rock-inner-sanctum-entry" {
-            Box::pin(super::lions_rock::exercise(
+            pin_scenario_future!(super::lions_rock::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
@@ -4485,14 +4549,14 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "unnatural-selection-dance-native" {
-            Box::pin(super::super::m40_native_dance_fixtures::exercise(
+            pin_scenario_future!(super::super::m40_native_dance_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
             ))
             .await?;
         } else if name == "unnatural-selection-dance-2" {
-            Box::pin(super::unnatural_selection::exercise(
+            pin_scenario_future!(super::unnatural_selection::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,

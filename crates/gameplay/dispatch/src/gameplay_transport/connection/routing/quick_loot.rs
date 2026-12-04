@@ -18,19 +18,18 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         command_id: command.command_id,
         item_fence: admitted.item_fence,
     };
+    let resolve = |handle| match items?.resolve(handle)? {
+        transport::item_view::ItemKey::Instance(id) => Some(id),
+        _ => None,
+    };
     if command.command_type != wire::COMMAND_TYPE_QUICK_LOOT {
         if command.payload.is_empty() || command.payload.len() > wire::MAX_QUICK_LOOT_REQUEST_BYTES
         {
             return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
         }
-        let request = wire::decode_quick_loot_view_request(command.payload, |handle| match items?
-            .resolve(handle)?
-        {
-            transport::item_view::ItemKey::Instance(id) => Some(id),
-            _ => None,
-        })
-        .ok()
-        .filter(|request| request.action.command_type() == command.command_type);
+        let request = wire::decode_quick_loot_view_request(command.payload, resolve)
+            .ok()
+            .filter(|request| request.action.command_type() == command.command_type);
         let (status, payload) = authority
             .quick_loot_destinations(
                 *admitted,
@@ -42,7 +41,22 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         return Some(Dispatch::Reply(status, payload));
     }
     let Ok(request) = wire::decode_quick_loot_request(command.payload) else {
-        return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+        let Ok(request) = wire::decode_quick_loot_view_request(command.payload, resolve) else {
+            return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+        };
+        if request.action != wire::QuickLootAction::Click {
+            return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+        }
+        // Preserve the original handle payload in the receipt and require the current actor.
+        let (status, payload) = authority
+            .quick_loot_destinations(
+                *admitted,
+                use_command,
+                (command.command_type, command.payload),
+                Some(request),
+            )
+            .await?;
+        return Some(Dispatch::Reply(status, payload));
     };
     if request.action.command_type() != command.command_type {
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
@@ -54,4 +68,31 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         status,
         encode_quick_loot_result(&result).ok()?,
     ))
+}
+
+#[cfg(test)]
+impl transport::ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn test_dispatch_quick_loot_click(
+        &self,
+        admitted: &AdmittedSession,
+        command_id: u64,
+        payload: &[u8],
+        items: &SessionItemView,
+    ) -> Option<(CommandStatus, Vec<u8>)> {
+        match route(
+            self,
+            admitted,
+            ClientCommandView {
+                command_id,
+                command_type: wire::COMMAND_TYPE_QUICK_LOOT,
+                payload,
+            },
+            Some(items),
+        )
+        .await?
+        {
+            Dispatch::Reply(status, payload) => Some((status, payload)),
+            _ => None,
+        }
+    }
 }

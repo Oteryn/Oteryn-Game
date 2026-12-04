@@ -84,7 +84,7 @@ fn existing_all_twenty_six_batches_preserved_idempotently_and_conflict_atomic() 
     // #2673 adds the drown-protection item batch without reimport states.
     // E06 adds the client market mint and the Crystal market parity batches, without states.
     // This count is refreshed by the normal repin_rust_inventory source tool.
-    assert_eq!(batches.len(), 40);
+    assert_eq!(batches.len(), 41);
     let cake = batches
         .iter()
         .filter(|batch| batch.batch_id == "seasonal-cake-creature-crystal-201189f-r1")
@@ -145,6 +145,18 @@ fn existing_all_twenty_six_batches_preserved_idempotently_and_conflict_atomic() 
             "../../../../imports/crystalserver/cyclopedia-creatures-201189f.json"
         ))
     );
+    let ctgap: Vec<_> = batches
+        .iter()
+        .filter(|batch| batch.batch_id == "ctgap-wiki-creatures-2026-12-02")
+        .collect();
+    assert_eq!(
+        ctgap.len(),
+        1,
+        "one separately qualified CTGAP source batch"
+    );
+    assert_eq!(ctgap[0].source_repository, "tibia.fandom.com");
+    assert!(ctgap[0].candidates.is_empty());
+    assert!(ctgap[0].reimport_states.is_empty());
     assert_eq!(
         batches.len()
             - cake.len()
@@ -152,7 +164,8 @@ fn existing_all_twenty_six_batches_preserved_idempotently_and_conflict_atomic() 
             - delta_spawn.len()
             - cyclopedia.len()
             - parity.len()
-            - raid_spawn.len(),
+            - raid_spawn.len()
+            - ctgap.len(),
         34,
         "all historical source batches retained"
     );

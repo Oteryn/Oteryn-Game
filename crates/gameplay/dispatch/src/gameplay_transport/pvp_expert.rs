@@ -37,7 +37,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             session,
             CommandId::new(command_id).map_err(|_| DurabilityError::Unavailable)?,
         );
-        let pass = self.root.try_issue_semantic_pass()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootUnavailable)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         let mut context = (self, runtime);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
@@ -74,7 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         mut modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
-        let permit = self.try_spell_lane_permit().await?;
+        let permit = self.queued_spell_lane().await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         if states.get(&runtime, actor, session).is_none() {
@@ -84,12 +91,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .expert_context(&runtime, actor, session, command_id, &permit)
             .await?;
         // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
-        if world == WorldPvpType::Hardcore {
+        if world.is_hardcore() {
             modes.expert = ExpertMode::RedFist;
             modes.modes.secure = false;
         } else if world == WorldPvpType::Optional {
             // Expert controls are disabled outside Open PvP; ignore the requested choice.
             modes.expert = ExpertMode::Dove;
+        } else if world == WorldPvpType::RetroOpen {
+            modes.expert = ExpertMode::RedFist;
         } else if black && modes.expert == ExpertMode::RedFist {
             return Ok(AttackIntentDisposition::Rejected);
         }
@@ -125,11 +134,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         match world {
-            WorldPvpType::Hardcore => {
+            WorldPvpType::Hardcore | WorldPvpType::RetroHardcore => {
                 modes.expert = ExpertMode::RedFist;
                 modes.modes.secure = false;
             }
             WorldPvpType::Optional => modes.expert = ExpertMode::Dove,
+            WorldPvpType::RetroOpen => modes.expert = ExpertMode::RedFist,
             WorldPvpType::Open if black && modes.expert == ExpertMode::RedFist => {
                 modes.expert = ExpertMode::Dove;
             }

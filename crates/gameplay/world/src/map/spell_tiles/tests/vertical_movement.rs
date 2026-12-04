@@ -24,6 +24,19 @@ pub fn world_with_rope_spot(
     )
 }
 
+/// [`world_with_rope_hole`] whose lower tile, beneath the hole, is a level gate.
+pub fn world_with_gated_rope_hole(world: WorldId, channel: ChannelId) -> BundleWorld {
+    vertical_world(
+        world,
+        channel,
+        385,
+        false,
+        false,
+        true,
+        Some("oteryn:item.tibia.i103"),
+    )
+}
+
 /// A Crystal i385 open hole with a dry or swimming south landing.
 pub fn world_with_rope_hole(world: WorldId, channel: ChannelId, swimming: bool) -> BundleWorld {
     vertical_world(
@@ -91,7 +104,9 @@ fn vertical_world(
                 ..Attrs::default()
             },
         });
-        lower.tiles.append(&mut sector(-8, &[(11, 10, 0)]).tiles);
+        if hole_landing.is_none() {
+            lower.tiles.append(&mut sector(-8, &[(11, 10, 0)]).tiles);
+        }
     }
     if covered_spot {
         lower.tiles[0].items.push(Item {
