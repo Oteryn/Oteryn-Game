@@ -64,7 +64,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .complete_quest_callback(pending.request.command, result)
             .is_none()
         {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_soul_war_reward_receipts line=67",
+                );
+                return false;
+            }
         }
         if result == UseDisposition::Committed {
             self.states.loop_ground.invalidate();

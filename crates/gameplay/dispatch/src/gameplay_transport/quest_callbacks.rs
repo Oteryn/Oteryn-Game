@@ -1011,7 +1011,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || !self.reconcile_ground_use_receipt(session).await
             || !self.reconcile_soul_war_reward_receipts(session).await
         {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_quest_callback_receipts line=1014",
+                );
+                return false;
+            }
         }
         let pending = match self.states.quest_callbacks.records.lock() {
             Ok(records) => records
@@ -1040,15 +1045,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = self.session_premium_gate(session).await;
         }
         let Some(permit) = self.spell_lane_permit().await else {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_quest_callback_receipts line=1043",
+                );
+                return false;
+            }
         };
         for pending in pending {
             let QuestCause::Use(command) = pending.cause else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callback_receipts line=1047",
+                    );
+                    return false;
+                }
             };
             let (Some(context), Some(catalogue)) = (pending.context, self.quest_catalogue.as_ref())
             else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callback_receipts line=1051",
+                    );
+                    return false;
+                }
             };
             // Replay the exact durable binding, including a bound carried tool.
             let context = match pending.selected_tool {
@@ -1060,7 +1080,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             .with_paid_arrivals(pending.paid_arrivals);
             let Ok(Some(fence)) = self.current_quest_fence(pending.session).await else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callback_receipts line=1063",
+                    );
+                    return false;
+                }
             };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             let native = self.active_generation.and_then(|g| g.native_gameplay());
@@ -1095,7 +1120,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .iter()
                         .find(|c| c.key == pending.callback)
                     else {
-                        return false;
+                        {
+                            crate::gameplay_transport::operator_event(
+                                "DBG-seam fn=reconcile_quest_callback_receipts line=1098",
+                            );
+                            return false;
+                        }
                     };
                     let Ok(receipt) = self
                         .root
@@ -1108,10 +1138,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         )
                         .await
                     else {
-                        return false;
+                        {
+                            crate::gameplay_transport::operator_event(
+                                "DBG-seam fn=reconcile_quest_callback_receipts line=1111",
+                            );
+                            return false;
+                        }
                     };
                     let Some(tomb) = &pending.tomb else {
-                        return false;
+                        {
+                            crate::gameplay_transport::operator_event(
+                                "DBG-seam fn=reconcile_quest_callback_receipts line=1114",
+                            );
+                            return false;
+                        }
                     };
                     tomb.release(&mut *self.runtime.lock().await);
                     match receipt {
@@ -1165,10 +1205,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .complete_quest_callback(command, disposition)
                 .is_none()
             {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callback_receipts line=1168",
+                    );
+                    return false;
+                }
             }
             let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callback_receipts line=1171",
+                    );
+                    return false;
+                }
             };
             if disposition == UseDisposition::Committed {
                 if let Some(record) = records.get_mut(&pending.session) {
@@ -1462,7 +1512,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.reconcile_source_boss(Some(session)).await
             || !self.reconcile_grizzly_boss(session).await
         {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_quest_callbacks line=1465",
+                );
+                return false;
+            }
         }
         let session = match self.states.quest_callbacks.records.lock() {
             Ok(records) => records
@@ -1474,7 +1529,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return false,
         };
         if !self.reconcile_quest_callback_receipts(session).await {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_quest_callbacks line=1477",
+                );
+                return false;
+            }
         }
         let pending = match self.states.quest_callbacks.records.lock() {
             Ok(p) => p.get(&session).cloned().into_iter().collect::<Vec<_>>(),
@@ -1484,25 +1544,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         let Some(permit) = self.spell_lane_permit().await else {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_quest_callbacks line=1487",
+                );
+                return false;
+            }
         };
         for pending in pending {
             let Some(map) = self.bundle_map() else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callbacks line=1491",
+                    );
+                    return false;
+                }
             };
             let Some(callback) = self
                 .callback_content()
                 .iter()
                 .find(|c| c.key == pending.callback)
             else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callbacks line=1498",
+                    );
+                    return false;
+                }
             };
             let Ok(Some(fence)) = self.current_quest_fence(pending.session).await else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callbacks line=1501",
+                    );
+                    return false;
+                }
             };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             if pending.tomb.is_some() && !self.prepare_tomb_quest_copy(fence).await {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callbacks line=1505",
+                    );
+                    return false;
+                }
             }
             let observation = self
                 .observe_stateless_world_callback(
@@ -1524,14 +1609,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(policy) => policy,
                 Err(busy) => {
                     super::flag_busy(busy);
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_quest_callbacks line=1527",
+                        );
+                        return false;
+                    }
                 }
             };
             if stateless_observation_required(callback) {
                 // A timed-out read has no unknown personal value/receipt to reconcile.
                 // Its now-known result follows the normal native return-on-failure path.
                 let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_quest_callbacks line=1534",
+                        );
+                        return false;
+                    }
                 };
                 records.remove(&pending.session);
             }
@@ -1557,7 +1652,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // cannot inherit the interrupted visit.
                 drop(runtime);
                 let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_quest_callbacks line=1560",
+                        );
+                        return false;
+                    }
                 };
                 records.remove(&pending.session);
                 drop(records);
@@ -1565,7 +1665,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             if !at_origin {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_quest_callbacks line=1568",
+                    );
+                    return false;
+                }
             }
             drop(runtime);
             let mut guards = Some(self.lock_callback_guards().await);
@@ -1616,7 +1721,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             if result != UseDisposition::Committed {
                 if self.has_pending_quest_callback(pending.session) {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_quest_callbacks line=1619",
+                        );
+                        return false;
+                    }
                 }
                 if let Some(origin) = pending.origin {
                     let (mut runtime, mut states) = self.lock_callback_guards().await;
@@ -1624,7 +1734,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if released && result == UseDisposition::StaleState {
                             continue;
                         }
-                        return false;
+                        {
+                            crate::gameplay_transport::operator_event(
+                                "DBG-seam fn=reconcile_quest_callbacks line=1627",
+                            );
+                            return false;
+                        }
                     }
                     self.refuse_quest_step(
                         optional_pvp,

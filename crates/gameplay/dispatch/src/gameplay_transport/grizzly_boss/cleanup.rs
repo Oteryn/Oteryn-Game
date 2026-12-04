@@ -165,10 +165,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some(pending) = pending {
             let Some(permit) = self.spell_lane_permit().await else {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_grizzly_boss line=168",
+                    );
+                    return false;
+                }
             };
             if !self.execute_grizzly_boss(&permit, &pending).await {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_grizzly_boss line=171",
+                    );
+                    return false;
+                }
             }
         }
         if self
@@ -184,7 +194,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // work before borrowing Root; a busy cohort must queue, not starve a
         // peer's bounded callback-recovery read.
         let Some(lookup_permit) = self.spell_lane_permit().await else {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_grizzly_boss line=187",
+                );
+                return false;
+            }
         };
         // Concurrent sessions share the non-blocking holder. Its being busy is
         // not evidence of an unresolved visit; retry only that transient failure.
@@ -211,13 +226,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (actor, binding) = {
                 let runtime = self.runtime.lock().await;
                 let Ok(census) = runtime.positioned_actor_census() else {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_grizzly_boss line=214",
+                        );
+                        return false;
+                    }
                 };
                 let Some((actor, _, _)) = census
                     .into_iter()
                     .find(|(_, _, current)| *current == Some(session))
                 else {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_grizzly_boss line=220",
+                        );
+                        return false;
+                    }
                 };
                 (actor, runtime.binding())
             };
@@ -227,7 +252,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && Some(entry.channel_id) == binding.channel_id()
             {
                 if !matches!(self.grizzly_boss_pass().await, Ok(true)) {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_grizzly_boss line=230",
+                        );
+                        return false;
+                    }
                 }
                 let current = match self
                     .root
@@ -242,13 +272,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if entry.state == GrizzlyBossEntryState::ReturnPending {
                 let Some(permit) = self.spell_lane_permit().await else {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_grizzly_boss line=245",
+                        );
+                        return false;
+                    }
                 };
                 if !self
                     .return_grizzly_visit(&permit, actor, session, &entry)
                     .await
                 {
-                    return false;
+                    {
+                        crate::gameplay_transport::operator_event(
+                            "DBG-seam fn=reconcile_grizzly_boss line=251",
+                        );
+                        return false;
+                    }
                 }
             }
         }

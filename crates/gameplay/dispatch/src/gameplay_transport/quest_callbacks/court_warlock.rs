@@ -767,7 +767,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         let Some(_permit) = self.spell_lane_permit().await else {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_source_boss line=770",
+                );
+                return false;
+            }
         };
         let Some((admission, wire_command, active)) = admission() else {
             return true;
@@ -776,7 +781,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if active.strong_count() != 0
             || wire_command.is_some_and(|command| self.states.command_ingress.pending(command))
         {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_source_boss line=779",
+                );
+                return false;
+            }
         }
         let read_receipt =
             || self.source_boss_admission(&admission, SourceBossAdmission::Reconcile);

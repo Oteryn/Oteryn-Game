@@ -196,14 +196,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         let QuestCause::Use(command) = request.cause else {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_ground_use_receipt line=199",
+                );
+                return false;
+            }
         };
         let terminal = self.states.command_ingress.original_terminalized(command);
         if retained && !terminal && !self.states.command_ingress.pending_reconciliation(command) {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_ground_use_receipt line=203",
+                );
+                return false;
+            }
         }
         let Some(_permit) = self.spell_lane_permit().await else {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_ground_use_receipt line=206",
+                );
+                return false;
+            }
         };
         let _revision = self.revision_sequencer.acquire(character).await;
         let disposition = match self
@@ -224,7 +239,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .complete_quest_callback(command, disposition)
                 .is_none()
         {
-            return false;
+            {
+                crate::gameplay_transport::operator_event(
+                    "DBG-seam fn=reconcile_ground_use_receipt line=227",
+                );
+                return false;
+            }
         }
         self.finish_ground_use(command, &mut runtime)
     }

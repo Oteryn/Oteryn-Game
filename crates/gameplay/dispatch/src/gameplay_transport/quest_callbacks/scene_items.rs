@@ -434,7 +434,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         for key in keys {
             if !self.reconcile_parked_scene_items(key).await {
-                return false;
+                {
+                    crate::gameplay_transport::operator_event(
+                        "DBG-seam fn=reconcile_scene_receipts_for_session line=437",
+                    );
+                    return false;
+                }
             }
         }
         true
