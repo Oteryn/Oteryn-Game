@@ -15,6 +15,7 @@ pub(super) async fn reclaim_character(
     h: &Harness,
     character: u8,
     account: u8,
+    world: u8,
     now: i64,
 ) -> TestResult<crate::domain::CharacterId> {
     // The independent producer fixture supplies a bounded authenticated decision. Only the
@@ -83,7 +84,7 @@ pub(super) async fn reclaim_character(
         "source_revision": revision.to_string(),
         "operation_id": uuid(&id(character)),
         "operation": "INITIAL_CHARACTER_BOOTSTRAP", "account_id": account_text,
-        "target_world_id": uuid(&id(WORLD)),
+        "target_world_id": uuid(&id(world)),
         "requested_sex":"Male","requested_vocation":"Knight","requested_name": format!("House Reclaimer {}{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
         "interpretation_context": {"profile_revision":"profile-1", "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "starter_template_revision":"starter-1"},
@@ -108,6 +109,250 @@ pub(super) async fn reclaim_character(
         .map_err(debug)?;
     assert_eq!(bootstrapped.revision.get(), 1);
     Ok(bootstrapped.character_id)
+}
+
+pub(super) async fn assign_recipient_world(h: &Harness, world: u8) -> TestResult {
+    use crate::durability::runtime_scope_assignment::{
+        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+        RuntimeScopeAssignmentWriter,
+    };
+    use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
+
+    let world = id(world);
+    let channel = id(44);
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation)
+         VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)",
+    )
+    .bind(world.as_slice())
+    .bind(channel.as_slice())
+    .execute(&h.pool)
+    .await?;
+    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?;
+    let outcome = writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([44; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Assign {
+                scope: RuntimeScopeRefV1::channel(
+                    WorldId::decode(&world).map_err(debug)?,
+                    ChannelId::decode(&channel).map_err(debug)?,
+                ),
+                target: h.node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    assert!(
+        matches!(outcome, AssignmentOutcome::Committed(_)),
+        "{outcome:?}"
+    );
+    Ok(())
+}
+
+pub(super) async fn set_recipient_lifecycle(
+    h: &Harness,
+    recipient: [u8; 16],
+    lifecycle: i16,
+    now: i64,
+) -> TestResult {
+    let character = uuid(&recipient);
+    let account = uuid(&id(70));
+    sqlx::query(
+        "INSERT INTO game_character_progression_state(character_id,character_revision,level,
+         total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,
+         evidence_revision,declaration_revision,policy_revision,reward_revision)
+         VALUES($1::uuid,1,1,0,'profile-1','ruleset-1','content-1','simulation-1',
+                'evidence-1','declaration-1','policy-1','reward-1')",
+    )
+    .bind(&character)
+    .execute(&h.pool)
+    .await?;
+    match lifecycle {
+        2 => lock_recipient(h, &character, &account, now).await,
+        4 => retire_recipient(h, &character, &account, now).await,
+        _ => Err(format!("unexpected fixture lifecycle {lifecycle}").into()),
+    }
+}
+
+async fn retire_recipient(h: &Harness, character: &str, account: &str, now: i64) -> TestResult {
+    use crate::native_admission_source::character_commands::{Decision, Input};
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let operation = uuid(&id(61));
+    let command = "ScheduleCharacterDeletion";
+    let raw = format!(
+        r#"{{"contract_version":2,"command":"{command}","variant":"PLATFORM_USER_DELETE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"61","operation_id":"{operation}","character_id":"{character}","account_id":"{account}","expected_character_revision":"1","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,
+        uuid(&id(81)), now - 1, now + 120,
+    );
+    let decision = h
+        .root
+        .decide_character_service(
+            &authority,
+            &h.node,
+            "oteryn:character-authority:primary",
+            (command, &operation),
+            Input::Intent(raw.as_bytes()),
+        )
+        .await;
+    assert!(
+        matches!(&decision, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"),
+        "{decision:?}"
+    );
+
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
+         STABLE SET search_path=pg_catalog,public AS
+         'SELECT effective_at FROM public.game_character_service_deletions LIMIT 1'",
+    )
+    .execute(&h.pool)
+    .await?;
+    assert!(
+        h.root
+            .finalize_character_service_deletion(&authority, &h.node)
+            .await
+            .map_err(debug)?
+    );
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
+         STABLE SET search_path=pg_catalog,public AS 'SELECT public.game_account_closure_now()'",
+    )
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+async fn lock_recipient(h: &Harness, character: &str, account: &str, now: i64) -> TestResult {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ed25519_dalek::{Signer, SigningKey};
+    use sha2::{Digest, Sha256};
+
+    const ISSUER: &str = "OTERYN_PLATFORM_BAZAAR_AUTHORITY";
+    const KID: &str = "house-reclaim-fixture";
+    let world = uuid(&id(WORLD));
+    let operation = uuid(&id(61));
+    let issuer_decision = uuid(&id(81));
+    let listing = uuid(&id(62));
+    let lock = uuid(&id(63));
+    let (name, created): (String, i64) = sqlx::query_as(
+        "SELECT r.name,c.occurred_at/1000 FROM game_character_roots r
+         JOIN game_character_creation_receipts c USING(character_id) WHERE r.character_id=$1::uuid",
+    )
+    .bind(character)
+    .fetch_one(&h.pool)
+    .await?;
+    let (health, mana, _) =
+        oteryn_gameplay_characters::vitals::maxima("knight", 1, 268435455, 16383)
+            .ok_or("recipient vitals")?;
+    let capacity = oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(1, "knight")
+        .map_err(debug)?;
+    let speed = oteryn_gameplay_characters::speed::player_base_speed(1).ok_or("recipient speed")?;
+    let snapshot = format!(
+        concat!(
+            "{{\"contract_version\":1,\"issuer_authority\":\"OTERYN_GAME_BAZAAR_AUTHORITY\",",
+            "\"audience\":\"{issuer}\",\"source_authority\":\"oteryn:game:primary\",",
+            "\"listing_id\":\"{listing}\",\"seller_account_id\":\"{account}\",\"character_id\":\"{character}\",",
+            "\"world_id\":\"{world}\",\"lock_id\":\"{lock}\",\"lock_revision\":\"1\",\"character_revision\":\"2\",",
+            "\"eligibility_revision\":\"1\",\"projection_epoch\":\"1\",\"captured_at\":\"{now}\",\"name\":{name},",
+            "\"vocation\":2,\"level\":\"1\",\"experience\":\"0\",\"created_at\":\"{created}\",",
+            "\"health\":\"{health}\",\"health_max\":\"{health}\",\"mana\":\"{mana}\",\"mana_max\":\"{mana}\",",
+            "\"capacity_centi_oz\":\"{capacity}\",\"speed\":\"{speed}\",\"blessings\":[],\"skills\":[],",
+            "\"world_transfer_eligible\":null,\"appearance\":null,\"items\":null,\"store_grants\":null,",
+            "\"outfits\":null,\"mounts\":null,\"achievements\":null,\"quests\":null}}",
+        ),
+        issuer = ISSUER,
+        listing = listing,
+        account = account,
+        character = character,
+        world = world,
+        lock = lock,
+        now = now,
+        name = serde_json::to_string(&name)?,
+        created = created,
+        health = health,
+        mana = mana,
+        capacity = capacity,
+        speed = speed,
+    );
+    let signing = SigningKey::from_bytes(&[23; 32]);
+    let digest: String = Sha256::digest(snapshot.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let signing_input = format!(
+        "oteryn-v2-bazaar-character-snapshot-v1.{}",
+        URL_SAFE_NO_PAD.encode(&snapshot),
+    );
+    let signed = format!(
+        r#"{{"snapshot":{snapshot},"snapshot_hash":"{digest}","alg":"Ed25519","kid":"{KID}","signature":"{}"}}"#,
+        URL_SAFE_NO_PAD.encode(signing.sign(signing_input.as_bytes()).to_bytes()),
+    );
+    let intent = format!(
+        r#"{{"contract_version":2,"command":"LockBazaarCharacter","variant":"PLATFORM_BAZAAR","issuer_authority":"{ISSUER}","issuer_decision_id":"{issuer_decision}","source_revision":"61","operation_id":"{operation}","listing_id":"{listing}","seller_account_id":"{account}","world_id":"{world}","character_id":"{character}","expected_character_revision":"1","eligibility_revision":"1","snapshot_schema_version":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_BAZAAR_AUTHORITY"}}"#,
+        now - 1, now + 120,
+    );
+    let receipt = format!(
+        r#"{{"contract_version":2,"operation":"PublishCharacterCommandReceiptV1","source_authority":"oteryn:character-authority:primary","command":"LockBazaarCharacter","operation_id":"{operation}","outcome":"COMMITTED","result_code":"CHAR_CMD_OK","result_data":{{"character_id":"{character}","lock_id":"{lock}","lock_revision":"1","eligibility_revision":"1","signed_snapshot":{signed}}},"recovery_generation":"1","decided_at":"{now}"}}"#,
+    );
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("INSERT INTO game_bazaar_signing_keys(kid,public_key,revoked) VALUES($1,$2,false)")
+        .bind(KID)
+        .bind(signing.verifying_key().as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_bazaar_character_transitions
+         (issuer,operation_id,character_id,old_account,new_account,old_lifecycle,new_lifecycle,old_revision,new_revision)
+         VALUES($1,$2::uuid,$3::uuid,$4::uuid,$4::uuid,1,2,1,2)",
+    )
+    .bind(ISSUER)
+    .bind(&operation)
+    .bind(character)
+    .bind(account)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE game_character_roots SET lifecycle=2,character_revision=2 WHERE character_id=$1::uuid")
+        .bind(character)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_bazaar_locks
+         (lock_id,listing_id,character_id,seller_account_id,world_id,revision,state,snapshot,
+          snapshot_hash,signed_snapshot,terminal_owner,last_operation_id)
+         VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,1,'locked',$6,sha256($6),$7,$4::uuid,$8::uuid)",
+    )
+    .bind(lock)
+    .bind(listing)
+    .bind(character)
+    .bind(account)
+    .bind(&world)
+    .bind(snapshot.as_bytes())
+    .bind(signed.as_bytes())
+    .bind(&operation)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_bazaar_decisions
+         (issuer,operation_id,command,intent,receipt,result_code,recovery_generation,decided_at,
+          event_id,transaction_id,world_id,payload)
+         VALUES($1,$2::uuid,'LockBazaarCharacter',$3,$4,'CHAR_CMD_OK',1,$5,
+          game_character_uuid_v7(),game_character_uuid_v7(),$6::uuid,
+          game_bazaar_bytes(1,sha256($3)) || game_bazaar_bytes(2,sha256($4)) || decode('1801','hex'))",
+    )
+    .bind(ISSUER)
+    .bind(operation)
+    .bind(intent.as_bytes())
+    .bind(receipt.as_bytes())
+    .bind(now)
+    .bind(world)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(super) async fn house_and_items(h: &Harness, recipient: [u8; 16], count: i32) -> TestResult {
