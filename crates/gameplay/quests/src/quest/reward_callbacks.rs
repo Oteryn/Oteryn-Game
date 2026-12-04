@@ -901,6 +901,29 @@ pub fn resolved_callbacks(catalogue: &QuestStateCatalogue) -> Result<&[RewardCal
     }
 }
 
+/// Both reward authoring paths must resolve receipts within the callback's quest.
+pub(super) fn validate_receipt_predicates(
+    catalogue: &QuestStateCatalogue,
+    callback: &RewardCallback,
+) -> Result<(), String> {
+    for requirement in &callback.required_receipts {
+        if !catalogue
+            .transition(&requirement.transition)
+            .is_some_and(|transition| transition.quest == callback.quest)
+            || !catalogue.track(&requirement.track).is_some_and(|track| {
+                track.quest == callback.quest
+                    && (track.min..=track.max).contains(&requirement.value)
+            })
+        {
+            return Err(format!(
+                "foreign or invalid receipt predicate {}",
+                callback.key
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn compose_callbacks(
     bindings: &super::authored_bindings::Bindings,
 ) -> Result<Vec<RewardCallback>, String> {
@@ -2464,21 +2487,7 @@ fn extend_callbacks(
                 experience: None,
             });
         }
-        for requirement in &callback.required_receipts {
-            if !catalogue
-                .transition(&requirement.transition)
-                .is_some_and(|transition| transition.quest == callback.quest)
-                || !catalogue.track(&requirement.track).is_some_and(|track| {
-                    track.quest == callback.quest
-                        && (track.min..=track.max).contains(&requirement.value)
-                })
-            {
-                return Err(format!(
-                    "foreign or invalid receipt predicate {}",
-                    callback.key
-                ));
-            }
-        }
+        validate_receipt_predicates(&catalogue, callback)?;
 
         // Value participants are part of the pinned quest contract. Reply copy and
         // source citations remain journal metadata and do not invalidate progress.
