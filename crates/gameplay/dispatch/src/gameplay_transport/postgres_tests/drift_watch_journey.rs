@@ -53,7 +53,7 @@ fn drift_watch_native_journey_and_replay_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("drift-watch", || {
         run(async |admin| {
             let h = Harness::create_with_admission_seed(admin, "drift_watch", false, false).await?;
-            let result = journey(&h).await;
+            let result = journey(&h, false).await;
             h.cleanup().await?;
             result
         })
@@ -62,7 +62,26 @@ fn drift_watch_native_journey_and_replay_postgres() -> TestResult {
     Ok(())
 }
 
-async fn journey(h: &Harness) -> TestResult {
+#[test]
+fn drift_watch_native_full_backpack_refuses_survey_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("drift-watch-full-pack", || {
+        run(async |admin| {
+            let h =
+                Harness::create_with_admission_seed(admin, "drift_watch_full_pack", false, false)
+                    .await?;
+            let result = journey(&h, true).await;
+            h.cleanup().await?;
+            result
+        })
+    })?;
+    eprintln!("DRIFT_WATCH_FULL_BACKPACK_POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
+async fn journey(h: &Harness, full: bool) -> TestResult {
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let journal = load_embedded_quest_log(&lowered)?;
     let index = u32::try_from(
@@ -301,7 +320,51 @@ async fn journey(h: &Harness) -> TestResult {
         &mut admitted,
         &[3, 4, 6, 11, 12, 14, 15, 16, 18],
     )?;
+    if full {
+        let facts = crate::gameplay_transport::item_ref_admission::generation_item_facts(
+            native,
+            &starter.definition,
+        )
+        .map_err(debug)?;
+        let capacity = i64::from(facts.container_capacity.ok_or("backpack capacity")?);
+        return refuse_full_backpack(h, &mut owner, &mut admitted, npc, capacity).await;
+    }
     exercise(h, &mut owner, &mut admitted, npc, target, index).await
+}
+
+async fn refuse_full_backpack(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    capacity: i64,
+) -> TestResult {
+    let count_entries = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_container_entries")
+            .fetch_one(&h.pool)
+    };
+    let occupied = count_entries().await?;
+    assert!(occupied < capacity);
+    // One light, non-stackable sheet of paper per slot isolates slot capacity.
+    let mut ordinal = 4000;
+    for _ in occupied..capacity {
+        super::qengine_voucher_stories_fixtures::mint(owner, admitted, 2820, 1, &mut ordinal)
+            .await?;
+    }
+    assert_eq!(count_entries().await?, capacity);
+    super::qh_authored_cases_fixtures::framed_talk(
+        owner,
+        admitted,
+        npc,
+        "survey",
+        NpcIntentDisposition::Rejected,
+        Some("Make some room in your backpack, then speak to me again."),
+    )
+    .await?;
+    assert_eq!(stage(h, TRACK).await?, None);
+    assert_eq!(carried(h, WHISTLE).await?, 0);
+    assert_eq!(count_entries().await?, capacity);
+    Ok(())
 }
 
 fn repository() -> std::path::PathBuf {

@@ -483,6 +483,23 @@ fn known_refusal(
         };
         return (completion, failure_reply);
     }
+    if matches!(
+        transition,
+        "oteryn:quest-reward/drift-watch-start" | "oteryn:quest-reward/drift-watch-report"
+    ) {
+        let line = match reason {
+            Some(QuestRefusal::RewardInventoryFull) => {
+                Some("Make some room in your backpack, then speak to me again.")
+            }
+            Some(QuestRefusal::RewardTooHeavy) => {
+                Some("Lighten your load, then speak to me again.")
+            }
+            _ => None,
+        };
+        if let Some(line) = line {
+            return (Completion::Refused, vec![line.into()]);
+        }
+    }
     if reason == Some(QuestRefusal::TomeDeliveryCooldown) {
         return (
             Completion::KeepTopic,
@@ -1244,6 +1261,37 @@ mod tests {
         );
         assert!(matches!(completion, Completion::KeepTopic));
         assert!(cooldown[0].contains("twenty hours"));
+    }
+
+    #[test]
+    fn drift_watch_explains_why_neris_could_not_deliver_the_reward() {
+        use super::{Completion, QuestRefusal, known_refusal};
+        for (transition, reason, expected) in [
+            (
+                "oteryn:quest-reward/drift-watch-start",
+                QuestRefusal::RewardInventoryFull,
+                "Make some room in your backpack, then speak to me again.",
+            ),
+            (
+                "oteryn:quest-reward/drift-watch-report",
+                QuestRefusal::RewardTooHeavy,
+                "Lighten your load, then speak to me again.",
+            ),
+        ] {
+            let stage_reply = vec!["The survey is already underway.".into()];
+            let (completion, lines) =
+                known_refusal(Some(reason), transition, None, stage_reply.clone());
+            assert!(matches!(completion, Completion::Refused));
+            assert_eq!(lines, [expected]);
+
+            let (_, lines) = known_refusal(
+                Some(QuestRefusal::StageMismatch),
+                transition,
+                None,
+                stage_reply.clone(),
+            );
+            assert_eq!(lines, stage_reply);
+        }
     }
 
     #[test]
