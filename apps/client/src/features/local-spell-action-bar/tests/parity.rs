@@ -19,6 +19,7 @@ fn multi_action_uses_first_ready_spell_through_play_queue_and_persists()
             available: true,
             cooldown_groups: vec![id],
             rune_item: None,
+            needs_direction: None,
         })
         .collect::<Vec<_>>();
     outbox.spell_catalog_initialize(
@@ -290,6 +291,7 @@ fn spell_aim_modes_and_diagonal_cursor_use_real_play_queue()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
@@ -422,6 +424,7 @@ fn native_battle_keys_cast_catalogue_bindings_and_obey_death_gate()
             available: true,
             cooldown_groups: vec![],
             rune_item: None,
+            needs_direction: None,
         };
         outbox.spell_catalog_initialize(
             true,
@@ -604,6 +607,7 @@ fn multiaction_skips_unaffordable_mana_and_soul_in_labels_and_activation()
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
             },
             SpellCatalogEntry {
                 cast_index: 2,
@@ -617,6 +621,7 @@ fn multiaction_skips_unaffordable_mana_and_soul_in_labels_and_activation()
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
             },
         ];
         outbox.spell_catalog_initialize(
@@ -672,6 +677,7 @@ fn auto_insert_survives_archive_resolution_and_records_identity_edit()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,

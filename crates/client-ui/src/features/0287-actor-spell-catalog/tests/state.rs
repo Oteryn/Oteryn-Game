@@ -22,6 +22,7 @@ fn confirmed_state_is_visible() {
                 available: false,
                 cooldown_groups: vec![1],
                 rune_item: None,
+                needs_direction: None,
             }],
         },
     );
@@ -59,6 +60,7 @@ fn filtered_paging_stops_at_the_last_matching_page() {
             available: true,
             cooldown_groups: vec![],
             rune_item: Some(123),
+            needs_direction: None,
         })
         .collect();
     apply(

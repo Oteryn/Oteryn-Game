@@ -59,6 +59,7 @@ mod tests {
             available: learned,
             cooldown_groups: vec![],
             rune_item,
+            needs_direction: None,
         }
     }
     #[test]

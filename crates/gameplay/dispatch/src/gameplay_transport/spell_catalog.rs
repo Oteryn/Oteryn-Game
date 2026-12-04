@@ -96,6 +96,14 @@ pub(super) fn catalog_with_visibility(
                 && (!spell.premium || state.hunting_premium_current(now_micros)),
             cooldown_groups,
             rune_item,
+            needs_direction: if !include_other_vocations && rune_item.is_none() {
+                spell
+                    .authored
+                    .as_ref()
+                    .map(|profile| profile.header.targeting.needs_direction)
+            } else {
+                None
+            },
         });
     }
     Some(entries)
@@ -192,9 +200,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) async fn observe<A: super::connection::FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
-    session: GameSessionId,
+    admitted: &super::connection::AdmittedSession,
 ) -> Option<Vec<u8>> {
-    wire::encode_catalog(&authority.observe_spell_catalog(actor, session).await?).ok()
+    let entries = authority
+        .observe_spell_catalog(actor, admitted.game_session_id)
+        .await?;
+    wire::encode_catalog_for_session(
+        &entries,
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1),
+    )
+    .ok()
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

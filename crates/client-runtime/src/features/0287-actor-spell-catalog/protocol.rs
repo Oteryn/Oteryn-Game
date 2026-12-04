@@ -51,6 +51,7 @@ mod tests {
             available: false,
             cooldown_groups: vec![1],
             rune_item: None,
+            needs_direction: None,
         };
         row.payload = encode_catalog(std::slice::from_ref(&entry)).map_err(|e| format!("{e:?}"))?;
         let event = |value| {

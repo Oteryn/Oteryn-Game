@@ -217,17 +217,12 @@ fn choose(
     let Some(play) = &owner.play else {
         return;
     };
-    let same = play
-        .link
-        .spell_catalog_panel()
-        .catalog
-        .entries()
-        .iter()
-        .any(|entry| {
-            entry.cast_index == choice.cast_index
-                && entry.name == choice.name
-                && entry.words == choice.words
-        });
+    let catalog = play.link.spell_catalog_panel();
+    let entry = catalog.catalog.entries().iter().find(|entry| {
+        entry.cast_index == choice.cast_index
+            && entry.name == choice.name
+            && entry.words == choice.words
+    });
     let parameter = play
         .link
         .spell_parameters_selected()
@@ -248,7 +243,13 @@ fn choose(
         BarAction::Spell {
             name: choice.name.clone(),
             words: choice.words.clone(),
-            aim: crate::play::SpellAim::Target,
+            aim: if state.multi.is_none()
+                && entry.is_some_and(|entry| entry.needs_direction == Some(true))
+            {
+                crate::play::SpellAim::Facing
+            } else {
+                crate::play::SpellAim::Target
+            },
         }
     } else {
         if state.multi.is_some() {
@@ -263,7 +264,7 @@ fn choose(
         };
         spell
     };
-    let message = if !same {
+    let message = if entry.is_none() {
         "Spell catalogue changed; choose the spell again.".into()
     } else if let Some(draft) = state.multi.as_mut() {
         add_to_multi(draft, spell)

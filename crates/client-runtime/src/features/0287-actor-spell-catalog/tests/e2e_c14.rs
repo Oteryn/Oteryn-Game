@@ -87,6 +87,7 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         available: true,
         cooldown_groups: vec![1],
         rune_item: None,
+        needs_direction: None,
     }];
     let display_payload = display.encode().ok_or("display encode")?;
     let catalog_payload = wire_catalog::encode_catalog(&entries)

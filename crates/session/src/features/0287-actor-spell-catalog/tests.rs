@@ -37,6 +37,7 @@ fn gap_spell_catalog_session_replacement_and_preservation() -> Result<(), BoxErr
                     available: false,
                     cooldown_groups: vec![1],
                     rune_item: None,
+                    needs_direction: None,
                 };
                 let mut learned = entry.clone();
                 learned.learned = true;

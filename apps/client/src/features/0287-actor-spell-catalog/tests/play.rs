@@ -18,6 +18,7 @@ fn catalog_replacement_reaches_panel_and_disconnect_clears_it()
         available: true,
         cooldown_groups: vec![1],
         rune_item: None,
+        needs_direction: None,
     };
     outbox.push(vec![SessionEvent::GatedSnapshotReplaced(AppliedDelta {
         server_sequence: 9,
@@ -56,6 +57,7 @@ fn t033_selected_spell_assigns_slot_without_sending_a_cast()
         available: true,
         cooldown_groups: vec![1],
         rune_item: None,
+        needs_direction: None,
     };
     let mut previous = entry.clone();
     previous.cast_index = 20;
@@ -127,6 +129,7 @@ fn o059_detail_card_consumes_server_cooldown_observation() -> Result<(), Box<dyn
         available: true,
         cooldown_groups: vec![1],
         rune_item: None,
+        needs_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
