@@ -66,6 +66,23 @@ impl RecoveringTransportViews {
 pub struct JoinSnapshotFence(Option<(Arc<RecoveringTransportViews>, u64)>);
 
 impl JoinSnapshotFence {
+    /// A fence over a fresh recovery view and a hook that pauses its generation.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn pausable(generation: u64) -> (Self, impl Fn()) {
+        let recovery = Arc::<RecoveringTransportViews>::default();
+        let pause = {
+            let recovery = recovery.clone();
+            move || {
+                recovery
+                    .state()
+                    .paused
+                    .push(Arc::new(PausedTransportViews(generation)));
+                recovery.changed.notify_waiters();
+            }
+        };
+        (Self(Some((recovery, generation))), pause)
+    }
+
     pub(super) async fn publish<T>(&self, write: impl Future<Output = T>) -> Option<T> {
         let Some((recovery, generation)) = &self.0 else {
             return Some(write.await);

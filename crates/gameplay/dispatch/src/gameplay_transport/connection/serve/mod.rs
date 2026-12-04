@@ -293,8 +293,18 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     let stall_bound = policy.interval.saturating_mul(policy.missed_limit);
     let timed_out = || Some(Err(std::io::Error::from(std::io::ErrorKind::TimedOut)));
     // Decision A: each frame is one peer-write leaf with its own stall bound, taken
-    // again per frame; the timer stays outside the generation fence.
-    for frame in frames {
+    // again per frame; the timer stays outside the generation fence. The last frame
+    // records publication in the same fenced future, so no pause can land between.
+    let Some((last, head)) = frames.split_last() else {
+        return match super::join_leaf_wait(stall_bound, fence.publish(async { join_published() }))
+            .await
+        {
+            Some(Some(())) => Some(Ok(())),
+            Some(None) => None,
+            None => timed_out(),
+        };
+    };
+    for frame in head {
         match super::join_leaf_wait(
             stall_bound,
             fence.publish(write_frame_with_progress(stream, frame, started)),
@@ -307,9 +317,13 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
             None => return timed_out(),
         }
     }
-    match super::join_leaf_wait(stall_bound, fence.publish(async { join_published() })).await {
-        Some(Some(())) => Some(Ok(())),
-        Some(None) => None,
+    let last = async {
+        write_frame_with_progress(stream, last, started).await?;
+        join_published();
+        Ok(())
+    };
+    match super::join_leaf_wait(stall_bound, fence.publish(last)).await {
+        Some(result) => result,
         None => timed_out(),
     }
 }

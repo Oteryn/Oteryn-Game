@@ -287,8 +287,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if actual_house {
             // CompleteReconnect has already committed and removed its lost
             // entry. Match ordinary optional observation refresh: missing
-            // data cannot discard that current resumed controller.
-            let _ = self.restore_house_admission_views(&admitted, None).await;
+            // data cannot discard that current resumed controller. A bounded
+            // House lock that timed out is not missing data: refuse the resume.
+            if matches!(
+                self.restore_house_admission_views(&admitted, None).await,
+                Err(super::connection::AdmissionRefusal::Unavailable)
+            ) {
+                return false;
+            }
             self.publish_resumed_house_clues(&admitted).await;
         } else {
             Box::pin(super::super::store::recover_at_login(self, admitted)).await;

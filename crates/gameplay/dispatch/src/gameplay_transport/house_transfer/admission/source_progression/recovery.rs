@@ -78,7 +78,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Unavailable);
         }
-        let runtime = self.runtime.lock().await;
+        let runtime = crate::gameplay_transport::connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
+            self.runtime.lock(),
+        )
+        .await
+        .ok_or(Unavailable)?;
         if !house_matches(self, &runtime, admitted) {
             return Err(AdmissionRefusal::Rejected);
         }
@@ -218,13 +223,19 @@ async fn current_house(
         .current_session_at(admitted.game_session_id)
         .await
         .map_err(|_| AdmissionRefusal::Unavailable)?;
+    let runtime = crate::gameplay_transport::connection::join_leaf_wait(
+        crate::durability::DB_PASS_DEADLINE,
+        owner.runtime.lock(),
+    )
+    .await
+    .ok_or(AdmissionRefusal::Unavailable)?;
     if admitted.world_id != owner.world_id
         || admitted.channel_id != owner.channel_id
         || fence.game_session_id != admitted.game_session_id
         || current.session_state() != GameSessionState::Active
         || current.current_transport() != Some(controller.transport)
         || item_fence_of(current) != Some(fence)
-        || !house_matches(owner, &*owner.runtime.lock().await, admitted)
+        || !house_matches(owner, &runtime, admitted)
     {
         return Err(AdmissionRefusal::Rejected);
     }

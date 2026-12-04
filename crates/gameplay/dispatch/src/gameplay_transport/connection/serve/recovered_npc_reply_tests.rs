@@ -372,3 +372,63 @@ fn expired_join_snapshot_stalled_peer_ends_at_stall_bound() -> Result<(), String
     );
     Ok(())
 }
+
+/// Pauses the fence generation as soon as the final frame is flushed.
+struct PausingPeer<P: Fn()> {
+    pause: P,
+}
+
+impl<P: Fn() + Unpin> tokio::io::AsyncWrite for PausingPeer<P> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        (self.pause)();
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[test]
+fn join_snapshot_publishes_with_its_final_flush_despite_a_pause() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(async {
+                    let (fence, pause) =
+                        crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::pausable(1);
+                    let mut peer = PausingPeer { pause };
+                    let mut started = false;
+                    let result = write_join_snapshot(
+                        &mut peer,
+                        fence,
+                        &[vec![1]],
+                        &mut started,
+                        REPLY_LIVENESS,
+                    )
+                    .await;
+                    match result {
+                        Some(Ok(())) => Ok(()),
+                        other => Err(format!(
+                            "a pause after the final flush must not withhold publication: {other:?}"
+                        )),
+                    }
+                })
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "join snapshot pause test thread panicked".to_owned())?
+}

@@ -212,12 +212,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(AdmissionRefusal::Rejected);
         }
-        let expected = self
-            .runtime
-            .lock()
-            .await
-            .read_house_movement(actor, admitted.game_session_id)
-            .map_err(|_| Unavailable)?;
+        let expected = crate::gameplay_transport::connection::join_leaf_wait(
+            crate::durability::DB_PASS_DEADLINE,
+            self.runtime.lock(),
+        )
+        .await
+        .ok_or(Unavailable)?
+        .read_house_movement(actor, admitted.game_session_id)
+        .map_err(|_| Unavailable)?;
         let revision = self
             .root
             .read_current_character(self.character, fence.character_id)
