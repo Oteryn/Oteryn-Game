@@ -21,17 +21,35 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if matches!(
+    let background = matches!(
         next,
         Next::Serene | Next::QuestLog | Next::Chat | Next::Combat | Next::Npc
-    ) {
+    );
+    let work = start_receive_inner(stream, authority, session, next);
+    if background {
         crate::durability::DurabilityRoot::with_background_holder(
-            authority.background_operation(receive_inner(stream, authority, session, next)),
+            authority.background_operation(work),
         )
         .await
     } else {
-        receive_inner(stream, authority, session, next).await
+        work.await
     }
+}
+
+// Construct the inbound future off the wrapper's poll frame. Background holder
+// scopes carry only its pointer, even when refresh work retains large state.
+#[inline(never)]
+fn start_receive_inner<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    next: Next,
+) -> std::pin::Pin<Box<impl Future<Output = Result<Option<Input>, ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(receive_inner(stream, authority, session, next))
 }
 
 async fn receive_inner<S, A>(

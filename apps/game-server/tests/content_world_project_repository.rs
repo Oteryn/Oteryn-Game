@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "7f973b20b1021f34603cf7ce3b52269dd80789bccbfea4e50647c618d84bbc8c",
+        "bf79f6d40fb60be86c7726b1761c4a5c98ef09a5e42b830e217cf3d1f7a006ab",
     ),
     (
         "definitions/declarations.json",
-        28_847_473,
-        "e86136f26ac77640f4d2cd72f45a385da66548d6c885459f0a219218d0f5f592",
+        28_853_809,
+        "1c7f67dc67fd8551ddaf9338e3e126142c9a9d003a2b429fba3e8071f954c5ba",
     ),
     (
         "definitions/reference.json",
-        27_954_259,
-        "1895660388f6a4f921dbb0575677461b3e2e33e8010722ec3c00a7deeefe27b4",
+        27_955_049,
+        "bd79bc35fbd2f21a65f682c9625c3f03344fe2f711f37da92203e99ef8db091f",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "249c7c391a3f9013f5bb9ae1deadf9eb44fbfc0bb7a327ef9a9a55716703afa9",
+        "80fca18fd0ec93a5e60bef332b735d757487c4e4773f4ec98437e696c1f09c4f",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "a7838c44a8324c55eaa4c3cc801b311e3f4fbbea7776ef5303bf17fc20a7071c",
+        "16d6acd73cd0215d19540161d26b8a7f8e0b3e8763b361b98beb332e62731674",
     ),
     (
         "provenance/imports.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "43437bf4c6db6476c40bad981f7bfe2b6fad663b276494b76876357ad52d1101";
+const TREE_SHA256: &str = "608a4c3328dd940ccba46506f075083a85f67aefeb5f8a43540cc9d513a6ce88";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -162,13 +162,13 @@ const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
 const CREATURE_RECORDS: usize = 28_206;
 const CREATURE_PROFILES: usize = 26_996;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
-const NPCS: usize = 1292;
-const NPC_RECORDS: usize = 2_584;
+const NPCS: usize = 1296;
+const NPC_RECORDS: usize = 2_589;
 // Includes BANK-3's Henricus blessing Service.
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
-const NPC_DECLARATIONS: usize = 2549;
-const NPC_DIALOGUES: usize = 855;
+const NPC_DECLARATIONS: usize = 2559;
+const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).
 const ENCOUNTERS: usize = 108;
@@ -936,14 +936,29 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             ProjectV2Declaration::Npc {
                 identity,
                 presentation,
-                behavior: Some(_),
+                behavior,
+                dialogue,
                 ..
             } => {
-                presentation.is_some()
-                    || matches!(
-                        identity.key.as_str(),
-                        "oteryn:npc.hagor" | "oteryn:npc.a_sleeping_dragon"
-                    )
+                if matches!(
+                    identity.key.as_str(),
+                    "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge" | "oteryn:npc.zella_fenwick"
+                ) {
+                    behavior.is_none()
+                        && presentation.as_ref().is_some_and(|reference| {
+                            reference.family == ProjectV2Family::Presentation
+                        })
+                        && dialogue
+                            .as_ref()
+                            .is_some_and(|reference| reference.family == ProjectV2Family::Dialogue)
+                } else {
+                    behavior.is_some()
+                        && (presentation.is_some()
+                            || matches!(
+                                identity.key.as_str(),
+                                "oteryn:npc.hagor" | "oteryn:npc.a_sleeping_dragon"
+                            ))
+                }
             }
             ProjectV2Declaration::Dialogue {
                 identity, fields, ..

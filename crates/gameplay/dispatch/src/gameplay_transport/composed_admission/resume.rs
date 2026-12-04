@@ -149,11 +149,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ),
                 _ => refusal,
             })?;
-        if crate::durability::holder_deadline()
-            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
-        {
-            return Ok(admitted);
-        }
         self.activity_runtimes
             .remember(admitted)
             .map_err(|_| AdmissionRefusal::Unavailable)?;
@@ -236,11 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.finish_resumed_session(finished, recovered_transfer)
                 .await;
         };
-        if let Some(deadline) = crate::durability::holder_deadline() {
-            let _ = tokio::time::timeout_at(deadline, finish).await;
-        } else {
-            finish.await;
-        }
+        finish.await;
         admitted = finished;
         Ok(admitted)
     }

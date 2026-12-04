@@ -1,0 +1,36 @@
+{
+  "name": "Arden Cole",
+  "greet": [
+    "I keep the expedition register. Ask for the {briefing} before crossing."
+  ],
+  "farewell": [
+    "Travel safely."
+  ],
+  "walkaway": [],
+  "outfit": 128,
+  "palette": {
+    "Head": 71,
+    "Body": 108,
+    "Legs": 39,
+    "Feet": 56
+  },
+  "travel": {
+    "key": "radiant_expedition",
+    "destination": {
+      "coordinate_frame": "global-target-2026-09-27",
+      "x": 33991,
+      "y": 32638,
+      "floor": 4
+    },
+    "price": 0,
+    "premium": false,
+    "min_level": 300,
+    "required_quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/radiant-expedition/briefing",
+        "minimum": 1,
+        "maximum": 1
+      }
+    ]
+  }
+}

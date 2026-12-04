@@ -675,7 +675,7 @@ mod main_native_contract {
         // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
         // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
         // Cradle adds the battle cooldown and The Monster's defeat tracks.
-        assert_eq!(before.tracks.len(), 2_434);
+        assert_eq!(before.tracks.len(), 2_436);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

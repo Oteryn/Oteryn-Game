@@ -179,7 +179,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .join_snapshot_fence(actor, staged)
             .await
             .ok_or(ServeEnd::Disconnected)?;
-        write_join_snapshot(stream, fence, &snapshot, &mut snapshot_started)
+        write_join_snapshot(stream, fence, &snapshot, &mut snapshot_started, policy)
             .await
             .ok_or(ServeEnd::Disconnected)?
             .map_err(|_| ServeEnd::Disconnected)?;
@@ -212,14 +212,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
         Some(Err(_)) | None if join_deadline.is_some() && !snapshot_started => {
             return Err(Box::new(
-                join_unavailable(stream, admitted, generation).await,
+                join_unavailable_by(stream, admitted, generation, join_deadline).await,
             ));
         }
         Some(Err(end)) => return Err(Box::new(end.finish(admitted))),
         None => return Err(Box::new(ServeEnd::Disconnected.finish(admitted))),
     };
     if npc_active {
-        super::setup::recovered_npc_reply(stream, authority, &mut admitted, join_deadline)
+        super::setup::recovered_npc_reply(stream, authority, &mut admitted, join_deadline, policy)
             .await
             .map_err(|end| Box::new(end.finish(admitted)))?;
     }

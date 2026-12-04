@@ -465,7 +465,7 @@ pub(super) async fn capture_kill<const N: usize>(
         return Err(DurabilityError::InvalidStoredState);
     };
     let world = member.fence.runtime_scope.world_id();
-    let epoch: Option<String> = sqlx::query_scalar("SELECT a.reset_epoch::text FROM game_world_reset_active a WHERE a.world_id=encode($1,'hex')::uuid AND EXISTS(SELECT 1 FROM game_world_change_states s WHERE (s.world_id,s.reset_epoch)=(a.world_id,a.reset_epoch) AND s.creature_key=$2)")
+    let epoch: Option<String> = sqlx::query_scalar("SELECT a.reset_epoch::text FROM game_world_reset_active a WHERE a.world_id=encode($1,'hex')::uuid AND EXISTS(SELECT 1 FROM game_world_change_states s WHERE (s.world_id,s.reset_epoch)=(a.world_id,a.reset_epoch) AND s.creature_key=$2 AND s.counter<s.kill_goal)")
         .bind(world.as_bytes().as_slice()).bind(&input.creature).fetch_optional(&mut **tx).await?;
     let Some(epoch) = epoch else {
         return Ok(());
@@ -478,9 +478,9 @@ pub(super) async fn capture_kill<const N: usize>(
             .map_err(|_| DurabilityError::InvalidStoredState)?,
     )
     .await?;
-    // Stable row order across Channels sharing a World. Goals saturate so an
-    // arbitrarily long-lived occurrence cannot overflow or repeatedly flip.
-    sqlx::query("WITH locked AS (SELECT s.world_id,s.reset_epoch,s.change_key FROM game_world_change_states s JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE s.world_id=encode($1,'hex')::uuid AND s.creature_key=$2 ORDER BY s.change_key FOR UPDATE OF s) UPDATE game_world_change_states s SET counter=s.counter+CASE WHEN s.counter<s.kill_goal THEN 1 ELSE 0 END,active=CASE WHEN s.counter>=s.kill_goal-1 THEN s.goal_active ELSE s.active END FROM locked l WHERE (s.world_id,s.reset_epoch,s.change_key)=(l.world_id,l.reset_epoch,l.change_key)")
+    // Lock only unfinished counters in stable key order across Channels. A
+    // concurrent completion must also leave the terminal row untouched.
+    sqlx::query("WITH locked AS (SELECT s.world_id,s.reset_epoch,s.change_key FROM game_world_change_states s JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE s.world_id=encode($1,'hex')::uuid AND s.creature_key=$2 AND s.counter<s.kill_goal ORDER BY s.change_key FOR UPDATE OF s) UPDATE game_world_change_states s SET counter=s.counter+1,active=CASE WHEN s.counter=s.kill_goal-1 THEN s.goal_active ELSE s.active END FROM locked l WHERE (s.world_id,s.reset_epoch,s.change_key)=(l.world_id,l.reset_epoch,l.change_key)")
         .bind(world.as_bytes().as_slice()).bind(&input.creature).execute(&mut **tx).await?;
     Ok(())
 }

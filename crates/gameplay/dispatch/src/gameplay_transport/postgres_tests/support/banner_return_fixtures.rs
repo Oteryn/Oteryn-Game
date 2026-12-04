@@ -1,4 +1,4 @@
-//! Qualification only. No production registration while key acquisition is unresolved.
+//! Qualification only. The original follow-up fixture exercises a durable opening prerequisite.
 use super::fixture::{Harness, debug};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -23,6 +23,10 @@ const STAG: &str =
 const STAG_QUEST: &str = "oteryn:quest.the_order_of_the_stag_quest";
 const QUEST: &str = "oteryn:quest.banner_s_return_quest";
 const TRACK: &str = "oteryn:quest-progress/banner-return/opening";
+const FOLLOW_UP_QUEST: &str = "oteryn:quest.banner_return_fixture_waymark";
+const FOLLOW_UP_TRACK: &str = "oteryn:quest-progress/banner-return-fixture/waymark";
+const FOLLOW_UP_RECEIPT: &str = "oteryn:quest-reward/banner-return-fixture/waymark";
+const WAYMARK_RECORDED: &str = "I have filed the waymark survey.";
 const TITLE: &str = "Banner’s Return";
 const MISSION: &str = "Onfroi's account";
 
@@ -32,6 +36,7 @@ fn install_qualification(owner: &mut ComposedFreshAdmission<'_, '_, '_>, npc: &s
         .definition_hash(STAG_QUEST)
         .ok_or("Stag definition")?;
     assert!(source.definition_hash(QUEST).is_none());
+    assert!(source.definition_hash(FOLLOW_UP_QUEST).is_none());
     let callback: RewardCallback = serde_json::from_value(json!({
         "key": "oteryn:quest-reward/banner-return/qualification-opening",
         "quest": QUEST, "npc": npc, "keywords": ["yes"],
@@ -54,6 +59,32 @@ fn install_qualification(owner: &mut ComposedFreshAdmission<'_, '_, '_>, npc: &s
         },
         callback,
     )?;
+    let opening_hash = catalogue
+        .definition_hash(QUEST)
+        .ok_or("opening definition")?;
+    let follow_up: RewardCallback = serde_json::from_value(json!({
+        "key": FOLLOW_UP_RECEIPT,
+        "quest": FOLLOW_UP_QUEST, "npc": npc, "keywords": ["waymark"],
+        "topic": 0, "next_topic": 0,
+        "requires": [{"track": TRACK, "minimum": 1, "maximum": 1}],
+        "storage": [{"track": FOLLOW_UP_TRACK, "minimum": 0, "maximum": 0, "set": 1}],
+        "take": [], "give": null, "outfit": null, "achievement": null,
+        "completes": true, "repeatable": false,
+        "reply": [WAYMARK_RECORDED],
+        "failure_reply": ["There is no waymark survey to file."],
+        "sources": ["test:banner-return-waymark-survey"]
+    }))?;
+    let catalogue = catalogue.with_fixture_reward_callback(
+        QuestTrack {
+            key: FOLLOW_UP_TRACK.into(),
+            quest: FOLLOW_UP_QUEST.into(),
+            initial: 0,
+            min: 0,
+            max: 1,
+        },
+        follow_up,
+    )?;
+    assert_eq!(catalogue.definition_hash(QUEST), Some(opening_hash));
     assert_eq!(catalogue.definition_hash(STAG_QUEST), Some(stag_hash));
 
     let offers = [
@@ -110,6 +141,22 @@ fn install_qualification(owner: &mut ComposedFreshAdmission<'_, '_, '_>, npc: &s
     Ok(())
 }
 
+async fn waymark_receipts(h: &Harness, character: &[u8]) -> TestResult<Vec<bool>> {
+    Ok(sqlx::query_scalar(
+        "SELECT completes AND track_keys = ARRAY[$4]::text[]
+             AND values_before = ARRAY[0]::bigint[] AND values_after = ARRAY[1]::bigint[]
+         FROM game_character_quest_receipts
+         WHERE character_id = encode($1, 'hex')::uuid AND quest_key = $2 AND transition_key = $3
+         ORDER BY committed_character_revision LIMIT 2",
+    )
+    .bind(character)
+    .bind(FOLLOW_UP_QUEST)
+    .bind(FOLLOW_UP_RECEIPT)
+    .bind(FOLLOW_UP_TRACK)
+    .fetch_all(&h.pool)
+    .await?)
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -117,7 +164,7 @@ pub(super) async fn exercise(
     case: &str,
 ) -> TestResult {
     use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
-    use super::qengine_rewards_fixtures::talk;
+    use super::qengine_rewards_fixtures::{talk, talk_outcome};
 
     let key = match case {
         "banner-return-day" => "oteryn:npc.onfroi_day",
@@ -130,6 +177,12 @@ pub(super) async fn exercise(
     let session = admitted.game_session_id;
     let actor = admitted.runtime_actor.ok_or("admitted actor")?;
     owner.admit_quest_session(admitted).await;
+    let character_id = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("opening quest fence")?
+        .character_id;
 
     seed_quest_prerequisites(h, owner, admitted, &[(STAG.into(), 12)], 179).await?;
     owner.refresh_quest_session(session, false).await;
@@ -148,7 +201,15 @@ pub(super) async fn exercise(
 
     seed_quest_prerequisites(h, owner, admitted, &[(STAG.into(), 13)], 180).await?;
     owner.refresh_quest_session(session, false).await;
-    for (command, text) in (7210..).zip(["hi", "banner", "yes", "letter"]) {
+    talk(owner, admitted, npc, 7208, "hi").await?;
+    talk(owner, admitted, npc, 7209, "waymark").await?;
+    assert!(
+        waymark_receipts(h, character_id.as_bytes())
+            .await?
+            .is_empty(),
+        "unlocking the briefing alone cannot complete the waymark survey"
+    );
+    for (command, text) in (7211..).zip(["banner", "yes", "letter"]) {
         talk(owner, admitted, npc, command, text).await?;
     }
     let QuestLogObservation::Changed(preconfirm) =
@@ -203,11 +264,28 @@ pub(super) async fn exercise(
         receipts, 1,
         "only the accepted briefing may write a receipt"
     );
+    let filed = talk_outcome(owner, admitted, npc, 7230, "waymark").await?;
+    assert_eq!(filed.disposition, NpcIntentDisposition::Ok);
+    assert!(filed.conversation.is_some_and(|conversation| {
+        conversation
+            .lines
+            .iter()
+            .any(|line| line == WAYMARK_RECORDED)
+    }));
+    talk(owner, admitted, npc, 7230, "waymark").await?;
+    owner.refresh_quest_session(session, false).await;
+    talk(owner, admitted, npc, 7231, "waymark").await?;
+    assert_eq!(
+        waymark_receipts(h, character_id.as_bytes()).await?,
+        vec![true],
+        "the fixture follow-up completes once across command retry and quest-state refresh"
+    );
     let after_items: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE lifecycle = 1")
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(after_items, live_items, "the held follow-up grants no item");
     eprintln!("BANNER_RETURN_JOURNAL_PG_EXECUTED {case}");
+    eprintln!("BANNER_RETURN_FOLLOW_UP_PG_EXECUTED {case}");
     Ok(())
 }
