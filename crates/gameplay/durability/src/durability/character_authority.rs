@@ -196,14 +196,14 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
-        use super::{CheckoutOutcome, HolderBusy};
+        use super::CheckoutOutcome;
         match self
             .checkout_current_character(authority, character_id)
             .await
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(record) => Ok(record),
-            CheckoutOutcome::Busy(HolderBusy) => Err(DurabilityError::RootUnavailable.into()),
+            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable.into()),
             CheckoutOutcome::Failed(error) => Err(error),
         }
     }

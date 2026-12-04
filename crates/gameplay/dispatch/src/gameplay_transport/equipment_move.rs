@@ -796,15 +796,19 @@ async fn move_equipment_inner(
         )
     };
     let committed = if source_selection {
-        retry
-            .retry_unavailable(async || match commit().await.checkout_outcome() {
-                super::CheckoutOutcome::Busy(_) => {
-                    Err(super::connection::AdmissionRefusal::Unavailable)
+        loop {
+            match commit().await.checkout_outcome() {
+                super::CheckoutOutcome::Busy(busy) => {
+                    if !retry
+                        .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        break super::CheckoutOutcome::Busy(busy);
+                    }
                 }
-                result => Ok(result),
-            })
-            .await
-            .unwrap_or(super::CheckoutOutcome::Busy(super::HolderBusy))
+                result => break result,
+            }
+        }
     } else {
         commit().await.checkout_outcome()
     };

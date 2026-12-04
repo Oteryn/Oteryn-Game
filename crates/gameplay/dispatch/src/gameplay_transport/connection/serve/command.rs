@@ -834,7 +834,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     use crate::gameplay_transport::charm_progression::observe_guard;
 
     let house_input = match admitted.continuity.house_input_pending {
-        Some(false) => (Ok(()), false),
+        Some(false) => (Ok(()), None),
         pending => {
             let result = crate::durability::observe_checkout_refusal(observe_guard(
                 command.command_type,
@@ -864,8 +864,8 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             }
         }
     };
-    let kind = if let Some(busy) = crate::gameplay_transport::checkout_outcome(&error) {
-        if checkout_refused
+    let kind = if matches!(error, crate::durability::DurabilityError::RootUnavailable) {
+        if let Some(busy) = checkout_refused
             && (command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
                 || decode_step_intent_selected(
                     admitted.continuity.selected_capabilities.as_slice(),

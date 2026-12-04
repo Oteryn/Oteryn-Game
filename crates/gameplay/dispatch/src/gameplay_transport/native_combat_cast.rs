@@ -359,7 +359,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 + '_,
         >,
     > {
-        use super::super::{CheckoutOutcome, CheckoutResult, HolderBusy, LaneStepError};
+        use super::super::{CheckoutOutcome, CheckoutResult, LaneStepError};
         Box::pin(async move {
             let (result, refused) = crate::durability::observe_checkout_refusal(async {
                 let permit = match self
@@ -410,9 +410,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 CheckoutOutcome::Acquired(permit)
             })
             .await;
-            CheckoutResult::from_outcome(match result {
-                _ if refused => CheckoutOutcome::Busy(HolderBusy),
-                outcome => outcome,
+            CheckoutResult::from_outcome(if let Some(busy) = refused {
+                CheckoutOutcome::Busy(busy)
+            } else {
+                result
             })
         })
     }

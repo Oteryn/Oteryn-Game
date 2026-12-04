@@ -271,7 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &mut attempt,
                 ))
                 .await;
-            if !(refused || attempt.lane_busy)
+            if !(refused.is_some() || attempt.lane_busy)
                 || outcome
                     .as_ref()
                     .is_some_and(|result| result.disposition == UseDisposition::Committed)
@@ -308,7 +308,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                super::park_command(super::HolderBusy);
+                if let Some(busy) = refused {
+                    super::park_command(busy);
+                }
                 return None;
             }
         }

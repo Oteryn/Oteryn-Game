@@ -186,7 +186,18 @@ pub use schema::{MigrationExecutor, SchemaCompatibility};
 
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HolderBusy;
+pub struct HolderBusy(());
+
+impl HolderBusy {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test() -> Self {
+        Self(())
+    }
+}
+
+pub fn classify_checkout_error(error: &DurabilityError) -> Option<HolderBusy> {
+    matches!(error, DurabilityError::RootUnavailable).then_some(HolderBusy(()))
+}
 
 #[must_use = "handle holder contention before dropping a checkout"]
 pub struct CheckoutResult<T, E = DurabilityError>(CheckoutOutcome<T, E>);
@@ -211,7 +222,7 @@ impl<T> CheckoutResult<T> {
     pub fn classify(result: Result<T, DurabilityError>) -> Self {
         Self(match result {
             Ok(value) => CheckoutOutcome::Acquired(value),
-            Err(DurabilityError::RootUnavailable) => CheckoutOutcome::Busy(HolderBusy),
+            Err(DurabilityError::RootUnavailable) => CheckoutOutcome::Busy(HolderBusy(())),
             Err(error) => CheckoutOutcome::Failed(error),
         })
     }

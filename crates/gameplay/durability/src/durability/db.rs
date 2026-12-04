@@ -116,12 +116,19 @@ pub fn holder_wait_forbidden() -> bool {
     holder_queue::holder_wait_forbidden()
 }
 
-pub async fn observe_checkout_refusal<F: Future>(future: F) -> (F::Output, bool) {
+pub async fn observe_checkout_refusal<F: Future>(
+    future: F,
+) -> (F::Output, Option<super::HolderBusy>) {
     let refused = Arc::new(AtomicBool::new(false));
     let result = CHECKOUT_REFUSED
         .scope(Some(Arc::clone(&refused)), future)
         .await;
-    (result, refused.load(Ordering::Relaxed))
+    (
+        result,
+        refused
+            .load(Ordering::Relaxed)
+            .then_some(super::HolderBusy(())),
+    )
 }
 
 fn note_checkout_refusal() {
@@ -1828,7 +1835,7 @@ impl DurabilityRoot {
             CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
         } else {
             note_checkout_refusal();
-            CheckoutOutcome::Busy(HolderBusy)
+            CheckoutOutcome::Busy(HolderBusy(()))
         })
     }
 
@@ -2330,7 +2337,7 @@ impl DurabilityRoot {
                     CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
                 } else {
                     note_checkout_refusal();
-                    CheckoutOutcome::Busy(HolderBusy)
+                    CheckoutOutcome::Busy(HolderBusy(()))
                 }
             });
         CheckoutResult::from_outcome(outcome)

@@ -217,7 +217,7 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         .await
         {
             Ok(result) => result,
-            Err(crate::gameplay_transport::HolderBusy) => {
+            Err(_) => {
                 record_actor_step(
                     &mut session.pacer,
                     authority,

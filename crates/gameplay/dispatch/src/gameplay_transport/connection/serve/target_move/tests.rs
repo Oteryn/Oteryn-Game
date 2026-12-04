@@ -96,7 +96,9 @@ impl FreshAdmissionAuthority for WalkOwner {
         self.steps.set(previous + 1);
         let mut outcome = StepOutcome::rejected();
         if matches!(self.case, WalkCase::HolderBusy) && previous == 0 {
-            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
             return (outcome, None, None);
         }
         if matches!(self.case, WalkCase::FloorChange)

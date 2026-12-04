@@ -1623,7 +1623,7 @@ async fn holder_attempt<T>(
 /// `holder_fifo_contract_tests`) keeps every other site on the busy-holder
 /// paths routed through here.
 pub(super) fn checkout_outcome(error: &crate::durability::DurabilityError) -> Option<HolderBusy> {
-    matches!(error, crate::durability::DurabilityError::RootUnavailable).then_some(HolderBusy)
+    crate::durability::classify_checkout_error(error)
 }
 
 #[derive(Debug)]
@@ -1709,9 +1709,7 @@ fn fixture_checkout<T>(
 ) -> Result<T, crate::durability::DurabilityError> {
     match checkout.checkout_outcome() {
         CheckoutOutcome::Acquired(value) => Ok(value),
-        CheckoutOutcome::Busy(HolderBusy) => {
-            Err(crate::durability::DurabilityError::RootUnavailable)
-        }
+        CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootUnavailable),
         CheckoutOutcome::Failed(error) => Err(error),
     }
 }
@@ -1863,7 +1861,6 @@ impl<'r> AdmissionRetryBudget<'r> {
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
         if refusal == AdmissionRefusal::Unavailable {
             if holder_wait_guarded() {
-                flag_busy(HolderBusy);
                 return false;
             }
             if crate::durability::holder_wait_forbidden() {

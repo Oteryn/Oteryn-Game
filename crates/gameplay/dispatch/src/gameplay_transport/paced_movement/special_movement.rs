@@ -1399,12 +1399,12 @@ mod tests {
     #[tokio::test]
     async fn jaw_trap_busy_is_queued_instead_of_rejected() {
         let result = crate::gameplay_transport::detect_parked_command(async {
-            let policy = command_movement_policy::<()>(Err(HolderBusy));
+            let policy = command_movement_policy::<()>(Err(HolderBusy::for_test()));
             assert!(policy.is_none());
             crate::movement::MovementError::Blocked
         })
         .await;
-        assert!(matches!(result, Err(HolderBusy)));
+        assert!(result.is_err());
     }
 
     // Exercise the same bundle projection and actor owner as committed paced movement.

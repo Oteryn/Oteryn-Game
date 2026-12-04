@@ -113,9 +113,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut context = (self, state, Approach::Unavailable, false);
         loop {
             context.3 = false;
-            let result = self
-                .root
-                .with_house_step_read(
+            let (result, refused) =
+                crate::durability::observe_checkout_refusal(self.root.with_house_step_read(
                     self.character,
                     self.holder,
                     request.clone(),
@@ -176,7 +175,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         });
                         false
                     },
-                )
+                ))
                 .await;
             if !context.3
                 && !matches!(
@@ -190,7 +189,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+                if let Some(busy) = refused {
+                    crate::gameplay_transport::park_command(busy);
+                }
                 return None;
             }
         }
@@ -268,9 +269,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut context = (self, expected, (StepOutcome::rejected(), None), false);
         loop {
             context.3 = false;
-            let result = self
-                .root
-                .try_house_step_read(
+            let (result, refused) =
+                crate::durability::observe_checkout_refusal(self.root.try_house_step_read(
                     self.character,
                     self.holder,
                     request.clone(),
@@ -307,7 +307,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         moved
                     },
-                )
+                ))
                 .await;
             #[cfg(test)]
             let _ = HOUSE_STEP_BUSY.try_with(|signals| {
@@ -322,7 +322,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // holder queue so a Channel command can use the next turn.
                 let delay = crate::gameplay_transport::HOLDER_RETRY_FLOOR;
                 if tokio::time::Instant::now() + delay >= retry.deadline {
-                    crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
                     return context.2;
                 }
                 tokio::time::sleep(delay).await;
@@ -333,7 +332,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+                if let Some(busy) = refused {
+                    crate::gameplay_transport::park_command(busy);
+                }
                 return context.2;
             }
         }

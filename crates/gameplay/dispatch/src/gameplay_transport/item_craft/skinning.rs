@@ -366,16 +366,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < *failures
                 })
                 .unwrap_or(false);
-            #[cfg(not(test))]
-            let injected = false;
+            #[cfg(test)]
             let checkout = if injected {
-                CheckoutOutcome::Busy(super::super::HolderBusy)
+                CheckoutOutcome::Busy(super::super::HolderBusy::for_test())
             } else {
                 self.root
                     .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
                     .await
                     .checkout_outcome()
             };
+            #[cfg(not(test))]
+            let checkout = self
+                .root
+                .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
+                .await
+                .checkout_outcome();
             match checkout {
                 CheckoutOutcome::Acquired(schedule) => break (schedule, permit),
                 CheckoutOutcome::Failed(error) => return Err(error.to_string()),

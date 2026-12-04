@@ -164,9 +164,12 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     Ok(sample) => sample,
                     Err(crate::durability::spell_item_transaction::SpellItemError::Durability(
-                        crate::durability::DurabilityError::RootUnavailable,
+                        error,
                     )) => {
-                        return Err(crate::gameplay_transport::HolderBusy);
+                        if let Some(busy) = crate::durability::classify_checkout_error(&error) {
+                            return Err(busy);
+                        }
+                        return Ok(());
                     }
                     Err(_) => return Ok(()),
                 };
@@ -203,10 +206,13 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(outcome) => outcome,
                 Err(crate::durability::spell_item_transaction::SpellItemError::Durability(
-                    crate::durability::DurabilityError::RootUnavailable,
+                    error,
                 )) => {
                     // The started callback stays pending with its sampled clock.
-                    return Err(crate::gameplay_transport::HolderBusy);
+                    if let Some(busy) = crate::durability::classify_checkout_error(&error) {
+                        return Err(busy);
+                    }
+                    return Ok(());
                 }
                 Err(error) => {
                     #[cfg(test)]

@@ -96,7 +96,9 @@ impl FreshAdmissionAuthority for MoveOwner {
                     .step_deadline(actor, tokio::time::Instant::now())
                     .is_some()
             );
-            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
         }
         (StepOutcome::rejected(), None)
     }
@@ -113,7 +115,9 @@ impl FreshAdmissionAuthority for MoveOwner {
     ) -> Result<(), crate::durability::DurabilityError> {
         self.guard_reads.set(self.guard_reads.get() + 1);
         if self.guard_busy.get() {
-            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
             return Err(crate::durability::DurabilityError::RootUnavailable);
         }
         if self.holder_released.get() {
@@ -145,7 +149,7 @@ impl FreshAdmissionAuthority for MoveOwner {
     > {
         self.hotkey_calls.set(self.hotkey_calls.get() + 1);
         if self.hotkey_busy.get() {
-            return Err(crate::durability::HolderBusy);
+            return Err(crate::durability::HolderBusy::for_test());
         }
         Ok(Some(
             oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
@@ -201,7 +205,9 @@ impl FreshAdmissionAuthority for MoveOwner {
         assert_eq!(target, CORPSE);
         self.corpse_reads.set(self.corpse_reads.get() + 1);
         if self.moved.get() && self.corpse_busy.get() {
-            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
             return None;
         }
         Some(corpse_observation(self.moved.get()))
@@ -293,7 +299,7 @@ impl FreshAdmissionAuthority for MoveOwner {
                 crate::durability::CheckoutOutcome::Busy(_)
             ));
             return crate::gameplay_transport::item_move::LoopMoveResult::HolderBusy(
-                crate::durability::HolderBusy,
+                crate::durability::HolderBusy::for_test(),
             );
         }
         self.moved.set(true);

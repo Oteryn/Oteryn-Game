@@ -871,11 +871,9 @@ impl PodiumWalk {
         drop(permit);
         match outcome {
             route::StepAction::Wait(due) => Ok(PodiumTurn::Wait(due)),
-            route::StepAction::HolderBusy(crate::gameplay_transport::HolderBusy) => {
-                Ok(PodiumTurn::Wait(
-                    tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
-                ))
-            }
+            route::StepAction::HolderBusy(_) => Ok(PodiumTurn::Wait(
+                tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+            )),
             route::StepAction::Dispatch(
                 dispatch @ Dispatch::Step(
                     StepOutcome {

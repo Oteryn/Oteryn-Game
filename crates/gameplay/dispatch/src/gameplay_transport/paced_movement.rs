@@ -204,7 +204,7 @@ pub(super) enum StepDrainError {
 
 enum StepDrainResult {
     Complete(Option<MovementPositionSnapshot>),
-    HolderBusy,
+    HolderBusy(super::HolderBusy),
     RetrySql,
     DoorDrainActive,
     /// A departed-door close whose character session lost control stays pending until
@@ -1071,7 +1071,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(StepDrainResult::DoorDrainActive) => {
                     self.root.without_holder_reservation(finished).await;
                 }
-                Some(StepDrainResult::HolderBusy) => {
+                Some(StepDrainResult::HolderBusy(busy)) => {
                     let budget =
                         retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
                     // The attempt released the drain, lane and Channel locks.
@@ -1079,7 +1079,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
-                        return Err(super::HolderBusy);
+                        return Err(busy);
                     }
                 }
                 Some(StepDrainResult::RetrySql) => {
@@ -1138,7 +1138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<MovementPositionSnapshot>, StepDrainError> {
         match self.try_drain_step_publication(actor, session).await {
             Some(StepDrainResult::Complete(at)) => Ok(at),
-            Some(StepDrainResult::HolderBusy) => Err(StepDrainError::HolderBusy(super::HolderBusy)),
+            Some(StepDrainResult::HolderBusy(busy)) => Err(StepDrainError::HolderBusy(busy)),
             Some(
                 StepDrainResult::DoorDrainActive
                 | StepDrainResult::Parked
@@ -1180,8 +1180,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let _permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-                crate::gameplay_transport::CheckoutOutcome::Busy(_) => {
-                    return Some(StepDrainResult::HolderBusy);
+                crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+                    return Some(StepDrainResult::HolderBusy(busy));
                 }
                 _ => return None,
             };
@@ -1455,7 +1455,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let next = if guarded {
                 match super::without_holder_wait(async { Ok(callback.await) }).await {
                     Ok(phase) => phase,
-                    Err(super::HolderBusy) => return Some(StepDrainResult::HolderBusy),
+                    Err(busy) => return Some(StepDrainResult::HolderBusy(busy)),
                 }
             } else {
                 callback.await

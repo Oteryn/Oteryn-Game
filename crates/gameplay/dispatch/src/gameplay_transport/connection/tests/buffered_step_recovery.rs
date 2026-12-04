@@ -35,7 +35,9 @@ impl FreshAdmissionAuthority for OwnedPacedAuthority {
         direction: StepDirection,
     ) -> (StepOutcome, Option<std::time::Duration>) {
         if self.refuse_next_checkout.replace(false) {
-            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
             return (StepOutcome::rejected(), None);
         }
         let second_step = self.movement.steps.borrow().len() == 1;

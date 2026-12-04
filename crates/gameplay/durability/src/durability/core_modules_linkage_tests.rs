@@ -1,6 +1,6 @@
 #[test]
 fn holder_fifo_contract_tests_typed_checkout_distinguishes_busy_and_failure() {
-    use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy};
+    use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError};
 
     assert!(matches!(
         CheckoutResult::classify(Ok(7)).checkout_outcome(),
@@ -8,7 +8,7 @@ fn holder_fifo_contract_tests_typed_checkout_distinguishes_busy_and_failure() {
     ));
     assert!(matches!(
         CheckoutResult::<()>::classify(Err(DurabilityError::RootUnavailable)).checkout_outcome(),
-        CheckoutOutcome::Busy(HolderBusy)
+        CheckoutOutcome::Busy(_)
     ));
     assert!(matches!(
         CheckoutResult::<()>::classify(Err(DurabilityError::RootPassDeadlineExceeded))

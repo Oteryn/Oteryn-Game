@@ -186,11 +186,16 @@ pub(super) async fn move_map_item(
         Ok(Ok(())) => {}
         Ok(Err(reason)) => return refused(reason),
         // The preflight's holder checkout was refused before the MINT: queue in the FIFO.
-        Err(error) if super::super::checkout_outcome(&error).is_some() => {
-            return LoopMoveResult::HolderBusy(super::super::HolderBusy);
+        Err(error) => {
+            if let Some(busy) = super::super::checkout_outcome(&error) {
+                return LoopMoveResult::HolderBusy(busy);
+            }
+            return if retryable_move_error(&error) {
+                LoopMoveResult::Retry
+            } else {
+                LoopMoveResult::Unknown
+            };
         }
-        Err(error) if retryable_move_error(&error) => return LoopMoveResult::Retry,
-        Err(_) => return LoopMoveResult::Unknown,
     }
     // Use the existing overlay budget admission against every currently hidden origin.
     let mut overlay = ChannelOverlay::new(base.clone(), admission.world_id, admission.channel_id);
@@ -358,7 +363,10 @@ pub(super) async fn move_map_item(
                     MintResolution::ProvenNotCommitted,
                 );
                 pending_origin(ground_cache, placement_key, None);
-                return LoopMoveResult::HolderBusy(super::super::HolderBusy);
+                if let Some(busy) = super::super::checkout_outcome(&error) {
+                    return LoopMoveResult::HolderBusy(busy);
+                }
+                return LoopMoveResult::Unknown;
             }
             // An uncertain commit keeps the origin hidden until reconciliation proves its state.
             Err(MapItemMintError::Unavailable(_)) => admission
@@ -489,10 +497,8 @@ pub(super) async fn move_map_item(
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(reason)) => refused(reason),
         // The holder was never checked out, so the pickup wrote nothing; the command replays.
-        Err(error) if super::super::checkout_outcome(&error).is_some() => {
-            LoopMoveResult::HolderBusy(super::super::HolderBusy)
-        }
-        Err(_) => LoopMoveResult::Unknown,
+        Err(error) => super::super::checkout_outcome(&error)
+            .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
     }
 }
 pub(in crate::gameplay_transport) struct PreparedMapItemMint {
@@ -789,8 +795,8 @@ fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>
 /// queues in the holder FIFO; it is never a retry or an unknown outcome.
 fn precommit_mint_error(error: MapItemMintError) -> LoopMoveResult {
     if let MapItemMintError::Unavailable(error) = &error {
-        if super::super::checkout_outcome(error).is_some() {
-            return LoopMoveResult::HolderBusy(super::super::HolderBusy);
+        if let Some(busy) = super::super::checkout_outcome(error) {
+            return LoopMoveResult::HolderBusy(busy);
         }
         if retryable_move_error(error) {
             return LoopMoveResult::Retry;

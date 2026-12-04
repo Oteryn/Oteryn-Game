@@ -656,11 +656,8 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
         .take_corpse_entry(actor, command, corpse, entry)
         .await;
     if let Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(error))) = &result {
-        return if super::checkout_outcome(error).is_some() {
-            ItemMoveStep::HolderBusy(super::HolderBusy)
-        } else {
-            ItemMoveStep::Disconnect
-        };
+        return super::checkout_outcome(error)
+            .map_or(ItemMoveStep::Disconnect, ItemMoveStep::HolderBusy);
     }
     match outcome_of(&result) {
         ItemMoveOutcome::Moved => committed(authority, actor, command, view).await,

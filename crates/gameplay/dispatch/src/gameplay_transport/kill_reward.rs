@@ -3373,7 +3373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn task_board_lane_after_kills(
         &self,
     ) -> super::CheckoutOutcome<crate::durability::spell_owner_commit::SpellLanePermit> {
-        use crate::durability::{CheckoutOutcome, DurabilityError, HolderBusy};
+        use crate::durability::{CheckoutOutcome, DurabilityError};
         let Some(principals) = self.states.attack.lock().await.kills().pending_principals() else {
             return CheckoutOutcome::Failed(DurabilityError::Unavailable);
         };
@@ -3381,8 +3381,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (drained, busy) =
                 crate::durability::observe_checkout_refusal(self.drain_kill_rewards(session)).await;
             if drained != DrainOutcome::Drained {
-                return if busy {
-                    CheckoutOutcome::Busy(HolderBusy)
+                return if let Some(busy) = busy {
+                    CheckoutOutcome::Busy(busy)
                 } else {
                     CheckoutOutcome::Failed(DurabilityError::Unavailable)
                 };

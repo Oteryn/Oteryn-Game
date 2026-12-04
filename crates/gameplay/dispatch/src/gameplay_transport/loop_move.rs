@@ -759,7 +759,10 @@ impl LoopGroundCache {
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.
-async fn projection_read<T, E, F, Fut>(mut read: F, busy: impl Fn(&E) -> bool) -> Option<T>
+async fn projection_read<T, E, F, Fut>(
+    mut read: F,
+    busy: impl Fn(&E) -> Option<super::HolderBusy>,
+) -> Option<T>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, E>>,
@@ -768,18 +771,14 @@ where
         loop {
             match read().await {
                 Ok(value) => return Some(value),
-                Err(error)
-                    if busy(&error)
-                        && (crate::durability::holder_wait_forbidden()
-                            || super::holder_wait_guarded()) =>
-                {
-                    super::flag_busy(super::HolderBusy);
-                    return None;
+                Err(error) => {
+                    let busy = busy(&error)?;
+                    if crate::durability::holder_wait_forbidden() || super::holder_wait_guarded() {
+                        super::flag_busy(busy);
+                        return None;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                 }
-                Err(error) if busy(&error) => {
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await
-                }
-                Err(_) => return None,
             }
         }
     })
@@ -956,9 +955,11 @@ async fn loop_ground_with_policy(
     }
     let index = index?;
     let retry_busy = |busy| {
-        if busy && lane_held {
-            super::flag_busy(super::HolderBusy);
-            false
+        if let Some(busy) = busy
+            && lane_held
+        {
+            super::flag_busy(busy);
+            None
         } else {
             busy
         }
@@ -974,7 +975,7 @@ async fn loop_ground_with_policy(
                 admission.root.read_item_loop_ground_for_scope(scope).await
             }
         },
-        |error| retry_busy(super::checkout_outcome(error).is_some()),
+        |error| retry_busy(super::checkout_outcome(error)),
     )
     .await?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -993,11 +994,12 @@ async fn loop_ground_with_policy(
                 )
             },
             |error| {
-                retry_busy(matches!(
-                    error,
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error)
-                        if super::checkout_outcome(error).is_some()
-                ))
+                retry_busy(match error {
+                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
+                        super::checkout_outcome(error)
+                    }
+                    _ => None,
+                })
             },
         )
         .await?
@@ -1518,10 +1520,8 @@ async fn move_loop_item_attempt(
             Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
             Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
             Ok(Err(error)) => refused(error),
-            Err(error) if super::checkout_outcome(&error).is_some() => {
-                LoopMoveResult::HolderBusy(super::HolderBusy)
-            }
-            Err(_) => LoopMoveResult::Unknown,
+            Err(error) => super::checkout_outcome(&error)
+                .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
         };
     }
     drop(permit);
@@ -1793,10 +1793,10 @@ async fn move_loop_item_attempt(
         {
             Ok(true) => seed_target,
             Ok(false) => None,
-            Err(error) if super::checkout_outcome(&error).is_some() => {
-                return LoopMoveResult::HolderBusy(super::HolderBusy);
+            Err(error) => {
+                return super::checkout_outcome(&error)
+                    .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy);
             }
-            Err(_) => return LoopMoveResult::Unknown,
         }
     } else {
         None
@@ -2081,11 +2081,16 @@ fn loop_move_commit_result(
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
         // A refused checkout wrote nothing, teleported or not: queue in the holder FIFO.
-        Err(error) if super::checkout_outcome(&error).is_some() => {
-            LoopMoveResult::HolderBusy(super::HolderBusy)
-        }
-        Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
-        Err(_) => LoopMoveResult::Unknown,
+        Err(error) => super::checkout_outcome(&error).map_or_else(
+            || {
+                if retryable_move_error(&error) {
+                    LoopMoveResult::Retry
+                } else {
+                    LoopMoveResult::Unknown
+                }
+            },
+            LoopMoveResult::HolderBusy,
+        ),
     }
 }
 
@@ -2437,11 +2442,16 @@ async fn relocate_source_item_attempt(
         }
         Ok(Err(reason)) => LoopMoveResult::Refused(reason),
         // The holder checkout was refused: nothing was issued; queue in the holder FIFO.
-        Err(error) if super::checkout_outcome(&error).is_some() => {
-            LoopMoveResult::HolderBusy(super::HolderBusy)
-        }
-        Err(error) if retryable_move_error(&error) => LoopMoveResult::Retry,
-        Err(_) => LoopMoveResult::Unknown,
+        Err(error) => super::checkout_outcome(&error).map_or_else(
+            || {
+                if retryable_move_error(&error) {
+                    LoopMoveResult::Retry
+                } else {
+                    LoopMoveResult::Unknown
+                }
+            },
+            LoopMoveResult::HolderBusy,
+        ),
     }
 }
 
@@ -2986,7 +2996,7 @@ mod tests {
                         attempts.set(attempt);
                         std::future::ready(if attempt < 3 { Err(true) } else { Ok(42) })
                     },
-                    |temporary| *temporary,
+                    |temporary| temporary.then(crate::gameplay_transport::HolderBusy::for_test),
                 )
                 .await;
                 assert_eq!(result, Some(42));
@@ -2997,7 +3007,7 @@ mod tests {
                         attempts.set(attempts.get() + 1);
                         std::future::ready(Err::<u8, _>(false))
                     },
-                    |temporary| *temporary,
+                    |temporary| temporary.then(crate::gameplay_transport::HolderBusy::for_test),
                 )
                 .await;
                 assert_eq!(result, None);
@@ -3020,12 +3030,15 @@ mod tests {
                     attempts.set(attempts.get() + 1);
                     std::future::ready(Err::<(), _>(true))
                 },
-                |temporary| *temporary,
+                |temporary| temporary.then(crate::gameplay_transport::HolderBusy::for_test),
             )
             .await)
         })
         .await;
-        assert_eq!(outcome, Err(crate::gameplay_transport::HolderBusy));
+        assert_eq!(
+            outcome,
+            Err(crate::gameplay_transport::HolderBusy::for_test())
+        );
         assert_eq!(attempts.get(), 1);
         assert_eq!(tokio::time::Instant::now(), started);
     }
