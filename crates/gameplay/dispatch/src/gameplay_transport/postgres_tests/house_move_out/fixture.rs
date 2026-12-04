@@ -152,12 +152,9 @@ pub(super) async fn assign_recipient_world(h: &Harness, world: u8) -> TestResult
     Ok(())
 }
 
-pub(super) async fn set_recipient_lifecycle(
-    h: &Harness,
-    recipient: [u8; 16],
-    lifecycle: i16,
-    now: i64,
-) -> TestResult {
+pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestResult {
+    use crate::native_admission_source::character_commands::{Decision, Input};
+
     let character = uuid(&recipient);
     let account = uuid(&id(70));
     sqlx::query(
@@ -170,18 +167,12 @@ pub(super) async fn set_recipient_lifecycle(
     .bind(&character)
     .execute(&h.pool)
     .await?;
-    match lifecycle {
-        2 => lock_recipient(h, &character, &account, now).await,
-        4 => retire_recipient(h, &character, &account, now).await,
-        _ => Err(format!("unexpected fixture lifecycle {lifecycle}").into()),
-    }
-}
-
-async fn retire_recipient(h: &Harness, character: &str, account: &str, now: i64) -> TestResult {
-    use crate::native_admission_source::character_commands::{Decision, Input};
-
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
     let operation = uuid(&id(61));
     let command = "ScheduleCharacterDeletion";
     let raw = format!(
@@ -225,138 +216,59 @@ async fn retire_recipient(h: &Harness, character: &str, account: &str, now: i64)
     Ok(())
 }
 
-async fn lock_recipient(h: &Harness, character: &str, account: &str, now: i64) -> TestResult {
-    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    use ed25519_dalek::{Signer, SigningKey};
-    use sha2::{Digest, Sha256};
+pub(super) async fn assert_bazaar_owner_lock_refused(h: &Harness, recipient: [u8; 16]) -> TestResult {
+    use crate::native_admission_source::character_commands::Decision;
 
-    const ISSUER: &str = "OTERYN_PLATFORM_BAZAAR_AUTHORITY";
-    const KID: &str = "house-reclaim-fixture";
+    let character = uuid(&recipient);
+    let account = uuid(&id(70));
     let world = uuid(&id(WORLD));
     let operation = uuid(&id(61));
-    let issuer_decision = uuid(&id(81));
-    let listing = uuid(&id(62));
-    let lock = uuid(&id(63));
-    let (name, created): (String, i64) = sqlx::query_as(
-        "SELECT r.name,c.occurred_at/1000 FROM game_character_roots r
-         JOIN game_character_creation_receipts c USING(character_id) WHERE r.character_id=$1::uuid",
-    )
-    .bind(character)
-    .fetch_one(&h.pool)
-    .await?;
-    let (health, mana, _) =
-        oteryn_gameplay_characters::vitals::maxima("knight", 1, 268435455, 16383)
-            .ok_or("recipient vitals")?;
-    let capacity = oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(1, "knight")
-        .map_err(debug)?;
-    let speed = oteryn_gameplay_characters::speed::player_base_speed(1).ok_or("recipient speed")?;
-    let snapshot = format!(
-        concat!(
-            "{{\"contract_version\":1,\"issuer_authority\":\"OTERYN_GAME_BAZAAR_AUTHORITY\",",
-            "\"audience\":\"{issuer}\",\"source_authority\":\"oteryn:game:primary\",",
-            "\"listing_id\":\"{listing}\",\"seller_account_id\":\"{account}\",\"character_id\":\"{character}\",",
-            "\"world_id\":\"{world}\",\"lock_id\":\"{lock}\",\"lock_revision\":\"1\",\"character_revision\":\"2\",",
-            "\"eligibility_revision\":\"1\",\"projection_epoch\":\"1\",\"captured_at\":\"{now}\",\"name\":{name},",
-            "\"vocation\":2,\"level\":\"1\",\"experience\":\"0\",\"created_at\":\"{created}\",",
-            "\"health\":\"{health}\",\"health_max\":\"{health}\",\"mana\":\"{mana}\",\"mana_max\":\"{mana}\",",
-            "\"capacity_centi_oz\":\"{capacity}\",\"speed\":\"{speed}\",\"blessings\":[],\"skills\":[],",
-            "\"world_transfer_eligible\":null,\"appearance\":null,\"items\":null,\"store_grants\":null,",
-            "\"outfits\":null,\"mounts\":null,\"achievements\":null,\"quests\":null}}",
-        ),
-        issuer = ISSUER,
-        listing = listing,
-        account = account,
-        character = character,
-        world = world,
-        lock = lock,
-        now = now,
-        name = serde_json::to_string(&name)?,
-        created = created,
-        health = health,
-        mana = mana,
-        capacity = capacity,
-        speed = speed,
+    let command = "LockBazaarCharacter";
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    let raw = format!(
+        r#"{{"contract_version":2,"command":"{command}","variant":"PLATFORM_BAZAAR","issuer_authority":"OTERYN_PLATFORM_BAZAAR_AUTHORITY","issuer_decision_id":"{}","source_revision":"61","operation_id":"{operation}","listing_id":"{}","seller_account_id":"{account}","world_id":"{world}","character_id":"{character}","expected_character_revision":"1","eligibility_revision":"1","snapshot_schema_version":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_BAZAAR_AUTHORITY"}}"#,
+        uuid(&id(81)), uuid(&id(62)), now - 1, now + 120,
     );
-    let signing = SigningKey::from_bytes(&[23; 32]);
-    let digest: String = Sha256::digest(snapshot.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let signing_input = format!(
-        "oteryn-v2-bazaar-character-snapshot-v1.{}",
-        URL_SAFE_NO_PAD.encode(&snapshot),
-    );
-    let signed = format!(
-        r#"{{"snapshot":{snapshot},"snapshot_hash":"{digest}","alg":"Ed25519","kid":"{KID}","signature":"{}"}}"#,
-        URL_SAFE_NO_PAD.encode(signing.sign(signing_input.as_bytes()).to_bytes()),
-    );
-    let intent = format!(
-        r#"{{"contract_version":2,"command":"LockBazaarCharacter","variant":"PLATFORM_BAZAAR","issuer_authority":"{ISSUER}","issuer_decision_id":"{issuer_decision}","source_revision":"61","operation_id":"{operation}","listing_id":"{listing}","seller_account_id":"{account}","world_id":"{world}","character_id":"{character}","expected_character_revision":"1","eligibility_revision":"1","snapshot_schema_version":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_BAZAAR_AUTHORITY"}}"#,
-        now - 1, now + 120,
-    );
-    let receipt = format!(
-        r#"{{"contract_version":2,"operation":"PublishCharacterCommandReceiptV1","source_authority":"oteryn:character-authority:primary","command":"LockBazaarCharacter","operation_id":"{operation}","outcome":"COMMITTED","result_code":"CHAR_CMD_OK","result_data":{{"character_id":"{character}","lock_id":"{lock}","lock_revision":"1","eligibility_revision":"1","signed_snapshot":{signed}}},"recovery_generation":"1","decided_at":"{now}"}}"#,
-    );
-
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("INSERT INTO game_bazaar_signing_keys(kid,public_key,revoked) VALUES($1,$2,false)")
-        .bind(KID)
-        .bind(signing.verifying_key().as_bytes().as_slice())
-        .execute(&mut *tx)
+    sqlx::query("UPDATE game_bazaar_configuration SET enabled=true,policy=$1::jsonb WHERE singleton")
+        .bind(serde_json::json!({"escrow_account_id": uuid(&id(73))}))
+        .execute(&h.pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO game_bazaar_character_transitions
-         (issuer,operation_id,character_id,old_account,new_account,old_lifecycle,new_lifecycle,old_revision,new_revision)
-         VALUES($1,$2::uuid,$3::uuid,$4::uuid,$4::uuid,1,2,1,2)",
-    )
-    .bind(ISSUER)
-    .bind(&operation)
-    .bind(character)
-    .bind(account)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("UPDATE game_character_roots SET lifecycle=2,character_revision=2 WHERE character_id=$1::uuid")
-        .bind(character)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_bazaar_locks
-         (lock_id,listing_id,character_id,seller_account_id,world_id,revision,state,snapshot,
-          snapshot_hash,signed_snapshot,terminal_owner,last_operation_id)
-         VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,1,'locked',$6,sha256($6),$7,$4::uuid,$8::uuid)",
-    )
-    .bind(lock)
-    .bind(listing)
-    .bind(character)
-    .bind(account)
-    .bind(&world)
-    .bind(snapshot.as_bytes())
-    .bind(signed.as_bytes())
-    .bind(&operation)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO game_bazaar_decisions
-         (issuer,operation_id,command,intent,receipt,result_code,recovery_generation,decided_at,
-          event_id,transaction_id,world_id,payload)
-         VALUES($1,$2::uuid,'LockBazaarCharacter',$3,$4,'CHAR_CMD_OK',1,$5,
-          game_character_uuid_v7(),game_character_uuid_v7(),$6::uuid,
-          game_bazaar_bytes(1,sha256($3)) || game_bazaar_bytes(2,sha256($4)) || decode('1801','hex'))",
-    )
-    .bind(ISSUER)
-    .bind(operation)
-    .bind(intent.as_bytes())
-    .bind(receipt.as_bytes())
-    .bind(now)
-    .bind(world)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let decision = h.root.decide_bazaar_command(
+        &authority, &h.node, "oteryn:character-authority:primary", command, &operation, raw.as_bytes(),
+    ).await;
+    assert!(
+        matches!(&decision, Decision::Publish { result_code, .. }
+            if result_code == "CHAR_CMD_HOUSING_NOT_PREPARED"),
+        "{decision:?}"
+    );
     Ok(())
 }
 
 pub(super) async fn house_and_items(h: &Harness, recipient: [u8; 16], count: i32) -> TestResult {
+    house_and_items_for_recipient(h, recipient, count, false).await
+}
+
+pub(super) async fn house_and_items_for_recipient(
+    h: &Harness,
+    recipient: [u8; 16],
+    count: i32,
+    recipient_owns_house: bool,
+) -> TestResult {
+    let owner = if recipient_owns_house {
+        recipient
+    } else {
+        id(41)
+    };
     let mut tx = h.pool.begin().await?;
+    // Load historical ownership, bed revision, guest ACL, item and placement/provenance
+    // rows without replaying acquisition, ACL edit, mint and placement receipts. In the
+    // DR710 owner cases these are rows for an active same-World owner, with no guest ACL;
+    // only the corrupt cross-World case intentionally seeds an invalid ACL and provenance.
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
@@ -366,15 +278,17 @@ pub(super) async fn house_and_items(h: &Harness, recipient: [u8; 16], count: i32
     )))
     .bind(id(42).as_slice())
     .bind(HOUSE)
-    .bind(id(41).as_slice())
+    .bind(owner.as_slice())
     .execute(&mut *tx)
     .await?;
     // Historical ownership also includes BED-1's revision anchor; the real
     // owner-change trigger requires it even when this house has no sleepers.
     sqlx::query("INSERT INTO game_house_bed_revisions(world_id,house_key,revision) VALUES(encode($1,'hex')::uuid,$2,1)")
         .bind(id(WORLD).as_slice()).bind(HOUSE).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
-        .bind(id(WORLD).as_slice()).bind(HOUSE).bind(recipient.as_slice()).execute(&mut *tx).await?;
+    if !recipient_owns_house {
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+            .bind(id(WORLD).as_slice()).bind(HOUSE).bind(recipient.as_slice()).execute(&mut *tx).await?;
+    }
     sqlx::query("CREATE TEMP TABLE house_items ON COMMIT DROP AS SELECT game_character_uuid_v7() AS item,game_character_uuid_v7() AS mint,game_character_uuid_v7() AS placement,n AS ordinal FROM generate_series(1,$1) n")
         .bind(count).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT item,encode($1,'hex')::uuid,'Item','oteryn:content.item.vase','r1',1,1,mint FROM house_items")
@@ -382,7 +296,7 @@ pub(super) async fn house_and_items(h: &Harness, recipient: [u8; 16], count: i32
     sqlx::query("INSERT INTO game_item_house_interior_locations SELECT item,encode($1,'hex')::uuid,$2,'\x01'::bytea,ordinal,placement FROM house_items")
         .bind(id(42).as_slice()).bind(HOUSE).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) SELECT item,encode($1,'hex')::uuid,$2,CASE WHEN ordinal%2=0 THEN encode($3,'hex')::uuid ELSE encode($4,'hex')::uuid END,placement,1 FROM house_items")
-        .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).bind(recipient.as_slice()).execute(&mut *tx).await?;
+        .bind(id(42).as_slice()).bind(HOUSE).bind(owner.as_slice()).bind(recipient.as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

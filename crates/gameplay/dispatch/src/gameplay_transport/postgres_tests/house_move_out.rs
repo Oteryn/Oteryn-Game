@@ -509,35 +509,68 @@ fn house_move_out_postgres_oversized_census() -> TestResult {
 }
 
 #[test]
-fn dr710_reclaim_keeps_custody_for_retired_transfer_locked_and_wrong_world_recipients() -> TestResult
-{
+fn dr710_reclaim_custody_for_retired_bazaar_refused_and_corrupt_cross_world() -> TestResult {
     dr710_house_thread(|| {
         run(async |admin| {
-            // Lifecycle 4 is finalized retirement (delivered to the Inbox), lifecycle 2 is
-            // the Bazaar transfer lock (fail closed, retained), and a recipient of another
-            // World is refused with InboxWorldMismatch. No outcome loses the item (#710 F29).
-            for (label, lifecycle, world) in [
-                ("retired", 4_i16, WORLD),
-                ("transfer_locked", 2, WORLD),
-                ("wrong_world", 1, WORLD + 1),
+            // Retirement and a refused Bazaar lock both leave the owner as the reclaim
+            // recipient. Corrupt cross-World custody tests InboxWorldMismatch (#710 F29).
+            for (label, retire, attempt_bazaar_lock, world) in [
+                ("retired", true, false, WORLD),
+                ("bazaar_lock_refused", false, true, WORLD),
+                ("corrupt_cross_world", false, false, WORLD + 1),
             ] {
-                let (mut h, recipient) = dr710_house(&admin, label, 1, lifecycle, world).await?;
-                seed::bind_fixture_items(&h).await?;
+                let (mut h, recipient) =
+                    dr710_house(&admin, label, 1, retire || attempt_bazaar_lock, world).await?;
+                if retire {
+                    seed::retire_recipient(&h, recipient).await?;
+                }
+                if world != WORLD {
+                    // This binding deliberately routes the corrupt provenance to the other
+                    // World. The lifecycle cases leave items unbound and route to the owner.
+                    seed::bind_fixture_items(&h).await?;
+                }
+                let original = dr710_house_snapshot(&h).await?;
+                assert_eq!(original.len(), 1, "{label}");
+                seed::overdue(&h).await?;
+                if attempt_bazaar_lock {
+                    seed::assert_bazaar_owner_lock_refused(&h, recipient).await?;
+                }
                 let matching_recipients: i64 = sqlx::query_scalar(
                     "SELECT count(*) FROM game_character_roots
                      WHERE lifecycle=$1 AND world_id=encode($2,'hex')::uuid
                        AND character_id=encode($3,'hex')::uuid",
                 )
-                .bind(lifecycle)
+                .bind(if retire { 4_i16 } else { 1_i16 })
                 .bind(id(world).as_slice())
                 .bind(recipient.as_slice())
                 .fetch_one(&h.pool)
                 .await?;
                 assert_eq!(matching_recipients, 1, "{label}");
 
-                let original = dr710_house_snapshot(&h).await?;
-                assert_eq!(original.len(), 1, "{label}");
-                seed::overdue(&h).await?;
+                if attempt_bazaar_lock {
+                    let pending: i16 = sqlx::query_scalar(
+                        "SELECT state FROM game_house_dispositions WHERE house_key=$1",
+                    )
+                    .bind(HOUSE)
+                    .fetch_one(&h.pool)
+                    .await?;
+                    assert_eq!(pending, 1, "{label}");
+                    assert_eq!(dr710_house_snapshot(&h).await?, original, "{label}");
+                    assert!(dr710_delivered_ids(&h, recipient).await?.is_empty(), "{label}");
+                    for (table, query) in [
+                        (
+                            "game_house_disposition_census",
+                            "SELECT count(*) FROM game_house_disposition_census",
+                        ),
+                        (
+                            "game_house_disposition_tree_members",
+                            "SELECT count(*) FROM game_house_disposition_tree_members",
+                        ),
+                    ] {
+                        let rows: i64 = sqlx::query_scalar(query).fetch_one(&h.pool).await?;
+                        assert_eq!(rows, 0, "{label}: {table}");
+                    }
+                }
                 h.root = seed::runtime_root(&h, &admin).await?;
                 let deps = Dependencies::new()?;
                 let seal = h.recovery.seal_current().map_err(debug)?;
@@ -548,12 +581,10 @@ fn dr710_reclaim_keeps_custody_for_retired_transfer_locked_and_wrong_world_recip
                     .map_err(|error| format!("{label}: open_character_authority: {error:?}"))?;
                 let owner = deps.owner(&h, &authority);
                 deps.initialize(&owner).await;
-                let first = owner.drain_source_house_dispositions().await;
-                if lifecycle != 2 {
-                    first
-                        .as_ref()
-                        .map_err(|error| format!("{label}: first drain: {error:?}"))?;
-                }
+                owner
+                    .drain_source_house_dispositions()
+                    .await
+                    .map_err(|error| format!("{label}: first drain: {error:?}"))?;
                 let delivery = owner.drain_source_house_dispositions().await;
                 let state: i16 = sqlx::query_scalar(
                     "SELECT state FROM game_house_dispositions WHERE house_key=$1",
@@ -562,30 +593,7 @@ fn dr710_reclaim_keeps_custody_for_retired_transfer_locked_and_wrong_world_recip
                 .fetch_one(&h.pool)
                 .await?;
                 let inbox = dr710_delivered_ids(&h, recipient).await?;
-                if lifecycle == 2 {
-                    // #710 F29: a Bazaar-locked recipient's owned state is frozen
-                    // (0995 freeze guard), so the drain fails closed and the
-                    // operation stays pending with the item retained in the House.
-                    for (attempt, result) in [("first", &first), ("second", &delivery)] {
-                        assert!(
-                            matches!(result, Err(HouseDispositionError::Unavailable(_))),
-                            "{label}: {attempt} drain must fail closed, got {result:?}"
-                        );
-                    }
-                    assert_eq!(state, 1, "{label}: the operation must remain pending");
-                    assert_eq!(dr710_house_snapshot(&h).await?, original, "{label}");
-                    assert!(inbox.is_empty(), "{label}");
-                    for table in [
-                        "game_house_disposition_census",
-                        "game_house_disposition_tree_members",
-                    ] {
-                        let rows: i64 =
-                            sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
-                                .fetch_one(&h.pool)
-                                .await?;
-                        assert_eq!(rows, 0, "{label}: {table}");
-                    }
-                } else if world != WORLD {
+                if world != WORLD {
                     assert!(
                         matches!(&delivery, Err(HouseDispositionError::Unavailable(error))
                             if error.sqlstate() == Some(SqlstateKind::InboxWorldMismatch)),
@@ -619,7 +627,7 @@ fn dr710_reclaim_keeps_custody_for_retired_transfer_locked_and_wrong_world_recip
 fn dr710_nested_house_evacuation_conserves_ids_across_abort_and_retry() -> TestResult {
     dr710_house_thread(|| {
         run(async |admin| {
-            let (mut h, _) = dr710_house(&admin, "nested", 4, 1, WORLD).await?;
+            let (mut h, _) = dr710_house(&admin, "nested", 4, false, WORLD).await?;
             let wrapped = seed::furniture_item(&h).await?;
             // The remaining three seeded identities form one two-level container tree.
             // Seed historical location/provenance only, as the flat-house fixture does.
@@ -736,7 +744,7 @@ async fn dr710_house(
     admin: &str,
     label: &str,
     count: i32,
-    lifecycle: i16,
+    recipient_owns_house: bool,
     world: u8,
 ) -> TestResult<(Harness, [u8; 16])> {
     reset();
@@ -750,11 +758,9 @@ async fn dr710_house(
             .fetch_one(&h.pool)
             .await?;
     let recipient = seed::reclaim_character(&h, 60, 70, world, now).await?;
-    if lifecycle != 1 {
-        seed::set_recipient_lifecycle(&h, *recipient.as_bytes(), lifecycle, now).await?;
-    }
-    seed::house_and_items(&h, *recipient.as_bytes(), count).await?;
-    Ok((h, *recipient.as_bytes()))
+    let recipient = *recipient.as_bytes();
+    seed::house_and_items_for_recipient(&h, recipient, count, recipient_owns_house).await?;
+    Ok((h, recipient))
 }
 
 async fn dr710_house_snapshot(h: &Harness) -> TestResult<Vec<(Vec<u8>, String)>> {
