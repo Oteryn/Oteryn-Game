@@ -85,6 +85,9 @@ where
     }
 }
 
+// The liveness policy bounds each join-path peer write (decision A); the other
+// arguments are the join state this stage already carried.
+#[allow(clippy::too_many_arguments)]
 async fn join<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,

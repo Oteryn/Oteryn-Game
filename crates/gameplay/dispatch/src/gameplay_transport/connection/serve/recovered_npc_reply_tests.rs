@@ -272,11 +272,14 @@ fn house_recovered_npc_reply_respects_join_deadline() -> Result<(), String> {
     assert_reply_deadline(JoinPath::House)
 }
 
+/// Write result, elapsed paused time and the peer flags the test reads.
+type SnapshotPeerOutcome = (Option<io::Result<()>>, Duration, bool, bool);
+
 fn expired_join_snapshot_peer(
     policy: LivenessPolicy,
     stall_second: bool,
     pending_once: bool,
-) -> Result<(Option<io::Result<()>>, Duration, bool, bool), String> {
+) -> Result<SnapshotPeerOutcome, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<_, String> {
