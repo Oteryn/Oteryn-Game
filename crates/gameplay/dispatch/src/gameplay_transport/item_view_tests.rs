@@ -773,7 +773,7 @@ mod connection {
                     if !is_corpse {
                         admitted.continuity.selected_capabilities =
                             SelectedCapabilities::select(OFFERED, &[4, 6, 12, 14])
-                                .map_err(|error| format!("{error:?}"))?;
+                                .ok_or("fixture capabilities")?;
                     }
                     let actor = admitted.runtime_actor.ok_or("fixture actor")?;
                     let mut channel = authority.observe_visible_entities(actor).await.ok_or("fixture visibility")?;
