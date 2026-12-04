@@ -2,14 +2,17 @@ use super::*;
 use sha2::{Digest, Sha256};
 #[cfg(not(target_os = "linux"))]
 use std::io::Read;
-use std::{path::Path, sync::Mutex};
+use std::{
+    path::Path,
+    sync::{Mutex, OnceLock},
+};
 
 type ResolveVault = dyn Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync;
 const PREFIX: &str = "revoke-credential-";
 mod lock;
-#[cfg(not(target_os = "linux"))]
-use lock::JournalLock;
 use lock::publication_lock;
+pub(super) mod reference;
+use reference::{KEY_REFERENCE, VERSION, legacy_reference, valid_reference};
 #[cfg(target_os = "linux")]
 mod sign_out;
 #[cfg(target_os = "linux")]
@@ -21,17 +24,16 @@ struct ProcessCredential {
     forgetting: bool,
     pending: Vec<DeviceCredential>,
     #[cfg(target_os = "linux")]
-    deferred_rotation: Option<String>,
+    deferred_rotation: Option<DeviceCredential>,
 }
 
 pub(super) struct Journal {
     folder: Option<PathBuf>,
     resolve: Arc<ResolveVault>,
+    marker_key: OnceLock<[u8; 64]>,
     process: Mutex<ProcessCredential>,
     #[cfg(target_os = "linux")]
     remembered: Arc<dyn vault::Vault>,
-    #[cfg(target_os = "linux")]
-    retired_items: Mutex<Vec<String>>,
     #[cfg(target_os = "linux")]
     retired_retry: Arc<tokio::sync::Mutex<()>>,
 }
@@ -49,7 +51,12 @@ impl Journal {
         let journal = Self::with_vault(
             folder,
             Arc::new(move |reference| {
-                vault::revocations(format!("Oteryn/NativeRevoke/{namespace}/{reference}"))
+                let target = format!("Oteryn/NativeRevoke/{namespace}/{reference}");
+                if reference == KEY_REFERENCE {
+                    vault::revocation_key(target)
+                } else {
+                    vault::revocations(target)
+                }
             }),
         );
         #[cfg(target_os = "linux")]
@@ -61,11 +68,10 @@ impl Journal {
         Self {
             folder,
             resolve,
+            marker_key: OnceLock::new(),
             process: Mutex::default(),
             #[cfg(target_os = "linux")]
             remembered: Arc::new(vault::Unavailable),
-            #[cfg(target_os = "linux")]
-            retired_items: Mutex::default(),
             #[cfg(target_os = "linux")]
             retired_retry: Arc::default(),
         }
@@ -114,7 +120,7 @@ impl Journal {
         predecessor: &DeviceCredential,
     ) -> Result<(), NativeLoginError> {
         let mut process = self.process.lock().map_err(|_| storage_error())?;
-        process.deferred_rotation = Some(credential_reference(predecessor.expose()));
+        process.deferred_rotation = Some(predecessor.clone());
         Ok(())
     }
 
@@ -185,12 +191,15 @@ impl Journal {
         let Some(folder) = &self.folder else {
             return Ok(false);
         };
+        if process_only && !(self.resolve)(KEY_REFERENCE).process_write_available() {
+            return Ok(false);
+        }
         #[cfg(target_os = "linux")]
         if process_only {
             return self.publish_sign_out(folder, credential, true);
         }
         let _publication = publication_lock(folder).map_err(|_| storage_error())?;
-        let reference = credential_reference(credential.expose());
+        let reference = self.keyed_reference(folder, credential.expose())?;
         #[cfg(target_os = "linux")]
         {
             (self.resolve)(&reference)
@@ -263,8 +272,6 @@ impl Journal {
             .map_err(|_| storage_error())?
             .pending
             .clone();
-        #[cfg(target_os = "linux")]
-        let mut seen = std::collections::HashSet::new();
         for credential in pending {
             self.revoke_queued(client, &credential).await?;
             self.process
@@ -272,11 +279,6 @@ impl Journal {
                 .map_err(|_| storage_error())?
                 .pending
                 .retain(|item| item != &credential);
-            #[cfg(target_os = "linux")]
-            {
-                let digest = credential_reference(credential.expose());
-                seen.insert(digest);
-            }
         }
         let Some(folder) = &self.folder else {
             return Ok(());
@@ -297,40 +299,41 @@ impl Journal {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(_) => return Err(storage_error()),
         };
+        let mut references = Vec::new();
         for entry in entries {
-            let entry = entry.map_err(|_| storage_error())?;
-            let name = entry.file_name();
-            let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) else {
-                continue;
-            };
+            let name = entry.map_err(|_| storage_error())?.file_name();
+            if let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) {
+                #[cfg(target_os = "linux")]
+                let reference = marker_digest(reference);
+                references.push(reference.to_owned());
+            }
+        }
+        // Migration publishes V3 before removing V2. After an interrupted
+        // migration, process the old pointer before acknowledging the new one.
+        references.sort_by_key(|reference| reference.starts_with(VERSION));
+        for digest in references {
+            let digest = digest.as_str();
             #[cfg(target_os = "linux")]
-            if deferred_rotation.as_deref() == Some(reference)
-                && !sign_out::has_unconditional_pointer(folder, reference)?
+            if let Some(credential) = &deferred_rotation
+                && self.matches_reference(folder, credential.expose(), digest)?
+                && !sign_out::has_unconditional_pointer(folder, digest)?
             {
                 continue;
             }
-            // The live attempt retries these under its recovery deadline. After a
-            // restart the in-memory queue is empty and every marker is replayed.
-            let digest = reference;
-            #[cfg(target_os = "linux")]
-            let digest = marker_digest(digest);
-            if deferred
-                .iter()
-                .any(|credential| credential_reference(credential.expose()) == digest)
-            {
-                continue;
+            let mut skip = false;
+            for credential in deferred {
+                if self.matches_reference(folder, credential.expose(), digest)? {
+                    skip = true;
+                    break;
+                }
             }
-            #[cfg(target_os = "linux")]
-            if !seen.insert(digest.to_owned()) {
+            if skip {
                 continue;
             }
             self.replay_reference(
                 client,
-                #[cfg(target_os = "linux")]
                 folder,
-                #[cfg(not(target_os = "linux"))]
-                &entry.path(),
-                reference,
+                digest,
                 #[cfg(target_os = "linux")]
                 ending_family,
             )
@@ -340,67 +343,104 @@ impl Journal {
     }
 
     async fn replay_reference(
-        &self,
+        self: &Arc<Self>,
         client: &NativeLoginClient,
-        #[cfg(target_os = "linux")] folder: &Path,
-        #[cfg(not(target_os = "linux"))] marker: &Path,
-        reference: &str,
+        folder: &Path,
+        digest: &str,
         #[cfg(target_os = "linux")] ending_family: Option<&str>,
     ) -> Result<(), NativeLoginError> {
-        let digest = reference;
-        #[cfg(target_os = "linux")]
-        let digest = marker_digest(digest);
-        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        let mut current = digest.to_owned();
+        loop {
+            let Some((slot, bytes)) = self.read_entry(folder, &current)? else {
+                return Ok(());
+            };
+            let raw = std::str::from_utf8(&bytes).map_err(|_| storage_error())?;
+            #[cfg(target_os = "linux")]
+            let (raw, family) = raw
+                .split_once(' ')
+                .map_or((raw, None), |(raw, family)| (raw, Some(family)));
+            let credential = DeviceCredential::parse(raw)?;
+            if !self.matches_reference(folder, credential.expose(), &current)? {
+                return Err(storage_error());
+            }
+            if !current.starts_with(VERSION) {
+                let keyed = self.keyed_reference(folder, credential.expose())?;
+                #[cfg(target_os = "linux")]
+                {
+                    if !self.migrate_v2(folder, &current, &slot, &keyed, &bytes)? {
+                        return Ok(());
+                    }
+                    self.retry_retired_items().await?;
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    {
+                        let _publication = publication_lock(folder).map_err(|_| storage_error())?;
+                        self.publish_reference(folder, &keyed, &bytes, false)?;
+                    }
+                    self.discard_reference(&slot, false)?;
+                }
+                current = keyed;
+                continue;
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(family) = family
+                && (ending_family == Some(family)
+                    || self.has_remembered_successor(&credential, family))
+            {
+                // Keep the predecessor until recovery or sign-out has established
+                // that its successor was durably stored or revoked.
+                return Ok(());
+            }
+            #[cfg(target_os = "linux")]
+            if family.is_none() {
+                self.clear_matching_remembered(&credential)?;
+            }
+            client
+                .revoke_device(&credential, CancellationToken::new())
+                .await?;
+            #[cfg(target_os = "linux")]
+            self.acknowledge_slots(&current)?;
+            #[cfg(not(target_os = "linux"))]
+            self.discard_reference(&current, false)?;
+            return Ok(());
+        }
+    }
+
+    fn read_entry(
+        &self,
+        folder: &Path,
+        digest: &str,
+    ) -> Result<Option<(String, Vec<u8>)>, NativeLoginError> {
+        if !valid_reference(digest) {
             return Err(storage_error());
         }
         #[cfg(not(target_os = "linux"))]
-        {
+        let slot = {
+            let marker = folder.join(format!("{PREFIX}{digest}"));
+            let file = match std::fs::File::open(marker) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(_) => return Err(storage_error()),
+            };
             let mut readback = String::new();
-            std::fs::File::open(marker)
-                .and_then(|file| file.take(65).read_to_string(&mut readback))
+            file.take(68)
+                .read_to_string(&mut readback)
                 .map_err(|_| storage_error())?;
-            if readback != reference {
+            if readback != digest {
                 return Err(storage_error());
             }
-        }
-        #[cfg(target_os = "linux")]
-        let Some(slot) = self.migrate_legacy(folder, digest)? else {
-            return Ok(());
+            readback
         };
         #[cfg(target_os = "linux")]
-        let reference = slot.as_str();
-        let vault = (self.resolve)(reference);
-        let bytes = vault
+        let Some(slot) = self.migrate_legacy(folder, digest)? else {
+            return Ok(None);
+        };
+        let bytes = (self.resolve)(&slot)
             .read()
             .map_err(|_| storage_error())?
             .ok_or_else(storage_error)?;
-        let raw = std::str::from_utf8(&bytes).map_err(|_| storage_error())?;
-        // The credential must bind to the filename digest regardless of the
-        // selected keyring item.
-        #[cfg(target_os = "linux")]
-        let (raw, family) = raw
-            .split_once(' ')
-            .map_or((raw, None), |(raw, family)| (raw, Some(family)));
-        let credential = DeviceCredential::parse(raw)?;
-        if credential_reference(credential.expose()) != digest {
-            return Err(storage_error());
-        }
-        #[cfg(target_os = "linux")]
-        if let Some(family) = family
-            && (ending_family == Some(family) || self.has_remembered_successor(&credential, family))
-        {
-            // A readable successor does not establish durability. An explicit
-            // sign-out also keeps this predecessor until its active revoke succeeds.
-            return Ok(());
-        }
-        #[cfg(target_os = "linux")]
-        if family.is_none() {
-            self.clear_matching_remembered(&credential)?;
-        }
-        self.revoke_and_acknowledge(client, &credential).await?;
-        #[cfg(not(target_os = "linux"))]
-        self.discard_reference(reference, false)?;
-        Ok(())
+        Ok(Some((slot, bytes)))
     }
 
     /// Send a journaled credential, including entries from the live attempt's queue.
@@ -410,26 +450,30 @@ impl Journal {
         credential: &DeviceCredential,
     ) -> Result<(), NativeLoginError> {
         #[cfg(target_os = "linux")]
-        if let Some(folder) = &self.folder
-            && self
-                .migrate_legacy(folder, &credential_reference(credential.expose()))?
-                .is_some()
-        {
-            self.clear_matching_remembered(credential)?;
+        let mut marked = Vec::new();
+        #[cfg(target_os = "linux")]
+        if let Some(folder) = &self.folder {
+            let legacy = legacy_reference(credential.expose());
+            if self.migrate_legacy(folder, &legacy)?.is_some() {
+                marked.push(legacy);
+            }
+            if let Some(key) = self.marker_key.get() {
+                let current = reference::keyed_reference(key, credential.expose());
+                if current_slot(folder, &current)?.is_some() {
+                    marked.push(current);
+                }
+            }
+            if !marked.is_empty() {
+                self.clear_matching_remembered(credential)?;
+            }
         }
-        self.revoke_and_acknowledge(client, credential).await
-    }
-
-    async fn revoke_and_acknowledge(
-        &self,
-        client: &NativeLoginClient,
-        credential: &DeviceCredential,
-    ) -> Result<(), NativeLoginError> {
         client
             .revoke_device(credential, CancellationToken::new())
             .await?;
         #[cfg(target_os = "linux")]
-        self.acknowledge_slots(&credential_reference(credential.expose()))?;
+        for reference in marked {
+            self.acknowledge_slots(&reference)?;
+        }
         Ok(())
     }
 
@@ -473,14 +517,12 @@ impl Journal {
         let Ok(entries) = std::fs::read_dir(folder) else {
             return;
         };
-        let keep = keep.map(|credential| credential_reference(credential.expose()));
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(reference) = name.to_str().and_then(|name| name.strip_prefix(PREFIX)) else {
                 continue;
             };
-            if keep.as_deref() == Some(reference)
-                || marker_digest(reference) != reference
+            if marker_digest(reference) != reference
                 || current_slot(folder, reference).ok().flatten().as_deref() != Some(reference)
             {
                 continue;
@@ -493,10 +535,10 @@ impl Journal {
             };
             if let Some((credential, stored_family)) = raw.split_once(' ')
                 && stored_family == family
-                && credential_reference(credential) == reference
-                && self.discard_reference(reference, false).is_err()
+                && keep.is_none_or(|keep| keep.expose() != credential)
+                && self.matches_reference(folder, credential, reference) == Ok(true)
             {
-                self.queue_retired(reference);
+                let _ = self.discard_reference(reference, false);
             }
         }
     }
@@ -506,42 +548,23 @@ impl Journal {
         // A timed-out replay can leave one clear running. Wait asynchronously
         // for that worker before starting another retry of the same queue.
         let retry = self.retired_retry.clone().lock_owned().await;
-        if self
-            .retired_items
-            .lock()
-            .map_err(|_| storage_error())?
-            .is_empty()
-        {
-            return Ok(());
-        }
         let (replay, _keep_alive) = tokio::sync::oneshot::channel::<()>();
         let journal = self.clone();
         tokio::task::spawn_blocking(move || {
             let _retry = retry;
-            let mut pending = std::mem::take(
-                &mut *journal
-                    .retired_items
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            );
-            // A synchronous clear can finish after the caller's deadline.
-            // Leave failed and unattempted clears queued for the next pass.
-            pending.retain(|reference| {
-                replay.is_closed() || journal.discard_reference(reference, true).is_err()
-            });
-            journal
-                .retired_items
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .extend(pending);
+            journal.replay_retired(&replay)
         })
         .await
-        .map_err(|_| storage_error())
+        .map_err(|_| storage_error())?
     }
 
     #[cfg(not(target_os = "linux"))]
     pub(super) fn discard(&self, credential: &DeviceCredential) -> Result<(), NativeLoginError> {
-        self.discard_reference(&credential_reference(credential.expose()), false)
+        if let Some(folder) = &self.folder {
+            self.discard_reference(&self.keyed_reference(folder, credential.expose())?, false)?;
+            self.discard_reference(&legacy_reference(credential.expose()), false)?;
+        }
+        Ok(())
     }
 
     fn discard_reference(
@@ -557,8 +580,8 @@ impl Journal {
         #[cfg(not(target_os = "linux"))]
         {
             let marker = folder.join(format!("{PREFIX}{reference}"));
-            let _publication =
-                JournalLock::acquire(&folder.join("revocations")).map_err(|_| storage_error())?;
+            let _publication = crate::atomic_file::lock(&folder.join("revocations"))
+                .map_err(|_| storage_error())?;
             let marked = marker.try_exists().map_err(|_| storage_error())?;
             // A surviving marker must go through the vault check on replay.
             if marked == clear_only_unmarked {
@@ -587,11 +610,4 @@ pub(super) fn sync_directory(path: &Path) -> Result<(), NativeLoginError> {
     #[cfg(not(unix))]
     let _ = path;
     Ok(())
-}
-
-fn credential_reference(credential: &str) -> String {
-    Sha256::digest(credential.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }

@@ -429,6 +429,15 @@ fn marker_path(folder: &std::path::Path, credential: &DeviceCredential) -> PathB
 
 #[cfg(target_os = "linux")]
 fn reference(credential: &DeviceCredential) -> String {
+    revocation_journal::reference::keyed_reference(TEST_MARKER_KEY, credential.expose())
+}
+
+#[cfg(target_os = "linux")]
+const TEST_MARKER_KEY: &[u8; 64] =
+    b"0000000000000000000000000000000000000000000000000000000000000000";
+
+#[cfg(target_os = "linux")]
+fn legacy_reference(credential: &DeviceCredential) -> String {
     sha2::Sha256::digest(credential.expose().as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -436,8 +445,22 @@ fn reference(credential: &DeviceCredential) -> String {
 }
 
 #[cfg(target_os = "linux")]
-#[derive(Default)]
 struct RevocationVaults(Mutex<std::collections::HashMap<String, Arc<Vault>>>);
+
+#[cfg(target_os = "linux")]
+impl Default for RevocationVaults {
+    fn default() -> Self {
+        let mut entries = std::collections::HashMap::new();
+        entries.insert(
+            revocation_journal::reference::KEY_REFERENCE.to_owned(),
+            Arc::new(Vault {
+                bytes: Mutex::new(Some(TEST_MARKER_KEY.to_vec())),
+                ..Vault::default()
+            }),
+        );
+        Self(Mutex::new(entries))
+    }
+}
 
 #[cfg(target_os = "linux")]
 impl RevocationVaults {
@@ -685,6 +708,47 @@ fn sign_out_retries_every_pending_family() -> TestResult {
                     .any(|request| request.contains(&second_credential))
             );
             server.finish().await
+        })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn credential_lock_releases_with_inherited_descriptor() -> TestResult {
+    use std::{
+        io::BufRead,
+        process::{Command, Stdio},
+    };
+
+    let folder = tempfile::tempdir()?;
+    let login = login_with_revocation_vault(
+        folder.path(),
+        &Arc::new(Vault::default()),
+        &Arc::new(RevocationVaults::default()),
+    );
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let guard = login.lock_credential().await?.ok_or("credential lock")?;
+            let mut child = Command::new("sh")
+                .args(["-c", "echo ready; exec sleep 60"])
+                .stdin(Stdio::from(guard.try_clone()?))
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let result = (|| -> TestResult {
+                let mut ready = String::new();
+                std::io::BufReader::new(child.stdout.take().ok_or("child stdout")?)
+                    .read_line(&mut ready)?;
+                assert_eq!(ready.trim(), "ready");
+                drop(guard);
+                drop(crate::atomic_file::try_lock(
+                    &folder.path().join("credential"),
+                )?);
+                Ok(())
+            })();
+            child.kill()?;
+            child.wait()?;
+            result
         })
 }
 
