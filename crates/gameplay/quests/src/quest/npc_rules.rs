@@ -658,6 +658,32 @@ impl NpcRuleCatalog {
         evaluate::plan(self, input, &BTreeMap::new(), true)
     }
 
+    /// Gnomelvis owns seven independent four-way draws when starting the soul melody.
+    pub fn plan_storage_with_soul_melody(
+        &self,
+        input: &NpcRuleInput<'_>,
+        mut draw: impl FnMut(u8) -> Option<u8>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        const START: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomelvis/musical-start-True";
+
+        match self.plan_storage(input) {
+            Err(NpcRuleError::MissingNativeResolution(rule)) if rule == START => {
+                let tones = (1..=7)
+                    .map(|note| -> Result<_, NpcRuleError> {
+                        let value = draw(note)
+                            .ok_or_else(|| NpcRuleError::MissingNativeResolution(START.into()))?;
+                        Ok(NpcRuleEffect::Set {
+                            track: evaluate::soul_melody_track(note),
+                            value: i64::from(value) + 1,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                evaluate::plan(self, input, &BTreeMap::from([(rule, tones)]), true)
+            }
+            result => result,
+        }
+    }
+
     /// Inventory recipes own exact carried items and UTC calendar facts. Other
     /// effect/guard families remain refused until their durable owner participates.
     pub fn plan_inventory(
