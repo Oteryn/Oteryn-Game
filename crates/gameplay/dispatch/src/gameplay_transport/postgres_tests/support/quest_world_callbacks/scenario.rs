@@ -3594,7 +3594,10 @@ fn scenario_case(
                 super::super::token_exchanges_fixtures::seed_unfinished_exchanges(&h, variant)
                     .await?;
             }
-            super::super::token_exchanges_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            pin_scenario_future!(super::super::token_exchanges_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            ))
+            .await?;
         } else if hot_cuisine_books {
             super::super::m42_hot_cuisine_fixtures::exercise_books(&mut owner, &mut admitted, &h)
                 .await?;
