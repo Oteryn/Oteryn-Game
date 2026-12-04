@@ -309,7 +309,6 @@ async fn journey(h: &Harness) -> TestResult {
     talk(&owner, &deps, arden, 9, "yes").await?;
     assert_at(&deps, RADIANT).await?;
 
-    set_level(h, 299).await?;
     tokio::time::sleep(Duration::from_millis(3100)).await;
     talk(&owner, &deps, mira, 10, "hi").await?;
     let directions = talk(&owner, &deps, mira, 11, "return").await?;
@@ -319,6 +318,9 @@ async fn journey(h: &Harness) -> TestResult {
     talk(&owner, &deps, mira, 13, "hi").await?;
     let directions = talk(&owner, &deps, mira, 14, "return").await?;
     assert!(line(&directions).contains("Your name is in the register"));
+    // The dialogue commits quest receipts against the existing progression chain.
+    // Apply the fixture level change only for the level-neutral crossing.
+    set_level(h, 299).await?;
     let quote = talk(&owner, &deps, mira, 15, "mainland quay").await?;
     assert_eq!(
         quote.conversation.and_then(|reply| reply.open),
@@ -326,6 +328,7 @@ async fn journey(h: &Harness) -> TestResult {
     );
     talk(&owner, &deps, mira, 16, "yes").await?;
     assert_at(&deps, QUAY).await?;
+    set_level(h, 300).await?;
     let receipts: Vec<(String, bool, bool, i64, bool)> = sqlx::query_as(
         "SELECT route, arrived_at IS NOT NULL, request_binding IS NOT NULL, fare_gold_units, fee_transaction_id IS NULL FROM game_newhaven_travel_receipts ORDER BY command_id",
     ).fetch_all(&h.pool).await?;

@@ -68,6 +68,20 @@ fn qm55_authored_daily_profile_binds_every_stage_and_resets_only_declared_missio
     let restart = catalogue
         .save_event_restart(quest)
         .ok_or("daily restart transition")?;
+    let callbacks = crate::quest::world_callbacks::load_for(&catalogue)?;
+    let validate = |transition, world| {
+        crate::quest::admission_binding::validate_resolved_world(
+            &catalogue, transition, world, &callbacks,
+        )
+    };
+    validate(restart, false)?;
+    assert!(validate(restart, true).is_err());
+    let mut renamed = restart.clone();
+    renamed.key.push_str("-alias");
+    assert!(validate(&renamed, false).is_err());
+    let mut changed = restart.clone();
+    changed.effects[0].effect = QuestEffectKind::Set(1);
+    assert!(validate(&changed, false).is_err());
     assert_eq!(restart.world_change.as_deref(), Some("grimvale"));
     assert!(!restart.completes);
     assert_eq!(restart.effects.len(), 2);
