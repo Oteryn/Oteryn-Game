@@ -76,6 +76,19 @@
         "target": { "$ref": "#/$defs/reference" }
       }
     },
+    "quarry_portal_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "external_id", "identity_namespace", "source_key", "source_revision", "target"],
+      "properties": {
+        "disposition": { "const": "EXACT" },
+        "external_id": { "const": "32516,31030,10:1949" },
+        "identity_namespace": { "const": "oteryn/drift-watch-quarry-portal" },
+        "source_key": { "const": "oteryn:source.oteryn_authored" },
+        "source_revision": { "$ref": "#/$defs/sha256" },
+        "target": { "$ref": "#/$defs/reference" }
+      }
+    },
     "source_bindings": {
       "type": "array",
       "minItems": 1,
@@ -83,7 +96,8 @@
       "items": {
         "oneOf": [
           { "$ref": "#/$defs/source_binding" },
-          { "$ref": "#/$defs/warrens_portal_binding" }
+          { "$ref": "#/$defs/warrens_portal_binding" },
+          { "$ref": "#/$defs/quarry_portal_binding" }
         ]
       }
     },

@@ -1260,9 +1260,11 @@ def build(
         import fathers_burden_containers
 
         fathers_burden_containers.overlay_outputs(out)
+        import drift_watch_quarry
         import drift_watch_warrens
 
         drift_watch_warrens.overlay_outputs(out, ROOT)
+        drift_watch_quarry.overlay_outputs(out, ROOT)
     return out
 
 
@@ -1313,6 +1315,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
     drafted = summary.get("draft", {})
     authored = summary.get("source", {}).get("last_creep_native", {})
     warrens = summary.get("source", {}).get("drift_watch_warrens", {})
+    quarry = summary.get("source", {}).get("drift_watch_quarry", {})
     from classic_quest_placements import donor_delta as classic_quest_delta
     from crystal_traversal import donor_delta as crystal_traversal_delta
     from engclaim_placements import donor_delta as engclaim_delta
@@ -1341,6 +1344,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(drafted, "items_added")
         - count(authored, "items_added")
         - count(warrens, "items_added")
+        - count(quarry, "items_added")
         - jimmy_stub["items"]
         - count(summary.get("source", {}).get("spirit_will_pickups", {}), "items_added")
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
@@ -1355,6 +1359,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(drafted, "tiles_added")
         - count(authored, "tiles_added")
         - count(warrens, "tiles_added")
+        - count(quarry, "tiles_added")
         - jimmy_stub["tiles"],
     }
 
