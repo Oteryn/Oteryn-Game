@@ -115,7 +115,7 @@ fn e2e_p14_replays_offline_training_replies() -> Result<(), Box<dyn std::error::
     // A rejected status never reads the payload as a pool grant.
     let mut rejected = panel.clone();
     apply(&mut rejected, &command, &result(CommandStatus::Rejected, &selected));
-    assert_eq!(rejected.feedback, "The server refused the training request");
+    assert_eq!(rejected.feedback, "The server refused the request");
     assert_eq!((rejected.charges, rejected.pool_seconds), (None, None));
 
     // A truncated payload is an invalid reply and leaves the pool and summary unchanged.
