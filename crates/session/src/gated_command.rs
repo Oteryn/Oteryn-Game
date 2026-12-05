@@ -11,6 +11,11 @@ pub mod world_context;
 mod target_move;
 
 impl<S: SessionStream> Session<S> {
+    /// Whether a subsequent command exchange may still use this session.
+    pub fn is_usable(&self) -> bool {
+        !self.unusable
+    }
+
     /// Sends a command type owned by `capability` and returns its raw `CommandResult`. Refused
     /// before anything is sent when the capability is not selected or does not own the type.
     pub async fn gated_command(

@@ -29,7 +29,7 @@ pub(super) async fn use_wire<'a>(
     // (delaying that return) would give that timer time to fire too and terminally release
     // character[0] as well, breaking `seam_flow`'s final invariant (exactly the P1 this ordering
     // fixes: r4122215795's companion CI finding).
-    let use_session = {
+    let (use_session, operation) = {
         use oteryn_protocol_oteryn::world_object::{
             COMMAND_TYPE_USE_INTENT, WorldObjectTarget, encode_use_intent,
         };
@@ -47,6 +47,7 @@ pub(super) async fn use_wire<'a>(
         let step_frame = |id: u64, direction: StepDirection| {
             client_command(id, step_type, &encode_step_intent(direction))
         };
+        let expected = use_wire_frames(WorldId::decode(&world)?)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
             let generation = platform_generation(descriptor, &accounts[1]).await?;
@@ -54,7 +55,7 @@ pub(super) async fn use_wire<'a>(
             let token = sign_grant(&again.borrowed(), now_seconds()?);
             // SPEED-1: the client paces its steps: each step after the first follows the
             // previous segment's results by a step duration.
-            let snapshot = 1 + use_wire_frames(WorldId::decode(&world)?)?.len() - 15;
+            let snapshot = 1 + expected.len() - 15;
             let segment = |frames: Vec<Vec<u8>>| -> Vec<u8> {
                 frames.iter().flat_map(|frame| framed(frame)).collect()
             };
@@ -93,13 +94,15 @@ pub(super) async fn use_wire<'a>(
             let reply = exchange_must_close_paced(address, exact, &segments).await?;
             if let Some(session) = accepted_session(&reply) {
                 let Reply::Frames(frames) = &reply else {
-                    return Err("missing frames".into());
+                    break (session, Err("missing frames".into()));
                 };
-                let expected = use_wire_frames(WorldId::decode(&world)?)?;
                 if frames.get(1..) != Some(expected.as_slice()) {
-                    return Err(format!("use-wire scenario diverged: {reply:?}").into());
+                    break (
+                        session,
+                        Err(format!("use-wire scenario diverged: {reply:?}").into()),
+                    );
                 }
-                break session;
+                break (session, Ok(()));
             }
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!("use-wire character was not admitted again: {reply:?}").into());
@@ -107,38 +110,21 @@ pub(super) async fn use_wire<'a>(
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     };
-    if committed_admissions(url).await? != 3 {
-        return Err("use-wire admission did not commit exactly one GameSession".into());
+    let operation = operation.and(async {
+        if committed_admissions(url).await? != 3 {
+            return Err("use-wire admission did not commit exactly one GameSession".into());
+        }
+        evidence(
+            "use_wire door_open=committed step_through=moved use_in_doorway=occupied step_out=moved door_close=committed step_blocked=blocked stale_revision=stale_state unknown_placement=nothing_to_use replayed_command_id=expired admissions=3",
+        );
+        Ok(())
     }
-    evidence(
-        "use_wire door_open=committed step_through=moved use_in_doorway=occupied step_out=moved door_close=committed step_blocked=blocked stale_revision=stale_state unknown_placement=nothing_to_use replayed_command_id=expired admissions=3",
-    );
+    .await);
 
     // Release the use-wire actor the same way the "closed" transport above is released:
     // control loss (RECONNECTABLE, epoch 1) after the missed-liveness window, then terminal
     // release after its own grace. No resume is attempted for it. This completes in full, here,
     // before character[0]'s own final re-admission below is even attempted.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        if let Some((1, epoch, grace)) = session_loss_row(url, use_session).await? {
-            if epoch != "1" || !(58..=62).contains(&grace) {
-                return Err(format!("use-wire loss epoch={epoch} grace={grace}").into());
-            }
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("use-wire session never became reconnectable".into());
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    while !matches!(session_loss_row(url, use_session).await?, Some((3, _, _))) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err("use-wire session was not released after grace".into());
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    evidence("use_wire released=terminal admissions=3");
-
-    Ok(())
+    let release = client_dev_client::release_session(url, use_session, "1", "use_wire").await;
+    operation.and(release)
 }

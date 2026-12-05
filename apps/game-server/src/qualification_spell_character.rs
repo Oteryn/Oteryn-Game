@@ -97,6 +97,38 @@ fn a_busy_qualification_holder_fails_at_once_where_holder_waits_are_forbidden() 
     })
 }
 
+#[cfg(test)]
+#[test]
+fn retry_holder_waits_after_busy_then_succeeds() -> TestResult {
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    runtime.block_on(async {
+        let attempts = Cell::new(0_u32);
+        let started = tokio::time::Instant::now();
+        let result = retry_holder(
+            None,
+            started + std::time::Duration::from_secs(1),
+            |error: &&str| *error == "busy",
+            async || {
+                attempts.set(attempts.get() + 1);
+                if attempts.get() == 1 {
+                    Err("busy")
+                } else {
+                    Ok("acquired")
+                }
+            },
+        )
+        .await;
+        assert_eq!(result, Ok("acquired"));
+        assert_eq!(attempts.get(), 2);
+        assert!(tokio::time::Instant::now() >= started + std::time::Duration::from_millis(50));
+        Ok(())
+    })
+}
+
 pub(super) fn progression_busy(
     error: &crate::durability::character_progression::CharacterProgressionError,
 ) -> bool {
