@@ -610,6 +610,13 @@ impl DurabilityRoot {
                     let committed =
                         apply_transfer(&mut tx, permit, &frozen, &admitted, &envelope, tuple)
                             .await?;
+                    super::quest_state::collect_outcome::decide(
+                        &mut tx,
+                        &fence,
+                        frozen.request.command,
+                        super::quest_state::collect_outcome::CollectReceipt::Transfer,
+                    )
+                    .await?;
                     tx.commit(deadline).await?;
                     Ok(Ok(ItemTransferOutcome::Committed(committed)))
                 })

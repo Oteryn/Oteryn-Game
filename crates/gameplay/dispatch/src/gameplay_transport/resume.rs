@@ -719,8 +719,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(())
         };
         check_time(sample_time().await?)?;
-        // Item receipt recovery can finish the original command's collection write.
-        // Require authenticated replacement authority and the original loss epoch first.
+        // Recover under authenticated replacement authority and the original loss epoch.
+        // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
         if tokio::time::timeout(
             std::time::Duration::from_secs(10),
             self.recover_pending_use_receipt(&lost),
