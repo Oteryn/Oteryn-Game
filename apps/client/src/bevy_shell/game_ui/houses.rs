@@ -394,7 +394,7 @@ fn finish(
         }
         state.redraw = true;
     } else {
-        if matches!(selection, 2..=13 | 16 | 17)
+        if matches!(selection, 2..=13 | 16 | 17 | 19)
             && (state.guildhalls.is_some() || state.rented.is_some())
             && !values[2]
                 .trim()
