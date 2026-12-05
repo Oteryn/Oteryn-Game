@@ -27,6 +27,63 @@ async fn state(pool: &sqlx::PgPool, item: [u8; 16]) -> TestResult<(String, i64, 
         .bind(item.as_slice()).fetch_one(pool).await?)
 }
 
+async fn move_charged_keg_through_depot(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    item: [u8; 16],
+    deposit: bool,
+) -> TestResult {
+    use crate::durability::item_loop_move::DepotMove;
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("current keg depot fence")?
+        .item_fence();
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native keg depot content")?;
+    let permit = owner.spell_lane_permit().await.ok_or("keg depot permit")?;
+    let command = CommandId::new(if deposit { 920 } else { 921 }).map_err(debug)?;
+    let result = owner
+        .root
+        .commit_depot_move(
+            &permit,
+            owner.character,
+            owner.holder,
+            &fence,
+            CommandRef::new(fence.game_session_id, command),
+            &NativeItemWeights(native),
+            DepotMove {
+                town: 1,
+                box_number: 1,
+                deposit,
+                request_digest: [if deposit { 20 } else { 21 }; 32],
+                premium: crate::domain::premium::PremiumGate::CLOSED,
+            },
+            item,
+        )
+        .await
+        .map_err(debug)?;
+    drop(permit);
+    assert!(result.is_ok(), "keg depot movement: {result:?}");
+    let stored: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_item_character_depot_locations
+         WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid)",
+    )
+    .bind(item.as_slice())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(stored, deposit, "depot custody of the original keg UUID");
+    Ok(())
+}
+
 pub(super) async fn exercise(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
@@ -156,7 +213,11 @@ pub(super) async fn exercise(
     // The addressed letter is stamped into the recipient's Inbox once.
     set_text(pool, letter, &format!("{name}\nThais")).await?;
     let (letter_command, current) = if mode == Mode::Mail {
-        recover_mailbox_post(owner, admitted, pool, to(8)).await?
+        let keg = charge_item.ok_or("mail recovery fixture keg")?;
+        move_charged_keg_through_depot(owner, admitted, pool, keg, true).await?;
+        let (command, recovered) = recover_mailbox_post(owner, admitted, pool, to(8)).await?;
+        move_charged_keg_through_depot(owner, recovered, pool, keg, false).await?;
+        (command, recovered)
     } else {
         assert_eq!(
             owner.move_loop_item(actor, command(505), to(8)).await,
@@ -389,6 +450,24 @@ pub(super) async fn exercise(
     if let Some(item) = charge_item {
         assert_eq!(Some(sqlx::query_scalar::<_,serde_json::Value>("SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid").bind(item.as_slice()).fetch_one(pool).await?),frozen);
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid").bind(item.as_slice()).fetch_one(pool).await?,0);
+        if mode == Mode::Mail {
+            let fence = owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(debug)?
+                .ok_or("current keg reload fence")?;
+            let row = owner
+                .root
+                .read_timed_row(owner.character, owner.holder, fence, item)
+                .await
+                .map_err(debug)?
+                .ok_or("timed keg row after parcel retrieval")?;
+            assert_eq!(row.revision, 1);
+            assert_eq!(row.values.and_then(|values| values.charges()), Some(441));
+            eprintln!(
+                "F31_PG timed keg preserved across depot, reconnect, mail, retrieval and reload"
+            );
+        }
         eprintln!(
             "SRX1_PG partially used keg: parcel/Inbox/retrieval/replay preserves 441 charges"
         );

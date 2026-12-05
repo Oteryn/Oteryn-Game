@@ -97,6 +97,7 @@ async fn join(peer: &mut tokio::io::DuplexStream, selected: &[u32]) -> Result<()
             available: true,
             cooldown_groups: vec![],
             rune_item: None,
+            needs_direction: None,
         },
     ])
     .map_err(|error| format!("{error:?}"))?;

@@ -137,6 +137,7 @@ fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = TaskBoardPanel {
         selected: true,
+        markers_selected: true,
         ..TaskBoardPanel::default()
     };
     full_request(&mut panel, FullIntent::Refresh).ok_or("query request")?;
@@ -230,5 +231,37 @@ fn task_board_daily_bounty_gap_0578_refusal_refreshes_cap() -> Result<(), Error>
     );
     assert!(!panel.pending);
     assert!(full_request(&mut panel, FullIntent::ClaimDailyBountyToken).is_some());
+    Ok(())
+}
+
+#[test]
+fn task_board_markers_follow_reply_negotiation() -> Result<(), Error> {
+    use task_board::full::{KillTask, Markers, encode_reply_with_markers};
+
+    let mut board = reply(0, 0, TalismanPath::default());
+    board.weekly.started = true;
+    board.weekly.kills.push(KillTask {
+        race: "oteryn:creature.rat".into(),
+        required: 25,
+        current: 0,
+    });
+    let markers = Markers {
+        weekly_bestiary: 1,
+        ..Markers::default()
+    };
+    let payload = encode_reply_with_markers(&board, markers).map_err(|e| format!("{e:?}"))?;
+    let extended = result(CommandStatus::Accepted, &payload);
+    let mut panel = TaskBoardPanel::default();
+    apply_full_result(&mut panel, &extended);
+    assert!(panel.weekly.is_none());
+
+    panel.markers_selected = true;
+    apply_full_result(&mut panel, &extended);
+    assert_eq!(panel.weekly.as_ref(), Some(&board));
+    assert_eq!(panel.markers, markers);
+
+    let legacy = encode_reply(&board).map_err(|e| format!("{e:?}"))?;
+    apply_full_result(&mut panel, &result(CommandStatus::Accepted, &legacy));
+    assert_eq!(panel.markers, Markers::default());
     Ok(())
 }

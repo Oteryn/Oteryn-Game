@@ -206,8 +206,8 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
                 let rows = link.stash_panel();
                 let mut stale = rows.clone();
                 stale.rows[0].handle = [99; 16];
-                assert!(!link.stash_request_prices(&stale, [7; 16]));
-                assert!(link.stash_request_prices(&rows, [7; 16]));
+                assert!(!link.stash_request_prices(&stale, [7; 16], false));
+                assert!(link.stash_request_prices(&rows, [7; 16], false));
                 assert!(!link.stash_panel().pending, "inspection does not block withdrawals");
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while link.stash_price_feedback([7; 16]).is_none() {

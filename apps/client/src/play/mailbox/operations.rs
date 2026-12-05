@@ -110,6 +110,17 @@ pub struct PlayLink {
 }
 
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_finish_open_book(&self, present: bool) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let mailbox = &mut *mailbox;
+        let opened = mailbox.market_shortcut.finish(&mut mailbox.market, present);
+        if opened {
+            mailbox.publish_market_statistics();
+        }
+        opened
+    }
+
     /// Select a shared desktop frontend before presenting any admitted game UI.
     /// Stored in the connection mailbox so all non-owning links use the same presenter.
     pub fn use_shared_frontend(&self) {

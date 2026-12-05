@@ -1,6 +1,7 @@
 //! Tutorial step interception around the existing owner movement path.
 use super::actor_spell::ChannelSpellStates;
 use super::*;
+use crate::foundation::MovementLocalPosition;
 
 mod autowalk;
 pub(super) mod drunk;
@@ -127,14 +128,30 @@ impl StepPublications {
     /// close is keyed by actor and character session, never by the transport it began on.
     /// Its other phases belonged to the replaced transport and are dropped as before.
     /// The caller holds the spell states that carry `generation`, so no drain interleaves.
-    pub(super) fn resume(&self, actor: ExactActorRef, session: GameSessionId, generation: u64) {
+    /// Returns the blocked-source portal steps whose quest callback never ran, as
+    /// `(callback index, origin, entered)`: the replaced transport can no longer drain them,
+    /// so the caller returns the actor to its origin before control is restored.
+    pub(super) fn resume(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> Vec<(usize, MovementPositionSnapshot, MovementPositionSnapshot)> {
+        let mut stranded = Vec::new();
         let Ok(mut pending) = self.pending.lock() else {
-            return;
+            return stranded;
         };
         for step in pending
             .iter_mut()
             .filter(|step| step.actor == actor && step.session == session)
         {
+            if step.generation != generation
+                && step.phase <= StepCallback::Quest
+                && let (Some((callback, _)), Some(origin)) = (step.blocked_stateless, step.origin)
+            {
+                stranded.push((callback, origin, step.translated));
+                step.blocked_stateless = None;
+            }
             if step.generation != generation
                 && step.phase <= StepCallback::Door
                 && step.doorway.is_some()
@@ -142,8 +159,10 @@ impl StepPublications {
                 step.kind = PublicationKind::DepartedDoor;
                 step.phase = StepCallback::Door;
                 step.generation = generation;
+                step.blocked_stateless = None;
             }
         }
+        stranded
     }
 }
 
@@ -155,6 +174,7 @@ struct PendingStepPublication {
     origin: Option<MovementPositionSnapshot>,
     translated: MovementPositionSnapshot,
     at: MovementPositionSnapshot,
+    blocked_stateless: Option<(usize, u64)>,
     kind: PublicationKind,
     /// The departed doorway as it read at the commit; its close acts on this identity only.
     doorway: Option<special_movement::DepartedDoorway>,
@@ -223,6 +243,7 @@ pub(super) struct StepPublication<'a> {
     optional_pvp: Option<bool>,
     snow_origin: bool,
     hicks: bool,
+    blocked_stateless: Option<(MovementLocalPosition, usize, u64)>,
 }
 
 impl StepPublication<'_> {
@@ -275,6 +296,9 @@ impl StepPublication<'_> {
             origin: self.origin,
             translated,
             at: translated,
+            blocked_stateless: self.blocked_stateless.and_then(|(source, callback, key)| {
+                (source == translated.position()).then_some((callback, key))
+            }),
             kind: PublicationKind::Step(self.direction),
             doorway: self
                 .origin
@@ -809,11 +833,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             cells: self.movement_cells(),
             blocked: super::pvp_live::pz_blocked(&states, actor, session, self.owner_now()),
         };
-        let callback_portals = super::quest_callbacks::CallbackPortals {
+        let origin = runtime.read_actor_position(actor).ok();
+        let mut callback_portals = super::quest_callbacks::CallbackPortals {
             inner: &pvp_blocking,
             map: self.bundle_map(),
             callbacks: self.callback_content(),
+            blocked_stateless: None,
         };
+        let blocked_stateless = origin.and_then(|origin| {
+            use crate::content::{CollisionClass, LogicalCell};
+            let map = self.bundle_map()?;
+            let position = origin.position();
+            let (dx, dy) = cardinal.delta();
+            let source = MovementLocalPosition {
+                x: position.x.checked_add(dx)?,
+                y: position.y.checked_add(dy)?,
+                floor: position.floor,
+            };
+            let cells = self.movement_cells();
+            let cell = LogicalCell {
+                x: source.x,
+                y: source.y,
+                z: source.floor.into(),
+            };
+            if cells.index().lookup(cells.scope(), cell) != Ok(CollisionClass::Blocked) {
+                return None;
+            }
+            let (callback, key) = callback_portals.stateless_step(source)?;
+            let landing = super::quest_callbacks::waterfall_step_destination(callback)?;
+            if special_movement::ghost_swimming_blocked(&runtime, map, actor, landing) {
+                return None;
+            }
+            let doors = crate::map::floor::BundleDoors(&map.facts);
+            crate::map::floor::prepare_quest_callback_teleport_facing(
+                &runtime,
+                cells,
+                actor,
+                session,
+                origin,
+                landing,
+                pvp_blocking.blocked,
+                &doors,
+                None,
+            )
+            .ok()?;
+            Some((source, callback, key))
+        });
+        callback_portals.blocked_stateless = blocked_stateless;
+        let blocked_stateless = blocked_stateless.and_then(|(source, callback, key)| {
+            self.callback_content()
+                .iter()
+                .position(|candidate| std::ptr::eq(candidate, callback))
+                .map(|index| (source, index, key))
+        });
         let door_access = PlayerDoorAccess {
             inner: &callback_portals,
             level: states
@@ -839,7 +911,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_some_and(|native| {
                     super::soul_war_callbacks::qualifies_source(&runtime, native)
                 });
-        let origin = runtime.read_actor_position(actor).ok();
         // Crystal swimming.lua:26-30 sends a ghost back before applying the outfit.
         if let (Some(map), Some(origin)) = (self.bundle_map(), origin)
             && runtime
@@ -920,6 +991,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             optional_pvp,
             snow_origin,
             hicks,
+            blocked_stateless,
         };
         let outcome = if ordinary_step {
             if field_pass.is_ok() {
@@ -1117,6 +1189,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             origin: None,
             translated: committed,
             at: committed,
+            blocked_stateless: None,
             kind: PublicationKind::DepartedDoor,
             doorway: Some(doorway),
             now: self.owner_now().get(),
@@ -1180,7 +1253,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::gameplay_transport::CheckoutOutcome::Busy(_) => {
                     return Some(StepDrainResult::HolderBusy);
                 }
-                _ => return None,
+                _ => {
+                    if step.phase > StepCallback::Quest {
+                        return None;
+                    }
+                    let (index, _) = step.blocked_stateless?;
+                    let callback = self.callback_content().get(index)?;
+                    let origin = step.origin?;
+                    let at = self
+                        .rollback_blocked_quest_step(
+                            actor,
+                            session,
+                            step.generation,
+                            origin,
+                            step.translated,
+                            callback,
+                        )
+                        .await;
+                    if at.position() != origin.position() {
+                        return None;
+                    }
+                    publications
+                        .pending
+                        .lock()
+                        .ok()?
+                        .retain(|other| !other.same_step(&step));
+                    return Some(StepDrainResult::Complete(Some(at)));
+                }
             };
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -1366,6 +1465,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         }
                         match step.kind {
+                            PublicationKind::Step(_) if step.blocked_stateless.is_some() => {
+                                StepCallback::Quest
+                            }
                             PublicationKind::Step(_) => StepCallback::Citizen,
                             PublicationKind::DepartedDoor => StepCallback::Done,
                         }
@@ -1396,9 +1498,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.try_spell_lane_permit().await.checkout_outcome(),
                         )?;
                         if let Some(origin) = step.origin {
-                            step.at = self
-                                .step_quest_callback(&permit, actor, session, origin, step.at)
-                                .await;
+                            if let Some((index, key)) = step.blocked_stateless {
+                                let callback = self.callback_content().get(index)?;
+                                step.at = self
+                                    .step_blocked_quest_callback(
+                                        &permit,
+                                        actor,
+                                        session,
+                                        origin,
+                                        step.translated,
+                                        (callback, key),
+                                    )
+                                    .await;
+                            } else {
+                                step.at = self
+                                    .step_quest_callback(&permit, actor, session, origin, step.at)
+                                    .await;
+                            }
                         }
                         StepCallback::Grizzly
                     }
@@ -1620,6 +1736,10 @@ impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
     fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
         self.states
             .admits_door_requirement(self.session, self.level, requirement)
+    }
+
+    fn admits_blocked_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.admits_blocked_native_transition(cell)
     }
 
     fn owns_native_transition(&self, cell: crate::content::LogicalCell) -> bool {

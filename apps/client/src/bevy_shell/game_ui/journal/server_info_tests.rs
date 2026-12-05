@@ -58,6 +58,7 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
         available: true,
         cooldown_groups: vec![2],
         rune_item: None,
+        needs_direction: None,
     };
     outbox.bevy_journal_catalogue(
         oteryn_protocol_oteryn::actor_spell_catalog::encode_catalog(&[spell])

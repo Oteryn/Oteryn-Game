@@ -47,7 +47,20 @@ impl HighscoreWorldJob {
     /// An ordinary periodic publication failure backs off one interval. A failed forced reset
     /// preserves the pending periodic deadline, and a contended forced reset retries as a reset.
     /// A message on `planned_resets` forces one complete cut. Closing the channel stops the job.
-    pub async fn run(&self, mut planned_resets: mpsc::Receiver<()>) {
+    pub async fn run(&self, planned_resets: mpsc::Receiver<()>) {
+        Self::holder_scope(self.run_scheduled(planned_resets)).await;
+    }
+
+    /// Gives the job its own holder owner. Polled inline beside other node families, it would
+    /// otherwise share their task or thread owner, and a sibling's spell-lane `NoHolderWait`
+    /// would forbid this job's holder waits. The owner stays in the FIFO, so a live ticket
+    /// (the World-reset watcher's) keeps the idle holder ahead of the job.
+    pub(crate) fn holder_scope<F: Future>(future: F) -> impl Future<Output = F::Output> {
+        // Boxed before the scope: a task-local future stores its argument in its own layout.
+        DurabilityRoot::with_holder_owner(Box::pin(future))
+    }
+
+    async fn run_scheduled(&self, mut planned_resets: mpsc::Receiver<()>) {
         let interval = Duration::from_secs(30 * 60);
         let mut due = Instant::now();
         let mut retry_reset = false;

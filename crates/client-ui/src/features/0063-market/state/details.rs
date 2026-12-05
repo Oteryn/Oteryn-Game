@@ -13,73 +13,130 @@ pub struct Details {
     pub statistics: Option<Statistics>,
     pub pending: Option<Query>,
     pub feedback: Option<&'static str>,
-    pub open_book_on_reply: bool,
-    discard_open_book_reply: bool,
-    pub shortcut_book: Option<(u32, u64)>,
-}
-
-impl Details {
-    #[must_use]
-    pub fn is_discarding_open_book_reply(&self) -> bool {
-        self.discard_open_book_reply
-    }
+    shortcut_book: Option<u32>,
 }
 
 pub fn shortcut_book(panel: &super::MarketPanel) -> Option<u32> {
-    panel
-        .details
-        .shortcut_book
-        .map(|(definition, _)| definition)
-        .filter(|&definition| {
-            panel.view == super::MarketView::Browse && panel.definition == definition
-        })
+    panel.details.shortcut_book.filter(|&definition| {
+        panel.view == super::MarketView::Browse && panel.definition == definition
+    })
+}
+
+/// A Task Board shortcut owns the reply slot until its correlated reply drains.
+/// Keep this in the mailbox so waiting, buffering and cancellation leave the panel intact.
+#[derive(Debug, Default)]
+pub struct OpenBook {
+    pending: Option<Query>,
+    discard: bool,
+    ready: Option<Reply>,
+}
+
+impl OpenBook {
+    #[must_use]
+    pub fn is_waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        self.is_waiting() || self.ready.is_some()
+    }
+
+    pub fn request(
+        &mut self,
+        panel: &super::MarketPanel,
+        definition: u32,
+    ) -> Option<FeatureCommand> {
+        if self.is_busy()
+            || !panel.selected
+            || panel.pending.is_some()
+            || panel.details.pending.is_some()
+        {
+            return None;
+        }
+        let query = Query::Book {
+            definition,
+            page: 0,
+        };
+        let command = encode(&query)?;
+        self.pending = Some(query);
+        Some(command)
+    }
+
+    pub fn cancel(&mut self) {
+        self.discard = self.is_waiting();
+        self.ready = None;
+    }
+
+    /// Returns whether the shortcut consumed the reply, or its Task Board feedback.
+    pub fn receive(
+        &mut self,
+        command: &FeatureCommand,
+        status: CommandStatus,
+        bytes: &[u8],
+    ) -> Result<bool, &'static str> {
+        let Some(expected) = &self.pending else {
+            return Ok(false);
+        };
+        let wire = oteryn_client_runtime::market::market_details::decode_query(&command.payload);
+        if wire.as_ref().ok() != Some(expected) {
+            return Ok(false);
+        }
+        let expected = self.pending.take();
+        if std::mem::take(&mut self.discard) {
+            return Ok(true);
+        }
+        match (expected, decode_reply(status, bytes)?) {
+            (
+                Some(query),
+                book @ Reply::Book {
+                    definition, page, ..
+                },
+            ) if query == (Query::Book { definition, page }) => {
+                self.ready = Some(book);
+                Ok(true)
+            }
+            (_, Reply::Refused { code }) => Err(super::protocol::refusal(code)),
+            _ => Err("Market query refused or mismatched"),
+        }
+    }
+
+    pub fn finish(&mut self, panel: &mut super::MarketPanel, present: bool) -> bool {
+        if !present {
+            self.cancel();
+            return false;
+        }
+        let Some(book @ Reply::Book { definition, .. }) = self.ready.take() else {
+            return false;
+        };
+        apply_book(panel, book);
+        panel.details.shortcut_book = Some(definition);
+        panel.details.feedback = None;
+        panel.open = true;
+        true
+    }
+}
+
+fn encode(query: &Query) -> Option<FeatureCommand> {
+    Some(FeatureCommand {
+        capability: super::market::CAPABILITY_MARKET_V1,
+        kind: oteryn_client_runtime::market::market_details::COMMAND_TYPE_MARKET_DETAILS,
+        payload: oteryn_client_runtime::market::market_details::encode_query(query).ok()?,
+    })
 }
 
 pub fn request(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCommand> {
-    prepare(panel, query, false)
-}
-
-pub fn request_open_book(
-    panel: &mut super::MarketPanel,
-    definition: u32,
-) -> Option<FeatureCommand> {
-    if panel.pending.is_some() {
-        return None;
-    }
-    prepare(
-        panel,
-        Query::Book {
-            definition,
-            page: 0,
-        },
-        true,
-    )
-}
-
-pub fn cancel_open_book(panel: &mut super::MarketPanel) {
-    if std::mem::take(&mut panel.details.open_book_on_reply) {
-        // Keep the request in flight until its correlated reply can be discarded.
-        panel.details.discard_open_book_reply = true;
-    }
-}
-
-fn prepare(
-    panel: &mut super::MarketPanel,
-    query: Query,
-    open_book_on_reply: bool,
-) -> Option<FeatureCommand> {
     if !panel.selected || panel.details.pending.is_some() {
         return None;
     }
-    let payload = oteryn_client_runtime::market::market_details::encode_query(&query).ok()?;
+    let command = encode(&query)?;
     match &query {
         Query::Catalogue { filter, .. } => panel.details.filter = filter.clone(),
-        Query::Book { .. } if !open_book_on_reply => {
+        Query::Book { .. } => {
             panel.selected_offer = None;
             panel.rows.clear();
             panel.details.statistics = None;
         }
-        Query::Book { .. } => {}
         Query::Statistics { definition } => {
             if panel
                 .details
@@ -92,14 +149,40 @@ fn prepare(
         }
     }
     panel.details.pending = Some(query);
-    panel.details.open_book_on_reply = open_book_on_reply;
     panel.details.feedback = None;
-    Some(FeatureCommand {
-        capability: super::market::CAPABILITY_MARKET_V1,
-        kind: oteryn_client_runtime::market::market_details::COMMAND_TYPE_MARKET_DETAILS,
-        payload,
-    })
+    Some(command)
 }
+
+fn decode_reply(status: CommandStatus, bytes: &[u8]) -> Result<Reply, &'static str> {
+    if !matches!(
+        status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) {
+        return Err("Market query refused");
+    }
+    oteryn_client_runtime::market::market_details::decode_reply(bytes)
+        .map_err(|_| "Invalid market projection")
+}
+
+fn apply_book(panel: &mut super::MarketPanel, book: Reply) {
+    if let Reply::Book {
+        definition,
+        page,
+        rows,
+        statistics,
+        has_next,
+    } = book
+    {
+        panel.selected_offer = None;
+        panel.view = super::MarketView::Browse;
+        panel.definition = definition;
+        panel.page = page;
+        panel.rows = rows;
+        panel.details.statistics = Some(statistics);
+        panel.details.book_has_next = has_next;
+    }
+}
+
 pub fn apply(
     panel: &mut super::MarketPanel,
     command: &FeatureCommand,
@@ -114,50 +197,21 @@ pub fn apply(
         return false;
     }
     panel.details.pending = None;
-    let open_book = std::mem::take(&mut panel.details.open_book_on_reply);
-    if std::mem::take(&mut panel.details.discard_open_book_reply) {
-        return false;
-    }
-    if !matches!(
-        status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        panel.details.feedback = Some("Market query refused");
-        return false;
-    }
-    let Ok(reply) = oteryn_client_runtime::market::market_details::decode_reply(bytes) else {
-        panel.details.feedback = Some("Invalid market projection");
-        return false;
+    let reply = match decode_reply(status, bytes) {
+        Ok(reply) => reply,
+        Err(feedback) => {
+            panel.details.feedback = Some(feedback);
+            return false;
+        }
     };
     match (query, reply) {
         (
-            Query::Book {
-                definition: expected,
-                page: requested,
+            query @ Query::Book { .. },
+            book @ Reply::Book {
+                definition, page, ..
             },
-            Reply::Book {
-                definition,
-                page,
-                rows,
-                statistics,
-                has_next,
-            },
-        ) if definition == expected && page == requested => {
-            if open_book {
-                panel.open = true;
-                let revision = panel
-                    .details
-                    .shortcut_book
-                    .map_or(0, |(_, revision)| revision.wrapping_add(1));
-                panel.details.shortcut_book = Some((definition, revision));
-            }
-            panel.selected_offer = None;
-            panel.view = super::MarketView::Browse;
-            panel.definition = definition;
-            panel.page = page;
-            panel.rows = rows;
-            panel.details.statistics = Some(statistics);
-            panel.details.book_has_next = has_next;
+        ) if query == (Query::Book { definition, page }) => {
+            apply_book(panel, book);
         }
         (
             Query::Catalogue { page: expected, .. },
@@ -176,11 +230,7 @@ pub fn apply(
         (Query::Statistics { definition }, Reply::Statistics(statistics))
             if definition == statistics.definition =>
         {
-            panel.details.statistics = Some(statistics)
-        }
-        (_, Reply::Refused { code }) if open_book => {
-            panel.details.feedback = Some(super::protocol::refusal(code));
-            return false;
+            panel.details.statistics = Some(statistics);
         }
         _ => {
             panel.details.feedback = Some("Market query refused or mismatched");

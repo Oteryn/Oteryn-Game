@@ -258,6 +258,7 @@ pub(super) struct Mailbox {
     pub(super) hireling_review:
         Option<crate::play::feature_0250_hireling_management::input::configuration::Review>,
     pub(super) market: oteryn_client_ui::market::MarketPanel,
+    pub(super) market_shortcut: oteryn_client_ui::market::details::OpenBook,
     pub(super) market_shutdown: bool,
     pub(super) lens: oteryn_client_ui::lens_help::LensHelp,
     // CL26s1

@@ -196,6 +196,7 @@ fn spell_list_filters() -> Result {
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
             },
             vocations: 1 << 9,
             premium: true,
@@ -392,6 +393,7 @@ fn journal_fallback_selection_rechecks_the_core_filtered_catalogue() -> Result {
         available: true,
         cooldown_groups: vec![2],
         rune_item: None,
+        needs_direction: None,
     };
     let second = oteryn_session::spell_catalog::SpellCatalogEntry {
         cast_index: 20,
@@ -789,6 +791,7 @@ fn spell_list_cast_sends_intent() -> Result {
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
             },
             vocations: 1 << 9,
             premium: true,
@@ -905,6 +908,7 @@ fn spell_detail_fields() -> Result {
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
             },
             vocations: 1 << 9,
             premium: true,
@@ -979,3 +983,4 @@ fn spell_detail_fields() -> Result {
 }
 
 mod parity;
+mod spell_aim;

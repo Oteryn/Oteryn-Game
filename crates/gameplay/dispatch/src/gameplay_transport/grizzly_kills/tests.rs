@@ -459,8 +459,24 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
             "outside/missing lethal coordinates cannot enter s2"
         );
     }
-    for position in [[33385, 31532, 10], [33492, 31619, 11], [33420, 31539, 10]] {
-        assert_eq!(capture(Some(position)).native.len(), 1);
+    use crate::durability::quest_state::native_kills::NativeDeathSource;
+    for ((x, y, floor), expected) in [
+        ((33385, 31532, 10), (33385, 31532, -10)),
+        ((33492, 31619, 11), (33492, 31619, -11)),
+        ((33420, 31539, 10), (33420, 31539, -10)),
+    ] {
+        let captured = capture(Some([x, y, floor]));
+        let [recipient] = captured.native.as_slice() else {
+            return Err("expected one eligible area kill".into());
+        };
+        assert!(matches!(
+            &recipient.death.source,
+            NativeDeathSource::PositionedParty {
+                position,
+                hunt_at: None,
+                ..
+            } if *position == expected
+        ));
     }
     let mut cache = GrizzlyCaptureCache::default();
     let first = cache.remember(actor(1), id(22), |_, _| capture(Some([33420, 31539, 10])));

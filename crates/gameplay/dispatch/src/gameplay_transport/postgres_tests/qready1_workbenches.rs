@@ -18,6 +18,21 @@ fn qready1_cradle_cauldron_three_inputs_one_antimutagen_atomic_and_repeatable() 
 }
 
 #[test]
+fn train5_staging_cradle_brew_can_brew_again() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(
+        "qready1-cradle-brew-staging",
+        Position {
+            x: 33786,
+            y: 32570,
+            floor: -12,
+        },
+    )
+}
+
+#[test]
 fn qready1_scatter_blender_five_inputs_one_flakes_atomic_and_repeatable() -> TestResult {
     run(
         "qready1-scatter-blend",

@@ -1,13 +1,24 @@
 use crate::play::{Outbox, mailbox::lock};
 use oteryn_session::{GatedSnapshot, SessionError, SessionEvent};
 impl Outbox {
+    #[cfg(test)]
     pub(in crate::play) fn spell_catalog_initialize(
         &self,
         selected: bool,
         payload: Option<Vec<u8>>,
     ) -> Result<(), SessionError> {
+        self.spell_catalog_initialize_for_session(selected, true, payload)
+    }
+
+    pub(in crate::play) fn spell_catalog_initialize_for_session(
+        &self,
+        selected: bool,
+        direction_selected: bool,
+        payload: Option<Vec<u8>>,
+    ) -> Result<(), SessionError> {
         let mut panel = oteryn_client_ui::spell_catalog::Panel {
             selected,
+            direction_selected: selected && direction_selected,
             ..Default::default()
         };
         if selected {
@@ -19,7 +30,7 @@ impl Outbox {
             };
             oteryn_client_ui::spell_catalog::protocol::apply(
                 &mut panel,
-                oteryn_session::spell_catalog::decode_snapshot(&row)?,
+                oteryn_session::spell_catalog::decode_snapshot(&row, direction_selected)?,
             );
         }
         lock(&self.0).spell_catalog = panel;
@@ -31,7 +42,9 @@ pub(in crate::play) fn reduce(
     events: &[SessionEvent],
 ) {
     for event in events {
-        if let Some(Ok(catalog)) = oteryn_client_runtime::spell_catalog::replacement(event) {
+        if let Some(Ok(catalog)) =
+            oteryn_client_runtime::spell_catalog::replacement(event, mailbox.spell_catalog.direction_selected)
+        {
             oteryn_client_ui::spell_catalog::protocol::apply(&mut mailbox.spell_catalog, catalog);
         }
     }

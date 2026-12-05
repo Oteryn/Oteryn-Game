@@ -183,8 +183,9 @@ impl TimedNpcSpawns {
         boot: Option<&NpcBoot>,
         events: &[String],
         enterable: impl Fn(crate::map::overlay::TilePos) -> bool,
+        bundle: Option<&crate::map::boot::BundleWorld>,
     ) -> Self {
-        self.conditional = conditional::ConditionalNpcSpawns::admit(boot, &enterable);
+        self.conditional = conditional::ConditionalNpcSpawns::admit(boot, &enterable, bundle);
         self.event_contacts = event_contacts::EventContacts::admit(boot, &enterable);
         self.seasonal = seasonal::SeasonalNpcSpawns::admit(boot, events, enterable);
         self
@@ -393,6 +394,20 @@ impl NpcBoot {
     /// Whether the loaded catalogue admits `key` for a placement at Channel start.
     pub(super) fn admits(&self, key: &str) -> bool {
         matches!(self, Self::Place { admitted, .. } if admitted.contains(key))
+    }
+
+    fn placement_at(&self, key: &str, at: crate::map::overlay::TilePos) -> Option<NpcPlacement> {
+        let Self::Place { table, .. } = self else {
+            return None;
+        };
+        table
+            .npcs
+            .iter()
+            .find(|npc| npc.key == key)?
+            .placements
+            .iter()
+            .copied()
+            .find(|p| (p.x, p.y, p.floor) == (at.x, at.y, at.floor))
     }
 }
 
@@ -1128,7 +1143,7 @@ pub(crate) mod tests {
             place(&mut runtime, Some(&boot), None).expect("load bundle placements");
             assert!(runtime.visible_entities().npcs.is_empty());
             let mut timed = TimedNpcSpawns::from_boot(Some(&boot))
-                .with_seasonal(Some(&boot), &[], |_| true)
+                .with_seasonal(Some(&boot), &[], |_| true, None)
                 .with_calendar(Some((month, day)));
             timed.reconcile(&mut runtime, 720).expect("first placement");
             timed.reconcile(&mut runtime, 0).expect("idempotent retry");

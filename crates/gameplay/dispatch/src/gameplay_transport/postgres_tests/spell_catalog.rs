@@ -163,8 +163,10 @@ fn spell_catalog_projection_preserves_native_runes_costs_and_indices() -> TestRe
                 }
             }
         }
-        let codec =
-            oteryn_protocol_oteryn::actor_spell_catalog::encode_catalog(&initial).map_err(debug)?;
+        let codec = oteryn_protocol_oteryn::actor_spell_catalog::encode_catalog_for_session(
+            &initial, true,
+        )
+        .map_err(debug)?;
         assert_eq!(
             oteryn_protocol_oteryn::actor_spell_catalog::decode_catalog(&codec).map_err(debug)?,
             initial

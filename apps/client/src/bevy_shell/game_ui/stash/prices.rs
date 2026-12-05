@@ -70,9 +70,9 @@ pub(super) fn hover(
         state.panel.as_ref(),
         owner.play.as_ref(),
     ) {
-        if !dwell.requested {
-            dwell.requested = play.link.stash_request_prices(panel, row.0);
-        }
+        dwell.requested = play
+            .link
+            .stash_request_prices(panel, row.0, dwell.requested);
         if dwell.requested {
             quote = play.link.stash_price_feedback(row.0);
             if quote.is_some() {

@@ -42,6 +42,8 @@ pub struct TaskBoardPanel {
     pub soulseals_open: bool,
     pub daily_bounty_selected: bool,
     pub weekly_results_selected: bool,
+    pub markers_selected: bool,
+    pub markers: task_board::full::Markers,
     pub weekly_checked: bool,
     pub weekly_results_open: bool,
     pub weekly_results_seen: Option<u64>,
@@ -78,6 +80,7 @@ pub fn apply_weekly(panel: &mut TaskBoardPanel, reply: task_board::full::Reply) 
     if reply.weekly_results.is_none() {
         panel.weekly_results_open = false;
     }
+    panel.markers = task_board::full::Markers::default();
     panel.weekly = Some(reply);
 }
 

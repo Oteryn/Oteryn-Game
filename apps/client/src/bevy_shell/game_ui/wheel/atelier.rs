@@ -46,6 +46,7 @@ enum Kind {
     FilterQuality,
     FilterLocked,
     Action(GemControl),
+    ResolveReshape(bool),
 }
 #[derive(Component)]
 struct Action {
@@ -89,7 +90,11 @@ pub(super) fn entry(
         key.generation,
         &shared,
         Kind::Open,
-        "Gem Atelier / Workshop",
+        if panel.reshape_offer.is_some() {
+            "Resolve paid reshape"
+        } else {
+            "Gem Atelier / Workshop"
+        },
     );
 }
 fn text(commands: &mut Commands, skin: &Skins, parent: Entity, value: impl Into<String>) {
@@ -206,6 +211,9 @@ fn activate(
                 .gem_control_bound(&action.expected, Some(GemControl::Cancel));
             state.open = false;
         }
+        Kind::ResolveReshape(take) if state.open => {
+            play.link.resolve_reshape_bound(&action.expected, take);
+        }
         Kind::Action(action_kind) if state.open && state.generation == action.generation => {
             play.link
                 .gem_control_bound(&action.expected, Some(action_kind));
@@ -296,10 +304,33 @@ fn project(
         root,
         "Gem Atelier and fragment workshop",
     );
-    text(&mut commands, &skin, root, gems::view::details(&panel));
+    if let Some(offer) = panel.reshape_offer {
+        let gem = panel
+            .confirmed_atelier
+            .as_ref()
+            .and_then(|atelier| atelier.gems.iter().find(|gem| gem.id == offer.gem))
+            .map_or_else(
+                || format!("gem {:02X}{:02X}", offer.gem[14], offer.gem[15]),
+                model::gem_label,
+            );
+        text(
+            &mut commands,
+            &skin,
+            root,
+            format!(
+                "Choose modifier {} for {gem}. The reshape fee has been paid.",
+                offer.position
+            ),
+        );
+        if let Some(feedback) = panel.feedback {
+            text(&mut commands, &skin, root, feedback);
+        }
+    } else {
+        text(&mut commands, &skin, root, gems::view::details(&panel));
+    }
     let panel = Arc::new(panel);
     let search = state.query.to_lowercase();
-    if panel.gems.review.is_none() {
+    if panel.gems.review.is_none() && panel.reshape_offer.is_none() {
         text(
             &mut commands,
             &skin,
@@ -341,7 +372,29 @@ fn project(
         )
     };
     add(Kind::Close, "Back to Wheel");
-    if panel.gems.review.is_some() {
+    if let Some(offer) = panel.reshape_offer {
+        let kind = u8::from(offer.position == 3);
+        if panel.pending.is_none() {
+            if panel.retry.is_some() {
+                add(
+                    Kind::Action(GemControl::Retry),
+                    "Retry the unresolved request",
+                );
+            } else {
+                add(
+                    Kind::ResolveReshape(false),
+                    &format!(
+                        "Keep {}",
+                        model::modifier_label(&panel, kind, offer.current)
+                    ),
+                );
+                add(
+                    Kind::ResolveReshape(true),
+                    &format!("Take {}", model::modifier_label(&panel, kind, offer.draw)),
+                );
+            }
+        }
+    } else if panel.gems.review.is_some() {
         add(
             Kind::Action(GemControl::Confirm),
             "Confirm reviewed operation",

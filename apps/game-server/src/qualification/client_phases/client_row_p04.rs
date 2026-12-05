@@ -4,7 +4,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::task_board;
-use task_board::task_board::full::{Reply, Request, decode_reply, encode_request};
+use task_board::task_board::full::{Reply, Request, encode_request};
 
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
@@ -42,7 +42,8 @@ async fn send(
         return Err(format!("task-board action={action} status={:?}", result.status).into());
     }
     capture(name, &result.payload);
-    decode_reply(&result.payload).map_err(|error| format!("reply decode: {error:?}").into())
+    task_board::decode_full_reply(&result.payload, client.selected_capabilities())
+        .map_err(|error| format!("reply decode: {error:?}").into())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {

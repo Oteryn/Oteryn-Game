@@ -112,6 +112,33 @@ WORLD_LAYER_OUTPUTS = (
     ":(glob)content/world/placements/region-*.b3",
     ":(glob)content/world/spawns/spawns-*.json",
 )
+# The final world and quest producers refresh these records or their source digests.
+# Keep them out of the conflict inventory: a digest refresh cannot rebuild conflicting rows.
+WORLD_FINAL_OUTPUTS = {
+    "content/quests/missions/quest-state.json",
+    "content/quests/native-death-bindings/qmech-m24-targuna-herald.json",
+    "content/quests/questpc7-world-callbacks.json",
+    "content/world/areas/islands/index.json",
+    "content/world/transitions/index.json",
+    "tools/content-schema/world-authoring/samples/islands-capture-v1.json",
+    "tools/content-schema/world-authoring/samples/source-capture-v1.json",
+    "tools/content-schema/quest-authoring/samples/server-completion/explore-area-candidates.json",
+    *(
+        f"tools/content-schema/quest-authoring/samples/donor-source/{path}"
+        for path in (
+            "components248/crosswalk.json",
+            "components248/dialogue.json.gz",
+            "components248/summary.json",
+            "coverage.json",
+            "npc-dependencies.json",
+            "npc-index.json",
+            "npc.json.gz",
+        )
+    ),
+}
+WORLD_FINAL_SHARD = re.compile(
+    r"content/world/(?:transitions/teleports|npc-placements/placements)-[0-9]{5}-[0-9]{5}\.json"
+)
 # Rewritten by the steps below but holding hand-maintained rows: the TibiaWiki import-only
 # sources and batches (read back by world_project_v2_to_tree), hand-captured import records, and
 # the hand-written fields of the interactions index. A conflict here needs a person.
@@ -199,6 +226,7 @@ CHECKS = (
     ],
     ["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/last_creep_arena.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
@@ -226,6 +254,11 @@ CHECKS = (
     [
         "python3",
         "tools/content-schema/world-object-authoring/blood_vestibule_ground.py",
+        "--check",
+    ],
+    [
+        "python3",
+        "tools/content-schema/world-object-authoring/cradle_arena_ground.py",
         "--check",
     ],
     [
@@ -557,6 +590,23 @@ def merge_spells_manifest(keys: dict) -> None:
         manifest[key] = value
     text = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     (ROOT / SPELLS_MANIFEST).write_text(text + "\n", encoding="utf-8")
+
+
+def stage_generated_outputs(conflicted: list[str]) -> None:
+    outputs = derived_paths() | WORLD_FINAL_OUTPUTS | {
+        PIN_PATH,
+        NOMADS_WINDOW,
+        *(path for path, _ in NOMADS_WINDOW_REPORTS),
+        "apps/game-server/tests/content_npc_catalogue.rs",
+        "apps/game-server/tests/content_npc_service_model.rs",
+    }
+    changed = git("ls-files", "-z", "--modified", "--others", "--exclude-standard").split("\0")
+    stage_paths = sorted(
+        set(conflicted)
+        | {path for path in changed if path in outputs or WORLD_FINAL_SHARD.fullmatch(path)}
+    )
+    if stage_paths:
+        run(["git", "add", "-A", "--", *stage_paths])
 
 
 def needs_person(path: str, derived: set[str]) -> bool:
@@ -1235,6 +1285,7 @@ def main() -> int:
         ["python3", "tools/content-schema/world-authoring/fathers_burden_containers.py"]
     )
     run(["python3", "tools/content-schema/world-object-authoring/spawn_map_ground.py"])
+    run(["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py"])
     run(["python3", "tools/world-bundle-compiler/convert_spawns.py"])
     refresh_source_cohort_extent()
     repin_rust_inventory()
@@ -1257,6 +1308,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-object-authoring/crystal_spawn_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/alawar_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/blood_vestibule_ground.py"])
+    run(["python3", "tools/content-schema/world-object-authoring/cradle_arena_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/activity_static.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_startup_bindings.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/m01c_key_doors.py"])
@@ -1390,21 +1442,8 @@ def main() -> int:
             if command[0] != "python3" or (ROOT / command[1]).is_file():
                 run(command)
     if args.resolve:
-        derived = derived_paths() | {
-            PIN_PATH,
-            NOMADS_WINDOW,
-            *(path for path, _ in NOMADS_WINDOW_REPORTS),
-            "apps/game-server/tests/content_npc_catalogue.rs",
-            "apps/game-server/tests/content_npc_service_model.rs",
-        }
-        changed = [
-            path
-            for path in git("ls-files", "--modified", "--others", "--exclude-standard").splitlines()
-            if path in derived
-        ]
-        stage_paths = sorted(set(conflicted) | set(changed))
-        if not args.no_stage and stage_paths:
-            run(["git", "add", "-A", "--", *stage_paths])
+        if not args.no_stage:
+            stage_generated_outputs(conflicted)
         # Refresh the bundle pin last; the input digest is a staged-tree diagnostic only.
         run(
             [

@@ -16,7 +16,7 @@
       ],
       "requires_premium": true,
       "reply": [
-        "When passage opens, use a cargo crate as cover. Keep moving, avoid the guards and noisy grates, and reach the northwest loading area. Have you understood? {yes} or {no}?"
+        "The supply ships load just northwest of here. Keep moving, avoid the guards and noisy grates, and reach the northwest loading area. Have you understood? {yes} or {no}?"
       ]
     },
     {
@@ -34,7 +34,7 @@
       ],
       "requires_premium": true,
       "reply": [
-        "I've recorded that you've received the briefing. Passage to Thalassara is currently unavailable."
+        "You already have access to the storehouse. The passage is just northwest of here."
       ]
     },
     {

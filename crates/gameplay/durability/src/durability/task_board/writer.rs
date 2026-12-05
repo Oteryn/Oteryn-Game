@@ -152,7 +152,7 @@ impl DurabilityRoot {
                 Ok(effects) => effects,
                 Err(refusal) => {
                     if !credit_kill {
-                        super::availability::refresh(&mut tx, fence, &catalogue, &mut before).await?;
+                        state::refresh_reply(&mut tx, fence, &catalogue, &mut before).await?;
                     }
                     let outcome = TaskBoardCommit { view: before, refusal: Some(TaskBoardRefusal::Rule(refusal)), transition: None, replayed: false };
                     state::record(&mut tx, fence, &request, &binding, &outcome, None).await?;
@@ -160,6 +160,7 @@ impl DurabilityRoot {
                     return Ok(Ok(outcome));
                 }
             };
+            state::bind_new_tasks(&before.data, &mut view.data, &request.action, catalogue.content_generation);
             if let Err(error) = super::progression::plan_experience(&progression_row, &mut view, &catalogue, projected, &mut effects) {
                 return Ok(Err(error));
             }
@@ -172,7 +173,7 @@ impl DurabilityRoot {
                 let changes = state::plan_changes(&before, &mut view)?;
                 if !state::fits_capacity(&mut tx, fence, &before, &changes).await? {
                     if !credit_kill {
-                        super::availability::refresh(&mut tx, fence, &catalogue, &mut before).await?;
+                        state::refresh_reply(&mut tx, fence, &catalogue, &mut before).await?;
                     }
                     let outcome = TaskBoardCommit { view: before, refusal: Some(TaskBoardRefusal::CapacityExceeded), transition: None, replayed: false };
                     state::record(&mut tx, fence, &request, &binding, &outcome, None).await?;
@@ -187,7 +188,7 @@ impl DurabilityRoot {
             if let Some(refusal) = custody::apply(&mut tx, *permit, fence, &request, &catalogue, &effects, mint_candidate.as_ref()).await? {
                 sqlx::query("ROLLBACK TO SAVEPOINT task_board_effects").execute(&mut **tx).await?;
                 if !credit_kill {
-                    super::availability::refresh(&mut tx, fence, &catalogue, &mut before).await?;
+                    state::refresh_reply(&mut tx, fence, &catalogue, &mut before).await?;
                 }
                 let outcome = TaskBoardCommit { view: before, refusal: Some(refusal), transition: None, replayed: false };
                 state::record(&mut tx, fence, &request, &binding, &outcome, None).await?;
@@ -204,7 +205,7 @@ impl DurabilityRoot {
             // Kill settlement consumes no full reply, so its internal receipt can
             // omit these counts without adding inventory reads to party fan-out.
             if !credit_kill {
-                super::availability::refresh(&mut tx, fence, &catalogue, &mut view).await?;
+                state::refresh_reply(&mut tx, fence, &catalogue, &mut view).await?;
             }
             if let Some(reset) = &daily_reset {
                 view.daily_reroll_at = reset.claim_at(&view.data);

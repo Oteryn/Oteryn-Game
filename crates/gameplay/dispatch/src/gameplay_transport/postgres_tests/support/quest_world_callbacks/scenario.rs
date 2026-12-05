@@ -707,7 +707,9 @@ fn scenario_case(
     } else if name == super::super::m01c_stampede_entry_fixtures::NAME {
         callback(super::super::m01c_stampede_entry_fixtures::CALLBACK)?
     } else {
-        callback(if ring_offering {
+        callback(if name == "qready1-cradle-brew-staging" {
+            "qready1-cradle-brew"
+        } else if ring_offering {
             "dreamers-challenge-death-ring-reset"
         } else if carrot {
             "dreamers-challenge-carrot-entry"
@@ -3594,7 +3596,10 @@ fn scenario_case(
                 super::super::token_exchanges_fixtures::seed_unfinished_exchanges(&h, variant)
                     .await?;
             }
-            super::super::token_exchanges_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            pin_scenario_future!(super::super::token_exchanges_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            ))
+            .await?;
         } else if hot_cuisine_books {
             super::super::m42_hot_cuisine_fixtures::exercise_books(&mut owner, &mut admitted, &h)
                 .await?;

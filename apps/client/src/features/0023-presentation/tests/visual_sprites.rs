@@ -110,6 +110,7 @@ fn t012_spell_words_use_server_catalog_only_after_server_success()
                 available: true,
                 cooldown_groups: vec![1],
                 rune_item: None,
+                needs_direction: None,
             }])
             .map_err(|error| format!("{error:?}"))?,
         ),

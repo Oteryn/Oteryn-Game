@@ -40,6 +40,31 @@ class ClientWeightAdmission(unittest.TestCase):
         self.assertEqual(weights[7439], 290)
         self.assertEqual(weights[7443], 290)
 
+    def test_fireworks_rockets_keep_direct_client_weights_in_event_and_selected_profiles(self):
+        rocket_ids = {37448, 37452, 37455, 37456, 37459}
+        capture = cyclopedia.load_capture(ROOT)
+        weights = cyclopedia.capture_weights(capture)
+        for identifier in sorted(rocket_ids):
+            with self.subTest(identifier=identifier):
+                self.assertEqual(capture[identifier]["id"], identifier)
+                self.assertEqual(capture[identifier]["basic"]["Weight"], "1.00 oz")
+                self.assertEqual(weights[identifier], 100)
+
+        paths = (
+            "tools/content-schema/native-gameplay/event-item-profiles.json",
+            "content/items/definitions/spell-native-profiles.json",
+        )
+        expected = [(identifier, weights[identifier]) for identifier in sorted(rocket_ids)]
+        for path in paths:
+            with self.subTest(path=path):
+                document = json.loads((ROOT / path).read_bytes())
+                actual = sorted(
+                    (identifier, weight["value"])
+                    for identifier, weight in cyclopedia._overlay_profiles(document["records"])
+                    if identifier in rocket_ids
+                )
+                self.assertEqual(actual, expected)
+
     def test_legacy_weight_is_replaced_and_unknown_is_left(self):
         records = [
             definition("oteryn:item.tibia.i7439", 200),

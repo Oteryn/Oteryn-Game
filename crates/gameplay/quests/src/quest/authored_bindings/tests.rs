@@ -39,6 +39,86 @@ fn closed_binding_document_rejects_unknown_fields_and_foreign_storage() -> Resul
 }
 
 #[test]
+fn native_attach_validates_reward_receipt_ownership() -> Result<(), String> {
+    use crate::quest::reward_callbacks::ReceiptPredicate;
+
+    const PHASE: &str = "oteryn:quest-progress/authored-engine/phase";
+    const START: &str = "oteryn:quest-reward/authored-engine-start";
+    const FOREIGN: &str = "oteryn:quest-reward/authored-engine-foreign";
+
+    let base = QuestStateCatalogue::empty("engine-fixture-r1").ok_or("base")?;
+    let mut binding = fixture()?;
+    let quest = &mut binding.quests[0];
+    quest.tracks[0].maximum = 2;
+    let mut start = quest.stages[0].clone();
+    start.key = "start".into();
+    start.completes = false;
+    let Trigger::NpcDialogue { callback, .. } = &mut start.trigger else {
+        return Err("start callback".into());
+    };
+    callback.key = START.into();
+    quest.stages.insert(0, start);
+    let Trigger::NpcDialogue { callback, .. } = &mut quest.stages[1].trigger else {
+        return Err("delivery callback".into());
+    };
+    callback.storage[0].minimum = 1;
+    callback.storage[0].maximum = 1;
+    callback.storage[0].set = 2;
+
+    // An ordinary authored callback needs no receipt prerequisites.
+    binding.attach(&base)?;
+
+    let add_predicate = |binding: &mut Bindings, transition: &str, track: &str, value| {
+        let quest = binding
+            .quests
+            .last_mut()
+            .ok_or_else(|| "receiver quest".to_owned())?;
+        let Trigger::NpcDialogue { callback, .. } = &mut quest.stages[1].trigger else {
+            return Err("delivery callback".to_owned());
+        };
+        callback.required_receipts = vec![ReceiptPredicate {
+            transition: transition.into(),
+            track: track.into(),
+            value,
+        }];
+        Ok(())
+    };
+    add_predicate(&mut binding, START, PHASE, 1)?;
+    binding.attach(&base)?;
+
+    let mut foreign_quest = fixture()?.quests.remove(0);
+    foreign_quest.quest = "oteryn:quest.authored.foreign_fixture".into();
+    const FOREIGN_PHASE: &str = "oteryn:quest-progress/authored-engine/foreign";
+    foreign_quest.tracks[0].key = FOREIGN_PHASE.into();
+    let Trigger::NpcDialogue { callback, .. } = &mut foreign_quest.stages[0].trigger else {
+        return Err("foreign callback".into());
+    };
+    callback.key = FOREIGN.into();
+    callback.quest.clone_from(&foreign_quest.quest);
+    callback.storage[0].track = FOREIGN_PHASE.into();
+    binding.quests.insert(0, foreign_quest);
+
+    // Check an unknown key, a transition owned by another quest, a track
+    // owned by another quest, and an impossible value on the correct track.
+    for (transition, track, value) in [
+        ("oteryn:quest-reward/authored-engine-missing", PHASE, 1),
+        (FOREIGN, PHASE, 1),
+        (START, FOREIGN_PHASE, 1),
+        (START, PHASE, 3),
+    ] {
+        let mut candidate = binding.clone();
+        add_predicate(&mut candidate, transition, track, value)?;
+        assert!(
+            candidate
+                .attach(&base)
+                .is_err_and(|error| error.contains("invalid receipt predicate")),
+            "{transition} {track} {value}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn native_binding_identity_and_recipe_digest_are_part_of_definition_hash() -> Result<(), String> {
     let base = QuestStateCatalogue::empty("engine-fixture-r1").ok_or("base")?;
     let binding = fixture()?;

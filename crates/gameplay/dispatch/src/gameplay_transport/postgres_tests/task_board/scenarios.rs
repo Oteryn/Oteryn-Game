@@ -23,6 +23,7 @@ pub(super) async fn inactive_death_without_calendar(
         )
         .map_err(debug)?;
     let catalogue = Arc::new(TaskBoardCatalogue {
+        content_generation: None,
         creatures: Vec::new(),
         items: std::collections::BTreeMap::new(),
         gameplay_content_revision: String::new(),

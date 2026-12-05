@@ -93,7 +93,11 @@ async fn command(
         None
     } else {
         Some(
-            full::decode_reply(&response.payload).map_err(|error| StepFailure {
+            oteryn_dev_client::client_runtime::task_board::decode_full_reply(
+                &response.payload,
+                client.selected_capabilities(),
+            )
+            .map_err(|error| StepFailure {
                 step: 1,
                 observed: format!(
                     "action-{action}-status-{:?}-decode-{error:?}",

@@ -238,6 +238,9 @@ impl SnapshotState {
                                         .find(|(id, _)| *id == domain_id)
                                         .map(|(_, revision)| *revision)
                                 }),
+                                selected_capabilities.contains(
+                                    &spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
+                                ),
                             )?;
                         }
                         if matches!(

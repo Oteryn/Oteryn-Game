@@ -74,6 +74,8 @@ fn observation() -> WorldSpatialObservation {
 struct Peer<'a> {
     authority: &'a ReplyAuthority,
     stall_second: bool,
+    pending_once: bool,
+    pended: bool,
     stalled: bool,
 }
 
@@ -86,10 +88,18 @@ impl AsyncWrite for Peer<'_> {
         Poll::Ready(Ok(bytes.len()))
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if self.stall_second && self.authority.writing.get() == Some(2) {
-            self.stalled = true;
-            return Poll::Pending;
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.authority.writing.get() == Some(2) {
+            if self.pending_once {
+                self.pending_once = false;
+                self.pended = true;
+                context.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            if self.stall_second {
+                self.stalled = true;
+                return Poll::Pending;
+            }
         }
         Poll::Ready(Ok(()))
     }
@@ -135,7 +145,7 @@ impl JoinPath {
                         stream,
                         &mut admitted,
                         authority,
-                        IDLE_LIVENESS,
+                        REPLY_LIVENESS,
                         actor,
                         observation(),
                         integrity,
@@ -154,7 +164,7 @@ impl JoinPath {
                     authority,
                     &mut messages,
                     house_transfer::Join {
-                        policy: IDLE_LIVENESS,
+                        policy: REPLY_LIVENESS,
                         integrity: &mut integrity,
                         require_session_binding: false,
                         deadline: Some(deadline),
@@ -167,6 +177,12 @@ impl JoinPath {
         }
     }
 }
+
+/// A liveness policy whose stall bound (300 ms) fits under the replay watchdog.
+const REPLY_LIVENESS: LivenessPolicy = LivenessPolicy {
+    interval: Duration::from_millis(100),
+    missed_limit: 3,
+};
 
 fn assert_reply_deadline(path: JoinPath) -> Result<(), String> {
     std::thread::Builder::new()
@@ -204,6 +220,8 @@ fn assert_reply_deadline(path: JoinPath) -> Result<(), String> {
                     let mut peer = Peer {
                         authority: &authority,
                         stall_second: true,
+                        pending_once: false,
+                        pended: false,
                         stalled: false,
                     };
                     let deadline = Instant::now() + Duration::from_secs(5);
@@ -224,9 +242,12 @@ fn assert_reply_deadline(path: JoinPath) -> Result<(), String> {
                     let ConnectionEnd::AdmittedThenDisconnected(mut reconnect) = *end else {
                         return Err("the reconnect must publish its snapshot before replay".into());
                     };
+                    // Decision A: a write started before the join deadline may run to its
+                    // own stall bound, never further.
                     assert!(
-                        Instant::now() <= deadline,
-                        "replay extended the join deadline"
+                        Instant::now()
+                            <= deadline + REPLY_LIVENESS.interval * REPLY_LIVENESS.missed_limit,
+                        "replay outlived the join deadline plus the write stall bound"
                     );
                     assert_eq!(authority.sent.get(), 1);
                     assert_eq!(
@@ -261,4 +282,157 @@ fn channel_recovered_npc_reply_respects_join_deadline() -> Result<(), String> {
 #[test]
 fn house_recovered_npc_reply_respects_join_deadline() -> Result<(), String> {
     assert_reply_deadline(JoinPath::House)
+}
+
+/// Write result, elapsed paused time, and whether the write started, pended once and stalled.
+type SnapshotPeerOutcome = (Option<io::Result<()>>, Duration, bool, bool, bool);
+
+fn expired_join_snapshot_peer(
+    policy: LivenessPolicy,
+    stall_second: bool,
+    pending_once: bool,
+) -> Result<SnapshotPeerOutcome, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<_, String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(async {
+                    let authority = ReplyAuthority::default();
+                    authority.writing.set(Some(2));
+                    let mut peer = Peer {
+                        authority: &authority,
+                        stall_second,
+                        pending_once,
+                        pended: false,
+                        stalled: false,
+                    };
+                    let mut started = false;
+                    let frames = vec![vec![1]];
+                    let deadline = Instant::now() - Duration::from_millis(1);
+                    let started_at = Instant::now();
+                    let result = crate::durability::with_holder_deadline(deadline, async {
+                        write_join_snapshot(
+                            &mut peer,
+                            crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::default(
+                            ),
+                            &frames,
+                            &mut started,
+                            policy,
+                        )
+                        .await
+                    })
+                    .await;
+                    Ok((
+                        result,
+                        started_at.elapsed(),
+                        started,
+                        peer.pended,
+                        peer.stalled,
+                    ))
+                })
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "expired snapshot peer test thread panicked".to_owned())?
+}
+
+#[test]
+fn expired_join_snapshot_slow_peer_is_delivered() -> Result<(), String> {
+    let (result, elapsed, started, pended, stalled) =
+        expired_join_snapshot_peer(IDLE_LIVENESS, false, true)?;
+    assert!(matches!(result, Some(Ok(()))));
+    assert!(started, "the snapshot write must start");
+    assert!(pended, "the peer must return Pending before accepting");
+    assert!(!stalled, "the peer must accept after one pending poll");
+    assert_eq!(elapsed, Duration::ZERO);
+    Ok(())
+}
+
+#[test]
+fn expired_join_snapshot_stalled_peer_ends_at_stall_bound() -> Result<(), String> {
+    let policy = LivenessPolicy {
+        interval: Duration::from_millis(7),
+        missed_limit: 3,
+    };
+    let (result, elapsed, started, _, stalled) = expired_join_snapshot_peer(policy, true, false)?;
+    assert!(
+        matches!(&result, Some(Err(error)) if error.kind() == io::ErrorKind::TimedOut),
+        "stalled snapshot must time out"
+    );
+    assert!(started, "the snapshot write must start");
+    assert!(stalled, "the peer must remain stalled");
+    let bound = policy.interval * policy.missed_limit;
+    assert!(
+        elapsed >= bound && elapsed <= bound + Duration::from_millis(1),
+        "stalled snapshot ended at {elapsed:?}"
+    );
+    Ok(())
+}
+
+#[derive(Default)]
+struct SinkPeer;
+
+impl tokio::io::AsyncWrite for SinkPeer {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[test]
+fn join_snapshot_publishes_with_its_final_flush_despite_a_pause() -> Result<(), String> {
+    use crate::gameplay_transport::connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+                    // One frame: the fence pauses this generation in the poll that completes
+                    // the final flush; publication must already be recorded by then. The join
+                    // deadline only bounds the wait, so a regression fails instead of hanging.
+                    let fence =
+                        crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence::pausing_after_write(1);
+                    let mut started = false;
+                    let result = crate::durability::with_holder_deadline(
+                        tokio::time::Instant::now(),
+                        write_join_snapshot(
+                            &mut SinkPeer,
+                            fence,
+                            &[vec![1]],
+                            &mut started,
+                            REPLY_LIVENESS,
+                        ),
+                    )
+                    .await;
+                    if !matches!(result, Some(Ok(()))) {
+                        return Err(format!("the final flush must complete: {result:?}"));
+                    }
+                    if !JOIN_RECOVERY.with(JoinRecovery::published) {
+                        return Err("a pause after the final flush withheld publication".into());
+                    }
+                    Ok(())
+                }))
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "join snapshot pause test thread panicked".to_owned())?
 }

@@ -1,0 +1,19 @@
+{
+  "id": 733,
+  "name": "GEM_RESHAPE_CHOICE_V1",
+  "constant": "atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE",
+  "requires": [
+    483
+  ],
+  "acceptance_requires": true,
+  "commands": [
+    6475
+  ],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}
