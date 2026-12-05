@@ -3,6 +3,10 @@ use crate::play::feature_0287_actor_spell_catalog::view::{
     SPELLBOOK_GROUPS, SPELLBOOK_VOCATIONS, SpellbookFilter,
 };
 use oteryn_client_ui::quest_log::{self, QuestLogQuery, QuestSort};
+
+pub(super) const WAITING_FOR_VOCATION: &str =
+    "Waiting for character vocation. Try again after character stats arrive.";
+
 #[derive(Default)]
 pub(super) struct Values {
     pub search: String,
@@ -200,11 +204,17 @@ pub(super) fn perform(
             return false;
         }
         let Some(id) = panel.own_vocation_id else {
-            link.cyclopedia_character_request(
+            let sent = link.cyclopedia_character_request(
                 oteryn_client_ui::cyclopedia_character::Intent::OwnVocation,
             );
-            state.feedback =
-                "Waiting for character vocation. Try again after character stats arrive.".into();
+            state.feedback = if sent || panel.own_vocation_pending {
+                WAITING_FOR_VOCATION
+            } else {
+                link.cyclopedia_character_panel()
+                    .feedback
+                    .unwrap_or("Character statistics could not be requested. Try again.")
+            }
+            .into();
             return false;
         };
         Some(id)
