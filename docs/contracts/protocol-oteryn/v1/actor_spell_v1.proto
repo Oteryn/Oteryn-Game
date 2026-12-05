@@ -122,7 +122,7 @@ message WorldActorSpellCastResultV1 {
 
 // StateDelta.payload of domain 3, delta type 1, and StateDomainSnapshot.payload of snapshot type 1.
 // Own actor only (SPELL-RL-03 = 1). At most 32 bytes; the SPELL-D8 value bounds keep the worst case
-// at 27 bytes. The encoder refuses a value above its bound as a server fault, and the decoder
+// at 29 bytes. The encoder refuses a value above its bound as a server fault, and the decoder
 // rejects it.
 message ActorVitalsV1 {
   // SPELL-D8: at most 2^28 - 1.
@@ -139,6 +139,19 @@ message ActorVitalsV1 {
   uint32 harmony = 6;
   // SPELL-D8: the monk is Serene; always false for another vocation.
   bool serene = 7;
+  // The authoritative active stance. Absent means no stance; this is present in the update after
+  // a stance cast and in the complete snapshot on join, resync, or reconnect.
+  ActiveStance active_stance = 8;
+}
+
+enum ActiveStance {
+  ACTIVE_STANCE_UNSPECIFIED = 0;
+  ACTIVE_STANCE_BLOOD_RAGE = 1;
+  ACTIVE_STANCE_PROTECTOR = 2;
+  ACTIVE_STANCE_SHARPSHOOTER = 3;
+  ACTIVE_STANCE_VIRTUE_OF_HARMONY = 4;
+  ACTIVE_STANCE_VIRTUE_OF_JUSTICE = 5;
+  ACTIVE_STANCE_VIRTUE_OF_SUSTAIN = 6;
 }
 
 // Capability 605 ACTOR_LIVE_STATE_V1, command 6372 MANA_SHIELD_REMAINING.

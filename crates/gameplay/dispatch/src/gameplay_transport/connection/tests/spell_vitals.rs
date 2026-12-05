@@ -51,6 +51,7 @@ impl FreshAdmissionAuthority for SereneAuthority {
                     SERENE_VITALS.health
                 },
                 serene: false,
+                active_stance: None,
                 ..SERENE_VITALS
             },
         ))
@@ -106,6 +107,7 @@ fn the_serene_cadence_publishes_a_changed_vitals_delta() -> Result<(), Box<dyn E
             DELTA_TYPE_ACTOR_VITALS_V1,
             &encode_actor_vitals(&ActorVitals {
                 serene: false,
+                active_stance: None,
                 ..SERENE_VITALS
             })
             .map_err(|_| "vitals")?,
@@ -198,6 +200,7 @@ fn admitted_cast_pays_once_publishes_vitals_and_a_retry_expires() -> Result<(), 
             soul: 100,
             harmony: 0,
             serene: false,
+            active_stance: None,
         };
         let paid = ActorVitals { mana: 70, ..full };
         let result = |sequence, id, status, disposition| {
