@@ -69,6 +69,15 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
         }
         Action::Refresh => {}
         Action::World(world) => {
+            if p.catalogue_selected
+                && let Some(kind) = world_type
+                && !p.catalogue.iter().any(|entry| {
+                    Some(entry.world) == world.or(p.admitted_world) && entry.world_type == kind
+                })
+            {
+                p.feedback = Some("Choose a World matching the selected World type".into());
+                return None;
+            }
             query.world = world;
         }
         Action::ShowMe => {
