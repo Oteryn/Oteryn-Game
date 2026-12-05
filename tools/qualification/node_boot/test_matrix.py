@@ -78,6 +78,18 @@ class CoverageTests(unittest.TestCase):
             with self.assertRaises(matrix.PlanError):
                 matrix.plan("reference", repeat=bad)
 
+    def test_every_offered_repeat_plans_within_the_shard_limit(self):
+        for set_name in ("reference", "pr", "full"):
+            for repeat in "12345":
+                shards = matrix.plan(set_name, repeat=repeat)
+                self.assertLessEqual(len(shards), matrix.MAX_SHARDS)
+                self.assertEqual(len(shards) % int(repeat), 0)
+        rows = lambda plan: [i for s in plan if "OTERYN_E2E_ROW_BATCH" in s["env"]
+                             for i in selected_rows(s, self.indices)]
+        once = rows(matrix.plan("full", repeat="1"))
+        twice = rows(matrix.plan("full", repeat="2"))
+        self.assertEqual(sorted(twice), sorted(once * 2))
+
     def test_reference_is_one_unchanged_machine(self):
         self.assertEqual(matrix.plan("reference"), [matrix.shard(
             "reference", "node_boot", matrix.pinned_sha(ROOT, matrix.NODE_BOOT_RUN, "PLATFORM_SHA"), True, {})])
