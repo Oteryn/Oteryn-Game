@@ -15,6 +15,10 @@ impl PlayView {
     }
 
     pub(in crate::play) fn death_notice(&self) -> Option<String> {
+        let protection_refusal = self
+            .death
+            .protection_refused
+            .then(|| localization::tr("The server refused the death protection query."));
         let mut notice = if self.death.awaiting_acknowledgement() {
             let legacy = self.death.legacy_protection_selected();
             let progress = if self.death.respawned() && self.death.waiting_for_details() {
@@ -26,10 +30,11 @@ impl PlayView {
             } else {
                 tr!("You are dead. Waiting for automatic respawn at your temple.")
             };
-            let protection = self
-                .death
-                .current_protection()
-                .map(|receipt| self.death.receipt_notice(receipt));
+            let protection = protection_refusal.map(str::to_owned).or_else(|| {
+                self.death
+                    .current_protection()
+                    .map(|receipt| self.death.receipt_notice(receipt))
+            });
             if legacy {
                 let protection = protection
                     .unwrap_or_else(|| tr!("Protection details are unavailable for this death.").into());
@@ -47,6 +52,8 @@ impl PlayView {
                     None => progress.into(),
                 })
             }
+        } else if let Some(refusal) = protection_refusal {
+            Some(refusal.into())
         } else {
             self.death
                 .protection

@@ -79,3 +79,48 @@ fn death_occurrence_failure_is_visible_after_respawn() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn death_protection_refusal_replaces_previous_receipt_until_refresh() -> Result<(), String> {
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    outbox.death_protection_initialize(true);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    let receipt = DeathProtectionReply(Some(DeathProtection {
+        occurrence: [1; 16],
+        consumed: vec!["oteryn:blessing.twist_of_fate".into()],
+    }))
+    .encode()
+    .ok_or("encode receipt")?;
+    outbox.death_protection_result(&result(CommandStatus::Accepted, receipt.clone()));
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    assert!(view.hud_status().contains("Twist Of Fate"));
+
+    respawn(&outbox);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    outbox.death_protection_result(&result(CommandStatus::Rejected, vec![]));
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    let feedback = "The server refused the death protection query.";
+    let notice = view.death_modal_notice().ok_or("death notice")?;
+    assert!(notice.contains(feedback), "{notice}");
+    assert!(view.acknowledge_death(&link));
+    assert!(view.hud_status().contains(feedback));
+    assert!(!view.hud_status().contains("Twist Of Fate"));
+
+    outbox.push(vec![SessionEvent::ActorVitals(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 1,
+        new_revision: 2,
+        value: ActorVitals {
+            health: 149,
+            max_health: 150,
+            ..Default::default()
+        },
+    })]);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    outbox.death_protection_result(&result(CommandStatus::Accepted, receipt));
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    assert!(!view.hud_status().contains(feedback));
+    assert!(view.hud_status().contains("Twist Of Fate"));
+    Ok(())
+}
