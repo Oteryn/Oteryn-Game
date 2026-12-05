@@ -1,0 +1,479 @@
+[
+  {
+    "lane": "L01",
+    "capability_id": 4,
+    "capability": "ITEM_VIEW_MOVE_V1",
+    "command_ids": [
+      9
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy world and inventory dragging reaches the item-move exchange, and server move results update inventory and container state or show the disposition and refusal detail.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0080-item_move.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:319",
+    "trace": "Bevy drag/stack confirmation → drop_stack and send_move → MoveItem → client-runtime inventory::send → Session::move_item_counted. Server item_move routing refreshes open containers at connection/routing/item_move.rs:118 and attaches refusal detail at :139. The exhaustive client feedback match is in crates/client-runtime/src/features/0004-item-view-move/protocol.rs:45; Bevy shows it at apps/client/src/bevy_shell/game_ui/inventory/view.rs:224. Scope reset retires the drag and pending move at apps/client/src/play/mailbox/activity_scope.rs:198; transport error exits through the session loop.",
+    "tibia_behaviour": "Players drag ground and carried items, choose a stack amount, and see the move or a refusal."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 6,
+    "capability": "WORLD_SPATIAL_ENTITIES",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The session reduces spatial entry, change, and removal events and rebuilds visible actors and targetable objects from the current view.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:403",
+    "client_ref": "apps/client/src/play/session_stepper.rs:41",
+    "trace": "Initial visibility comes from the admitted session. Session spatial deltas drive own position and retained visibility. publish projects visible_appearances and entities_changed, mailbox native-frame conversion republishes retained entities when the basis changes, and apply_pushed rebuilds the scene and clears it on a scope change. Bevy consumes the scene's sprite batches.",
+    "tibia_behaviour": "Actors appear, move, and leave with line-of-sight and floor changes."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 11,
+    "capability": "WORLD_INTERACTION_V1",
+    "command_ids": [
+      15
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Registered command 15 has no production sender or server dispatch arm. Bevy creature dragging uses command 98 under capability 82.",
+    "server_ref": "docs/contracts/protocol-oteryn/v1/registry/command_types/0015-push-intent.json:2",
+    "client_ref": "crates/client-ui/src/features/0011-world-interaction/registrations/command-15.json:5",
+    "trace": "rg -n 'COMMAND_TYPE_PUSH_INTENT|CAPABILITY_WORLD_INTERACTION_V1|\\bPushIntent\\b|encode_push_intent|command_type: 15|kind: 15[,}]' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*test*.rs'. rg -n 'commands=.*\\b15\\b|COMMAND_TYPE_PUSH_INTENT|decode_push_intent' crates/gameplay/dispatch/mechanics crates/gameplay/dispatch/src/gameplay_transport -g '!**/postgres_tests/**' -g '!**/*test*.rs'. The client search has no command-15 caller (the command_type: 15 substring also matches 153). Follow controls.rs:342 → world_pointer_input → creature_push::request → session_loop.rs:287 → 0315-creature_push.mechanic:7. Registration explicitly marks 15 retired.",
+    "tibia_behaviour": "Dragging a creature is available through 98. This row records the registered-ID gap, with no separate Tibia action lost."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 11,
+    "capability": "WORLD_INTERACTION_V1",
+    "command_ids": [
+      31
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Command 31 reaches the server bed-sleep owner, but Bevy supplies no action that constructs the skill-bearing Bed action needed to send it. Bevy bed interaction uses ordinary Use and the server modal flow instead.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0020-bed.mechanic:2",
+    "client_ref": "crates/client-runtime/src/features/0011-world-interaction/protocol.rs:196",
+    "trace": "rg -n 'COMMAND_TYPE_BED_SLEEP_INTENT|CAPABILITY_WORLD_INTERACTION_V1|\\bBedSleepIntent\\b|Action::Bed\\(|bed_payload|gated_command\\(11, 31' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*test*.rs'. Follow gameplay_dialogs/projection.rs:269 → gameplay_dialogs.rs:308 → world_context_choose at features/0011-world-interaction/input.rs:137 → Outbox::world_context_run → send_framed_response. The menu constructs BedInteract at crates/client-ui/src/features/0011-world-interaction/state.rs:29, which sends Use at runtime protocol.rs:182. The only command-31 branch takes Action::Bed(skill), which has no production constructor. The modal alternative is offered at crates/gameplay/dispatch/src/gameplay_transport/server_modal/rules.rs:61 and submitted at apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:201.",
+    "tibia_behaviour": "Using a bed can open a skill selector for offline training. The modal route supplies that interaction, while the direct bed-sleep command lacks an input caller."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 13,
+    "capability": "PACED_MOVEMENT_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Manual steps with no supplemental refusal detail silently collapse Blocked, Rejected, and TooEarly into a stopped or rolled-back walk. The decoded TooEarly pacing receipt never affects the view clock.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/route.rs:22",
+    "client_ref": "apps/client/src/features/0013-paced-movement/protocol.rs:69",
+    "trace": "Bevy controls queue an arrow, play tick sends Step, and Session::exchange_step decodes disposition and wait at crates/session/src/session_exchange.rs:125. The loop at apps/client/src/play/session_loop.rs:391 only forwards optional refusal detail as text. PlayView::apply handles every non-Moved identically and uses step_wait_ms only inside the Moved branch. The server emits TooEarly with the remaining deadline at connection/serve/route.rs:33 and can produce Blocked at paced_movement.rs:772. Command 1 is core and the capability registry owns no command ID.",
+    "tibia_behaviour": "A blocked walk should cancel movement with its appropriate feedback, and movement timing should follow server pacing."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 18,
+    "capability": "WORLD_MAP_VIEW_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The admitted map snapshot, window deltas, clears and replacement snapshots update the rendered map using the shared window and floor bounds.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:609",
+    "client_ref": "apps/client/src/features/local-world-view/protocol.rs:6",
+    "trace": "Server refresh constructs world_map_frames at connection/serve/refresh.rs:784. Session validates map binding and delta lineage at crates/session/src/map_transport.rs:23 and :53. Mailbox retains the window across polls, clears or replaces tiles, and set_live_map at apps/client/src/features/local-world-view/view.rs:131 rebuilds scene and explored minimap memory. The draw window reuses the codec's floors_in_view and in_window at apps/client/src/features/local-world-view/world.rs:348.",
+    "tibia_behaviour": "World tiles and stacked objects refresh as the viewport scrolls and the player changes floors."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 19,
+    "capability": "WORLD_LIGHT_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The minimum personal-light rule still tests for negative underground floors. A player at Global floor 8–15 gets no minimum light from the underground rule unless the world clock is also dark.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:649",
+    "client_ref": "apps/client/src/features/0019-world-light/view.rs:31",
+    "trace": "The live server map is consumed by set_live_map and place in apps/client/src/features/local-world-view/view.rs:131; crates/protocol-oteryn/src/world_map.rs:78 sets ground to 7 and underground to 8–15. light_scene_at recognizes this for ambient dimming at :18 but checks self.floor < -7 for minimum personal light. Bevy reads point lights from scene.sprites().lighting at apps/client/src/bevy_shell/scene.rs:114.",
+    "tibia_behaviour": "The character's minimum light should work underground regardless of the surface clock."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 19,
+    "capability": "WORLD_LIGHT_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Lights attached to actors on other visible floors are decoded and retained, then excluded from the light list. Light sources are limited to the player's floor even when a lit actor is drawn on another floor.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:382",
+    "client_ref": "apps/client/src/features/0019-world-light/view.rs:33",
+    "trace": "Server visibility selects visible multi-floor entities and retains their lights. Session VisibleAppearance carries light, mailbox publishes it, and the actor scene draws entries on other visible floors at apps/client/src/features/0006-world-spatial-entities/scene.rs:219. The light filter uses exact own floor before the Bevy lighting projection.",
+    "tibia_behaviour": "A light carried by a visible creature can illuminate that creature's visible floor."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 26,
+    "capability": "WORLD_WEATHER_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S3",
+    "summary": "Regional weather tints the shared sprite texture, including minimap pixels. Active weather can recolor terrain markers and labels on the minimap as well as the world.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:851",
+    "client_ref": "apps/client/src/scene.rs:182",
+    "trace": "Domain 22 snapshot and replacements reach weather_scene, which calls set_weather for the active colored conditions. Bevy uploads scene.atlas() at apps/client/src/bevy_shell/scene.rs:57 and binds the same image to both world and minimap layers at :167 and :201, including emissive palette pixels. The clear and unavailable cases omit the tint on a rebuilt scene.",
+    "tibia_behaviour": "Weather belongs to the world view. Minimap colors and marker identities remain stable."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 29,
+    "capability": "MAP_STATE_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The reserved map-state ID has no effective offer or live wire surface. The active map window uses capability 18.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:245",
+    "client_ref": "crates/client-ui/src/features/0029-map-state/registrations/handlers.json:5",
+    "trace": "rg -n 'MAP_STATE_V1|MapState' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*test*.rs'. The server comment and false offer flags agree with the retired registration. Follow capability 18 through server snapshot → map transport → set_live_map.",
+    "tibia_behaviour": "The visible map behavior is supplied by the successor's live map view."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 30,
+    "capability": "WORLD_SPATIAL_FIELDS",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Field placements are materialized in the shared map projection and rendered as tile-stack appearances. State changes use map-window snapshots and deltas.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:449",
+    "client_ref": "apps/client/src/features/local-world-view/world.rs:113",
+    "trace": "The production overlay checks field collision and ownership generation, adds current ground entries at loop_move.rs:483, and supplies item appearance/count. The map producer refreshes snapshots and deltas through connection/serve/refresh.rs:784. The client retains and updates the map window, resolves each item's appearance and rebuilds the scene. Capability 30 has no independent command or domain.",
+    "tibia_behaviour": "Created and removed field objects update the visible tile stack."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 57,
+    "capability": "CYCLOPEDIA_MAP_V1",
+    "command_ids": [
+      6178
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Cyclopedia Map sends command 6178 and stores the returned discovery speed bonus, but the Bevy window never displays it. A refused or malformed reply becomes zero without an unavailable indication.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia/speed.rs:74",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:401",
+    "trace": "Bevy Explore button → cyclopedia_map_request → submit enqueues both the selected 72/73 action and 6178 for Query, Start, Shuffle, Find or Atlas. Reply reducer at apps/client/src/features/0057-cyclopedia-map/protocol.rs:85 sets speed_bonus. rg -n 'speed_bonus|discovery_speed_tooltip|cyclopedia_map::panel_text|cyclopedia_map_text|struct Bevy|struct .*Panel|cyclopedia_map_panel' apps/client/src/bevy_shell apps/client/src/features/0057-cyclopedia-map crates/client-ui/src/features/0057-cyclopedia-map -g '*.rs' -g '!**/tests/**' -g '!**/*test*.rs'. The tooltip's client-application caller is the test-only section_text at features/0057-cyclopedia-map/view.rs:33. Bevy reads atlas_view::text, region_atlas_text and panel.feedback. Stat bonuses recompute during movement on the server at paced_movement.rs:556.",
+    "tibia_behaviour": "Cyclopedia exploration includes the discovery movement-speed benefit in its feedback."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 57,
+    "capability": "CYCLOPEDIA_MAP_V1",
+    "command_ids": [
+      72,
+      73
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Cyclopedia query and mutation transport refusals display a single generic line. The ordinary exploration path shows typed result codes when the server returns a payload.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia.rs:346",
+    "client_ref": "apps/client/src/features/0057-cyclopedia-map/protocol.rs:99",
+    "trace": "Commands 72 and 73 are registered at crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2. Follow Bevy select and donation actions at game_ui/cyclopedia_map.rs:114 and :168 → request → protocol::command → feature loop → protocol::apply. The separate geometry decoder supplies its own unavailable line. In the ordinary exploration reducer, the early status return precedes result decoding; typed codes 1–7 are handled at :202. Donation range is shared with crates/protocol-oteryn/src/cyclopedia.rs:58.",
+    "tibia_behaviour": "The exploration UI should distinguish a refused or unavailable request from an exploration rule result."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 64,
+    "capability": "TARGET_MOVE_V1",
+    "command_ids": [
+      81
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The client drops target-walk result feedback from its HUD when Compact Status is enabled. A refused click or minimap walk can have no result line, and the later no-way notice is only emitted for certain routes.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/target_move.rs:107",
+    "client_ref": "apps/client/src/features/local-spell-action-bar/view.rs:44",
+    "trace": "Bevy click or minimap click → walk_to → PlayCommand::TargetWalk → target_walk_run → client-ui target_move::apply sets walk feedback. The play tick copies it at apps/client/src/play/tick.rs:139. Bevy HUD also skips status_line entirely in Compact Status at apps/client/src/bevy_shell/game_ui/hud.rs:397. The separate raw movement_feedback is used for turn, stop, follow and push, and never receives this specialized walk result.",
+    "tibia_behaviour": "A player should see why a clicked destination could not be reached."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 82,
+    "capability": "CREATURE_PUSH_V1",
+    "command_ids": [
+      98
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "Dragging an adjacent player to an otherwise legal diagonal tile sends command 98, but the player-target handler refuses every diagonal destination. The shared adjacency check permits diagonal neighbours and the client also permits the drag.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/creature_push.rs:196",
+    "client_ref": "apps/client/src/features/0082-creature-push/input.rs:89",
+    "trace": "Bevy controls.rs:342 → world_pointer_input → capability-82 request → 0315-creature_push.mechanic. Server checks Chebyshev adjacency at creature_push.rs:110–122, then the player branch admits four cardinal directions at :206 and returns NotPossible for diagonals. Client result mapping shows all seven wire codes at features/0082-creature-push/protocol.rs:10. Server owns the 1000 ms push delay at connection/serve/creature_push.rs:6.",
+    "tibia_behaviour": "The native push rules use neighbouring tiles. The repo's donor-reference adjacency rule includes diagonal neighbours. docs/contracts/CREATURE_PUSH_V1.md:45 lists diagonal player pushes as an excluded part of the Oteryn slice."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 82,
+    "capability": "CREATURE_PUSH_V1",
+    "command_ids": [
+      98
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "Dragging a visible creature while standing more than one tile from it immediately fails the server's adjacency check. Neither the Bevy drag path nor command 98 starts the walk to the push target.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/creature_push.rs:118",
+    "client_ref": "apps/client/src/features/0082-creature-push/input.rs:103",
+    "trace": "Bevy world_pointer_input checks target identity and stationary source, optionally sends command 81 Stop, and sends 98 for the chosen destination. The connection calls the push authority directly at connection/serve/creature_push.rs:35. The authority returns NotPossible for a distant target, so no route is scheduled. See the explicitly excluded donor behaviour at docs/contracts/CREATURE_PUSH_V1.md:45.",
+    "tibia_behaviour": "The reference flow can walk the player to a distant visible creature before attempting the push."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 82,
+    "capability": "CREATURE_PUSH_V1",
+    "command_ids": [
+      98
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The first valid push commits immediately. A second valid push during the 1000 ms window is refused as exhausted instead of being delayed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/creature_push.rs:25",
+    "client_ref": "apps/client/src/features/0082-creature-push/protocol.rs:18",
+    "trace": "The Bevy drag enqueues immediately and maps Exhausted to a status line without queueing another push. Server push_due is checked before authority and set after Moved at connection/serve/creature_push.rs:32 and :41. The difference from the donor timing is explicit at docs/contracts/CREATURE_PUSH_V1.md:39.",
+    "tibia_behaviour": "The reference delays the push action itself."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 91,
+    "capability": "FIELD_RUNES_V1",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The Bevy Use Rune gesture has a production path to the shared rune-use owner and visible map stack. The authored field sprite placement, replacement and expiry sequence in the shipping client still needs qualification.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:589",
+    "client_ref": "apps/client/src/features/0015-item-use/input.rs:195",
+    "trace": "Bevy popup or inventory Use Rune → world_context_choose enters rune targeting at features/0011-world-interaction/input.rs:245 → item-use click selects the position → client-runtime send_framed_response encodes Use → rune-use bridge passes the negotiated field gate at :130. Server overlay placement reaches loop_move.rs:449 and the client resolves the resulting map appearance at local-world-view/world.rs:113. No standalone command is registered under 91.",
+    "tibia_behaviour": "Using a field rune on a legal tile should draw the field, show refusals for invalid targets, and remove the field when it expires."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 92,
+    "capability": "ZONES_NOLOGOUT_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Zone and fight logout denials produce visible server messages alongside the logout response. Domain 57 login and live notices reach the Bevy text-message projection.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:207",
+    "client_ref": "apps/client/src/bevy_shell/text_messages.rs:72",
+    "trace": "Server logout checks the zone at logout.rs:203 and sends a distinct StatusText for NoLogout or InFight. Domain 57 snapshot supplies MOTD at zones_nologout_transport.rs:5, Session decodes at crates/session/src/server_messages.rs:36 and :92, and PlayView applies ordered server messages. Bevy resets sequence tracking with the message namespace and displays StatusText, Warning and Advance. BossDefeated is gated on a separate capability and reaches the screenshot consumer.",
+    "tibia_behaviour": "Logout protection explains the refusal and leaves the player in the world. Login and world notices remain visible."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 93,
+    "capability": "SUBAREA_V1",
+    "command_ids": [
+      109
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "The native current-subarea query is implemented on the server, but Bevy never sends command 109 or presents its membership result. The Cyclopedia Map Subareas control uses capability 57 atlas requests.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0326-subarea.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:338",
+    "trace": "rg -n 'COMMAND_TYPE_SUBAREA_QUERY|CAPABILITY_SUBAREA_V1|CurrentSubarea|current_subarea|\\b109\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*test*.rs'. Numeric hits in Browse Field and weapon proficiency are unrelated action indexes, and 0093 only has unsupported registration metadata. Follow the Bevy Subareas action at game_ui/cyclopedia_map.rs:115 → cyclopedia_atlas_action → features/0057-cyclopedia-map/input/atlas.rs, which uses capability 57. Session's capability_support list goes from 92 to 94. Handler at subarea.rs:26 returns present or absent membership and rejects unsupported authority.",
+    "tibia_behaviour": "Cyclopedia identifies areas and subareas. This finding concerns the current-position query path, which is separate from browsing the atlas."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 286,
+    "capability": "WORLD_SPATIAL_ENTITIES_V2",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Domain-1 display names reach world actor labels and the battle UI. Actor replacement and scope changes repopulate names from the current visibility projection.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:231",
+    "client_ref": "apps/client/src/features/0006-world-spatial-entities/scene.rs:294",
+    "trace": "Server visibility retains and compares display names at world_spatial.rs:311 and :579. Session stores the named entity with its generation. publish forwards current visibility and appearance, and the scene resolves the display name into a draw label according to HUD preferences.",
+    "tibia_behaviour": "Visible creatures, NPCs and players have names that follow the actor and respect HUD settings."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 288,
+    "capability": "AMBIENT_SOUND_V1",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "Ambient loop replacement and explicit silence reach Bevy audio playback. Audible coverage of the production cue IDs and seamless playback across an in-place handoff could not be settled statically.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:975",
+    "client_ref": "apps/client/src/bevy_shell/audio/driver.rs:60",
+    "trace": "Server setup snapshots domain 101 empty, emits current cue deltas, and sends cue zero before House custody at connection/serve/house_transfer.rs:85. Session routes the domain as Presentation, play reduces the latest loop/stop at features/0023-presentation/protocol.rs:34 and :47, and Bevy retains it by generation and focus. Output stops the previous loop and reads the ambient asset by ID at features/0023-presentation/output.rs:184–202. A missing asset returns silently, so source alone cannot establish audible coverage.",
+    "tibia_behaviour": "The active environment loop follows the player's area and stops or switches on exit."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 288,
+    "capability": "AMBIENT_SOUND_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The mailbox discards the ambient stop if the stop and the scope barrier arrive in the same batch. The in-place House handoff can leave the prior loop playing because the destination snapshot supplies no replacement cue.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:85",
+    "client_ref": "apps/client/src/play/mailbox/events.rs:129",
+    "trace": "Server sends AmbientSound cue zero before switching into House custody and domain 101 has an empty snapshot. Session encodes the stop as SessionEvent::Presentation. The mailbox drains earlier events at the ActivityScope barrier and also strips earlier Presentation events before a scope replacement. PlayView clears its own queued sounds at local-world-view/view.rs:247, while Bevy driver.rs:55 and :63 clear the retained playing cue only on host generation change or ambient cue 0. In-place scope publication uses the existing host and session task.",
+    "tibia_behaviour": "The outdoor or city ambience should fall silent when entering a location without that loop."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 371,
+    "capability": "DIAGONAL_MOVEMENT_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Negotiated keypad and arrow-chord diagonals use the core step sender and the server's diagonal pace receipt. The client and server both gate direction support on the negotiated capability.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/route.rs:20",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:321",
+    "trace": "Bevy controls → diagonal_movement_input → keypad or chord → PlayView::arrow → Step direction → Session::exchange_step. The server checks capability 371 in step routing and produces committed pacing from the movement owner; the client uses server duration for the predicted or confirmed glide at features/0013-paced-movement/protocol.rs:84. Shared core step refusal handling is recorded under 0013.",
+    "tibia_behaviour": "The client accepts diagonal keyboard movement and uses the longer server-paced diagonal step."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 372,
+    "capability": "NATIVE_CREATURE_ICONS_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Native creature icon IDs and counts are rendered as bracketed words attached to the creature name. Disabling creature names also removes these markers from that scene path.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:174",
+    "client_ref": "apps/client/src/features/0006-world-spatial-entities/scene.rs:289",
+    "trace": "Server ActorWithIcons → Session EntityDetail → native_creature_icons::labels at crates/client-ui/src/features/0372-native-creature-icons/protocol.rs:7 → scene name rasterization. The code maps the five valid wire pairs and preserves counts, but uses labels in the name visibility gate rather than independent native glyphs.",
+    "tibia_behaviour": "Hazard and creature status icons have their own recognizable glyphs and counters."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 385,
+    "capability": "NATIVE_MAP_CUES_V1",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The shipping code handles native cue negotiation, epoch basis, effect decoding and local speech presentation. Correct placement of both native cue streams across all live scope handoffs could not be established statically.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/native_cues.rs:311",
+    "client_ref": "crates/session/src/presentation.rs:248",
+    "trace": "Server selects the native delta type from the current cue frame and selected capability. Session gates it on the basis snapshot, decodes effects through presentation.rs:262 and local speech through crates/session/src/guild_chat.rs:81. Play presentation filters floor visibility at features/0023-presentation/scene.rs:15 and Bevy speech_bubbles.rs:89 projects current-floor text. The client registration is marked unsupported, but the production code paths exist.",
+    "tibia_behaviour": "Effects, missiles and local speech are anchored to the correct tile and floor as the player changes location."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 386,
+    "capability": "NATIVE_OBJECT_APPEARANCE_V1",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The client renders native object appearance metadata through the Bevy spatial scene. The completeness of production assets and the interaction between object sprites and overlapping map-stack entries remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:200",
+    "client_ref": "apps/client/src/features/0006-world-spatial-entities/scene.rs:170",
+    "trace": "The selected domain-1 codec admits ObjectWithAppearance field 15, Session retains it and PlayView gets visible appearances. set_presentations resolves the object's sprite using world_item at :198, which can return None. Bevy renders object_draws from the shared scene. The unsupported registration describes qualification status and does not establish absence.",
+    "tibia_behaviour": "A corpse or ground object should use its correct appearance and remain at the right tile and stack position."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 451,
+    "capability": "PERSONAL_MAP_MARKS_V1",
+    "command_ids": [
+      741
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Command 741 is sent by the admission and five-second refresh loop, with no player-input sender. Opening or interacting with the minimap reads retained marker state.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0717-personal_map_marks.mechanic:2",
+    "client_ref": "apps/client/src/play/session_loop.rs:132",
+    "trace": "rg -n 'COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY|CAPABILITY_PERSONAL_MAP_MARKS_V1|PersonalMapMarks|personal_map_marks::request|kind: 741' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*test*.rs'. Follow personal_map_marks::request from session_loop and the rendered data through apply_pushed, minimap::scene, and Bevy minimap. Follow Bevy minimap click/navigate and the marker editor to movement/local editing, with no 741 enqueue. The protocol explicitly asks for automatic polling.",
+    "tibia_behaviour": "Quest marks appear automatically. The missing input edge is an audit criterion and does not imply that automatic marks are absent."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 451,
+    "capability": "PERSONAL_MAP_MARKS_V1",
+    "command_ids": [
+      741
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A rejected quest-mark query with an empty payload silently preserves the previous projection. The player cannot distinguish current marks from a rejected refresh.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/personal_map_marks.rs:13",
+    "client_ref": "apps/client/src/features/0451-personal-map-marks/protocol.rs:17",
+    "trace": "Server stale or unavailable authority returns an empty rejection; valid success and duplicate replay decode the whole ordered set. Bevy draws the retained quest_marks in local-minimap/scene.rs:146. Scope changes clear the projection at local-world-view/view.rs:233, and new World binding also clears Character facts at local-minimap/state.rs:228. A rejected poll within the same scope publishes no feedback or freshness state.",
+    "tibia_behaviour": "Confirmed quest markers should remain distinguishable from data the current character could not refresh."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 502,
+    "capability": "ACTOR_MOTION_V1",
+    "command_ids": [
+      6242
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Mount refusals surface only as “Sorry, not possible.” The server reply is status-only and provides no detail the client could use to distinguish a missing mount or invalid current authority.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mount.rs:11",
+    "client_ref": "apps/client/src/features/0502-actor-motion/protocol.rs:33",
+    "trace": "Bevy Ctrl+R at controls.rs:209 and outfit action at game_ui/outfit.rs:214 reach mount_request and actor_motion::mount_command. The session loop associates a successful reply with the current own-actor motion projection, and rejection clears pending. The server's mount handler reduces non-success to Rejected with an empty body. Forecast and confirmed motion reach prewalk and actor animation. The information loss starts at the transport reply.",
+    "tibia_behaviour": "A mount control toggles riding and should explain why the character cannot mount when that information is available."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 605,
+    "capability": "ACTOR_LIVE_STATE_V1",
+    "command_ids": [
+      6371,
+      6372
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Follow state and mana-shield capacity are sent by the Bevy status projection's two-second poll. Following a creature or interacting with the shield display does not directly enqueue either query.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0311-follow_state.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/status_icons.rs:125",
+    "trace": "rg -n 'CAPABILITY_ACTOR_LIVE_STATE_V1|COMMAND_TYPE_FOLLOW_STATE|COMMAND_TYPE_MANA_SHIELD_REMAINING|follow_request\\(|shield_request\\(|refresh_actor_live_state\\(|\\b(6371|6372)\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*test*.rs'. Follow status_icons::project → refresh_actor_live_state → the two Feature requests → session_loop. The Follow context action sends capability 64 command 81 via follow_context, and shield display reads actor_live_state().2. Both read queries have automatic production senders.",
+    "tibia_behaviour": "Follow and shield state update automatically in the HUD. The absence is limited to the requested input-triggered query path."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 605,
+    "capability": "ACTOR_LIVE_STATE_V1",
+    "command_ids": [
+      6371,
+      6372
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Both actor-live queries collapse rejection and failed decoding into missing values. This can clear the follow indicator or hide shield capacity without showing that the query failed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mana_shield_remaining.rs:10",
+    "client_ref": "apps/client/src/features/0605-actor-live-state/protocol.rs:126",
+    "trace": "6371's normal no-follow or target response comes from connection/serve/target_move.rs:37. 6372 distinguishes an accepted zero capacity from a rejected read on the wire. The reducer filters to Accepted, maps each query through decode and visibility, and finishes with None on failure. Bevy battle/live_status.rs:111 and status_icons.rs:186 read those values. Session initialization and scope reset clear both pending flags.",
+    "tibia_behaviour": "Follow highlighting and the displayed remaining mana shield should track confirmed state and distinguish unavailable reads."
+  },
+  {
+    "lane": "L01",
+    "capability_id": 626,
+    "capability": "CYCLOPEDIA_RAID_WARNINGS_V1",
+    "command_ids": [
+      72
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The composed server offers and serves advance raid warnings for qualified Cyclopedia areas, but Bevy cannot query or draw those warnings. Players with fully discovered areas miss both the area and subarea overlays.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia/raid_warnings.rs:16",
+    "client_ref": "crates/client-ui/src/features/0626-cyclopedia-raid-warnings/registrations/handlers.json:5",
+    "trace": "rg -n 'CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1|raid_warnings|CyclopediaRaidWarnings|\\b626\\b|\\[129\\]|COMMAND_TYPE_CYCLOPEDIA_QUERY' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*test*.rs'. Only the unsupported registrations match. Follow the Bevy Cyclopedia Map controls at game_ui/cyclopedia_map.rs:114 → features/0057-cyclopedia-map/input.rs::submit and input/atlas.rs::send. Those send ordinary requests and the selectors 128 and 255. The map projection reads geometry, flags and feedback without a raid-warning overlay. The server offer is inserted at cyclopedia.rs:47 and routes command 72 selector 129 at :91. The command belongs to 57 and 626 adds a selector and gate, not a new ID.",
+    "tibia_behaviour": "Discovering every subarea in an area unlocks advance Cyclopedia raid indications for eligible firings, with the affected subarea indicated closer to the first wave. See docs/contracts/protocol-oteryn/v1/cyclopedia-basic-v1.md:193."
+  },
+  {
+    "lane": "L01",
+    "capability_id": "local-minimap",
+    "capability": "Local minimap",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S3",
+    "summary": "The Bevy floor knob is pinned at one end on every Global floor. It maps a former −15–0 range while the live camera and navigation use 0–15.",
+    "server_ref": "crates/protocol-oteryn/src/world_map.rs:78",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/minimap.rs:526",
+    "trace": "Server map window carries Global floors. set_live_map feeds the local observation and minimap camera. Bevy controls call navigate_minimap and the client-ui floor_up/floor_down functions use 0–15. camera_label computes (floor + 15).clamp(0, 15), which is 15 for every live floor.",
+    "tibia_behaviour": "A layer indicator moves when the player browses floors. Click-to-walk, pan, zoom, marker editing and local storage have production paths."
+  }
+]
