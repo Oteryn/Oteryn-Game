@@ -29,6 +29,8 @@ pub fn apply_result(
     );
     match command.origin {
         PlayerTypingOrigin::Composer => {
+            panel.composer_feedback =
+                (!accepted).then(|| tr!("The server refused the typing state"));
             if accepted {
                 panel.own_typing = command.typing;
             }
