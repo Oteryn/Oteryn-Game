@@ -192,12 +192,19 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
-        // and train 5's six World callbacks.
-        assert_eq!(base.len(), 1_704);
+        // and train 5's World callbacks, including the Pocaro approach.
+        assert_eq!(base.len(), 1_707);
+        for key in [
+            "oteryn:quest-callback/authored-make-believe-pocaro-approach",
+            "oteryn:quest-callback/authored-windward-survey-entry",
+            "oteryn:quest-callback/authored-windward-survey-return",
+        ] {
+            assert!(base.iter().any(|callback| callback.key == key));
+        }
         // The authored bindings also admit train 9's two Temporal Tides lion statues.
         assert_eq!(bindings.world_callbacks().count(), 137);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_841);
+        assert_eq!(callbacks.len(), 1_844);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

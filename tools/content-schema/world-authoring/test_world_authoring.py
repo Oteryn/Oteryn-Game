@@ -626,6 +626,36 @@ class ConvertAndValidateTest(unittest.TestCase):
         self.assertTrue(any("schema" in e for e in errors))
         self.assertTrue(any("not canonical" in e for e in errors))
 
+    def test_rejects_authored_teleport_binding_outside_source_bindings(self):
+        for family in ("Area.HuntingPlace", "Transition.Teleport"):
+            with self.subTest(family=family):
+                directory, _, _ = validate.FAMILIES[family]
+                index = json.loads((self.root / directory / "index.json").read_bytes())
+                path = self.root / index["shards"][0]
+                original = path.read_bytes()
+                shard = json.loads(original)
+                record = shard["records"][0]
+                record["authored_teleport_binding"] = {
+                    "disposition": "EXACT",
+                    "external_id": "1001,1001,7:1949",
+                    "identity_namespace": "oteryn-authored/teleport-position",
+                    "source_key": "oteryn:source.oteryn_authored",
+                    "source_revision": "fixture-r1",
+                    "target": record["source_bindings"][0]["target"],
+                }
+                path.write_text(validate.canonical(shard), encoding="utf-8")
+                try:
+                    errors = validate.validate(self.root)
+                finally:
+                    path.write_bytes(original)
+                self.assertTrue(
+                    any(
+                        ": schema:" in error and "authored_teleport_binding" in error
+                        for error in errors
+                    ),
+                    errors,
+                )
+
     def test_rejects_binding_that_targets_another_record(self):
         shard = self.shard("Transition.Teleport")
         shard["records"][0]["source_bindings"][0]["target"]["key"] = (

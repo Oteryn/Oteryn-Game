@@ -76,6 +76,8 @@ pub struct ImbuementScroll {
 }
 
 /// All 24 Powerful and 24 Intricate scrolls available for shrine inscription.
+/// Basic scrolls exist as items from Soulpit and Echo and are not inscribed at the shrine.
+/// Crystal 201189f8: src/creatures/players/imbuements/imbuements.cpp:420.
 /// IDs are from pinned Canary items.xml.
 /// Ordered by (family, tier), as required by the shrine wire window.
 pub const IMBUEMENT_SCROLLS: [ImbuementScroll; 48] = [

@@ -36,6 +36,10 @@ on:
         description: "custom: run the portal-rs game_platform lane"
         type: boolean
         default: false
+      repeat:
+        description: Copies of every shard, each on its own machine (1-5), to catch timing failures
+        type: string
+        default: '1'
   schedule:
     - cron: '23 1 * * *'
 
@@ -85,10 +89,11 @@ jobs:
           BASIC: ${{ inputs.basic }}
           SPELLS: ${{ inputs.spells }}
           GAME_PLATFORM: ${{ inputs.game_platform }}
+          REPEAT: ${{ inputs.repeat || '1' }}
         run: |
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set "$SET" --groups "$SHARD_GROUPS" --rows "$ROWS" \
-            --batch "$BATCH" --basic "$BASIC" --spells "$SPELLS" --game-platform "$GAME_PLATFORM" > "$RUNNER_TEMP/shards.json"
+            --batch "$BATCH" --basic "$BASIC" --spells "$SPELLS" --game-platform "$GAME_PLATFORM" --repeat "$REPEAT" > "$RUNNER_TEMP/shards.json"
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
           printf 'build_variants=%s\n' "$variants" >> "$GITHUB_OUTPUT"

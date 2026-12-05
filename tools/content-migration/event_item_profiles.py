@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/content-schema/native-gameplay'))
 import build_source_item_profiles as source
 from build_spell_item_identities import BINDINGS, binding_index, bind_profiles
+from event_item_identity import SOURCES as IDENTITY_SOURCES
 from event_item_identity import source_evidence
 sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
@@ -32,6 +33,31 @@ WORLD_DOOR_SOURCE = 'data/libs/tables/doors.lua'
 # Crystal's Cake bridge explicitly creates this appearance-only Ground item.
 # Its own Item loader supplies physical facts before optional XML overrides.
 APPEARANCE_ONLY = {48227}
+
+CRYSTAL_ITEMS = 'crystal-201189f/data/items/items.xml'
+CANARY_ITEMS = 'canary-47dfd51f/data/items/items.xml'
+ITEM_XML_DIGESTS = {engine: digest for engine, path, digest in IDENTITY_SOURCES
+                    if path == 'data/items/items.xml'}
+CLIENT_WEIGHT_OVERRIDE = {
+    'item_ids': [37448, 37452, 37459],
+    'primary_source': CRYSTAL_ITEMS,
+    'corroborating_source': CANARY_ITEMS,
+    'primary_weight': 20,
+    'client_weight': 100,
+    'client_read': '1.00 oz each (native Tibia client)',
+    'decision': 'Owner decision 2026-12-04 (Oteryn #3165 and #3164)',
+}
+CLIENT_WEIGHT_KEYS = {f'oteryn:item.tibia.i{item}' for item in CLIENT_WEIGHT_OVERRIDE['item_ids']}
+
+
+def client_weight(item_id, donor, primary):
+    override = CLIENT_WEIGHT_OVERRIDE
+    if item_id not in override['item_ids']:
+        return primary
+    if donor != override['primary_source'] or primary != override['primary_weight']:
+        raise ValueError(f'EVENT_CLIENT_WEIGHT_PRIMARY:{item_id}')
+    return override['client_weight']
+
 
 
 def world_layers(root):
@@ -134,6 +160,10 @@ def capture(canary, crystal):
     # Crystal owns gameplay attributes; Canary supplies the matching client appearance flags.
     xml_raw = (crystal / 'data/items/items.xml').read_bytes()
     secondary_raw = (canary / 'data/items/items.xml').read_bytes()
+    xml_sources = [{'path': path, 'sha256': hashlib.sha256(raw).hexdigest()}
+                   for path, raw in ((CANARY_ITEMS, secondary_raw), (CRYSTAL_ITEMS, xml_raw))]
+    if [row['sha256'] for row in xml_sources] != [ITEM_XML_DIGESTS['canary'], ITEM_XML_DIGESTS['crystal']]:
+        raise ValueError('EVENT_CLIENT_WEIGHT_SOURCE_PIN')
     appearance_raw = (canary / 'data/items/appearances.dat').read_bytes()
     xml = source.xml_index(xml_raw)
     secondary = source.xml_index(secondary_raw)
@@ -196,9 +226,13 @@ def capture(canary, crystal):
     bindings = binding_index(BINDINGS.read_bytes())
     records = []
     for item_id in sorted(native_ids):
-        item = xml.get(item_id) if item_id in primary_ids | appearance_only_ids else secondary[item_id]
-        records.append(source.profile(item_id, item, objects[item_id],
-                                      physical[item_id], bindings, None))
+        uses_crystal = item_id in primary_ids | appearance_only_ids
+        item = xml.get(item_id) if uses_crystal else secondary[item_id]
+        record = source.profile(item_id, item, objects[item_id], physical[item_id], bindings, None)
+        weight = record['semantics']['physical']['value']['weight']
+        weight['value'] = client_weight(item_id, CRYSTAL_ITEMS if uses_crystal else CANARY_ITEMS,
+                                        weight['value'])
+        records.append(record)
     # The Cake bridge uses a canonical map reference and carries no inventory policy.
     for item_id in sorted(appearance_only_ids):
         if (item_id not in objects or not physical[item_id]['ground']
@@ -209,8 +243,9 @@ def capture(canary, crystal):
             raise ValueError(f'EVENT_CAKE_BRIDGE_PHYSICAL_SOURCE_DRIFT:{item_id}')
     bound = bind_profiles({'schema': 'OTERYN_NATIVE_ITEM_PROFILES/v1', 'records': records},
                           bindings, native_ids)
-    # The donor weight stays in the capture; the Global client weight wins (ITEMGLOB).
-    apply_profile_weights(bound['records'], ROOT)
+    apply_profile_weights(
+        [record for record in bound['records']
+         if record['production_definition']['production_key'] not in CLIENT_WEIGHT_KEYS], ROOT)
     cosmetic_rules = json.loads((ROOT / COSMETICS).read_bytes())['rules']
     unavailable = [{'item_id': item_id, 'production_key': f'oteryn:item.tibia.i{item_id}',
                     'reason': 'EVENT_ITEM_PHYSICAL_DEFINITION_UNAVAILABLE',
@@ -221,11 +256,11 @@ def capture(canary, crystal):
                     'appearance_present': item_id in objects}
                    for item_id in sorted(unavailable_ids)]
     return {'schema': 'OTERYN_NATIVE_EVENT_ITEM_PROFILES/v1',
-            'sources': [{'path': path, 'sha256': hashlib.sha256(raw).hexdigest()}
-                        for path, raw in [('canary-47dfd51f/data/items/appearances.dat', appearance_raw),
-                                          ('canary-47dfd51f/data/items/items.xml', secondary_raw),
-                                          ('crystal-201189f/data/items/items.xml', xml_raw),
-                                          ('crystal-201189f/' + WORLD_DOOR_SOURCE, door_raw)]] + loader_sources + layer_sources,
+            'sources': [{'path': 'canary-47dfd51f/data/items/appearances.dat',
+                         'sha256': hashlib.sha256(appearance_raw).hexdigest()}] + xml_sources
+                       + [{'path': 'crystal-201189f/' + WORLD_DOOR_SOURCE,
+                           'sha256': hashlib.sha256(door_raw).hexdigest()}] + loader_sources + layer_sources,
+            'client_weight_override': CLIENT_WEIGHT_OVERRIDE,
             'world_layers_sha256': hashlib.sha256((ROOT / WORLD_LAYERS).read_bytes()).hexdigest(),
             'event_actions_sha256': hashlib.sha256((ROOT / ACTIONS).read_bytes()).hexdigest(),
             'novelty_actions_sha256': hashlib.sha256((ROOT / NOVELTY).read_bytes()).hexdigest(),
@@ -252,7 +287,20 @@ def capture(canary, crystal):
 
 def admit(root, generated, profile_path, manifest_path, order, canonical):
     overlay = json.loads((root / PATH).read_bytes())
+    if overlay.get('client_weight_override') != CLIENT_WEIGHT_OVERRIDE:
+        raise ValueError('EVENT_CLIENT_WEIGHT_EVIDENCE')
+    for engine, path in (('canary', CANARY_ITEMS), ('crystal', CRYSTAL_ITEMS)):
+        sources = [row for row in overlay['sources'] if row['path'] == path]
+        if sources != [{'path': path, 'sha256': ITEM_XML_DIGESTS[engine]}]:
+            raise ValueError('EVENT_CLIENT_WEIGHT_SOURCE_PIN')
     records = overlay['records']
+    corrected_weights = {
+        row['production_definition']['production_key']: row['semantics']['physical']['value']['weight']
+        for row in records if row['production_definition']['production_key'] in CLIENT_WEIGHT_KEYS
+    }
+    if corrected_weights != {key: {'state': 'KNOWN', 'value': CLIENT_WEIGHT_OVERRIDE['client_weight']}
+                             for key in CLIENT_WEIGHT_KEYS}:
+        raise ValueError('EVENT_CLIENT_WEIGHT_PROFILE')
     unavailable = overlay['unavailable']
     unavailable_keys = {row['production_key'] for row in unavailable}
     record_keys = {r['production_definition']['production_key'] for r in records}
