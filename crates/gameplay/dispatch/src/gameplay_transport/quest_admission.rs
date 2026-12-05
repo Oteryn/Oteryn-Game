@@ -170,7 +170,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(copy) = copy {
                 entry.replace_copy(copy);
             }
-            entry.retry_at = retry_at;
+            entry.retry_at = match (entry.retry_at, retry_at) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             if deferred && !entry.experience_deferred {
                 entry.experience_deferred = true;
                 log_deferred = true;

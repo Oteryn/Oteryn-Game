@@ -1,0 +1,234 @@
+//! Durable proof and settlement state for authored Collect transitions.
+use std::{future::Future, sync::Arc};
+
+use oteryn_gameplay_quests::quest::authored_bindings::collection::Collection;
+use sqlx::Row;
+
+use super::{StoredResult, authored_admission, collection};
+use crate::{
+    durability::{DurabilityRoot, item_transfer::CurrentCharacterItemFence},
+    domain::CharacterId,
+    foundation::{CommandId, CommandRef, GameSessionId},
+};
+
+#[derive(Clone)]
+pub struct OwedCollect {
+    pub origin: CommandRef,
+    pub transition_key: String,
+}
+
+impl DurabilityRoot {
+    pub async fn read_owed_quest_collects(
+        &self,
+        character: CharacterId,
+        limit: i64,
+    ) -> StoredResult<Vec<OwedCollect>> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
+                    let rows = sqlx::query("SELECT game_session_id::text,command_id::text,transition_key FROM game_quest_collect_outcome WHERE character_id=encode($1,'hex')::uuid AND state=1 ORDER BY decided_at LIMIT $2")
+                        .bind(character.as_bytes().as_slice()).bind(limit)
+                        .fetch_all(&mut *tx).await?;
+                    let mut owed = Vec::with_capacity(rows.len());
+                    for row in rows {
+                        let session: String = row.try_get("game_session_id")?;
+                        let command: String = row.try_get("command_id")?;
+                        owed.push(OwedCollect {
+                            origin: CommandRef::new(
+                                GameSessionId::decode(&super::super::item_mint::uuid_text(&session)?).map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?,
+                                CommandId::new(command.parse::<u64>().map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?).map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?,
+                            ),
+                            transition_key: row.try_get("transition_key")?,
+                        });
+                    }
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(owed)
+                })
+            }).await
+    }
+}
+
+#[derive(Clone)]
+pub struct CollectTrackGuard {
+    pub key: String,
+    pub initial: i64,
+    pub minimum: i64,
+    pub maximum: i64,
+}
+
+#[derive(Clone)]
+pub struct CollectProbeStage {
+    pub collection: Collection,
+    pub guards: Vec<CollectTrackGuard>,
+    pub minimum_level: u32,
+    pub prerequisites: Vec<String>,
+}
+
+#[derive(Clone)]
+pub struct CollectProbe {
+    pub stages: Vec<CollectProbeStage>,
+}
+
+tokio::task_local! {
+    static COLLECT_PROBE: Arc<CollectProbe>;
+    static OWED_REQUEST: OwedRequest;
+}
+
+#[derive(Clone)]
+pub struct OwedRequest {
+    pub origin: CommandRef,
+    pub transition_key: String,
+    pub definition_identity: [u8; 32],
+}
+
+pub(super) async fn with_owed_request<F: Future>(request: OwedRequest, future: F) -> F::Output {
+    OWED_REQUEST.scope(request, future).await
+}
+
+pub(super) fn owed_request() -> Option<OwedRequest> {
+    OWED_REQUEST.try_with(Clone::clone).ok()
+}
+
+#[derive(Clone)]
+pub(super) struct LockedOutcome {
+    pub origin: CommandRef,
+    pub transition_key: String,
+    pub state: i16,
+    pub definition_matches: bool,
+    pub origin_world_id: Option<String>,
+    pub origin_reset_epoch: Option<String>,
+}
+
+pub(super) async fn lock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: &[u8],
+    request: &OwedRequest,
+) -> StoredResult<Option<LockedOutcome>> {
+    let row = sqlx::query("SELECT state,origin_world_id::text,origin_reset_epoch::text,definition_identity FROM game_quest_collect_outcome WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND transition_key=$4 FOR UPDATE")
+        .bind(character)
+        .bind(request.origin.game_session_id().as_bytes().as_slice())
+        .bind(request.origin.command_id().get().to_string())
+        .bind(&request.transition_key)
+        .fetch_optional(&mut **tx).await?;
+    let Some(row) = row else { return Ok(None); };
+    if row.try_get::<Vec<u8>, _>("definition_identity")? != request.definition_identity {
+        return Ok(Some(LockedOutcome {
+            origin: request.origin,
+            transition_key: request.transition_key.clone(),
+            state: 1,
+            definition_matches: false,
+            origin_world_id: row.try_get("origin_world_id")?,
+            origin_reset_epoch: None,
+        }));
+    }
+    Ok(Some(LockedOutcome {
+        origin: request.origin,
+        transition_key: request.transition_key.clone(),
+        state: row.try_get("state")?,
+        definition_matches: true,
+        origin_world_id: row.try_get("origin_world_id")?,
+        origin_reset_epoch: row.try_get("origin_reset_epoch")?,
+    }))
+}
+
+pub(super) async fn mark_paid(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: &[u8],
+    row: &LockedOutcome,
+) -> StoredResult<bool> {
+    Ok(sqlx::query("UPDATE game_quest_collect_outcome SET state=2,settled_at=now() WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND transition_key=$4 AND state=1")
+        .bind(character).bind(row.origin.game_session_id().as_bytes().as_slice())
+        .bind(row.origin.command_id().get().to_string()).bind(&row.transition_key)
+        .execute(&mut **tx).await?.rows_affected() == 1)
+}
+
+pub async fn with_collect_probe<F: Future>(probe: Option<Arc<CollectProbe>>, future: F) -> F::Output {
+    match probe {
+        Some(probe) => COLLECT_PROBE.scope(probe, future).await,
+        None => future.await,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[repr(i16)]
+pub enum CollectSource {
+    LoopMove = 1,
+    Transfer = 2,
+    RewardMint = 3,
+}
+
+pub async fn decide(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    source: CollectSource,
+) -> StoredResult<()> {
+    let Ok(probe) = COLLECT_PROBE.try_with(Arc::clone) else {
+        return Ok(());
+    };
+    let character = fence.character_id.as_bytes().as_slice();
+    let track_keys: Vec<_> = probe
+        .stages
+        .iter()
+        .flat_map(|stage| stage.guards.iter().map(|guard| guard.key.as_str()))
+        .collect();
+    let track_rows = sqlx::query(
+        "SELECT track_key,value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=ANY($2::text[])",
+    )
+    .bind(character)
+    .bind(track_keys)
+    .fetch_all(&mut **tx)
+    .await?;
+    let level: i64 = sqlx::query_scalar(
+        "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?;
+    let world = fence.runtime_scope.world_id();
+    let reset_epoch: Option<String> = sqlx::query_scalar(
+        "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    for stage in &probe.stages {
+        let guards_hold = stage.guards.iter().all(|guard| {
+            let value = track_rows
+                .iter()
+                .find(|row| row.try_get::<&str, _>("track_key").ok() == Some(guard.key.as_str()))
+                .and_then(|row| row.try_get::<i64, _>("value").ok())
+                .unwrap_or(guard.initial);
+            (guard.minimum..=guard.maximum).contains(&value)
+        });
+        if !guards_hold
+            || level < i64::from(stage.minimum_level)
+            || !authored_admission::prerequisites_hold_keys(tx, character, &stage.prerequisites).await?
+        {
+            continue;
+        }
+        let rows = collection::carried(tx, character, world, &stage.collection).await?;
+        if !collection::satisfies(&stage.collection, &rows)? {
+            continue;
+        }
+        let identity = stage
+            .collection
+            .definition_identity()
+            .map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?;
+        sqlx::query(
+            "INSERT INTO game_quest_collect_outcome(character_id,game_session_id,command_id,transition_key,source,definition_identity,origin_world_id,origin_reset_epoch) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5,$6,encode($7,'hex')::uuid,$8::text::numeric) ON CONFLICT DO NOTHING",
+        )
+        .bind(character)
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .bind(&stage.collection.key)
+        .bind(source as i16)
+        .bind(identity.as_slice())
+        .bind(world.as_bytes().as_slice())
+        .bind(reset_epoch.as_deref())
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}

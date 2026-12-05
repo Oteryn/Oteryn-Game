@@ -2369,6 +2369,13 @@ impl DurabilityRoot {
                             if !receipt.replayed && !current().await {
                                 return Ok(Ok(Err(LoopMoveRefusal::Stale)));
                             }
+                            super::quest_state::collect_outcome::decide(
+                                &mut tx,
+                                &fence,
+                                command,
+                                super::quest_state::collect_outcome::CollectSource::LoopMove,
+                            )
+                            .await?;
                             // The pass can fail while COMMIT is in flight or while returning
                             // the holder after COMMIT. Only those errors need reconciliation.
                             **commit_possible = true;
@@ -2563,6 +2570,13 @@ impl DurabilityRoot {
                                     .await?;
                                 }
                             }
+                            super::quest_state::collect_outcome::decide(
+                                &mut tx,
+                                &fence,
+                                command,
+                                super::quest_state::collect_outcome::CollectSource::LoopMove,
+                            )
+                            .await?;
                             Ok(Ok(receipt))
                         }
                         .await;

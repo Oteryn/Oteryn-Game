@@ -1043,6 +1043,13 @@ impl DurabilityRoot {
                         tuple,
                     )
                     .await?;
+                    super::quest_state::collect_outcome::decide(
+                        &mut tx,
+                        &fence,
+                        frozen.request.command,
+                        super::quest_state::collect_outcome::CollectSource::RewardMint,
+                    )
+                    .await?;
                     tx.commit(deadline).await?;
                     Ok(Ok((RewardClaimMintOutcome::Committed(committed), notice)))
                 })

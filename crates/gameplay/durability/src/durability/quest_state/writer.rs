@@ -85,6 +85,48 @@ fn unavailable_personal_event(
 }
 
 impl DurabilityRoot {
+    pub async fn commit_owed_quest_collect<G: grizzly::GrizzlyPremiumGate>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        origin: CommandRef,
+        transition_key: String,
+        catalogue: Arc<QuestStateCatalogue>,
+        gate: &G,
+    ) -> Result<QuestTransitionOutcome> {
+        let collection = catalogue
+            .authored_bindings()
+            .into_iter()
+            .flat_map(|bindings| &bindings.quests)
+            .flat_map(|quest| &quest.stages)
+            .find_map(|stage| match &stage.trigger {
+                oteryn_gameplay_quests::quest::authored_bindings::Trigger::Collect { collection }
+                    if collection.key == transition_key => Some(collection),
+                _ => None,
+            })
+            .ok_or(CharacterProgressionError::InvalidInput)?;
+        let definition_identity = collection
+            .definition_identity()
+            .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        let request = QuestTransitionRequest {
+            transition_key: transition_key.clone(),
+            cause: QuestCause::Command(origin),
+        };
+        super::collect_outcome::with_owed_request(
+            super::collect_outcome::OwedRequest {
+                origin,
+                transition_key,
+                definition_identity,
+            },
+            self.commit_quest_inner::<_, 0>(
+                authority, node, fence, request, catalogue, None, None, None, None, gate, None,
+                None, None, None, None, None, None, None,
+            ),
+        )
+        .await
+    }
+
     /// Sample the same transaction timestamp used by quest elapsed-time predicates.
     pub async fn read_quest_clock(&self) -> StoredResult<i64> {
         let root = self.clone();
@@ -1170,7 +1212,9 @@ impl DurabilityRoot {
         // §5.3: a command cause belongs to the fenced GameSession; a still-pending one after a
         // same-GameSession reconnect commits with the current generation, and a replaced
         // session's command is refused. An obligation may come from an earlier session.
-        if let QuestCause::Command(command) | QuestCause::Use(command) | QuestCause::Step(command) =
+        let owed_request = super::collect_outcome::owed_request();
+        if owed_request.is_none()
+            && let QuestCause::Command(command) | QuestCause::Use(command) | QuestCause::Step(command) =
             request.cause
             && command.game_session_id() != fence.game_session_id
         {
@@ -1300,6 +1344,17 @@ impl DurabilityRoot {
                     };
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
+                    let owed_row = if let Some(owed) = &owed_request {
+                        match super::collect_outcome::lock(&mut tx, character.as_bytes(), owed).await? {
+                            Some(row) if row.state == 3 => {
+                                return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                            }
+                            Some(row) => Some(row),
+                            None => return Ok(Err(CharacterProgressionError::InvalidInput)),
+                        }
+                    } else {
+                        None
+                    };
                     if arbaziloth_counter {
                         // One death may own either counter receipt. Lock both possible
                         // keys in the same order before testing historical replay.
@@ -1517,7 +1572,13 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if !super::authored_admission::permits_level(&catalogue, &transition.quest, state.try_get("level")?) {
+                    if owed_row.is_none()
+                        && !super::authored_admission::permits_level(
+                            &catalogue,
+                            &transition.quest,
+                            state.try_get("level")?,
+                        )
+                    {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
@@ -1565,7 +1626,15 @@ impl DurabilityRoot {
                             }
                         }
                     }
-                    if !super::authored_admission::prerequisites_hold(&mut tx, id, &catalogue, &transition.quest).await? {
+                    if owed_row.is_none()
+                        && !super::authored_admission::prerequisites_hold(
+                            &mut tx,
+                            id,
+                            &catalogue,
+                            &transition.quest,
+                        )
+                        .await?
+                    {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
@@ -1806,8 +1875,10 @@ impl DurabilityRoot {
                         }
                     } else { None };
                     let refusal = if refusal.is_none() {
-                        if let Some(collection) = &collection {
-                            (!super::collection::admit(&mut tx, fence, &request, collection).await?)
+                        if collection.is_some() {
+                            owed_row
+                                .as_ref()
+                                .is_none_or(|row| !row.definition_matches)
                                 .then_some(QuestRefusal::StageMismatch)
                         } else { None }
                     } else { refusal };
@@ -2621,6 +2692,11 @@ impl DurabilityRoot {
                         changes,
                         experience,
                     };
+                    if let Some(row) = &owed_row
+                        && !super::collect_outcome::mark_paid(&mut tx, character.as_bytes(), row).await?
+                    {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(QuestTransitionOutcome::Committed(committed)))
                 })

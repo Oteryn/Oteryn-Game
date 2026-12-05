@@ -367,31 +367,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 // Arm recovery before the commit: the deadline may cancel an
                 // already committed mint before its acknowledgement reaches us.
-                if quest_transition.is_some() {
+                let collect_probe = super::quest_collections::collect_probe(self, &command);
+                if quest_transition.is_some() || collect_probe.is_some() {
                     self.schedule_quest_refresh(command.game_session_id);
                 }
-                let result = async {
-                    let mut candidate = self
-                        .root
-                        .freeze_reward_claim_mint_weighted(
-                            self.character,
-                            self.holder,
-                            fence,
-                            request,
-                            &NativeItemWeights(native).with_suspended_imbuements(self, None),
-                        )
-                        .await?;
-                    self.root
-                        .commit_reward_claim_mint_weighted_noticed(
-                            self.character,
-                            self.holder,
-                            fence,
-                            &mut candidate,
-                            Some(self.achievements.len()),
-                            &NativeItemWeights(native).with_suspended_imbuements(self, None),
-                        )
-                        .await
-                }
+                let result = crate::durability::quest_state::collect_outcome::with_collect_probe(
+                    collect_probe,
+                    async {
+                        let mut candidate = self
+                            .root
+                            .freeze_reward_claim_mint_weighted(
+                                self.character,
+                                self.holder,
+                                fence,
+                                request,
+                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                            )
+                            .await?;
+                        self.root
+                            .commit_reward_claim_mint_weighted_noticed(
+                                self.character,
+                                self.holder,
+                                fence,
+                                &mut candidate,
+                                Some(self.achievements.len()),
+                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                            )
+                            .await
+                    },
+                )
                 .await;
                 drop(permit);
                 // The mint owns the atomic obligation insert. The quest owner applies

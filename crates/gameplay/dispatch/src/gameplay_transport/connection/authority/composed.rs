@@ -2521,8 +2521,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::item_transfer::ItemTransferOutcome,
         crate::gameplay_transport::item_move::CorpsePickupError,
     > {
-        let result =
-            item_ref_admission::take_corpse_entry(self, actor, command, corpse, entry).await;
+        let probe = quest_collections::collect_probe(self, &command);
+        let result = crate::durability::quest_state::collect_outcome::with_collect_probe(
+            probe,
+            item_ref_admission::take_corpse_entry(self, actor, command, corpse, entry),
+        )
+        .await;
         if matches!(
             result,
             Ok(
