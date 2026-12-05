@@ -197,7 +197,9 @@ fn run_radiant_cases(cases: &'static [(&'static str, Option<GutCase>)]) -> TestR
                 .bind(frame.as_slice()).execute(&h.pool).await?;
             let reward = native.reward_table().row(&key).map_err(debug)?;
             let loot_ref = reward.loot_table_ref.as_ref().ok_or("pinned loot table")?;
-            let gut_table = gut.map(|_| inquisitor_gut_table(&reward.loot_table));
+            let gut_table = gut
+                .map(|_| inquisitor_gut_table(&reward.loot_table))
+                .transpose()?;
             let expected_table = match gut {
                 Some(GutCase::Assigned) => gut_table.as_ref().ok_or("Gut expectation")?,
                 _ => &reward.loot_table,
@@ -562,14 +564,14 @@ fn run_radiant_cases(cases: &'static [(&'static str, Option<GutCase>)]) -> TestR
     })
 }
 
-fn inquisitor_gut_table(base: &LootTableDefinition) -> LootTableDefinition {
+fn inquisitor_gut_table(base: &LootTableDefinition) -> TestResult<LootTableDefinition> {
     let mut boosted = base.clone();
     assert_eq!(boosted.entries.len(), 4, "pinned Inquisitor loot entries");
     for entry in &mut boosted.entries {
         let product = match entry.item.production_key.as_str() {
             INQUISITOR_PRODUCT | SHARED_PRODUCT => true,
             INQUISITOR_CONTAINER | INQUISITOR_OTHER => false,
-            item => panic!("unexpected Inquisitor loot item: {item}"),
+            item => return Err(format!("unexpected Inquisitor loot item: {item}").into()),
         };
         assert_eq!(
             entry.details.creature_product, product,
@@ -581,7 +583,7 @@ fn inquisitor_gut_table(base: &LootTableDefinition) -> LootTableDefinition {
             entry.details.gut_bonus_hundredths = GUT_STAGE_THREE_HUNDREDTHS;
         }
     }
-    boosted
+    Ok(boosted)
 }
 
 async fn loot_radiant_corpse(
