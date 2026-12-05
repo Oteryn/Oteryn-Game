@@ -58,7 +58,9 @@ class BannerSurveyRoomTest(unittest.TestCase):
             validate_topology(room)
 
     def test_blocked_inspection_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "inspection must use an existing walkable floor"):
+        with self.assertRaisesRegex(
+            ValueError, "inspection must use an existing walkable floor"
+        ):
             validate_topology({**ROOM, INSPECT: "#"})
 
     def test_gap_in_perimeter_is_rejected(self):
@@ -232,10 +234,18 @@ class BannerSurveyOverlayTest(unittest.TestCase):
         (callback,) = manifest["callbacks"]
         position = callback["selector"]["position"]
         self.assertEqual((position["x"], position["y"], -position["floor"]), INSPECT)
-        for changes in ({"key": "other/inspect"}, {"trigger": "use"}, {"teleport": position}):
+        for changes in (
+            {"key": "other/inspect"},
+            {"trigger": "use"},
+            {"teleport": position},
+        ):
             with self.subTest(changes=changes):
                 self.assert_refusal(
-                    {SURVEY_CALLBACKS: canonical({"callbacks": [{**callback, **changes}]})},
+                    {
+                        SURVEY_CALLBACKS: canonical(
+                            {"callbacks": [{**callback, **changes}]}
+                        )
+                    },
                     "reserved cells.*windward-survey",
                 )
 

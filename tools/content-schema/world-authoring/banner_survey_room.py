@@ -237,7 +237,8 @@ def check_reserved_cells(root, cells, outputs, target, index):
             if path.as_posix() == SURVEY_CALLBACKS:
                 # The survey owns one STEP on the floor, without a destination.
                 document = [
-                    row for row in document["callbacks"]
+                    row
+                    for row in document["callbacks"]
                     if not (
                         row["key"] == CALLBACK_PREFIX + "inspect"
                         and row["trigger"] == "step_in"
