@@ -194,22 +194,19 @@ fn project_details(
     mut details: Query<(&mut Text, &mut Node), With<Details>>,
 ) {
     for (mut text, mut node) in &mut details {
-        if let Some(panel) = owner.play.as_ref().map(|play| play.link.blessings_panel())
-            && panel.holdings().is_some()
-        {
-            text.0 = if panel.details.is_some() || panel.extended_holdings.is_some() {
-                format!(
-                    "{}\n{}",
-                    ownership_text(panel.holdings().unwrap_or_default()),
-                    panel.text()
-                )
-            } else {
-                details_text(panel.holdings().unwrap_or_default())
-            };
-        } else {
-            text.0 = "Waiting for blessing ownership from the server.".into();
+        let Some(play) = &owner.play else {
+            text.0.clear();
             node.display = Display::None;
-        }
+            continue;
+        };
+        let panel = play.link.blessings_panel();
+        text.0 = match panel.holdings() {
+            Some(keys) if panel.details.is_some() || panel.extended_holdings.is_some() => {
+                format!("{}\n{}", ownership_text(keys), panel.text())
+            }
+            Some(keys) => details_text(keys),
+            None => panel.text(),
+        };
     }
 }
 fn hover(
