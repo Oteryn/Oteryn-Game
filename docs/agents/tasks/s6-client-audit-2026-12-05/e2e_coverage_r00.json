@@ -25,9 +25,8 @@
   },
   {
     "id": "L11-102",
-    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::loot_tracker_reentry_discards_facts_for_retired_mailbox",
-    "result": "pass",
-    "note": "The analyser projects real KillLoot gold; after logout and re-entry, a later fact for the retired mailbox cannot replace the fresh mailbox total. This does not cover a wire snapshot."
+    "result": "blocked",
+    "note": "no production-entry test: a retired Outbox cannot model stale wire traffic reaching the active tracker"
   },
   {
     "id": "L11-103",

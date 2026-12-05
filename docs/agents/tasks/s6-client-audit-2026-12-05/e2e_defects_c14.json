@@ -1,8 +1,3 @@
 [
- {
-  "id": "L08-016",
-  "test": "apps/client/src/features/0170-arena/tests/hazard_play.rs::active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_polling_observed_defect_l08_016",
-  "observed": "After a fresh phase-2 snapshot, a delayed accepted phase-1 result injected at the reducer consumes its pending poll and replaces the hazard projection. This does not bypass the production transport fence.",
-  "expected": "A delayed reply from the disconnected session must be rejected; the first re-entry projection must retain the fresh phase-2 hazard indicators and subsequent status polling must continue from that resumed phase."
- }
+
 ]

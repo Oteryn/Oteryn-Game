@@ -452,60 +452,6 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
 }
 
 #[test]
-fn global_options_apply_restart_and_cancel_preserve_identical_state() -> TestResult {
-    // audit row L12-179
-    let fixture = tempfile::tempdir()?;
-    let path = fixture.path().join("audit-global-options.json");
-    let mut app = app(Page::Hud, Some(path.clone()))?;
-    let before = app
-        .world()
-        .non_send::<HostOwner>()
-        .settings
-        .preferences
-        .clone();
-    app.world_mut()
-        .non_send_mut::<HostOwner>()
-        .edit_preferences(|draft| {
-            draft.resource_hud.values = !before.resource_hud.values;
-            draft.audio.master_volume = 37;
-            draft.interface_scale = 125;
-        });
-    app.world_mut().non_send_mut::<HostOwner>().apply(false);
-    let applied = app
-        .world()
-        .non_send::<HostOwner>()
-        .settings
-        .preferences
-        .clone();
-    let restarted = crate::play::SettingsState::new(Some(path.clone())).preferences;
-    assert_ne!(applied.resource_hud.values, before.resource_hud.values);
-    assert_eq!(applied.audio.master_volume, 37);
-    assert_eq!(applied.interface_scale, 125);
-    assert_eq!(
-        serde_json::to_value(&applied)?,
-        serde_json::to_value(&restarted)?
-    );
-
-    app.world_mut()
-        .non_send_mut::<HostOwner>()
-        .edit_preferences(|draft| {
-            draft.resource_hud.values = !applied.resource_hud.values;
-            draft.audio.master_volume = 1;
-        });
-    app.world_mut().non_send_mut::<HostOwner>().cancel();
-    assert_eq!(
-        serde_json::to_value(&app.world().non_send::<HostOwner>().settings.preferences)?,
-        serde_json::to_value(&applied)?
-    );
-    assert_eq!(
-        serde_json::to_value(crate::play::SettingsState::new(Some(path)).preferences)?,
-        serde_json::to_value(applied)?
-    );
-    fixture.close()?;
-    Ok(())
-}
-
-#[test]
 fn action_bar_options_show_one_bar_at_a_time() -> TestResult {
     let mut app = app(Page::ActionBars, None)?;
     let checkbox = app

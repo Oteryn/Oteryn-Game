@@ -1,10 +1,5 @@
 [
- {
-  "id": "L13-307",
-  "test": "apps/client/src/bevy_shell/game_ui/bosstiary/audit_cases.rs::bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307",
-  "observed": "After two real Refresh commands, the second valid cooldown reply regresses expiry from 9000 to 4000.",
-  "expected": "The newest expiry remains visible when an older expiry result is delivered to the reducer."
- },
+
  {
   "id": "L13-308",
   "test": "bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308",

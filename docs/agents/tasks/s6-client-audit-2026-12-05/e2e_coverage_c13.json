@@ -7,9 +7,8 @@
  },
  {
   "id": "L12-179",
-  "test": "apps/client/src/bevy_shell/game_ui/options/tests.rs::global_options_apply_restart_and_cancel_preserve_identical_state",
-  "result": "pass",
-  "note": "Production Apply must write the edited values 37 and 125 in memory and on disk before the restart and Cancel comparisons."
+  "result": "blocked",
+  "note": "no production-entry test: Cancel assertions omit the open draft and dialog state"
  },
  {
   "id": "L12-188",

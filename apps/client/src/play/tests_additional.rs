@@ -48,7 +48,6 @@ fn a_refused_logout_shows_its_line_and_an_accepted_one_ends_play() -> Result<(),
         drained: Arc::new(AtomicUsize::new(0)),
         combats: Arc::new(Mutex::new(Vec::new())),
         logouts: Arc::clone(&logouts),
-        resources: None,
     };
     runtime
         .spawn(run_session(fake, commands, events))

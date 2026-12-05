@@ -288,7 +288,6 @@ fn published_source_removal_cancels_targeting() -> Result<(), Box<dyn std::error
         drained: Arc::new(AtomicUsize::new(0)),
         combats: Arc::new(Mutex::new(vec![])),
         logouts: Arc::default(),
-        resources: None,
     };
     outbox.targeting_refresh(&session);
     assert_eq!(

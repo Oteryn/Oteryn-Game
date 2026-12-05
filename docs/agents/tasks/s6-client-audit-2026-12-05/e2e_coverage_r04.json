@@ -1,9 +1,8 @@
 [
  {
   "id": "L12-182",
-  "test": "apps/client/src/bevy_shell/game_ui/hud/battle/live_state_tests.rs::stale_battle_target_reply_after_scope_leave_never_dispatches_attack",
-  "result": "pass",
-  "note": "Real combat and Battle projections are installed; a late target after scope leave does not dispatch, while a visible fresh target dispatches through the same attack path."
+  "result": "blocked",
+  "note": "no production-entry test: the Battle row is removed before the emblem so a dropped emblem behaves identically"
  },
  {
   "id": "L12-183",

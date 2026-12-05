@@ -7,9 +7,8 @@
  },
  {
   "id": "L13-241",
-  "test": "apps/client/src/play/audit_c02.rs::market_funds_reducer_overwrites_newer_balances_observed_defect_l13_241",
-  "result": "defect",
-  "note": "Two real pending Market funds queries accept valid shared resource replies; the older reply regresses balances from 31/710 to 12/480 at the reducer boundary, not across the Session sequence fence."
+  "result": "blocked",
+  "note": "no production-entry test: injected reducer results bypass session sequence and command-id admission"
  },
  {
   "id": "L13-242",
@@ -25,9 +24,8 @@
  },
  {
   "id": "L13-244",
-  "test": "apps/client/src/play/audit_c02.rs::analyser_recovery_resets_gained_experience_observed_defect_l13_244",
-  "result": "defect",
-  "note": "The real analyser push adds 37 gained XP, then the actual resync event clears it. This pins the missing final XP projection, not occurrence deduplication."
+  "result": "blocked",
+  "note": "no production-entry test: injected recovery starts a new interval without authoritative wire XP or deduplication"
  },
  {
   "id": "L13-245",

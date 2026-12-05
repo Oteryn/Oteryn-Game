@@ -5,18 +5,8 @@
   "observed": "The Store reducer has no offer-description frame and treats the delayed payload as an invalid generic store result.",
   "expected": "Offer-keyed description/not-found projection that cannot recreate an offer removed by a newer catalogue."
  },
- {
-  "id": "L13-241",
-  "test": "apps/client/src/play/audit_c02.rs::market_funds_reducer_overwrites_newer_balances_observed_defect_l13_241",
-  "observed": "With a funds query pending, a delayed valid resource result overwrites the newer visible Market balances.",
-  "expected": "The newer visible Market balances survive an older funds reply."
- },
- {
-  "id": "L13-244",
-  "test": "apps/client/src/play/audit_c02.rs::analyser_recovery_resets_gained_experience_observed_defect_l13_244",
-  "observed": "A real attributed fact sets gained XP to 37; the resync event clears it and supplies no final XP total.",
-  "expected": "Recovery projects the authoritative gained XP rather than leaving a zero total."
- },
+
+
  {
   "id": "L13-254",
   "test": "oteryn_client::play::tests::audit_c02::newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254",

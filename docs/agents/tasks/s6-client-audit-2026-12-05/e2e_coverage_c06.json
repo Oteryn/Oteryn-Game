@@ -1,9 +1,8 @@
 [
  {
   "id": "L13-307",
-  "test": "apps/client/src/bevy_shell/game_ui/bosstiary/audit_cases.rs::bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307",
-  "result": "defect",
-  "note": "Real Refresh enqueues requests and valid replies project expiry 9000 then roll it back to 4000 at the Bosstiary reducer boundary, not across the Session sequence fence."
+  "result": "blocked",
+  "note": "no production-entry test: injected reducer results bypass session sequence and command-id admission"
  },
  {
   "id": "L13-308",

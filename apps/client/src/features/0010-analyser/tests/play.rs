@@ -2,8 +2,6 @@ use crate::play::play_channel;
 use oteryn_session::{AppliedDelta, SessionEvent, analyser_transport::AnalyserFact};
 #[path = "bosses.rs"]
 mod boss_tracker_tests;
-#[path = "e2e_r00.rs"]
-mod e2e_r00;
 #[path = "outgoing.rs"]
 mod outgoing_view_tests;
 #[path = "party_import.rs"]

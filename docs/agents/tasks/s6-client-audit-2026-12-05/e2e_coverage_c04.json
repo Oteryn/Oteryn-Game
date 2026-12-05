@@ -13,9 +13,8 @@
  },
  {
   "id": "L13-283",
-  "test": "apps/client/src/play/tests_audit.rs::dropped_first_ping_only_acknowledges_the_second_probe",
-  "result": "pass",
-  "note": "After an omitted first probe, the production Session responds only to delivered probe 11. Server RTT sampling is not asserted."
+  "result": "blocked",
+  "note": "no production-entry test: client ACK assertion does not exercise server RTT sampling or visible latency"
  },
  {
   "id": "L13-284",
