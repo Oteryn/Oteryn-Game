@@ -726,6 +726,9 @@ fn prey_and_bestiary_open_as_stacked_windows_and_a_press_raises_the_back_one() -
 #[test]
 fn prey_paid_reroll_quotes_confirmed_character_level() -> TestResult {
     let (mut app, mut commands) = fixture_level(5, i64::MAX as u64, true)?;
+    let received_at = observe_server_time(&app, 50)?;
+    app.insert_resource(RerollClock(Box::new(move || received_at)));
+    app.update();
     click(&mut app, Kind::Reroll(2))?;
     app.update();
     assert!(
@@ -815,6 +818,9 @@ fn prey_offered_rat_has_pinned_portrait() -> TestResult {
 #[test]
 fn prey_open_confirmation_updates_when_actor_level_arrives() -> TestResult {
     let (mut app, mut commands) = fixture_details(5, i64::MAX as u64)?;
+    let received_at = observe_server_time(&app, 50)?;
+    app.insert_resource(RerollClock(Box::new(move || received_at)));
+    app.update();
     click(&mut app, Kind::Reroll(2))?;
     app.update();
     app.world()
@@ -993,4 +999,29 @@ fn elapsed_free_reroll_deadline_is_free() -> Result<(), reroll_wire::Error> {
         })?
         .join()
         .map_err(|_| "prey reroll scenario panicked")?
+}
+
+#[test]
+fn prey_reroll_without_server_clock_waits_to_quote_gold() -> TestResult {
+    let (mut app, mut commands) = fixture_level(5, 100, true)?;
+    click(&mut app, Kind::Reroll(2))?;
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.contains("gold price is not provided"))
+    );
+
+    let received_at = observe_server_time(&app, 100)?;
+    app.insert_resource(RerollClock(Box::new(move || received_at)));
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.contains("Free list reroll available."))
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
 }
