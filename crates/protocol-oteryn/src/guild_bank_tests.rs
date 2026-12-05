@@ -65,6 +65,7 @@ fn guild_bank_codec_roundtrip_and_fail_closed() {
             before: 0,
             after: 1,
             actor: id(),
+            war_id: Some(id()),
         }],
         next: None,
         claims: Vec::new(),
@@ -153,6 +154,7 @@ fn guildhall_ledger_kinds_roundtrip_with_conserved_deltas() {
             before,
             after,
             actor: id(),
+            war_id: None,
         };
         let encoded = entry_bytes(&entry).unwrap();
         assert_eq!(decode_entry(&encoded), Ok(entry.clone()));
@@ -162,4 +164,25 @@ fn guildhall_ledger_kinds_roundtrip_with_conserved_deltas() {
         };
         assert!(entry_bytes(&invalid).is_err());
     }
+}
+
+#[test]
+fn guild_bank_entry_war_id_is_optional_and_roundtrips() {
+    let entry = GuildBankEntry {
+        ordinal: 1,
+        kind: 2,
+        amount: 1,
+        before: 1,
+        after: 0,
+        actor: id(),
+        war_id: None,
+    };
+    let legacy = entry_bytes(&entry).unwrap();
+    assert_eq!(decode_entry(&legacy), Ok(entry.clone()));
+
+    let with_war = GuildBankEntry {
+        war_id: Some(id()),
+        ..entry
+    };
+    assert_eq!(decode_entry(&entry_bytes(&with_war).unwrap()), Ok(with_war));
 }

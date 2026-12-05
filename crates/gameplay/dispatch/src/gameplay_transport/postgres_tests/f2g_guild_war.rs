@@ -266,6 +266,14 @@ fn scenario(case: Case) -> TestResult {
                         (1, DEPOSIT, 0, DEPOSIT),
                     ]
                 );
+                assert_eq!(
+                    history
+                        .entries
+                        .iter()
+                        .map(|entry| entry.war_id)
+                        .collect::<Vec<_>>(),
+                    [Some(war), Some(war), None]
+                );
             }
         }
         drop(owner);
