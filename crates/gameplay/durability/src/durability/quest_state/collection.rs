@@ -24,7 +24,7 @@ pub(super) async fn carried(
 pub(super) fn satisfies(collection: &Collection, rows: &[sqlx::postgres::PgRow]) -> StoredResult<bool> {
     for required in &collection.items {
         let mut needed = i64::from(required.count);
-        for row in &rows {
+        for row in rows {
             if row.try_get::<&str, _>("definition_production_key")? == required.item
                 && required.key_number.is_none_or(|number| {
                     row.try_get::<i64, _>("key_number").ok() == Some(i64::from(number))
