@@ -53,11 +53,28 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
         }
     };
     Ok(FeatureCommand {
-        capability: 55,
+        capability: wire::CAPABILITY_GUILD_BANK_V1,
         kind,
         payload: payload.map_err(|_| tr!("Invalid guild UUID or amount"))?,
     })
 }
+pub(super) fn disband_command(
+    panel: &Panel,
+    confirmation: String,
+) -> Result<FeatureCommand, String> {
+    let guild = uuid(&panel.fields[0])?;
+    let payload = wire::encode_guild_bank_intent(&wire::GuildBankIntent {
+        guild,
+        action: wire::GuildBankAction::Disband(confirmation),
+    })
+    .map_err(|_| "Enter the exact guild name to confirm disbanding.")?;
+    Ok(FeatureCommand {
+        capability: wire::CAPABILITY_GUILD_BANK_V1,
+        kind: wire::COMMAND_TYPE_GUILD_BANK_INTENT,
+        payload,
+    })
+}
+
 pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,

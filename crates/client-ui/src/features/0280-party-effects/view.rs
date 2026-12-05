@@ -42,6 +42,9 @@ pub fn panel_text(panel: &PartyEffectsPanel) -> String {
         text.push_str(&format!("{label}: {bonus}%\r\n"));
     }
     text.push_str(&lfmt!("Mantra: +{}\r\n", value.bonuses[4]));
+    let elapsed_ms = panel.received_at.map_or(0, |received_at| {
+        u32::try_from(received_at.elapsed().as_millis()).unwrap_or(u32::MAX)
+    });
     for (label, remaining) in [
         tr!("Train Party"),
         tr!("Protect Party"),
@@ -52,6 +55,7 @@ pub fn panel_text(panel: &PartyEffectsPanel) -> String {
     .into_iter()
     .zip(value.party_spell_remaining_ms)
     {
+        let remaining = remaining.saturating_sub(elapsed_ms);
         if remaining > 0 {
             text.push_str(&lfmt!(
                 "{label}: {}s\r\n",
