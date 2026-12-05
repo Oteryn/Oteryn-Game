@@ -3072,25 +3072,36 @@ async fn seam_clients(clients: SeamClients<'_>) -> TestResult {
             .await?;
     client_recovery::resume_session(&clients, &exact, session).await?;
     client_recovery::resumed_loss_and_expiry(&clients, &exact, session, concurrent).await?;
-    // The last three phases use their own characters' sessions: each runs even when an
-    // earlier one failed, and the stage reports them all.
-    let mut failed = Vec::new();
-    client_dev_client::keep_going(
-        &mut failed,
-        "use_wire",
-        client_use_wire::use_wire(&clients, &exact, &mut next_grant).await,
-    );
-    client_dev_client::keep_going(
-        &mut failed,
-        "dev_client",
-        client_dev_client::dev_client(&clients, &mut next_grant).await,
-    );
-    client_dev_client::keep_going(
-        &mut failed,
-        "readmission",
-        client_readmission::readmit_after_release(&clients, &exact, &mut next_grant).await,
-    );
-    client_dev_client::mechanics_failed(failed)
+    // The last three phases form a prerequisite chain. Keep reporting after a failure, but do
+    // not run a dependent phase against a lease or admission state its prerequisite did not make.
+    let mut results = client_dev_client::MechanicResults::default();
+    let use_wire = client_use_wire::use_wire(&clients, &exact, &mut next_grant).await;
+    let mut blocked_by = client_dev_client::keep_going(&mut results, "use_wire", None, use_wire)
+        .then_some("use_wire");
+    if let Some(prerequisite) = blocked_by {
+        client_dev_client::keep_going(&mut results, "dev_client", Some(prerequisite), Ok(()));
+    } else {
+        match client_dev_client::dev_client(&clients, &mut next_grant).await {
+            Ok(outcome) => {
+                client_dev_client::keep_going(&mut results, "dev_client", None, outcome.mechanics);
+            }
+            Err(error) => {
+                client_dev_client::keep_going(&mut results, "dev_client", None, Err(error));
+                blocked_by = Some("dev_client");
+            }
+        }
+    }
+    if let Some(prerequisite) = blocked_by {
+        client_dev_client::keep_going(&mut results, "readmission", Some(prerequisite), Ok(()));
+    } else {
+        client_dev_client::keep_going(
+            &mut results,
+            "readmission",
+            None,
+            client_readmission::readmit_after_release(&clients, &exact, &mut next_grant).await,
+        );
+    }
+    client_dev_client::mechanics_failed(results)
 }
 
 /// One exact-equality expectation of the `dev_client` stage.
