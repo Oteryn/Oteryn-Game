@@ -437,13 +437,20 @@ fn failed_channel_log_overwrite_preserves_the_existing_file() -> Result<(), Erro
 
     // Limit only the child test, and let the filesystem return EFBIG to the real writer.
     let name = std::thread::current();
-    let status = std::process::Command::new("/bin/sh")
+    let child = std::process::Command::new("/bin/sh")
         .args(["-c", "trap '' XFSZ && ulimit -f 1 && exec \"$@\"", "sh"])
         .arg(std::env::current_exe()?)
         .args(["--exact", name.name().ok_or("unnamed test")?])
         .env(CHILD_PATH, &path)
-        .status()?;
-    assert!(status.success());
+        // Keep the test harness's own output off size-limited files.
+        .output()?;
+    assert!(
+        child.status.success(),
+        "limited writer exited with {}: {}{}",
+        child.status,
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr),
+    );
     assert_eq!(std::fs::read(&path)?, original);
     assert_eq!(fixture.path().read_dir()?.count(), 1);
     Ok(())
