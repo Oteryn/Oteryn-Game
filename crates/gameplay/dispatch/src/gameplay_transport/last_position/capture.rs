@@ -1,3 +1,9 @@
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static PRE_FINAL_POSITION_RELEASE:
+        std::cell::Cell<Option<super::logout::RetryBarrier>>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A committed native scope transfer keeps the same LastPosition sequence/cadence owner.
     pub(super) async fn track_transferred_position(
@@ -290,31 +296,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             store.clone()
         };
-        let Some(track) = self
+        let track = self
             .states
             .last_positions
             .tracked(session)
-            .filter(|track| track.actor == actor)
-        else {
-            return store;
-        };
-        let capture = self
-            .capture_position(&track, session, VocationCapture::Final)
-            .await;
-        match capture {
-            Captured::At(capture) => {
-                let position = FinalLastPosition {
-                    record: capture.record,
-                    write_sequence: capture.write_sequence,
-                };
-                match (capture.house, capture.pending_vocation_refill) {
-                    (Some(house), _) => store.with_final_house_position(position, house, self.holder),
-                    (None, Some(occurrence)) => store.with_final_position_pending_refill(position, occurrence),
-                    (None, None) => store.with_final_position(position),
+            .filter(|track| track.actor == actor);
+        let store = if let Some(track) = track {
+            let capture = self
+                .capture_position(&track, session, VocationCapture::Final)
+                .await;
+            match capture {
+                Captured::At(capture) => {
+                    let position = FinalLastPosition {
+                        record: capture.record,
+                        write_sequence: capture.write_sequence,
+                    };
+                    match (capture.house, capture.pending_vocation_refill) {
+                        (Some(house), _) => {
+                            store.with_final_house_position(position, house, self.holder)
+                        }
+                        (None, Some(occurrence)) => {
+                            store.with_final_position_pending_refill(position, occurrence)
+                        }
+                        (None, None) => store.with_final_position(position),
+                    }
+                }
+                Captured::Dead | Captured::Held | Captured::Vocation(_) | Captured::Gone => {
+                    store.clone()
                 }
             }
-            Captured::Dead | Captured::Held | Captured::Vocation(_) | Captured::Gone => store.clone(),
+        } else {
+            store
+        };
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = PRE_FINAL_POSITION_RELEASE.try_with(std::cell::Cell::take) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
+        store
     }
 
     /// DEATH-2b with CHAR-POSITION-0 §3.3 step 1: the record the respawn consumption upserts for

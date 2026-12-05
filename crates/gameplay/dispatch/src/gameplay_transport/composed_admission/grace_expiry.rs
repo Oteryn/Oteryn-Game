@@ -321,12 +321,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
+            // Capture the release inputs once. A busy durability holder may replay the commit,
+            // but it must not recapture actor state or advance its write sequence on each try.
+            let releasing = self.final_position_store(&store, session, actor).await;
             let pause = match AdmissionRetryBudget::for_command(self.root)
-                .retry_durability("release_commit", async || {
-                    self.final_position_store(&store, session, actor)
-                        .await
-                        .release_expired_loss(session, &account_id)
-                        .await
+                .retry_durability("release_commit", || {
+                    releasing.release_expired_loss(session, &account_id)
                 })
                 .await
             {
