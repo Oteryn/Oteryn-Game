@@ -14,9 +14,10 @@ use super::{
 use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::stash::{
-    Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
+    ContainerStow, Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
 };
 use oteryn_client_ui_bevy as source;
+use oteryn_protocol_oteryn::container_batch::Request as ContainerRequest;
 use supply_filter::{SupplyFilter, SupplyMenu, SupplySelection};
 #[derive(Component)]
 struct Quantity;
@@ -48,6 +49,9 @@ enum Kind {
     StowMatching,
     StowContents,
     StowStack,
+    PreviewContainer,
+    ConfirmContainer,
+    CancelContainer,
     Confirm,
     Cancel,
     Market,
@@ -107,6 +111,18 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
     let Some(play) = &owner.play else {
         return;
     };
+    if let Some(panel) = &state.panel
+        && let ContainerStow::Quoted { id, .. } = panel.container_stow
+    {
+        match kind {
+            Kind::ConfirmContainer => play
+                .link
+                .stash_container_request(panel, ContainerRequest::Confirm { preview: id }),
+            Kind::CancelContainer | Kind::Close => play.link.stash_container_cancel(panel),
+            _ => return,
+        }
+        return;
+    }
     match kind {
         Kind::ManageContainers if state.amount.is_none() => {
             if !play.link.quick_loot_panel().selected {
@@ -189,19 +205,19 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             let Some(item) = panel.carried.get(row) else {
                 return;
             };
-            if panel.actions_selected {
-                let container = panel.backpack == Some(item.handle)
-                    || play.view.scene().container_flag(item.appearance_id) == Some(true)
-                    || play
-                        .link
-                        .container_panel()
-                        .views
-                        .as_ref()
-                        .is_some_and(|views| {
-                            views.views.iter().any(|view| {
-                                view.browse.is_none() && view.container_handle == item.handle
-                            })
-                        });
+            let container = panel.backpack == Some(item.handle)
+                || play.view.scene().container_flag(item.appearance_id) == Some(true)
+                || play
+                    .link
+                    .container_panel()
+                    .views
+                    .as_ref()
+                    .is_some_and(|views| {
+                        views.views.iter().any(|view| {
+                            view.browse.is_none() && view.container_handle == item.handle
+                        })
+                    });
+            if panel.actions_selected || (panel.container_selected && container) {
                 state.row_menu = None;
                 state.carried_menu =
                     (state.carried_menu != Some((row, container))).then_some((row, container));
@@ -244,6 +260,22 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                     play.link.stash_request_bound(panel, Intent::Stow(handle));
                 }
                 _ => return,
+            }
+            state.carried_menu = None;
+            state.dirty = true;
+        }
+        Kind::PreviewContainer if state.amount.is_none() => {
+            if let Some((row, true)) = state.carried_menu
+                && let Some(panel) = &state.panel
+                && let Some(item) = panel.carried.get(row)
+            {
+                play.link.stash_container_request(
+                    panel,
+                    ContainerRequest::Preview {
+                        source: item.handle,
+                        recursive: true,
+                    },
+                );
             }
             state.carried_menu = None;
             state.dirty = true;
@@ -478,6 +510,9 @@ fn project(
         .as_ref()
         .map(|play| play.link.stash_panel())
         .filter(|panel| panel.open);
+    if let (Some(panel), Some(play)) = (&panel, &owner.play) {
+        play.link.stash_container_refresh(panel);
+    }
     let market_available = panel.is_some()
         && owner
             .play

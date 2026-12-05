@@ -12,6 +12,9 @@ mod reverse;
 #[cfg(bevy_shell)]
 #[path = "row_actions.rs"]
 mod row_actions;
+#[cfg(bevy_shell)]
+#[path = "../0601-stash-container/protocol.rs"]
+mod stash_container;
 
 impl Outbox {
     pub(in crate::play) fn stash_publish(&self, session: &impl Stepper) {
@@ -28,6 +31,9 @@ impl Outbox {
             .map(|item| item.handle);
         mailbox.stash.actions_selected =
             session.feature_selected(oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1);
+        mailbox.stash.container_selected = session.feature_selected(
+            oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
+        );
     }
     pub(in crate::play) fn stash_initialize(&self, selected: bool) {
         lock(&self.0).stash.selected = selected;
@@ -37,6 +43,12 @@ impl Outbox {
         #[cfg(any(test, bevy_shell))]
         mailbox.invalidate_stash_prices();
         oteryn_client_ui::stash::apply_result(&mut mailbox.stash, response);
+        if let Some(quantity) = mailbox.stash.container_stowed.take()
+            && response.reply.outcome == oteryn_session::stash::StashOutcome::Opened
+        {
+            let noun = if quantity == 1 { "object" } else { "objects" };
+            mailbox.stash.feedback = Some(format!("Stowed {quantity} {noun}."));
+        }
     }
 }
 

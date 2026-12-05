@@ -84,6 +84,10 @@ pub(super) fn apply_feature_result(
             outbox.death_occurrence_result(result)
         }
         595 => outbox.cyclopedia_character_result(result),
+        #[cfg(bevy_shell)]
+        oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1 => {
+            outbox.stash_container_result(command, result)
+        }
         _ => {}
     }
 }

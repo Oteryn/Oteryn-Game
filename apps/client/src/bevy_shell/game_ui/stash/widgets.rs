@@ -53,7 +53,33 @@ pub(super) fn build(
         .id();
     commands.entity(overlay).add_child(root);
     source::dialog_caption(commands, root, "Supply Stash — Ctrl+S", skins.font.clone());
-    if let Some(amount) = &state.amount {
+    if let ContainerStow::Quoted { quantity, .. } = panel.container_stow {
+        label(
+            commands,
+            skins,
+            root,
+            format!("Stow {quantity} objects from this container?"),
+        );
+        let actions = line(commands, root);
+        button(
+            commands,
+            skins,
+            actions,
+            state,
+            Kind::ConfirmContainer,
+            "Confirm stow",
+            true,
+        );
+        button(
+            commands,
+            skins,
+            actions,
+            state,
+            Kind::CancelContainer,
+            "Cancel (Esc)",
+            true,
+        );
+    } else if let Some(amount) = &state.amount {
         let caption = match amount.target {
             AmountTarget::Withdraw(row) => {
                 if let Some(index) = visible_rows(panel).get(row) {
@@ -190,8 +216,21 @@ pub(super) fn build(
                     (Kind::StowMatching, "Stow all matching"),
                 ]
             };
-            for &(kind, caption) in actions {
-                button(commands, skins, menu, state, kind, caption, enabled);
+            if panel.actions_selected {
+                for &(kind, caption) in actions {
+                    button(commands, skins, menu, state, kind, caption, enabled);
+                }
+            }
+            if container && panel.container_selected {
+                button(
+                    commands,
+                    skins,
+                    menu,
+                    state,
+                    Kind::PreviewContainer,
+                    "Preview whole container",
+                    enabled,
+                );
             }
         }
         let filters = line(commands, root);
@@ -403,7 +442,7 @@ fn button(
     enabled: bool,
 ) -> Entity {
     let width = match kind {
-        Kind::SupplyMenu => 175.,
+        Kind::SupplyMenu | Kind::PreviewContainer => 175.,
         Kind::Supply(SupplySelection::ExcludeDelivery | SupplySelection::ExcludeImbuement) => 195.,
         Kind::Supply(_) => 175.,
         _ => 130.,
