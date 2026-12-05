@@ -821,17 +821,13 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
     let (link, _commands, outbox) = play_channel();
     let room = ChatRoom::World;
     let mut rooms = ChatRoomSet::default();
-    rooms.insert(room.clone());
+    rooms.insert(room);
     let line = ChatLine::Room {
-        room: room.clone(),
+        room,
         speaker_name: "Audit".into(),
         text: "replayed once".into(),
     };
-    crate::play::feature_0007_chat::protocol::bevy_chat_fixture(
-        &outbox,
-        rooms.clone(),
-        vec![line.clone()],
-    );
+    crate::play::feature_0007_chat::protocol::bevy_chat_fixture(&outbox, rooms, vec![line.clone()]);
     // Lost acknowledgement and disconnect are represented by a fresh authoritative re-entry
     // snapshot followed by the server replaying the retained line.
     crate::play::feature_0007_chat::protocol::bevy_chat_fixture(&outbox, rooms, vec![line]);

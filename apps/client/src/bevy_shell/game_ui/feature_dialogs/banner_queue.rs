@@ -425,17 +425,27 @@ mod tests {
     }
 
     #[test]
-    // DEFECT L13-320: expected The weapon-proficiency state retains experience 25 and produces one notice/capture for each of the two crossed thresholds. The test asserts the observed behavior to keep the build gate green; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    // DEFECT L13-320: expected XP to stay at 25 and each crossed threshold to produce a notice.
     fn weapon_proficiency_reordering_retains_highest_threshold_and_notices_once_observed_defect_l13_320()
     -> Result {
         // audit row L13-320
+        use crate::combat_input::PlayCommand;
         use oteryn_client_runtime::{
             raw_feature::{CommandStatus, GatedCommandResult},
             weapon_proficiency::{
-                ProficiencyCatalogueEntry, ProficiencyCatalogueLevel, ProficiencyCataloguePage,
+                COMMAND_TYPE_PROFICIENCY_CATALOGUE, ProficiencyCatalogueEntry,
+                ProficiencyCatalogueLevel, ProficiencyCataloguePage,
             },
         };
-        let (mut app, outbox) = app()?;
+        let (mut app, _) = app()?;
+        let (link, mut commands, outbox) = play_channel();
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .link = link;
+        outbox.achievement_notices_select_for_test();
         outbox.bevy_proficiency_initialize();
         let frame =
             |sequence: u64,
@@ -455,7 +465,7 @@ mod tests {
                                 selected: None,
                                 perks: vec!["Damage: 1".into()],
                             };
-                            9
+                            7
                         ],
                     }],
                 };
@@ -466,30 +476,23 @@ mod tests {
                     payload: page.encode().ok_or("proficiency frame")?,
                 })
             };
-        for result in [frame(1, 5)?, frame(3, 25)?, frame(2, 15)?] {
+        for (sequence, experience) in [(1, 5), (3, 25), (2, 15)] {
             let owner = app.world().non_send::<HostOwner>();
-            owner
-                .play
-                .as_ref()
-                .ok_or("play")?
-                .link
-                .weapon_proficiency_request(
-                    oteryn_client_ui::weapon_proficiency::Intent::Catalogue,
-                );
-            outbox.bevy_proficiency_result(&result);
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            link.weapon_proficiency_request(
+                oteryn_client_ui::weapon_proficiency::Intent::Catalogue,
+            );
+            assert!(
+                matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_PROFICIENCY_CATALOGUE)
+            );
+            outbox.bevy_proficiency_result(&frame(sequence, experience)?);
+            let panel = link.weapon_proficiency_panel();
+            assert_eq!(
+                panel.catalogue.ok_or("catalogue")?.entries[0].experience,
+                experience
+            );
         }
         app.update();
-        let owner = app.world().non_send::<HostOwner>();
-        let panel = owner
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .weapon_proficiency_panel();
-        assert_eq!(
-            panel.catalogue.as_ref().ok_or("catalogue")?.entries[0].experience,
-            15
-        );
         assert_eq!(text(&mut app), "Weapon proficiency improved: Sword");
         advance(&mut app, 3700);
         assert!(text(&mut app).is_empty());

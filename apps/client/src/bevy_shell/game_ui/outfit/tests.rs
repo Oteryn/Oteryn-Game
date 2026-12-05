@@ -617,7 +617,7 @@ fn revoked_entitlement_refusal_refreshes_catalogue_and_authoritative_preview()
         actual.feedback,
         "The selected appearance is no longer entitled"
     );
-    assert!(!outfits(&actual).iter().any(|key| *key == "mage"));
+    assert!(!outfits(&actual).contains(&"mage"));
     assert_eq!(
         actual.preview().map(|appearance| appearance.look_type),
         Some(128)

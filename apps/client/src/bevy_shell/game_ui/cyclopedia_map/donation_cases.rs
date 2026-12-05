@@ -250,25 +250,107 @@ fn map_donation_can_acquire_focus() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn atlas_reconnect_partial_page_and_lost_donation_receipt_reconcile_once() -> Result<(), Box<dyn std::error::Error>> {
+fn atlas_reconnect_partial_page_and_lost_donation_receipt_reconcile_once()
+-> Result<(), Box<dyn std::error::Error>> {
     // audit row L12-224
     use oteryn_client_runtime::cyclopedia_map::{self as map, geometry as wire};
+    let regions = |id, name: &str, next| {
+        wire::encode_reply(&wire::Reply::Areas(wire::AreaPage {
+            parent: 0,
+            after: 0,
+            next,
+            areas: vec![wire::Area {
+                id,
+                parent: 0,
+                name: name.into(),
+            }],
+        }))
+        .map_err(|error| format!("{error:?}"))
+    };
     let (mut app, mut rx, outbox) = ready()?;
-    for mut text in app.world_mut().query_filtered::<&mut EditableText, With<Donation>>().iter_mut(app.world_mut()) { *text = EditableText::new("50"); }
+    press(&mut app, Kind::Atlas(0))?;
+    let atlas = feature(&mut rx)?;
+    let partial = regions(8, "Old geometry", Some(1))?;
+    reply(&outbox, &atlas, partial.clone());
+    app.update();
+    assert_eq!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .cyclopedia_map_panel()
+            .geometry
+            .next_areas,
+        Some(1)
+    );
+    for mut text in app
+        .world_mut()
+        .query_filtered::<&mut EditableText, With<Donation>>()
+        .iter_mut(app.world_mut())
+    {
+        *text = EditableText::new("50");
+    }
     press(&mut app, Kind::Explore(Intent::Donate))?;
     let donation = feature(&mut rx)?;
-    press(&mut app, Kind::Explore(Intent::Atlas))?;
-    let atlas = feature(&mut rx)?;
-    reply(&outbox, &atlas, wire::encode_reply(&wire::Reply::Areas(wire::AreaPage { parent: 0, after: 0, next: None, areas: vec![wire::Area { id: 8, parent: 0, name: "Complete geometry".into() }] })).map_err(|e| format!("{e:?}"))?);
-    assert_eq!((donation.kind, donation.payload), map::request(4, 50).map_err(|e| format!("{e:?}"))?);
-    // Receipt is lost. Re-entry asks for geometry; a delayed partial old page follows.
-    press(&mut app, Kind::Explore(Intent::Atlas))?;
-    let reconnect = feature(&mut rx)?;
-    reply(&outbox, &reconnect, wire::encode_reply(&wire::Reply::Areas(wire::AreaPage { parent: 0, after: 0, next: None, areas: vec![wire::Area { id: 9, parent: 0, name: "Reconnect geometry".into() }] })).map_err(|e| format!("{e:?}"))?);
-    reply(&outbox, &atlas, wire::encode_reply(&wire::Reply::Areas(wire::AreaPage { parent: 0, after: 0, next: Some(2), areas: vec![] })).map_err(|e| format!("{e:?}"))?);
-    let panel = app.world().non_send::<HostOwner>().play.as_ref().ok_or("play")?.link.cyclopedia_map_panel();
-    // Observed defect: the delayed partial page is not generation fenced.
-    assert_eq!(panel.geometry.next_areas, Some(2));
-    assert!(rx.try_recv().is_err(), "donation must not be retried automatically");
+    assert_eq!(
+        (donation.kind, donation.payload),
+        map::request(4, 50).map_err(|error| format!("{error:?}"))?
+    );
+
+    let (mut reconnected, mut reconnect_rx, reconnect_outbox) = ready()?;
+    press(&mut reconnected, Kind::Atlas(0))?;
+    let reconnect = feature(&mut reconnect_rx)?;
+    assert_eq!(reconnect, atlas);
+    reply(
+        &reconnect_outbox,
+        &reconnect,
+        regions(9, "Reconnect geometry", None)?,
+    );
+    reply(&reconnect_outbox, &atlas, partial);
+    reconnected.update();
+    press(&mut reconnected, Kind::Explore(Intent::Query))?;
+    let query = feature(&mut reconnect_rx)?;
+    let (kind, payload) = map::request(0, 0).map_err(|error| format!("{error:?}"))?;
+    assert_eq!((query.kind, &query.payload), (kind, &payload));
+    let speed = feature(&mut reconnect_rx)?;
+    assert_eq!(speed.kind, map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);
+    let progress = map::MapResult {
+        code: 0,
+        revision: 2,
+        discovered: false,
+        found: 0,
+        area_percent: 0,
+        pool: 0,
+        epoch: 1,
+        improved: true,
+        visible: vec![],
+    };
+    reply(
+        &reconnect_outbox,
+        &query,
+        map::encode_wire_result(&progress).map_err(|error| format!("{error:?}"))?,
+    );
+    reply(&reconnect_outbox, &speed, 0u16.to_le_bytes().to_vec());
+    reconnected.update();
+    let panel = reconnected
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_map_panel();
+    assert_eq!(panel.geometry.next_areas, None);
+    assert_eq!(panel.geometry.areas.len(), 1);
+    assert_eq!(panel.geometry.areas[0].id, 9);
+    assert_eq!(panel.map, Some(progress));
+    assert!(!panel.pending && !panel.speed_pending);
+    assert!(rx.try_recv().is_err());
+    assert!(
+        reconnect_rx.try_recv().is_err(),
+        "donation must not be retried"
+    );
     Ok(())
 }

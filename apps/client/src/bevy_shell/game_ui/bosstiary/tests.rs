@@ -933,30 +933,72 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
 fn reconnect_snapshot_wins_over_reordered_boss_progress_and_cooldown()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L12-220
-    use oteryn_client_runtime::boss_encounter::catalogue::{Entry, Page};
-    let (link, _commands, outbox) = crate::play::play_channel();
-    outbox.bevy_bosstiary_initialize();
-    let page = |kills, points| Page {
-        next: None,
-        points,
-        entries: vec![Entry {
-            key: "audit:reconnect-boss".into(),
-            name: "Reconnect boss".into(),
-            category: 1,
-            kills,
-            thresholds: [1, 2, 3],
-            points: [10, 20, 30],
-            look: 1,
-            object: false,
-        }],
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::boss_encounter::{
+        BossCooldownEntry, BosstiaryProgressEntry, COMMAND_TYPE_BOSS_COOLDOWNS,
+        encode_bosstiary_list,
     };
-    outbox.bevy_bosstiary_result(&accepted(page(2, 20).encode().ok_or("new progress")?));
-    outbox.bevy_bosstiary_result(&accepted(page(1, 10).encode().ok_or("delayed old slot")?));
+    let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.bevy_bosstiary_initialize();
-    outbox.bevy_bosstiary_result(&accepted(page(3, 30).encode().ok_or("reconnect snapshot")?));
-    let panel = link.boss_encounter_panel();
-    let catalogue = panel.catalogue.ok_or("catalogue")?;
-    assert_eq!((catalogue.points, catalogue.entries[0].kills), (30, 3));
+    let key = "audit:reconnect-boss";
+    let snapshot = |sequence, kills, expiry| {
+        let payload = encode_bosstiary_list(
+            1_000,
+            &[BossCooldownEntry {
+                boss_key: key.into(),
+                available_at_unix_ms: expiry,
+            }],
+            false,
+            &[BosstiaryProgressEntry {
+                boss_key: key.into(),
+                kill_count: kills,
+            }],
+            kills * 10,
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let mut result = accepted(payload);
+        result.command_id = sequence;
+        result.server_sequence = sequence;
+        Ok::<_, Box<dyn std::error::Error>>(result)
+    };
+    let older = snapshot(1, 1, 2_000)?;
+    link.boss_encounter_request(Intent::Refresh);
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_BOSS_COOLDOWNS)
+    );
+    outbox.bevy_bosstiary_result(&snapshot(2, 2, 3_000)?);
+    let before = link
+        .boss_encounter_panel()
+        .snapshot
+        .ok_or("original snapshot")?;
+    assert_eq!(before.progress, [(key.into(), 2)]);
+    assert_eq!(before.cooldowns, [(key.into(), 3_000)]);
+    link.boss_encounter_request(Intent::Refresh);
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_BOSS_COOLDOWNS)
+    );
+
+    let (reconnected, mut reconnect_commands, reconnect_outbox) = crate::play::play_channel();
+    reconnect_outbox.bevy_bosstiary_initialize();
+    reconnected.boss_encounter_request(Intent::Refresh);
+    assert!(
+        matches!(reconnect_commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_BOSS_COOLDOWNS)
+    );
+    reconnect_outbox.bevy_bosstiary_result(&snapshot(3, 3, 4_000)?);
+    outbox.bevy_bosstiary_result(&older);
+    let retired = link
+        .boss_encounter_panel()
+        .snapshot
+        .ok_or("retired snapshot")?;
+    assert_eq!(retired.progress, [(key.into(), 1)]);
+    assert_eq!(retired.cooldowns, [(key.into(), 2_000)]);
+    let panel = reconnected.boss_encounter_panel();
+    let latest = panel.snapshot.ok_or("reconnect snapshot")?;
+    assert_eq!(latest.progress, [(key.into(), 3)]);
+    assert_eq!(latest.cooldowns, [(key.into(), 4_000)]);
+    assert_eq!(latest.points, 30);
+    assert!(!panel.pending);
     Ok(())
 }
 

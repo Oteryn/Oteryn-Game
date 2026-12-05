@@ -23,14 +23,19 @@ fn bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_
 }
 
 #[test]
-// DEFECT L13-308: expected Progress remains 2 and its tracker notification is counted once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+// DEFECT L13-308: expected the delayed catalogue to leave progress at 2 and the tracker to notify once.
 fn bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-308
+    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::boss_encounter::catalogue::{Entry, Page};
     use oteryn_client_runtime::raw_feature::GatedCommandResult;
-    let (link, _commands, outbox) = crate::play::play_channel();
+    use oteryn_session::cyclopedia_tracker::{
+        TrackerEntry, TrackerSnapshot, encode_domain_snapshot,
+    };
+    let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.bevy_bosstiary_initialize();
+    outbox.bevy_cyclopedia_tracker_initialize();
     let payload = |kills| {
         Page {
             next: None,
@@ -50,22 +55,52 @@ fn bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_obse
         .ok_or("catalogue encoding")
     };
     for (sequence, kills) in [(2, 2), (1, 1)] {
+        link.boss_encounter_request(Intent::Catalogue);
+        assert!(
+            matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == 133)
+        );
         outbox.bevy_bosstiary_result(&GatedCommandResult {
             command_id: sequence,
             server_sequence: sequence,
             status: oteryn_session::CommandStatus::Accepted,
             payload: payload(kills)?,
         });
+        let catalogue = link.boss_encounter_panel().catalogue.ok_or("catalogue")?;
+        assert_eq!(catalogue.entries[0].kills, kills);
+        assert_eq!(catalogue.points, kills);
     }
-    // Observed defect: the command reducer accepts the delayed older result.
-    assert_eq!(
-        link.boss_encounter_panel()
-            .catalogue
-            .ok_or("catalogue")?
-            .entries[0]
-            .kills,
-        1
-    );
+    let mut owner = HostOwner::new(None)?;
+    let settings = &mut owner.settings;
+    settings.preferences.screenshots.on_boss_defeat = true;
+    let now = std::time::Instant::now();
+    for (kill_count, notify) in [(1, false), (2, true), (2, false)] {
+        let tracked = TrackerSnapshot {
+            boss: true,
+            entries: vec![TrackerEntry {
+                creature_key: "audit:boss".into(),
+                kill_count,
+                thresholds: [1, 2, 3],
+                completed: false,
+            }],
+        };
+        outbox.bevy_cyclopedia_tracker_push(
+            encode_domain_snapshot(
+                &TrackerSnapshot {
+                    boss: false,
+                    entries: vec![],
+                },
+                &tracked,
+            )
+            .ok_or("tracker snapshot encoding")?,
+        );
+        assert_eq!(
+            link.cyclopedia_tracker_panel().bosstiary_snapshot,
+            Some(tracked)
+        );
+        settings.prepare_screenshots(now, Some(&link));
+        assert_eq!(settings.pending_screenshot_triggers()[2].is_some(), notify);
+        settings.cancel_screenshot();
+    }
     Ok(())
 }
 
