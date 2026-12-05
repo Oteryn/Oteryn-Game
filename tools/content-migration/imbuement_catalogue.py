@@ -25,6 +25,7 @@ CRYSTAL_FACTS = 'imports/crystalserver/facts/imbuement-materials.json'
 CRYSTAL_REVISION = 'ff7ede593c69d4c658b382c97443e8155926924a'
 CRYSTAL_SHA256 = '7e4ae3be28e0b3e740e856e8cec2c8c9ff01e7f9ab4b2b8d3b970b51ca1df8fd'
 BASIC_SCROLL_FACTS = 'imports/crystalserver/facts/imbuement-basic-scrolls.json'
+BASIC_SCROLL_FACTS_SHA256 = '10e357743e588b26f4dd94c65b329e8d15a3589c49d88469c41226e016cce18e'
 BASIC_SCROLL_REVISION = '201189f871d23597b82caf88fd611454a2ddefb8'
 BASIC_SCROLL_SHA256 = '949926a72ce9ce104b2499b957175ce4e6d9a4416370b9e69a42699b4aa586fa'
 OUTPUT = 'crates/gameplay/items/src/imbuement_catalogue.rs'
@@ -184,7 +185,10 @@ def generate(root):
     canary = parse(raw)
     cross_check(canary, json.loads((root / CRYSTAL_FACTS).read_bytes()))
     # The repository rustfmt.toml is the only layout, so `cargo fmt` never rewrites the table.
-    basic_scrolls = json.loads((root / BASIC_SCROLL_FACTS).read_bytes())
+    basic_scroll_bytes = (root / BASIC_SCROLL_FACTS).read_bytes()
+    if hashlib.sha256(basic_scroll_bytes).hexdigest() != BASIC_SCROLL_FACTS_SHA256:
+        raise ValueError('IMBUEMENT_BASIC_SCROLL_FACTS_DIGEST')
+    basic_scrolls = json.loads(basic_scroll_bytes)
     return subprocess.run(['rustfmt', '--config-path', str(root / 'rustfmt.toml'), '--emit', 'stdout'],
                           input=rust(canary, basic_scrolls).encode(), capture_output=True, check=True).stdout
 
