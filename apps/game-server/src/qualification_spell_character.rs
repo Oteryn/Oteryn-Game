@@ -99,6 +99,45 @@ fn a_busy_qualification_holder_fails_at_once_where_holder_waits_are_forbidden() 
 
 #[cfg(test)]
 #[test]
+fn a_busy_qualification_holder_fails_at_once_where_holder_waits_are_forbidden() -> TestResult {
+    use crate::durability::spell_owner_commit::SpellLane;
+    use crate::foundation::{ChannelId, WorldId};
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    runtime.block_on(async {
+        let root = DurabilityRoot::connect_test_runtime("postgres://x@127.0.0.1:1/unused")?;
+        let identity = |seed| {
+            [
+                seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+            ]
+        };
+        let lane = SpellLane::new(
+            WorldId::decode(&identity(1)).map_err(debug)?,
+            ChannelId::decode(&identity(2)).map_err(debug)?,
+        );
+        let _permit = lane.try_acquire_unparked().ok_or("free spell lane")?;
+        let attempts = Cell::new(0_u32);
+        let result = retry_holder(
+            Some(&root),
+            tokio::time::Instant::now() + std::time::Duration::from_millis(300),
+            |_| true,
+            async || {
+                attempts.set(attempts.get() + 1);
+                Err::<(), _>(())
+            },
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(attempts.get(), 1);
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
 fn retry_holder_waits_after_busy_then_succeeds() -> TestResult {
     use std::cell::Cell;
 
