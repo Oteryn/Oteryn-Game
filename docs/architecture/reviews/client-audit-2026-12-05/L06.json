@@ -1,0 +1,475 @@
+[
+  {
+    "lane": "L06",
+    "capability_id": "0001",
+    "capability": "BESTIARY_CHARMS_V1",
+    "command_ids": [
+      4,
+      5
+    ],
+    "class": "MISSING",
+    "severity": "S3",
+    "summary": "The legacy unlock and assign commands and their Bestiary and Charms domains have no Bevy consumer. The wire profile is deliberately unoffered and the player actions run through capability 0067.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/charm.rs:113 | crates/gameplay/dispatch/src/gameplay_transport/charm.rs:132 | crates/gameplay/dispatch/src/gameplay_transport/charm.rs:164 | crates/gameplay/dispatch/src/gameplay_transport/charm.rs:176 | crates/protocol-oteryn/capabilities/0001-bestiary-charms-v1.json:18",
+    "client_ref": "crates/client-ui/src/features/0001-bestiary-charms/protocol.rs:41 | crates/client-ui/src/features/0001-bestiary-charms/state.rs:20 | apps/client/src/bevy_shell/game_ui/bestiary.rs:314 | apps/client/src/features/0067-bestiary-charm-progression/protocol.rs:41",
+    "trace": "rg -n 'unlock_request|assign_request|record_unlock|record_assign|apply_bestiary_snapshot|apply_bestiary_delta|apply_charm_view|encode_charm_(unlock_stage|assign)_intent|decode_(bestiary_view|charm_view|charm_.*result)|\\b(kind|command_type): (4|5)\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '*.rs' -g '!**/*test*'\nrg -n -i 'charm_unlock|charm_assign|CharmUnlock|CharmAssign|CAPABILITY_BESTIARY_CHARMS_V1|BestiaryProgress|CharmsSnapshot' apps/client/src/{bevy_shell,play,features} crates/client-{ui,runtime}/src -g '!**/*test*' -g '!**/fixtures/**'\nThe view-model unlock helper only sets can_unlock. Followed the real Bestiary Confirm action and the play result dispatcher to capability 67. The server's v1 dispatcher and projection encoders have no production connection caller.\nrg -n 'dispatch_charm_command|charm_view_payload|bestiary_view_payload|BESTIARY_CHARMS_V1|BESTIARY_CHARM_PROGRESSION_V1' crates/gameplay/dispatch apps/game-server crates/protocol-oteryn -g '*.rs' -g '!**/*test*'",
+    "tibia_behaviour": "Global Bestiary and Charms let players see progress and unlock or assign Charms. The missing internal profile is independent of the active UI."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0008",
+    "capability": "ACHIEVEMENT_NOTICES_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy client shows earned-achievement banners and retains notice history. The reader seeds and replaces its watermark alongside the ordered delta stream.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/achievement_notices.rs:96 | crates/gameplay/dispatch/src/gameplay_transport/connection/serve/achievement_notices.rs:131",
+    "client_ref": "crates/session/src/achievement_notices.rs:50 | apps/client/src/features/0008-achievement-notices/protocol.rs:12 | apps/client/src/features/0008-achievement-notices/protocol.rs:48 | apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs:60",
+    "trace": "Domain 13 enters through the session delta decoder. Publish applies the join or recovery watermark and queues earned facts; the banner and registered notice form consume them. Logout clears both the feed and retained notices at apps/client/src/play/mailbox/logout.rs:67.",
+    "tibia_behaviour": "Global gives players a visible notification when they earn an achievement."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0009",
+    "capability": "HIGHSCORES_V1",
+    "command_ids": [
+      14
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Highscores loses distinct Not Supported, Snapshot Expired and Payload Limit Exceeded outcomes on ordinary rankings. The window renders the same refusal status for all three.",
+    "server_ref": "crates/gameplay/durability/src/durability/highscore_snapshot/reply.rs:152 | crates/gameplay/durability/src/durability/highscore_snapshot/reply.rs:185 | crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:397",
+    "client_ref": "crates/session/src/gated_command.rs:38 | apps/client/src/play/session_adapter.rs:410 | crates/client-ui/src/features/0009-highscores/protocol.rs:189 | apps/client/src/bevy_shell/game_ui/highscores/widgets.rs:293",
+    "trace": "The frame decoder retains error_code at crates/session/src/session_exchange.rs:342. The GatedCommandResult projection omits it except for the negotiated Loyalty V2 token-expiry branch. The ordinary command-14 ranking reaches it through World/filter/refresh controls and PlayCommand::ServerMechanic.",
+    "tibia_behaviour": "Rankings should explain whether the list needs refreshing or the request cannot be served."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0009",
+    "capability": "HIGHSCORES_V1",
+    "command_ids": [
+      14
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Bevy own-rank line always labels the value as points, including Experience and skill categories.",
+    "server_ref": "crates/gameplay/durability/src/durability/highscore_snapshot/reply.rs:194 | crates/protocol-oteryn/src/highscores.rs:66",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/highscores/model.rs:65 | apps/client/src/bevy_shell/game_ui/highscores/widgets.rs:277 | apps/client/src/bevy_shell/game_ui/highscores/widgets.rs:283",
+    "trace": "The server supplies the selected category's primary value. The table and the separate own-rank label render the same wire field with different labelling.",
+    "tibia_behaviour": "The own rank should use the units of the selected ranking category."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0067",
+    "capability": "BESTIARY_CHARM_PROGRESSION_V1",
+    "command_ids": [
+      84
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "Bevy cannot confirm a Charm removal or full reset in a session that serves command 84 without the complete Skills projection. The confirm action requires a price derived only from that projection even though the Charm server calculates the fee using its Character state.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs:142 | crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs:249 | crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs:344 | crates/protocol-oteryn/capabilities/0370-skill-display-v1.json:12 | crates/gameplay/domain/src/domain/charm.rs:878",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/bestiary.rs:89 | apps/client/src/bevy_shell/game_ui/bestiary.rs:294 | apps/client/src/bevy_shell/game_ui/bestiary.rs:305 | apps/client/src/play/session_initialize.rs:100",
+    "trace": "The offer for 67 has no dependency on 370. Remove/Reset invokes skill_progress_request when complete.level is missing, and the confirm guard requires the fee to resolve. Compare the independent negotiation plus the base Skills and full Skills selection in apps/client/src/features/0279-skill-progress/protocol.rs:20. The normal price arithmetic matches the server formula when the required projection is present.",
+    "tibia_behaviour": "Global allows unassigning a Charm or resetting Charms for the applicable gold fee."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0067",
+    "capability": "BESTIARY_CHARM_PROGRESSION_V1",
+    "command_ids": [
+      84
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The server's unavailable result for a Charm action takes the connection error path. An interrupted paid removal or reset drops back to login without operation-specific feedback or an outcome to reconcile.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs:249 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/charm_progression.rs:23 | crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs:413 | crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:10",
+    "client_ref": "apps/client/src/play/session_loop.rs:233 | apps/client/src/play/session_loop.rs:277 | apps/client/src/play/session_loop.rs:576 | apps/client/src/play/end.rs:8",
+    "trace": "Followed Bevy confirmation to the command-84 feature exchange. Typed Unlock, Assign, Remove and ResetAll dispositions on successful transport stay distinct at apps/client/src/features/0067-bestiary-charm-progression/protocol.rs:95. The unavailable branch has no such reducer receipt.",
+    "tibia_behaviour": "Paid Charm operations should give the player clear status when a result is unavailable."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0097",
+    "capability": "CHARACTER_INFO_V1",
+    "command_ids": [
+      113
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Visible character and Look in the Character Information form require a manually entered character UUID. They have no target binding from the Bevy scene, while the server authorizes the request against the visible character.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:252 | crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:264 | crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:308",
+    "client_ref": "apps/client/src/features/0097-character-info/view.rs:11 | apps/client/src/features/0097-character-info/protocol.rs:43 | apps/client/src/bevy_shell/gameplay_dialogs/context.rs:16",
+    "trace": "rg -n -i 'character_info_request|Intent::Visible|Intent::Look|CharacterInfoOperation::LookVisible|CharacterInfoOperation::QueryVisible' apps/client/src crates/client-{runtime,ui}/src -g '*.rs' -g '!**/*test*'\nThe keyboard opens a registered Bevy form. The Visible and Look buttons call submit using field 2; the scene's inspection action uses capability 132 with an entity reference. Own titles and Premium Overview use their separate live routes for command 113.",
+    "tibia_behaviour": "Global looks at another player through the selected creature or player context."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0132",
+    "capability": "INSPECTION_V1",
+    "command_ids": [
+      153
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "After granting a player permission, the Bevy inspection window provides no way to select that already-granted player for revocation. Deny / Revoke only appears for pending requests, which the grant reply removes.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:1861 | crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:1872",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/item_details/widgets.rs:231 | apps/client/src/bevy_shell/game_ui/item_details/widgets.rs:269 | crates/client-ui/src/features/0132-inspection/protocol.rs:212 | apps/client/src/features/0132-inspection/input.rs:64",
+    "trace": "rg -n 'Request::Permission|inspection.*permission|allow_inspection' apps/client/src/bevy_shell apps/client/src/features/0132* crates/client-ui/src/features/0132* crates/client-runtime/src -g '*.rs' -g '!**/*test*'\nrg -n 'discovery_action\\(132|sync_inspection_permission|InspectPlayer|inspection::Request::Player|deny|Deny' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src/features/0132* -g '*.rs' -g '!**/*test*'\nrg -n 'COMMAND_TYPE_INSPECTION|CAPABILITY_INSPECTION_V1|Request::Permission|\\b153\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*'\nFollowed the Bevy Requests and Grant buttons, the pending-row Deny / Revoke observer, option sync for allow-all/disallow-all, and the generic inspection_control action 4. The only Bevy discovery_action(132) invocation uses action 1. The reply drops the granted target from the only selectable permission list. Item, visible-player and trade requests use other real inputs. Domain 97 has no unsolicited producer.",
+    "tibia_behaviour": "This is a gap in the inspection permission flow. The exact Global per-player revocation affordance is unverified."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0168",
+    "capability": "ANIMUS_MASTERY_V1",
+    "command_ids": [
+      232
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Animus Mastery keyboard shortcut opens a Bevy form with Refresh, Previous and Next. Its fallback query uses the shared page limits, and refusal leaves the last confirmed page with retry feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/animus_mastery.rs:10 | crates/gameplay/dispatch/src/gameplay_transport/animus_mastery.rs:59 | crates/gameplay/dispatch/src/gameplay_transport/animus_mastery.rs:78",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:244 | apps/client/src/features/0168-animus-mastery/input.rs:14 | apps/client/src/features/0168-animus-mastery/view.rs:15 | crates/client-ui/src/features/0168-animus-mastery/state.rs:29",
+    "trace": "Shortcut to PlayCommand::Animus to session adapter command 232 when the XP extension is unselected. The Bevy shared form projects panel_text. The mailbox clears it on logout at apps/client/src/play/mailbox/logout.rs:82. This capability is query-only.",
+    "tibia_behaviour": "The Mastery screen shows completed Soulpit species and supports paging."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0195",
+    "capability": "WEAPON_PROFICIENCY_V1",
+    "command_ids": [
+      378,
+      379,
+      380,
+      392,
+      393,
+      394,
+      395,
+      641,
+      660
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A timed-out proficiency mutation leaves the outcome unknown and returns the player to login with the generic session error. The client has feature-specific recovery for an unreadable shaping receipt, but timeout bypasses it.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/weapon_proficiency_modify.rs:17 | crates/gameplay/durability/src/durability/character_proficiency_modification.rs:835 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/weapon_proficiency_modify.rs:25",
+    "client_ref": "apps/client/src/play/session_loop.rs:233 | apps/client/src/play/session_loop.rs:277 | apps/client/src/play/session_loop.rs:579 | crates/client-ui/src/features/0195-weapon-proficiency/protocol.rs:320",
+    "trace": "Traced 378 from perk Apply through draft::send_next, 379/380/392–395 from shape controls and clear confirmation, 660 from catalogue open, and 641 from the HUD poll after catalogue data is present. Slot and rank limits render from the state response at apps/client/src/bevy_shell/game_ui/proficiency/widgets.rs:308. The transport deadline at crates/session/src/session_exchange.rs:287 has no feature-level handler for either mutation path.",
+    "tibia_behaviour": "Weapon Proficiency uses confirmed perk and shaping state after resource-consuming operations."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0195",
+    "capability": "WEAPON_PROFICIENCY_V1",
+    "command_ids": [
+      378,
+      379,
+      380,
+      392,
+      393,
+      394,
+      395,
+      641,
+      660
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Bevy offers perk changes and shaping actions outside a protection zone. The authoritative rules require a protection zone to replace or clear an existing perk, and to make any shaping change.",
+    "server_ref": "crates/gameplay/domain/src/domain/weapon_proficiency.rs:328 | crates/gameplay/domain/src/domain/weapon_proficiency.rs:878",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/proficiency/draft.rs:113 | apps/client/src/bevy_shell/game_ui/proficiency/draft.rs:169 | apps/client/src/bevy_shell/game_ui/proficiency/widgets.rs:277 | apps/client/src/features/0195-weapon-proficiency/input.rs:182",
+    "trace": "The ordinary draft Apply and shaping buttons check selection, revision, pending state and rank but have no protection-zone condition. First-time perk selection has a different rule and is allowed outside protection zones. The server returns a typed denial when the protection-zone rule fails.",
+    "tibia_behaviour": "Global allows a first pick anywhere and requires a protection zone for subsequent changes or shaping. Local reference: docs/reference/tibia-manual/combat.md:47."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0197",
+    "capability": "CYCLOPEDIA_TRACKER_V1",
+    "command_ids": [
+      383,
+      384
+    ],
+    "class": "UNHANDLED",
+    "severity": "S1",
+    "summary": "A successful Bestiary or Bosstiary tracker change is overwritten by the cached domain-98 snapshot on the next publish. Additions can disappear immediately and removals can reappear until the corresponding domain revision changes or the session rejoins.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:342 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_tracker.rs:21 | crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:568 | crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:289",
+    "client_ref": "apps/client/src/play/session_loop/feature_result.rs:57 | apps/client/src/play/session_loop.rs:266 | apps/client/src/play/session_stepper.rs:42 | apps/client/src/play/session_adapter.rs:365 | crates/client-ui/src/features/0197-cyclopedia-tracker/protocol.rs:56",
+    "trace": "Bevy tracker and catalogue controls enqueue 383 or 384. The accepted reply writes the one affected tracker; publish reads the cached join or most recent domain snapshot and unconditionally replaces both trackers. The session cache changes on domain deltas at crates/session/src/domain_dispatch.rs:49 and :72. The tracker command issues only a receipt, and the server publishes domain changes on the gameplay cadence only for marked settled kills on a tracker.",
+    "tibia_behaviour": "Global keeps the player-selected tracked creatures and bosses visible immediately after adding or removing them."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0197",
+    "capability": "CYCLOPEDIA_TRACKER_V1",
+    "command_ids": [
+      383,
+      384
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "At 50 tracked Bestiary creatures, the client still accepts an Add for another species. The server rejects the insertion and the widget gives no explanation of the limit.",
+    "server_ref": "crates/gameplay/durability/src/durability/cyclopedia_tracker.rs:25 | crates/gameplay/durability/src/durability/cyclopedia_tracker.rs:127 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_tracker.rs:25",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:568 | crates/client-ui/src/features/0197-cyclopedia-tracker/protocol.rs:22 | crates/client-ui/src/features/0197-cyclopedia-tracker/protocol.rs:45",
+    "trace": "The tracker add field submits a nonempty key through cyclopedia_tracker_change, send, and the shared wire request. The request checks the key and pending state, while the server counts the rows after inserting. The receipt contains only Rejected and the visible widget shows generic tracker refusal.",
+    "tibia_behaviour": "Global supports up to 50 tracked Bestiary creatures according to the retained reference cited in the server rule."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0199",
+    "capability": "CYCLOPEDIA_CHARACTER_V1",
+    "command_ids": [
+      387,
+      388
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Character window displays earned achievements from the Character Cyclopedia query, while the completion filters live in a separate Account Achievements form. The player cannot browse incomplete achievements from the Character Achievements tab.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:254 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/achievements.rs:22 | crates/gameplay/social/src/achievement_catalogue.rs:199",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:36 | apps/client/src/bevy_shell/game_ui/cyclopedia.rs:285 | apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:39 | apps/client/src/features/local-account-achievements/view.rs:98",
+    "trace": "Bevy Character tab sends 388 and pages the completed rows automatically. The separate registered account form sends 6387 through its completion buttons. The Badges tab and its visibility toggle both send 387 through crates/client-ui/src/features/0199-cyclopedia-character/protocol.rs:153. The tab page, profile, gallery and refusal paths use the corresponding result owner.",
+    "tibia_behaviour": "Global groups achievement browsing under Cyclopedia Character. Local reference: docs/reference/tibia-manual/interface.md:176."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0274",
+    "capability": "LOYALTY_SKILLS_V1",
+    "command_ids": [
+      488
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Clicking Skills sends the Loyalty Skills query. The HUD uses trained and loyalty-adjusted levels, and its heading tooltip shows points, bonus, title and refresh failure feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/loyalty_skills.rs:10 | crates/gameplay/dispatch/src/gameplay_transport/loyalty_skills.rs:68 | crates/gameplay/dispatch/src/gameplay_transport/loyalty_skills.rs:86",
+    "client_ref": "apps/client/src/bevy_shell/ui/toolbar.rs:152 | apps/client/src/features/0274-loyalty-skills/input.rs:6 | apps/client/src/bevy_shell/game_ui/hud/skills.rs:220 | apps/client/src/features/0274-loyalty-skills/layout.rs:68 | apps/client/src/bevy_shell/game_ui/hud/skills_interaction.rs:385",
+    "trace": "Toolbar to skills_widget_request, then PlayCommand::LoyaltySkills and the loyalty reducer. The same eight families come from the server payload. The capability has no push domain. Reopening requests current data and logout clears the snapshot.",
+    "tibia_behaviour": "Global shows loyalty-adjusted skills and identifies the player's loyalty bonus."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0448",
+    "capability": "WEAPON_PROFICIENCY_STATE_V1",
+    "command_ids": [
+      732
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Selecting a weapon queries its current shaping state and shows revision-bound slots, costs, ranks and offers. The reducer validates the selected weapon identity and feeds the next refresh after shaping mutations.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/weapon_proficiency_state.rs:12 | crates/gameplay/dispatch/src/gameplay_transport/weapon_proficiency_state.rs:103 | crates/gameplay/dispatch/src/gameplay_transport/weapon_proficiency_state.rs:136",
+    "client_ref": "apps/client/src/features/0195-weapon-proficiency/input.rs:79 | crates/client-ui/src/features/0195-weapon-proficiency/protocol.rs:91 | crates/client-ui/src/features/0195-weapon-proficiency/protocol.rs:220 | apps/client/src/bevy_shell/game_ui/proficiency/widgets.rs:308",
+    "trace": "Followed catalogue row click and equipped shortcut through the capability-448 request and the combined 195/448 result dispatcher. The server returns only the scoped state or an empty rejection. No independent push domain; the view resets at session end.",
+    "tibia_behaviour": "The shaping UI shows the current modification, possible ranks, offers and applicable costs."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0487",
+    "capability": "CYCLOPEDIA_CHARACTER_VOCATION_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The own-vocation query used by the spell journal clears pending and silently returns false on refusal. The journal's visible message continues to say that it is waiting for statistics.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_character.rs:15 | crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:323",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/journal/actions.rs:207 | crates/client-ui/src/features/0199-cyclopedia-character/protocol.rs:229 | crates/client-ui/src/features/0199-cyclopedia-character/view.rs:39",
+    "trace": "Followed My Vocation to Intent::OwnVocation and command 388. Main Character stats renders the exact vocation via overview_cards; the auxiliary consumer has its own result arm, which does not set feedback on refusal.",
+    "tibia_behaviour": "The client shows a character's exact vocation, including promotions. The finding concerns the auxiliary reader of that label."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0488",
+    "capability": "CYCLOPEDIA_DEATH_DETAILS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Recent Deaths view decodes and shows level at death, final killer, most damage and unjustified status. Recent PvP Kills retains its own wire row and status labels.",
+    "server_ref": "crates/gameplay/durability/src/durability/cyclopedia_character.rs:223 | crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:331",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:122 | apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:23 | crates/client-ui/src/features/0488-cyclopedia-death-details/protocol.rs:20",
+    "trace": "Capability initialization selects the death suffix decoder on 388. The Bevy Character view replaces rows from the confirmed history page, and the shared query refusal survives in panel.feedback. The extension carries no independent commands or pushes.",
+    "tibia_behaviour": "The Global Battle Results pages show recent deaths and PvP kills. Local reference: docs/reference/tibia-manual/interface.md:176."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0497",
+    "capability": "SANCTION_RECORD_V1",
+    "command_ids": [
+      6240
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy Rule Violation Record requests the current record on open and refresh. It renders all six sanction kinds, including the server's revoked and expiry facts, and reports refused reads separately from unreadable replies.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/sanction_record.rs:17 | crates/gameplay/dispatch/src/gameplay_transport/sanction_record.rs:36",
+    "client_ref": "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:115 | apps/client/src/features/0199-cyclopedia-character/view/sanctions.rs:22 | crates/client-ui/src/features/0497-sanction-record/protocol.rs:32 | crates/client-ui/src/features/0497-sanction-record/view.rs:4",
+    "trace": "Toolbar to registered Bevy form to 6240, session feature dispatch, receipt decoder, and panel_text. Time-dependent labels use the server timestamps and local wall clock. The record is query-only and clears on logout.",
+    "tibia_behaviour": "Players can review their rule-violation record."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0498",
+    "capability": "HIGHSCORES_LOYALTY_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Loyalty V1 pagination flattens an expired snapshot token into the same refusal shown for other failed rankings. The recovery branch only recognizes V2 Loyalty, including when the V1 category is carried on command 6245.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/highscores.rs:66 | crates/gameplay/durability/src/durability/highscore_snapshot/reply.rs:157",
+    "client_ref": "crates/client-ui/src/features/0498-highscores-loyalty/protocol.rs:13 | crates/session/src/gated_command.rs:40 | crates/client-ui/src/features/0009-highscores/protocol.rs:189",
+    "trace": "Bevy selects category 13 using the negotiation flags. Followed the same pagination token through command 14 or 6245 to the shared server reply encoder and session result projection. V1 has no independent command or push.",
+    "tibia_behaviour": "The World Loyalty ranking should indicate when a stale list requires refreshing."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0507",
+    "capability": "HIGHSCORES_CATALOGUE_V1",
+    "command_ids": [
+      6244,
+      6245
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A rejected World catalogue request and a malformed accepted catalogue both display the same invalid-catalogue error. The server uses empty rejection for unavailable observations as well as invalid requests.",
+    "server_ref": "crates/gameplay/durability/src/durability/highscores_catalogue.rs:215 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/highscores.rs:20",
+    "client_ref": "crates/client-ui/src/features/0009-highscores/protocol.rs:14 | crates/client-ui/src/features/0009-highscores/protocol.rs:156 | apps/client/src/bevy_shell/game_ui/highscores/widgets.rs:293",
+    "trace": "Bevy Refresh on catalogue selection requests 6244 when 583 is unselected. Reply handling falls through to the same string for rejected status and decode failure. With the catalogue loaded, the play continuation sends command 6245.",
+    "tibia_behaviour": "World filters should distinguish a refused catalogue refresh from unreadable data."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0507",
+    "capability": "HIGHSCORES_CATALOGUE_V1",
+    "command_ids": [
+      6244,
+      6245
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The editable World ID can submit a World outside the currently selected World type. The server deterministically rejects that combination, and clearing the same filter or picking a displayed World works.",
+    "server_ref": "crates/gameplay/durability/src/durability/highscores_catalogue.rs:222",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/highscores.rs:253 | apps/client/src/bevy_shell/game_ui/highscores/model.rs:22 | crates/client-ui/src/features/0009-highscores/protocol.rs:71 | crates/client-ui/src/features/0009-highscores/protocol.rs:132",
+    "trace": "Apply World parses a UUID and dispatches Action::World. Request keeps the prior WorldType. Only the WorldType action reconciles the selected World with the catalogue. The visible World buttons are filtered but the editable World input is not.",
+    "tibia_behaviour": "The World selector should preserve a valid combination of World and World type."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0583",
+    "capability": "HIGHSCORES_BATTLEYE_V1",
+    "command_ids": [
+      6329
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "BattlEye catalogue refusals and bad catalogue bytes display the same invalid-catalogue error. All four accepted BattlEye statuses are rendered in the World selector.",
+    "server_ref": "crates/gameplay/durability/src/durability/highscores_catalogue.rs:208",
+    "client_ref": "crates/client-ui/src/features/0009-highscores/protocol.rs:25 | crates/client-ui/src/features/0009-highscores/protocol.rs:165 | crates/client-ui/src/features/0009-highscores/protocol.rs:180 | apps/client/src/bevy_shell/game_ui/highscores/widgets.rs:108",
+    "trace": "Followed Bevy Highscores Refresh to the selected 6329 branch and the shared response reducer. This replaces the simple catalogue request and is query-only.",
+    "tibia_behaviour": "The Highscores World selector shows BattlEye protection information."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0603",
+    "capability": "CYCLOPEDIA_MOVEMENT_SPEED_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Character General Stats page shows both current and base movement speed using the server suffix. A visible target's reply cannot populate the self-only speed fields.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:339 | crates/protocol-oteryn/src/cyclopedia_character.rs:47",
+    "client_ref": "apps/client/src/play/session_initialize.rs:192 | crates/client-ui/src/features/0199-cyclopedia-character/protocol.rs:350 | crates/client-ui/src/features/0199-cyclopedia-character/view.rs:46 | apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:7",
+    "trace": "Command 388 selects the usual General Stats view; decode_general uses the negotiated suffix. Re-entry or Refresh issues a new read. The extension has no independent push, and session/target changes clear the retained projection.",
+    "tibia_behaviour": "Global General Stats displays the player's movement speed."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0611",
+    "capability": "CYCLOPEDIA_OWNED_GALLERY_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The owned appearance gallery reports the same error for server refusal and a malformed or request-mismatched reply. It keeps the old page and ownership labels in either case.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character/gallery.rs:13 | crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character/gallery.rs:25 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_character.rs:15",
+    "client_ref": "crates/client-ui/src/features/0199-cyclopedia-character/state/gallery.rs:92 | crates/client-ui/src/features/0199-cyclopedia-character/state/gallery.rs:107 | apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:75",
+    "trace": "Followed Bevy gallery tab, source and paging controls through command 388 selector 136, its query-bound reply and confirmed acquisition labels. The request uses the shared page size. Gallery becomes available with the dynamic server offer at crates/gameplay/dispatch/src/gameplay_transport/appearance_change/offer.rs:69.",
+    "tibia_behaviour": "The Character gallery shows owned outfits, mounts and familiars. Source filters should show a useful fetch failure without hiding confirmed entries."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0612",
+    "capability": "ACHIEVEMENT_COMPLETION_FILTER_V1",
+    "command_ids": [
+      6387
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The filtered achievements route flattens the server's payload-limit outcome into the same Refused response as an ordinary rejection. Consequently Completed and Incomplete have identical generic failure feedback for both cases.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/achievements.rs:22 | crates/gameplay/dispatch/src/gameplay_transport/mod.rs:1288 | crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:397",
+    "client_ref": "crates/session/src/account_achievements.rs:27 | crates/session/src/account_achievements.rs:48 | crates/client-ui/src/features/local-account-achievements/protocol.rs:59 | apps/client/src/features/local-account-achievements/view.rs:158",
+    "trace": "Both completion controls reach command 6387 through send_page and the live dispatch macro. Filter changes reset paging. Incomplete rows deliberately use server-provided earned totals; the client only enforces exact row count on the completed walk.",
+    "tibia_behaviour": "Players can switch between completed and incomplete achievements."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0613",
+    "capability": "ANIMUS_MASTERY_XP_V1",
+    "command_ids": [
+      6388,
+      6389
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Animus Mastery shows the server-authored XP percentage and selecting a Bestiary creature requests its separate mastery bonus. The per-creature decoder associates the bonus with the current detail request and keeps catalogue details separate.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/animus_mastery.rs:84 | crates/gameplay/dispatch/src/gameplay_transport/charm_progression/catalogue.rs:95",
+    "client_ref": "apps/client/src/features/0168-animus-mastery/input.rs:32 | crates/client-ui/src/features/0168-animus-mastery/view.rs:25 | apps/client/src/bevy_shell/game_ui/bestiary.rs:249 | apps/client/src/features/0067-bestiary-charm-progression/input/catalogue.rs:227 | apps/client/src/bevy_shell/game_ui/bestiary/widgets.rs:230",
+    "trace": "Followed 6388 from the Bevy keyboard/form route and 6389 from a concrete creature click. The live session loop at apps/client/src/play/session_loop.rs:252 splits the two receipts. Empty/refused reads retain the last confirmed page or display unavailable on the detail. The XP extension has no push domain.",
+    "tibia_behaviour": "The client reports the XP bonus for mastered species and the completion state on their Bestiary entries."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0667",
+    "capability": "HIGHSCORES_LOYALTY_V2",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Loyalty V2 uses the server's representative and own-account rank, limits the displayed navigation to the V2 page cut, and retries an expired token with page one. The category and navigation run through the live Highscores window.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/highscores.rs:48 | crates/gameplay/durability/src/durability/highscore_snapshot/reply.rs:112 | docs/contracts/protocol-oteryn/v1/highscores-loyalty-v2.md:21",
+    "client_ref": "crates/client-ui/src/features/0009-highscores/state.rs:59 | crates/client-ui/src/features/0667-highscores-loyalty/protocol.rs:22 | apps/client/src/play/session_loop.rs:184 | apps/client/src/bevy_shell/game_ui/highscores/widgets.rs:277",
+    "trace": "The reader retains the distinct SnapshotExpired error for a qualifying V2 query and queues a fresh query on the play loop. No independent command or push. Account settings for choosing the displayed representative are outside this server contract.",
+    "tibia_behaviour": "The retained Global reference describes World Loyalty rankings and the account representative. Its exact 300-account cutoff has no independent external confirmation."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0670",
+    "capability": "CHARACTER_INFO_REFUSAL_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The server defines a typed authorization denial for character information, but the Bevy client does not advertise 670 and the character information reducer ignores the rejected payload even if negotiation is injected.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:308 | crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:330 | crates/protocol-oteryn/capabilities/0670-character-info-refusal-v1.json:6",
+    "client_ref": "crates/session/src/capability_support.rs:241 | apps/client/src/native_entry.rs:233 | apps/client/src/features/0097-character-info/protocol.rs:63 | apps/client/src/features/0097-character-info/view.rs:25",
+    "trace": "rg -n 'CHARACTER_INFO_REFUSAL|CharacterInfoRefusal|COMMAND_TYPE_CHARACTER_INFO|\\b(670|113)\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src/features/0097-character-info crates/client-ui/src/features/0670-character-info-refusal crates/client-runtime/src/features/0097-character-info crates/session/src/capability_support.rs -g '*.rs' -g '*.json' -g '!**/*test*'\nFollowed the production capability list, Character Information form, command-113 feature dispatch and accepted-status guard. The explicit capability selection and typed assertion are in game-server qualification code. The shipping admission uses the default list plus the additions at apps/client/src/native_entry.rs:241.",
+    "tibia_behaviour": "The player should see permission-specific feedback when character information is denied."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "local-account-achievements",
+    "capability": "Account achievements (core command)",
+    "command_ids": [
+      10
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Core account achievements discards the server's operation-terminal payload-limit error and shows generic achievement refusal feedback. The read still has a live Bevy sender and renders successful pages.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/achievements.rs:25 | crates/gameplay/dispatch/src/gameplay_transport/mod.rs:1288 | crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:397",
+    "client_ref": "crates/session/src/account_achievements.rs:20 | crates/session/src/account_achievements.rs:48 | crates/client-ui/src/features/local-account-achievements/protocol.rs:59 | apps/client/src/features/local-account-achievements/view.rs:27",
+    "trace": "Bevy Ctrl+Shift+A opens the registered account form, which requests core command 10 when the completion extension is absent. The client checks the requested page and deduplicates catalogue assembly. Requests are read-only, and relog clears the view.",
+    "tibia_behaviour": "The achievements browser shows points and completed accomplishments when the account page can be loaded."
+  },
+  {
+    "lane": "L06",
+    "capability_id": "0579",
+    "capability": "FAMILIAR_APPEARANCE_V1",
+    "command_ids": [
+      6324,
+      6325
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "Bevy can preview a familiar, but it never queries or saves the character's selected familiar appearance. Applying the outfit submits only the normal outfit selection, so the familiar choice does not survive reopening or relogging.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/6249-familiar_appearance.mechanic:2 | crates/gameplay/dispatch/src/gameplay_transport/connection/routing/appearance.rs:22 | crates/gameplay/dispatch/src/gameplay_transport/appearance_change/offer.rs:76 | crates/gameplay/dispatch/src/gameplay_transport/appearance_change/familiar.rs:88",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/outfit/gallery.rs:61 | apps/client/src/bevy_shell/game_ui/outfit.rs:148 | apps/client/src/bevy_shell/game_ui/outfit/presets.rs:167 | crates/protocol-oteryn/src/appearance/familiar.rs:19",
+    "trace": "rg -n 'familiar::|familiar_(catalog|appearance|change)|\\b(6324|6325)\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*'\nrg -n -i 'familiar|Kind::|Submit' apps/client/src/bevy_shell/game_ui/outfit.rs apps/client/src/bevy_shell/game_ui/outfit/gallery.rs\nFollowed Browse Familiars to the Cyclopedia gallery, Familiar(look) to preview playback layers, and OK to ordinary outfit presets/send_selection. Followed the server mechanic's appearance router to the durable familiar owner. The wire types are appearance::familiar::{View, Change}, and namespaced query/change references have no shipping consumer.",
+    "tibia_behaviour": "Global's Customize Character dialog shows the granted choices and the saved familiar look. Local reference: docs/contracts/protocol-oteryn/v1/familiar-appearance-v1.md:19."
+  }
+]
