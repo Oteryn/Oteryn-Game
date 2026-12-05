@@ -23,6 +23,7 @@ import hashlib
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import otbm_reader
@@ -83,6 +84,8 @@ WARRENS_PORTAL_SCHEMA = "OTERYN_DRIFT_WATCH_WARRENS/v1"
 WARRENS_PORTAL_NAMESPACE = "oteryn/drift-watch-warrens-portal"
 WARRENS_PORTAL_SOURCE = "oteryn:source.oteryn_authored"
 WARRENS_PORTAL_ITEM = 1949
+QUARRY_PORTAL_NAMESPACE = "oteryn/drift-watch-quarry-portal"
+AUTHORED_PORTAL_NAMESPACES = (WARRENS_PORTAL_NAMESPACE, QUARRY_PORTAL_NAMESPACE)
 
 FAMILIES = {
     "Area.HuntingPlace": {
@@ -389,33 +392,45 @@ def shard_files(
     return out
 
 
-def warrens_portals(root: Path, extent: dict) -> tuple[list[dict], dict | None]:
-    """The authored portal records and their exact first-party descriptor pin."""
-    path = root / WARRENS_DESCRIPTOR
+def authored_portals(
+    root: Path,
+    extent: dict,
+    descriptor: str,
+    schema: str,
+    namespace: str,
+    portal_floors: tuple[tuple[int, int], ...],
+    *,
+    validate: Callable[[dict], None] | None = None,
+) -> tuple[list[dict], dict | None]:
+    """Read first-party transitions from a bounded terrain descriptor."""
+    path = root / descriptor
     if not path.is_file():
         return [], None
     raw = path.read_bytes()
     try:
         document = json.loads(raw)
     except (UnicodeError, json.JSONDecodeError) as error:
-        raise ConvertError(f"{WARRENS_DESCRIPTOR}: unreadable descriptor") from error
+        raise ConvertError(f"{descriptor}: unreadable descriptor") from error
     if (
         not isinstance(document, dict)
-        or document.get("schema") != WARRENS_PORTAL_SCHEMA
+        or document.get("schema") != schema
         or document.get("basis") != "ORIGINAL_OTERYN"
         or document.get("portal_item") != WARRENS_PORTAL_ITEM
         or not isinstance(document.get("portals"), list)
-        or len(document["portals"]) != 2
+        or len(document["portals"]) != len(portal_floors)
     ):
-        raise ConvertError(
-            f"{WARRENS_DESCRIPTOR}: expected two original Warrens portals"
-        )
+        raise ConvertError(f"{descriptor}: wrong scope or count for original portals")
+    if validate is not None:
+        try:
+            validate(document)
+        except ValueError as error:
+            raise ConvertError(f"{descriptor}: {error}") from error
     revision = hashlib.sha256(raw).hexdigest()
     rows = []
     cells = set()
-    for portal, floors in zip(document["portals"], ((7, 8), (8, 7)), strict=True):
+    for portal, floors in zip(document["portals"], portal_floors, strict=True):
         if not isinstance(portal, dict) or set(portal) != {"from", "to"}:
-            raise ConvertError(f"{WARRENS_DESCRIPTOR}: malformed portal")
+            raise ConvertError(f"{descriptor}: malformed portal")
         for edge, floor in zip(("from", "to"), floors, strict=True):
             point = portal[edge]
             if (
@@ -427,9 +442,7 @@ def warrens_portals(root: Path, extent: dict) -> tuple[list[dict], dict | None]:
                 or point[2] != floor
                 or tuple(point) in cells
             ):
-                raise ConvertError(
-                    f"{WARRENS_DESCRIPTOR}: invalid or overlapping {edge} cell"
-                )
+                raise ConvertError(f"{descriptor}: invalid or overlapping {edge} cell")
             cells.add(tuple(point))
         x, y, z = portal["from"]
         key = f"oteryn:transition.teleport.x{x}_y{y}_z{z}"
@@ -447,7 +460,7 @@ def warrens_portals(root: Path, extent: dict) -> tuple[list[dict], dict | None]:
                     {
                         "disposition": "EXACT",
                         "external_id": f"{x},{y},{z}:{WARRENS_PORTAL_ITEM}",
-                        "identity_namespace": WARRENS_PORTAL_NAMESPACE,
+                        "identity_namespace": namespace,
                         "source_key": WARRENS_PORTAL_SOURCE,
                         "source_revision": revision,
                         "target": ref("Transition", key),
@@ -457,40 +470,65 @@ def warrens_portals(root: Path, extent: dict) -> tuple[list[dict], dict | None]:
         )
     return rows, {
         "basis": document["basis"],
-        "path": WARRENS_DESCRIPTOR,
+        "path": descriptor,
         "sha256": revision,
+    }
+
+
+def authored_portal_sources(root: Path, extent: dict):
+    from drift_watch_quarry import DESCRIPTOR, SCHEMA, validate_return_portal
+
+    return {
+        "drift_watch_warrens_teleports": authored_portals(
+            root,
+            extent,
+            WARRENS_DESCRIPTOR,
+            WARRENS_PORTAL_SCHEMA,
+            WARRENS_PORTAL_NAMESPACE,
+            ((7, 8), (8, 7)),
+        ),
+        "drift_watch_quarry_teleports": authored_portals(
+            root,
+            extent,
+            DESCRIPTOR,
+            SCHEMA,
+            QUARRY_PORTAL_NAMESPACE,
+            ((10, 9),),
+            validate=validate_return_portal,
+        ),
     }
 
 
 def transition_outputs(
     records: list[dict], summary: dict, root: Path, items: dict
 ) -> dict[str, bytes]:
-    authored, pin = warrens_portals(root, summary["map"])
-    if pin is None and "drift_watch_warrens_teleports" in summary:
-        raise ConvertError(
-            f"{WARRENS_DESCRIPTOR}: retained authored descriptor missing"
-        )
-    if pin is not None:
+    sources = {
+        (pos["x"], pos["y"], pos["floor"])
+        for row in records
+        for pos in [row["declaration"]["from"]]
+    }
+    for name, (authored, pin) in authored_portal_sources(root, summary["map"]).items():
+        if pin is None:
+            if name in summary:
+                raise ConvertError(f"{name}: retained authored descriptor missing")
+            continue
         if (
             items.get(WARRENS_PORTAL_ITEM)
             != f"oteryn:item.tibia.i{WARRENS_PORTAL_ITEM}"
         ):
             raise ConvertError(
-                "Warrens portal needs the canonical Item 1949 definition"
+                "Authored portal needs the canonical Item 1949 definition"
             )
-        sources = {
-            (pos["x"], pos["y"], pos["floor"])
-            for row in records
-            for pos in [row["declaration"]["from"]]
-        }
         for row in authored:
             source = row["declaration"]["from"]
-            if (source["x"], source["y"], source["floor"]) in sources:
+            cell = (source["x"], source["y"], source["floor"])
+            if cell in sources:
                 raise ConvertError(
-                    f"Warrens portal source conflicts with a retained transition: {source}"
+                    f"{name}: portal source conflicts with a retained transition: {cell}"
                 )
+            sources.add(cell)
         records.extend(authored)
-        summary["drift_watch_warrens_teleports"] = pin
+        summary[name] = pin
     family = "Transition.Teleport"
     unique(records, family)
     summary["families"][family] = len(records)
@@ -595,7 +633,7 @@ def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
         for shard in metadata["shards"]
         for record in json.loads((root / shard).read_bytes())["records"]
         if not any(
-            row["identity_namespace"] == WARRENS_PORTAL_NAMESPACE
+            row["identity_namespace"] in AUTHORED_PORTAL_NAMESPACES
             and row["source_key"] == WARRENS_PORTAL_SOURCE
             for row in record["source_bindings"]
         )
