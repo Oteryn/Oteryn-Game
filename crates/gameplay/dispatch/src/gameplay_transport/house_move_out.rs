@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::house_move_out as wire;
 
 #[derive(Debug)]
 pub enum HouseMoveOutReply {
-    Rejected(wire::HouseMoveOutRefusalReason),
+    Rejected,
     Payload(Vec<u8>),
     Unavailable,
 }
@@ -21,16 +21,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         payload: &[u8],
     ) -> HouseMoveOutReply {
         let Ok(request) = wire::decode_house_move_out_request(payload) else {
-            return HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Permission);
+            return HouseMoveOutReply::Rejected;
         };
         if wire::encode_house_move_out_request(&request).is_err() {
-            return HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Permission);
+            return HouseMoveOutReply::Rejected;
         }
         let Some(fence) = admitted.item_fence else {
-            return HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Permission);
+            return HouseMoveOutReply::Rejected;
         };
         let Ok(command) = CommandId::new(id) else {
-            return HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Permission);
+            return HouseMoveOutReply::Rejected;
         };
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
@@ -51,10 +51,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_ok_and(|facts| facts.control_loss.is_none())
             })
         {
-            return HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Permission);
+            return HouseMoveOutReply::Rejected;
         }
         let Some(house) = HouseId::new(admitted.world_id, &request.house) else {
-            return HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Permission);
+            return HouseMoveOutReply::Rejected;
         };
         let command = CommandRef::new(admitted.game_session_id, command);
         let result = match (kind, request.action) {
@@ -82,34 +82,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
             }
-            _ => {
-                return HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Permission);
-            }
+            _ => return HouseMoveOutReply::Rejected,
         };
         match result {
             Ok(result) => wire::encode_house_move_out_reply(&result)
                 .map_or(HouseMoveOutReply::Unavailable, HouseMoveOutReply::Payload),
-            Err(HouseDispositionError::Conflict) => {
-                HouseMoveOutReply::Rejected(wire::HouseMoveOutRefusalReason::Conflict)
+            Err(HouseDispositionError::Rejected | HouseDispositionError::Conflict) => {
+                HouseMoveOutReply::Rejected
             }
-            Err(HouseDispositionError::Rejected) => HouseMoveOutReply::Rejected(
-                if request.action == 1
-                    && std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .ok()
-                        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
-                        .is_some_and(|now| {
-                            !oteryn_gameplay_housing::house_move_out::valid_deadline(
-                                now,
-                                request.due_at_unix_ms,
-                            )
-                        })
-                {
-                    wire::HouseMoveOutRefusalReason::NoticeWindow
-                } else {
-                    wire::HouseMoveOutRefusalReason::Permission
-                },
-            ),
             Err(HouseDispositionError::Unavailable(_)) => HouseMoveOutReply::Unavailable,
         }
     }
@@ -170,11 +150,7 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<
             Output = $crate::gameplay_transport::house_move_out::HouseMoveOutReply,
         > {
-            async {
-                $crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected(
-                    oteryn_protocol_oteryn::house_move_out::HouseMoveOutRefusalReason::Permission,
-                )
-            }
+            async { $crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected }
         }
     };
 }

@@ -23,10 +23,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             transport::house_move_out::HouseMoveOutReply::Payload(bytes) => {
                 Dispatch::Reply(crate::foundation::CommandStatus::Accepted, bytes)
             }
-            transport::house_move_out::HouseMoveOutReply::Rejected(reason) => Dispatch::Reply(
-                crate::foundation::CommandStatus::Rejected,
-                oteryn_protocol_oteryn::house_move_out::encode_house_move_out_refusal(reason),
-            ),
+            transport::house_move_out::HouseMoveOutReply::Rejected => Dispatch::Unregistered,
             transport::house_move_out::HouseMoveOutReply::Unavailable => {
                 return None;
             }

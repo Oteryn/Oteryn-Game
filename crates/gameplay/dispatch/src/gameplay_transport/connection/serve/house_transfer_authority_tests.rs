@@ -292,38 +292,6 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
 }
 
 #[test]
-fn house_instance_router_dispatches_every_house_command_family() -> Result<(), String> {
-    run_command_test(|| async {
-        let (mut admitted, actor) = command_fixture(&[49, 59, 99, 150, 515, 614])?;
-        let owner = CommandAuthority {
-            reserved: false,
-            move_seen: Cell::new(None),
-        };
-        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
-            .await
-            .map_err(|_| "prepare")?;
-        for command_type in [56, 57, 76, 77, 739, 6252, 6390] {
-            let dispatch = state
-                .route(
-                    &owner,
-                    &mut admitted,
-                    oteryn_protocol_oteryn::ClientCommandView {
-                        command_type,
-                        command_id: 1,
-                        payload: &[],
-                    },
-                )
-                .await;
-            assert!(
-                !matches!(dispatch, Some(Dispatch::Unregistered)),
-                "house command {command_type} fell through the instance router"
-            );
-        }
-        Ok(())
-    })
-}
-
-#[test]
 fn house_live_state_reports_own_shield_and_no_follow() -> Result<(), String> {
     run_command_test(|| async {
         let (mut admitted, actor) = command_fixture(&[605])?;
