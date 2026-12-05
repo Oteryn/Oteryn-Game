@@ -287,6 +287,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             }
+            CharacterInfoOperation::LookVisiblePlacement { placement } => {
+                let Some(observer) = admitted.runtime_actor else {
+                    return CharacterInfoReply::Rejected;
+                };
+                let target = {
+                    let mut runtime = self.runtime.lock().await;
+                    let Some(generation) = runtime
+                        .visible_entities()
+                        .players
+                        .iter()
+                        .find(|entry| entry.actor.placement_identity() == placement)
+                        .map(|entry| entry.generation)
+                    else {
+                        return CharacterInfoReply::Rejected;
+                    };
+                    let reference = oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                        identity: placement,
+                        generation,
+                    };
+                    let Ok(super::item_look::RuntimeLook::Player {
+                        actor,
+                        session,
+                        ..
+                    }) = super::item_look::runtime_look_creature(
+                        &mut runtime,
+                        self.states.chat.npc_talk(),
+                        observer,
+                        reference,
+                    ) else {
+                        return CharacterInfoReply::Rejected;
+                    };
+                    let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
+                        return CharacterInfoReply::Rejected;
+                    };
+                    let Ok(character) = crate::domain::CharacterId::from_bytes(
+                        *lease.character_id().as_bytes(),
+                    ) else {
+                        return CharacterInfoReply::Rejected;
+                    };
+                    character
+                };
+                self.character_info_read(
+                    fence,
+                    target,
+                    PageRequest {
+                        offset: 0,
+                        limit: 1,
+                    },
+                    now,
+                )
+                .await
+            }
         }
     }
 

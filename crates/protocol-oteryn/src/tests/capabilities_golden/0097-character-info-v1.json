@@ -5,7 +5,8 @@
   "requires": [],
   "acceptance_requires": false,
   "commands": [
-    113
+    113,
+    6473
   ],
   "domains": [],
   "supersedes": [],

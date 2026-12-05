@@ -6,6 +6,8 @@
 pub const CAPABILITY_CHARACTER_INFO_V1: u32 = 97;
 pub const CAPABILITY_CHARACTER_INFO_REFUSAL_V1: u32 = 670;
 pub const COMMAND_TYPE_CHARACTER_INFO: u32 = 113;
+/// Resolve an opaque placement from a world-scene click before reading Character Info.
+pub const COMMAND_TYPE_CHARACTER_INFO_PLACEMENT: u32 = 6473;
 pub const MAX_PAGE_SIZE: u8 = 50;
 pub const HISTORY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 pub const PVP_KILL_HISTORY_WINDOW_MS: i64 = 70 * 24 * 60 * 60 * 1_000;
@@ -30,7 +32,22 @@ pub enum CharacterInfoOperation {
     LookVisible {
         character: [u8; 16],
     },
+    LookVisiblePlacement {
+        placement: [u8; 16],
+    },
 }
+
+pub fn encode_placement_look(placement: [u8; 16]) -> [u8; 16] {
+    placement
+}
+
+pub fn decode_placement_look(payload: &[u8]) -> Result<CharacterInfoOperation, PlacementWireError> {
+    let placement = <[u8; 16]>::try_from(payload).map_err(|_| PlacementWireError)?;
+    Ok(CharacterInfoOperation::LookVisiblePlacement { placement })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlacementWireError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryEntry {
@@ -742,6 +759,18 @@ pub struct CharacterSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_look_round_trips() -> Result<(), PlacementWireError> {
+        let placement = [0x5a; 16];
+        let encoded = encode_placement_look(placement);
+        assert_eq!(
+            decode_placement_look(&encoded)?,
+            CharacterInfoOperation::LookVisiblePlacement { placement }
+        );
+        assert!(decode_placement_look(&encoded[..15]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn p12a_source_backed_kill_and_charm_titles_are_admitted() {

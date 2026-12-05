@@ -6,7 +6,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Dispatch {
-    match super::super::super::character_info::decode(command.payload) {
+    let operation = if command.command_type
+        == oteryn_protocol_oteryn::character_info::COMMAND_TYPE_CHARACTER_INFO_PLACEMENT
+    {
+        oteryn_protocol_oteryn::character_info::decode_placement_look(command.payload)
+            .map_err(|_| super::super::super::character_info::DecodeError)
+    } else {
+        super::super::super::character_info::decode(command.payload)
+    };
+    match operation {
         Ok(operation) if admitted.controller.is_some() => {
             Dispatch::CharacterInfo(authority.character_info(*admitted, operation).await)
         }
