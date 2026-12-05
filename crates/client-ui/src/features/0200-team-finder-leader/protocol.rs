@@ -25,18 +25,21 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
     }
     panel.pending = false;
     let submitted = panel.submitted.take();
-    if response.status == CommandStatus::Rejected {
-        panel.feedback = tr!("The server refused the request").into();
-    } else if matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) && response.payload.is_empty()
-    {
-        panel.confirmed = submitted.flatten();
-        panel.feedback = tr!("Advertisement confirmed").into();
-    } else {
-        panel.feedback = tr!("Advertisement refused or invalid reply").into();
+    panel.feedback = match response.status {
+        CommandStatus::Rejected => tr!("The server refused the request"),
+        CommandStatus::DuplicateOutcomeExpired => {
+            "The advertisement outcome is no longer available"
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            if response.payload.is_empty() {
+                panel.confirmed = submitted.flatten();
+                tr!("Advertisement confirmed")
+            } else {
+                "Invalid advertisement reply"
+            }
+        }
     }
+    .into();
 }
 
 #[cfg(test)]
@@ -67,7 +70,14 @@ mod tests {
     fn team_finder_leader_refusal_is_visible() {
         assert!(
             removal_feedback(CommandStatus::Rejected, vec![])
-            .contains("The server refused the request")
+                .contains("The server refused the request")
         );
+    }
+
+    #[test]
+    fn team_finder_leader_malformed_acknowledgement_is_visible() {
+        for status in [CommandStatus::Accepted, CommandStatus::DuplicateReplay] {
+            assert!(removal_feedback(status, vec![255]).contains("Invalid advertisement reply"));
+        }
     }
 }
