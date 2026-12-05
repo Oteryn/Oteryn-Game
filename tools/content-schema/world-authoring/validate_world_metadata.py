@@ -293,6 +293,8 @@ def _coordinates(position: dict) -> tuple[int, int, int]:
 
 
 def validate(root: Path) -> list[str]:
+    from maior_domus_lobby_portals import CARRIER, transition_entrance
+
     errors: list[str] = []
     summary = load(root, SUMMARY)
     hunting_summary = load(root, HUNTING_SUMMARY)
@@ -324,6 +326,8 @@ def validate(root: Path) -> list[str]:
         item_id = (
             record["source_bindings"][0]["external_id"].split(":")[1].split("#")[0]
         )
+        if transition_entrance(record) is not None:
+            item_id = str(CARRIER)
         item_key = f"oteryn:item.tibia.i{item_id}"
         if item_key in item_keys:
             expected = ("Item", item_key)

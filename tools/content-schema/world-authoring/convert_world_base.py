@@ -1252,6 +1252,12 @@ def build(
         import crystal_traversal
 
         crystal_traversal.placement_outputs(ROOT, out)
+        import maior_domus_lobby_surface
+
+        maior_domus_lobby_surface.overlay_outputs(out, declared=declared)
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.overlay_outputs(out)
     if quest_access_bindings.CAPTURE not in blobs:
         import scoped_spawn_ground
 

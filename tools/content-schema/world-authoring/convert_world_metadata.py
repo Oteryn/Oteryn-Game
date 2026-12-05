@@ -490,12 +490,17 @@ def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
         if target is not None:
             positions.update((tuple(row["position"]), tuple(target)))
     retained_portal_tiles(root, positions)
+    items = item_keys(root)
+    if metadata["source"]["revision"] == SOURCE["revision"]:
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.patch_transitions(records, items)
     return classic_quest_teleports(
         capture,
         records,
         summary,
         catalogue_keys(root),
-        item_keys(root),
+        items,
     )
 
 
@@ -573,6 +578,9 @@ def build(
         import crystal_traversal
 
         tp_records = crystal_traversal.patch_transitions(tp_records)
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.patch_transitions(tp_records, items)
         crystal_traversal.transition_capture(summary, tp_records)
     if capture is not None:
         return classic_quest_teleports(capture, tp_records, summary, catalogue, items)

@@ -652,12 +652,20 @@ def edron_counts(rework: dict, summary: dict) -> list[str]:
 
 def transition_links(root: Path) -> Counter:
     """(position, item, destination) of every committed Transition.Teleport record."""
+    from maior_domus_lobby_portals import CARRIER, transition_entrance
+
     links: Counter = Counter()
     for shard in sorted((root / TRANSITIONS).glob("teleports-*.json")):
         for record in json.loads(shard.read_text(encoding="utf-8"))["records"]:
             declaration = record["declaration"]
             external = record["source_bindings"][0]["external_id"]
             item = int(external.split(":", 1)[1].split("#", 1)[0])
+            if transition_entrance(record) is not None and declaration["object"] == {
+                "family": "Item",
+                "key": f"oteryn:item.tibia.i{CARRIER}",
+                "revision": "definition-r1",
+            }:
+                item = CARRIER
             start, end = declaration["from"], declaration["to"]
             links[
                 (
