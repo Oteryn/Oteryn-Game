@@ -85,6 +85,8 @@ fn unavailable_personal_event(
 }
 
 impl DurabilityRoot {
+    // One owed Collect settlement carries the fence, node proof, definition and gate together.
+    #[allow(clippy::too_many_arguments)]
     pub async fn commit_owed_quest_collect<G: grizzly::GrizzlyPremiumGate>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

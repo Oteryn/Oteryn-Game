@@ -1,4 +1,6 @@
 impl RevisionSlot {
+    // One owed Collect settlement carries the fence, node proof, definition and gate together.
+    #[allow(clippy::too_many_arguments)]
     pub async fn pay_owed_quest_collect<G: super::quest_state::grizzly::GrizzlyPremiumGate>(
         &mut self,
         root: &DurabilityRoot,

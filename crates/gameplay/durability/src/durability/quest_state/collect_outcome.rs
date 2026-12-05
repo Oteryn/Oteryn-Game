@@ -155,6 +155,8 @@ impl DurabilityRoot {
     /// gameplay fence, then close a still-owed row. A stale fence returns its error and leaves
     /// the row owed. A lapse of a row decided under another Collect definition than
     /// `definition_identity` records `DEFINITION_CHANGED`.
+    // One owed Collect settlement carries the fence, node proof, definition and gate together.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn settle_owed_quest_collect(
         &self,
         authority: &super::ReconciledCharacterAuthority<'_, '_>,
