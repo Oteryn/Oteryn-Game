@@ -45,7 +45,7 @@ pub(super) fn collect_probe(
                     .collect();
                 let admission = quest.admission.as_ref();
                 Some(CollectProbeStage {
-                    collection: collection.clone(),
+                    collection: collection.as_ref().clone(),
                     guards: guards?,
                     minimum_level: admission.map_or(0, |value| value.minimum_level),
                     prerequisites: admission
