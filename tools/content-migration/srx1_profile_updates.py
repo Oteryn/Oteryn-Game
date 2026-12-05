@@ -271,6 +271,7 @@ def generate(
     enriched_by_key.update(projected)
     updates = [row for key, row in enriched_by_key.items() if original.get(key) != row]
     add_sacred_antler_profile(root, updates, order, house_overlay)
+    add_radiant_loot_profiles(root, updates, order)
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
@@ -351,6 +352,20 @@ def generate(
     generated[manifest_path] = canonical(manifest)
 
 
+def add_radiant_loot_profiles(root, updates, order):
+    from radiant_loot_custody_profiles import records
+
+    existing = {row["production_definition"]["production_key"]: row for row in updates}
+    for record in records(root):
+        key = record["production_definition"]["production_key"]
+        if key in existing:
+            if existing[key] != record:
+                raise ValueError(f"conflicting Radiant loot update: {key}")
+        else:
+            updates.append(record)
+    updates.sort(key=order)
+
+
 def add_sacred_antler_profile(root, records, order, house_overlay):
     from house_decoration_actions import apply_top_order
     from qengine_reward_item_profiles import capture
@@ -413,6 +428,7 @@ if __name__ == "__main__":
         )
     else:
         add_sacred_antler_profile(root, updates["records"], provider_order, house_overlay)
+        add_radiant_loot_profiles(root, updates["records"], provider_order)
     data = canonical_bytes(updates)
     if len(data) > 200_000 or len(updates["records"]) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
