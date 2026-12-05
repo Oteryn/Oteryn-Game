@@ -60,43 +60,41 @@ fn character_info_world_placement_resolves_character_postgres_real_handler() -> 
                 )
                 .await?;
                 prepare_current_session(&h).await?;
-                {
-                    let seal = h.recovery.seal_current().map_err(debug)?;
-                    let authority = h
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h
                     .root
                     .open_character_authority(&seal)
                     .await
                     .map_err(debug)?;
-                    let deps = Dependencies::new()?;
-                    let owner = deps.owner(&h, &authority);
-                    deps.initialize(&owner).await;
-                    let mut admitted = deps.admitted;
-                    admitted.item_fence = Some(
-                        owner
-                            .current_quest_fence(admitted.game_session_id)
-                            .await
-                            .map_err(debug)?
-                            .ok_or("viewer session fence")?
-                            .item_fence(),
-                    );
-                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                        &offered(&[], true),
-                        &[CAPABILITY_CHARACTER_INFO_V1],
-                    )
-                    .ok_or("Character Info capability")?;
-                    let actor = admitted.runtime_actor.ok_or("runtime actor")?;
-                    let payload = encode_placement_look(actor.placement_identity());
-                    let (status, reply) = exchange(
-                        &owner,
-                        &mut admitted,
-                        1,
-                        COMMAND_TYPE_CHARACTER_INFO_PLACEMENT,
-                        &payload,
-                    )
-                    .await?;
-                    assert_eq!(status, CommandStatus::Accepted);
-                    assert!(!reply.is_empty());
-                }
+                let deps = Dependencies::new()?;
+                let owner = deps.owner(&h, &authority);
+                deps.initialize(&owner).await;
+                let mut admitted = deps.admitted;
+                admitted.item_fence = Some(
+                    owner
+                        .current_quest_fence(admitted.game_session_id)
+                        .await
+                        .map_err(debug)?
+                        .ok_or("viewer session fence")?
+                        .item_fence(),
+                );
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    &offered(&[], true),
+                    &[CAPABILITY_CHARACTER_INFO_V1],
+                )
+                .ok_or("Character Info capability")?;
+                let actor = admitted.runtime_actor.ok_or("runtime actor")?;
+                let payload = encode_placement_look(actor.placement_identity());
+                let (status, reply) = exchange(
+                    &owner,
+                    &mut admitted,
+                    1,
+                    COMMAND_TYPE_CHARACTER_INFO_PLACEMENT,
+                    &payload,
+                )
+                .await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                assert!(!reply.is_empty());
                 h.cleanup().await?;
                 eprintln!("POSTGRES_COMPLETED Character Info placement resolution");
                 Ok(())

@@ -23,10 +23,6 @@ pub fn encode_operation(operation: CharacterInfoOperation) -> Vec<u8> {
             bytes.extend_from_slice(&character);
             None
         }
-        CharacterInfoOperation::LookVisiblePlacement { placement } => {
-            bytes.extend_from_slice(&encode_placement_look(placement));
-            None
-        }
         CharacterInfoOperation::Unlock(title) => {
             bytes.extend_from_slice(&[2, title.id()]);
             None
@@ -59,8 +55,7 @@ pub fn result_text(operation: CharacterInfoOperation, bytes: &[u8]) -> Option<St
         }
         CharacterInfoOperation::QuerySelf(_)
         | CharacterInfoOperation::QueryVisible { .. }
-        | CharacterInfoOperation::LookVisible { .. }
-        | CharacterInfoOperation::LookVisiblePlacement { .. } => {
+        | CharacterInfoOperation::LookVisible { .. } => {
             if bytes.first() != Some(&0) || bytes.len() < 71 {
                 return None;
             }

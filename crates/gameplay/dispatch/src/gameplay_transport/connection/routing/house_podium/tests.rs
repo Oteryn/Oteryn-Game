@@ -163,9 +163,10 @@ impl FreshAdmissionAuthority for QueryAuthority {
         _: AdmittedSession,
         request: crate::gameplay_transport::house_podium::Request,
     ) -> Option<Vec<u8>> {
-        self.0.set(
-            request == crate::gameplay_transport::house_podium::Request::Query([7; 16]),
-        );
+        self.0.set(matches!(
+            request,
+            crate::gameplay_transport::house_podium::Request::Query([7; 16])
+        ));
         Some(vec![0])
     }
 }

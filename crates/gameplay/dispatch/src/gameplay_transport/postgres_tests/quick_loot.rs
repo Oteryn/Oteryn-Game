@@ -1547,11 +1547,6 @@ async fn quick_loot_destination_management(
             action: QuickLootAction::AssignAllLoot,
             ..assign
         },
-        QuickLootRequest {
-            action: QuickLootAction::AssignLoot,
-            fallback_to_main: true,
-            ..request(QuickLootAction::AssignLoot)
-        },
         review,
         QuickLootRequest {
             category: Some(QuickLootCategory::Boots),
@@ -1591,11 +1586,10 @@ async fn quick_loot_destination_management(
             "quick-loot command {kind}"
         );
     }
-    let first = decode_quick_loot_destinations(&replies[2].1).map_err(debug)?;
+    let first = decode_quick_loot_destinations(&replies[1].1).map_err(debug)?;
     assert_eq!(first.loot.len(), QuickLootCategory::ALL.len() + 1);
     assert!(first.loot.iter().all(|r| r.recipient_id == Some(id(71))));
-    assert!(first.fallback_to_main);
-    let after = decode_quick_loot_destinations(&replies[5].1).map_err(debug)?;
+    let after = decode_quick_loot_destinations(&replies[4].1).map_err(debug)?;
     assert!(
         !after
             .loot
@@ -1605,7 +1599,7 @@ async fn quick_loot_destination_management(
     assert_eq!(after.obtain.len(), 1);
     assert_eq!(after.obtain[0].category, Some(QuickLootCategory::Gold));
     assert_eq!(after.obtain[0].recipient_id, Some(id(71)));
-    let distribution = decode_quick_loot_result(&replies[6].1).map_err(debug)?;
+    let distribution = decode_quick_loot_result(&replies[5].1).map_err(debug)?;
     assert!(distribution.items.contains(&QuickLootItemResult {
         item: coin,
         accepted: true
@@ -1617,7 +1611,7 @@ async fn quick_loot_destination_management(
     let (retry, _) = super::parameter_spell_fixtures::exchange_from(
         owner,
         admitted,
-        &commands[6..],
+        &commands[5..],
         false,
         false,
         distribution_id,
@@ -1625,12 +1619,12 @@ async fn quick_loot_destination_management(
     .await?;
     assert_eq!(
         retry,
-        [(CommandStatus::DuplicateReplay, replies[6].1.clone())]
+        [(CommandStatus::DuplicateReplay, replies[5].1.clone())]
     );
 
     // A cold ingress must recover the same durable result even if the new item view cannot
     // resolve the original handle. An unresolved handle on its own cannot authorize a move.
-    let (kind, payload) = &commands[6];
+    let (kind, payload) = &commands[5];
     let durable_retry = owner
         .quick_loot_destinations(
             *admitted,
@@ -1643,7 +1637,7 @@ async fn quick_loot_destination_management(
             None,
         )
         .await;
-    assert_eq!(durable_retry, Some(replies[6].clone()));
+    assert_eq!(durable_retry, Some(replies[5].clone()));
 
     Ok(())
 }

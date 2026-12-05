@@ -5,7 +5,7 @@ pub use input::open_key;
 pub use state::{Intent, Panel};
 pub use view::{panel_text, title_rows};
 mod protocol;
-pub use protocol::{placement_request, request};
+pub use protocol::request;
 
 #[cfg(test)]
 mod tests;

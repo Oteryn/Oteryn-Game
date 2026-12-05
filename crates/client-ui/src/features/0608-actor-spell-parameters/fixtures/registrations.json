@@ -20,27 +20,5 @@
       "view": "The action bar displays private cast feedback.",
       "input": "The action-bar spell picker accepts the parameter."
     }
-  },
-  {
-    "mechanic": "0608-actor-spell-parameters",
-    "kind": "handlers",
-    "id": "0608-house-acl-editor-save",
-    "status": "supported",
-    "commands": [
-      6468
-    ],
-    "direction": "client_to_server",
-    "capability": 608,
-    "entry_owner": "session",
-    "entry": "gated_command.rs::gated_command",
-    "not_applicable": {
-      "panels": "The House window owns the ACL editor.",
-      "settings": "House ACLs are server-owned.",
-      "keybindings": "The House ACL editor save action invokes this command.",
-      "state": "The House panel retains the editor state.",
-      "protocol": "The Session exchanges command 6468 with the protocol-oteryn codec.",
-      "view": "The House panel displays save feedback.",
-      "input": "The House ACL editor accepts the list text."
-    }
   }
 ]

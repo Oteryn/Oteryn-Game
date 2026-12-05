@@ -472,7 +472,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
             if let Some(board) = &commit.view.data.weekly {
-                for (task_id, _task) in board.kills.iter().enumerate().filter(|(_, task)| {
+                for (task_id, task) in board.kills.iter().enumerate().filter(|(_, task)| {
                     task.race == race && task.current == task.required
                 }) {
                     self.states.server_messages.send_current(

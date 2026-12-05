@@ -49,8 +49,6 @@ fn bestiary_browser_filters_confirmed_stages_and_selects_without_index_entry()
         reply: Some(CharmProgressionReply {
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
-            remove_fee_gold: None,
-            reset_all_fee_gold: None,
             charms: CharmView::default(),
             bestiary: vec![
                 BestiaryRaceProgress {
@@ -95,8 +93,6 @@ fn charm_selector_uses_confirmed_costs_and_eligible_races() -> Result<(), &'stat
         reply: Some(CharmProgressionReply {
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
-            remove_fee_gold: None,
-            reset_all_fee_gold: None,
             charms: CharmView {
                 charm_points_available: 50,
                 charms: vec![CharmState {
@@ -146,8 +142,6 @@ fn selected_bestiary_card_shows_confirmed_discovery_goal() -> Result<(), &'stati
         reply: Some(CharmProgressionReply {
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
-            remove_fee_gold: None,
-            reset_all_fee_gold: None,
             charms: Default::default(),
             bestiary: vec![BestiaryRaceProgress {
                 race: std::num::NonZeroU32::new(4).ok_or("race")?,

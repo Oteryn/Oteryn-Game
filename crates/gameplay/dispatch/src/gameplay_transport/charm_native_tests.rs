@@ -83,8 +83,6 @@ fn snapshot() -> CharacterCharmProgressionSnapshot {
             echoes_spent: 0,
         },
         slot_entitlement: CharmSlotEntitlement::Free,
-        level: 100,
-        first_reset_used: false,
     }
 }
 

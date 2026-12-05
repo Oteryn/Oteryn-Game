@@ -53,8 +53,6 @@ fn capture() -> Result<Capture, Error> {
         price: 1,
         state: 2,
         anonymous: false,
-        seller_name: None,
-        expires_at_us: None,
     };
     let ware = market::MarketRow {
         offer: [0; 16],
@@ -64,8 +62,6 @@ fn capture() -> Result<Capture, Error> {
         price: 0,
         state: 0,
         anonymous: false,
-        seller_name: None,
-        expires_at_us: None,
     };
     let reply = |action, code, rows| market::MarketReply {
         action,

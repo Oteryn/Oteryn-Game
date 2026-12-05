@@ -63,7 +63,6 @@ pub fn apply_result(panel: &mut NpcShopPanel, response: &NpcShopResponse) {
         NpcIntentDisposition::RateLimited => Some(tr!("NPC shop refused: rate limited")),
         NpcIntentDisposition::Stale => Some(tr!("NPC shop refused: stale catalogue or price")),
         NpcIntentDisposition::Rejected => Some(tr!("NPC shop request rejected")),
-        NpcIntentDisposition::Unavailable => Some(tr!("NPC shop is unavailable in this session")),
     };
     panel.result = Some(result);
 }

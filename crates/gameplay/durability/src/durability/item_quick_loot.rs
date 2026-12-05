@@ -256,14 +256,7 @@ impl DurabilityRoot {
                             return wire::encode_quick_loot_destinations(&projection)
                                 .map_err(|_| DurabilityError::InvalidStoredState.into());
                         }
-                        QuickLootAction::AssignLoot => {
-                            settings.fallback_to_main = request.fallback_to_main;
-                            let revision: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
-                                .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                            settings_owner::store(&mut tx, fence.character_id, revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?, settings).await?;
-                            return Ok(Vec::new());
-                        }
-                        QuickLootAction::Assign | QuickLootAction::AssignAllLoot | QuickLootAction::UnassignLoot => {
+                        QuickLootAction::Assign | QuickLootAction::AssignLoot | QuickLootAction::AssignAllLoot | QuickLootAction::UnassignLoot => {
                             if (request.category.is_some() || request.action == QuickLootAction::AssignAllLoot) && !premium {
                                 return refuse(LoopMoveRefusal::Rejected);
                             }

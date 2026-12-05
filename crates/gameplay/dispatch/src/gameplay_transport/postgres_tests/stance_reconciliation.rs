@@ -11,7 +11,6 @@ use crate::durability::character_stance::{StanceChangeOccurrence, StanceChangeOu
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::actor_spell::TrainingSave;
 use crate::gameplay_transport::connection::LogoutReply;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};

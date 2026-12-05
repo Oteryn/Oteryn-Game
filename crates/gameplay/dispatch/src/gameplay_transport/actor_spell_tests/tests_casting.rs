@@ -28,7 +28,6 @@ fn a_cast_commits_once_and_a_repeated_proposal_never_pays_twice() {
         soul: 100,
         harmony: 0,
         serene: false,
-        active_stance: None,
     };
     assert_eq!(
         observe_vitals(&runtime, &states, actor, session),
