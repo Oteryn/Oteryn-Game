@@ -345,3 +345,93 @@ pub(super) fn project(
 #[cfg(test)]
 #[path = "notices_death_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod server_save_tests {
+    use super::*;
+    use crate::{
+        bevy_shell::{game_ui::GameRegions, owner::ActivePlay, text_messages},
+        play::{PlayView, feature_0179_hotkey_equip::view::supported_capabilities, play_channel},
+    };
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, ServerMessageCategory, ServerNotification,
+        decode_server_message, encode_server_notification,
+    };
+    use oteryn_session::{AppliedDelta, ServerMessage, ServerSaveCountdown, SessionEvent};
+
+    #[test]
+    fn negotiated_server_save_warning_appears_without_opening_notices()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, _commands, outbox) = play_channel();
+        let mut view = PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 0, &[])?;
+        view.use_shared_frontend();
+
+        let warning = "Server is saving the game in 5 minute(s). Please logout.";
+        outbox.push(vec![SessionEvent::ServerSaveCountdown(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: ServerSaveCountdown {
+                ending_epoch: 3,
+                minutes_remaining: 5,
+            },
+        })]);
+        if supported_capabilities([1; 16], None).contains(&CAPABILITY_SERVER_MESSAGE_CATEGORY_V1) {
+            let payload = encode_server_notification(&ServerNotification {
+                message: ServerMessage::Warning(warning.into()),
+                category: ServerMessageCategory::System,
+            })
+            .map_err(|_| "encode warning")?;
+            outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+                server_sequence: 2,
+                base_revision: 0,
+                new_revision: 1,
+                value: decode_server_message(&payload).map_err(|_| "decode warning")?,
+            })]);
+        }
+        view.tick(&link).map_err(|_| "tick")?;
+        assert!(!link.notices_panel().open);
+        assert_eq!(link.notices_panel().save_minutes, Some(5));
+        owner.play = Some(ActivePlay { view, link });
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_non_send(owner)
+            .insert_resource(Skins {
+                buttons: source::ButtonImages {
+                    up: default(),
+                    down: default(),
+                },
+                checked: default(),
+                unchecked: default(),
+                frame: default(),
+                inset: default(),
+                font: default(),
+            });
+        let world = app.world_mut().spawn_empty().id();
+        app.insert_resource(GameRegions {
+            vitals: world,
+            minimap: world,
+            equipment: world,
+            containers: world,
+            battle: world,
+            skills: world,
+            vip: world,
+            analyzers: world,
+            chat: world,
+            bars: world,
+            world,
+        });
+        text_messages::install(&mut app);
+        app.update();
+
+        let mut texts = app.world_mut().query::<(&Text, &TextColor)>();
+        assert!(
+            texts.iter(app.world()).any(|(text, color)| {
+                text.0 == warning && color.0 == Color::srgb_u8(245, 94, 94)
+            })
+        );
+        Ok(())
+    }
+}
