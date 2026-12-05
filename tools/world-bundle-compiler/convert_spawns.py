@@ -10,6 +10,7 @@ The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are 
 The held-group packet identifies weighted cells released in a separate shard. Fixed rows
 reviewed in `spawn-reconciliation/held-fixed-review.json` re-enter through the spawn core.
 The fixed review's remaining rows are recorded separately from the weighted release.
+The original Drift Watch Warrens authoring supplies a separate fixed-spawn shard.
 The converter fails closed on a mismatched hash, an unbound name, a point off its source's
 floor, or a position outside the u16 plane.
 
@@ -40,6 +41,11 @@ DELTA = IMPORT.parent / "spawn-delta-201189f8.json"
 DELTA_REMOVALS = DELTA.with_name("spawn-removals-201189f8.json")
 DELTA_SHARD = "spawns-crystal-201189f8.json"
 WEIGHTED_SHARD = "spawns-crystal-weighted.json"
+WARRENS = Path(__file__).with_name("drift-watch-warrens-spawns.json")
+WARRENS_LAYOUT = (
+    ROOT / "tools/content-schema/world-authoring/samples/drift-watch-warrens.json"
+)
+WARRENS_SHARD = "spawns-drift-watch-warrens.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
@@ -540,6 +546,64 @@ def release_held_groups(held_records, review, known, boss_keys, encounter_bound)
     return records, remaining
 
 
+def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[dict]:
+    cells = source["cells"]
+    creature, direction, respawn_ms = (
+        source["creature"],
+        source["direction"],
+        source["respawn_ms"],
+    )
+    if (
+        source["basis"] != "ORIGINAL_OTERYN"
+        or source["coordinate_frame"] != FRAME
+        or creature not in known
+        or direction not in DIRECTIONS.values()
+        or type(respawn_ms) is not int
+        or not 1 <= respawn_ms <= 0xFFFFFFFF
+        or len(cells) != 2
+    ):
+        raise ValueError("invalid Drift Watch Warrens spawn source")
+    occupied = {
+        (cell["x"], cell["y"], cell["floor"])
+        for record in existing
+        for point in record["declaration"]["points"]
+        for cell in (point["cell"],)
+    }
+    keys = {record["declaration"]["identity"]["key"] for record in existing}
+    records = []
+    for x, y, z in cells:
+        if not (
+            all(type(value) is int for value in (x, y, z))
+            and 0 <= x <= 0xFFFF
+            and 0 <= y <= 0xFFFF
+            and 0 <= z <= 15
+        ):
+            raise ValueError("Drift Watch Warrens spawn is outside the native plane")
+        key = f"oteryn:spawn.drift_watch_warrens.x{x}_y{y}_z{z}"
+        if key in keys or (x, y, z) in occupied:
+            raise ValueError(f"{key}: overlapping Drift Watch Warrens spawn")
+        keys.add(key)
+        occupied.add((x, y, z))
+        cell = {"x": x, "y": y, "floor": z}
+        records.append({
+            "declaration": {
+                "centre": cell,
+                "identity": {"key": key, "revision": "definition-r1"},
+                "points": [{
+                    "cell": cell,
+                    "creature": creature,
+                    "direction": direction,
+                    "respawn_ms": respawn_ms,
+                }],
+                "provenance": {
+                    "kind": source["basis"],
+                    "path": WARRENS.relative_to(ROOT).as_posix(),
+                },
+            }
+        })
+    return records
+
+
 def convert(xml: bytes) -> dict[str, str]:
     if hashlib.sha256(xml).hexdigest() != SOURCE["files"][0]["sha256"]:
         sys.exit("the spawn XML is not the pinned file")
@@ -806,6 +870,16 @@ def convert(xml: bytes) -> dict[str, str]:
     )
     shards.append(f"content/world/spawns/{WEIGHTED_SHARD}")
     all_records = retained_records + bosses["records"] + delta + released + weighted
+    warrens_bytes = WARRENS.read_bytes()
+    warrens_source = json.loads(warrens_bytes)
+    if warrens_source["cells"] != json.loads(WARRENS_LAYOUT.read_bytes())["spawn_pads"]:
+        raise ValueError("Drift Watch Warrens spawns must match the authored spawn pads")
+    warrens = warrens_spawns(warrens_source, known, all_records)
+    files[WARRENS_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": warrens}
+    )
+    shards.append(f"content/world/spawns/{WARRENS_SHARD}")
+    all_records.extend(warrens)
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -873,6 +947,11 @@ def convert(xml: bytes) -> dict[str, str]:
                     "path": HELD_REVIEW.relative_to(ROOT).as_posix(),
                     "sha256": hashlib.sha256(review_bytes).hexdigest(),
                     "record_count": len(held_records),
+                },
+                {
+                    "path": WARRENS.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(warrens_bytes).hexdigest(),
+                    "record_count": len(warrens),
                 },
             ],
         }

@@ -1286,6 +1286,7 @@ mod tests {
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cradle-of-monsters.json"),
             include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
@@ -1336,6 +1337,7 @@ mod tests {
             include_str!("../../../../../content/quests/native-scene-callbacks.json"),
             include_str!("../../../../../content/quests/shared-outfit-callbacks.json"),
             include_str!("../../../../../content/quests/authored-world-callbacks.json"),
+            include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
             include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),

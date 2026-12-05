@@ -55,6 +55,19 @@ def pinned_item_spell_augments():
     source = document["sources"][0]
     if source["revision"] != "47dfd51f45280a59a1d3e50ba7edd573d7234446":
         raise ValueError("item augment source revision")
+    # The admitted Item uses the active spell's exact name for this one numeric
+    # fact. Keep the retained source spelling in the authenticated packet.
+    rows = [row for row in source["records"] if row["item_id"] == 43876]
+    if len(rows) != 1:
+        raise ValueError("qualified Fierce Berserk augment item")
+    aliases = [
+        augment for augment in rows[0]["augments"]
+        if augment["kind"] == "critical_extra_damage"
+        and augment["spell"] in ("fierce beserk", "fierce berserk")
+    ]
+    if aliases != [{"spell": "fierce beserk", "kind": "critical_extra_damage", "value": 800}]:
+        raise ValueError("qualified Fierce Berserk augment source fact")
+    aliases[0]["spell"] = "fierce berserk"
     return {row["item_id"]: row["augments"] for row in source["records"]}
 
 

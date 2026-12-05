@@ -52,6 +52,10 @@ impl WheelCommand {
                 atelier::v2::decode_reshape(&payload).ok()?;
                 true
             }
+            atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE => {
+                atelier::v2::decode_resolve(&payload).ok()?;
+                true
+            }
             wheel_presentation::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER => {
                 CharacterId::decode(&payload).ok()?;
                 false
@@ -104,7 +108,9 @@ pub async fn send<S: SessionStream>(
     let v2 = (atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY
         ..=atelier::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE)
         .contains(&request.kind);
-    let request_capability = if v2 {
+    let request_capability = if request.kind == atelier::v2::COMMAND_TYPE_RESOLVE_RESHAPE {
+        atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE
+    } else if v2 {
         atelier::v2::CAPABILITY_GEM_ATELIER_V2
     } else {
         wheel::CAPABILITY_WHEEL_ALLOCATION_V1

@@ -54,22 +54,17 @@ where
         baseline,
         integrity,
         &mut snapshot_started,
+        policy,
     );
     let result = match deadline {
-        Some(deadline) => match tokio::time::timeout_at(deadline, setup).await {
-            Ok(result) => result,
-            Err(_) => Err(JoinFailure::Unprepared(
-                ServeEnd::Disconnected,
-                "holder_deadline",
-            )),
-        },
+        Some(deadline) => crate::durability::with_holder_deadline(deadline, setup).await,
         None => setup.await,
     };
     match result {
         Ok(setup) => {
             *admitted = staged;
             if setup.sessions.npc_active {
-                recovered_npc_reply(stream, authority, admitted, deadline).await?;
+                recovered_npc_reply(stream, authority, admitted, deadline, policy).await?;
             }
             live(
                 authority, admitted, policy, actor, generation, revision, setup,
@@ -82,7 +77,7 @@ where
                     "event=join_preparation_refused reason_code={} cause={cause}",
                     FoundationProtocolError::SessionJoinUnavailable.code(),
                 ));
-                send_join_unavailable(stream, generation).await;
+                send_join_unavailable(stream, generation, deadline).await;
             }
             Err(end)
         }
@@ -90,6 +85,9 @@ where
     }
 }
 
+// The liveness policy bounds each join-path peer write (decision A); the other
+// arguments are the join state this stage already carried.
+#[allow(clippy::too_many_arguments)]
 async fn join<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
@@ -98,6 +96,7 @@ async fn join<S, A>(
     baseline: WorldSpatialObservation,
     integrity: integrity::Integrity,
     snapshot_started: &mut bool,
+    policy: LivenessPolicy,
 ) -> Result<LiveSetup, JoinFailure>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -276,7 +275,7 @@ where
         .await
         .ok_or_else(superseded)?;
     record_join_progress("snapshot_write", admitted.first_entry);
-    write_join_snapshot(stream, fence, &snapshot, snapshot_started)
+    write_join_snapshot(stream, fence, &snapshot, snapshot_started, policy)
         .await
         .ok_or_else(superseded)?
         .map_err(|_| JoinFailure::Transport)?;
@@ -319,6 +318,7 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
     authority: &A,
     admitted: &mut AdmittedSession,
     deadline: Option<tokio::time::Instant>,
+    policy: LivenessPolicy,
 ) -> Result<(), ServeEnd> {
     while let Some((command, reply)) = authority.recovered_npc_reply(admitted.game_session_id) {
         let (sequence, frame, revision) = npc_conversation_delta(
@@ -328,10 +328,17 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
             &reply,
         )
         .ok_or(ServeEnd::Disconnected)?;
-        join_stage(deadline, write_frame(stream, &frame))
-            .await
-            .ok_or(ServeEnd::Disconnected)?
-            .map_err(|_| ServeEnd::Disconnected)?;
+        join_stage(
+            deadline,
+            super::join_leaf_wait(
+                policy.interval.saturating_mul(policy.missed_limit),
+                write_frame(stream, &frame),
+            ),
+        )
+        .await
+        .flatten()
+        .ok_or(ServeEnd::Disconnected)?
+        .map_err(|_| ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.npc.conversation_revision = revision;
         authority.npc_reply_sent(admitted.game_session_id, command, sequence);

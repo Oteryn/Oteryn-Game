@@ -1636,6 +1636,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         callback,
                         pending.expected,
                         origin,
+                        false,
                     );
                 }
             }
@@ -2374,14 +2375,109 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
     ) -> MovementPositionSnapshot {
-        let entered = if origin.position() != entered.position() {
-            self.step_quest_trigger(permit, actor, session, origin, entered, Trigger::StepOut)
+        self.run_step_quest_callbacks(permit, actor, session, origin, entered, None)
+            .await
+    }
+
+    pub(super) async fn step_blocked_quest_callback(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        binding: (&Callback, u64),
+    ) -> MovementPositionSnapshot {
+        let position = self
+            .run_step_quest_callbacks(permit, actor, session, origin, entered, Some(binding))
+            .await;
+        if position == entered
+            && !super::NO_HOLDER_WAIT
+                .try_with(std::cell::Cell::get)
+                .unwrap_or(false)
+            && let Some(map) = self.bundle_map()
+        {
+            self.rollback_quest_step(actor, session, map, binding.0, entered, origin, true)
                 .await
+        } else {
+            position
+        }
+    }
+
+    pub(super) async fn rollback_blocked_quest_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        callback: &Callback,
+    ) -> MovementPositionSnapshot {
+        if let Some(map) = self.bundle_map() {
+            let (mut runtime, mut states) = self.lock_callback_guards().await;
+            if states.current_cooldown_transport(actor, session, generation)
+                && runtime
+                    .player_control_facts(actor, session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                && runtime.read_actor_position(actor) == Ok(entered)
+            {
+                self.refuse_quest_step(
+                    None,
+                    &mut runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    entered,
+                    origin,
+                    true,
+                );
+            }
+            runtime.read_actor_position(actor).unwrap_or(entered)
+        } else {
+            entered
+        }
+    }
+
+    async fn run_step_quest_callbacks(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        binding: Option<(&Callback, u64)>,
+    ) -> MovementPositionSnapshot {
+        let entered = if origin.position() != entered.position() {
+            self.step_quest_trigger(
+                permit,
+                actor,
+                session,
+                origin,
+                entered,
+                Trigger::StepOut,
+                None,
+            )
+            .await
         } else {
             entered
         };
         if super::pending_holder_busy() {
             return entered;
+        }
+        if binding.is_some() {
+            return self
+                .step_quest_trigger(
+                    permit,
+                    actor,
+                    session,
+                    origin,
+                    entered,
+                    Trigger::StepIn,
+                    binding,
+                )
+                .await;
         }
         let entered = self
             .step_arena_portal(permit, actor, session, origin, entered)
@@ -2390,8 +2486,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let entered = self
             .step_dynamic_quest_portal(permit, actor, session, entered)
             .await;
-        self.step_quest_trigger(permit, actor, session, origin, entered, Trigger::StepIn)
-            .await
+        self.step_quest_trigger(
+            permit,
+            actor,
+            session,
+            origin,
+            entered,
+            Trigger::StepIn,
+            None,
+        )
+        .await
     }
 
     #[allow(
@@ -2406,6 +2510,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
         trigger: Trigger,
+        binding: Option<(&Callback, u64)>,
     ) -> MovementPositionSnapshot {
         let Some(map) = self.bundle_map() else {
             return entered;
@@ -2445,6 +2550,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .flatten()
             .collect::<Vec<_>>();
+        if let Some((expected, key)) = binding
+            && !matches!(selected.as_slice(), [(callback, placement)]
+                if std::ptr::eq(*callback, expected) && *placement == key
+                    && unchanged_step_source(map, at, key))
+        {
+            return entered;
+        }
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut selected = selected;
         if selected.len() > 1
@@ -2592,6 +2704,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 selected[0].0,
                                 entered,
                                 origin,
+                                false,
                             )
                             .await;
                     }
@@ -2732,6 +2845,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some((runtime, states)) = guards.as_mut() else {
                 return (UseDisposition::StaleState, optional_pvp, None);
             };
+            if binding.is_some() && !unchanged_step_source(map, at, *key) {
+                return (UseDisposition::StaleState, optional_pvp, None);
+            }
             let mut final_position = None;
             if let Some(minimum) = callback
                 .minimum_level
@@ -2821,16 +2937,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         callback,
                         entered,
                         origin,
+                        false,
                     );
                 }
                 runtime.read_actor_position(actor).unwrap_or(entered)
             }
+            Err(_) if binding.is_some() => entered,
             Err(_)
                 if callback.is_read_only()
                     || (callback.minimum_level.is_some()
                         && !callback.requires_durable_commit()) =>
             {
-                self.rollback_quest_step(actor, session, map, callback, entered, origin)
+                self.rollback_quest_step(actor, session, map, callback, entered, origin, false)
                     .await
             }
             Err(_) => {
@@ -2875,6 +2993,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         callback: &Callback,
         entered: MovementPositionSnapshot,
         origin: MovementPositionSnapshot,
+        force_return: bool,
     ) -> MovementPositionSnapshot {
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         if runtime.player_control_facts(actor, session).is_ok()
@@ -2890,6 +3009,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 callback,
                 entered,
                 origin,
+                force_return,
             );
         }
         runtime.read_actor_position(actor).unwrap_or(entered)
@@ -2899,7 +3019,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         clippy::too_many_arguments,
         reason = "binds the exact actor, session, movement snapshots and source trigger"
     )]
-    fn refuse_quest_step(
+    pub(super) fn refuse_quest_step(
         &self,
         optional_pvp: Option<bool>,
         runtime: &mut ChannelRuntimeV1,
@@ -2910,8 +3030,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         callback: &Callback,
         entered: MovementPositionSnapshot,
         origin: MovementPositionSnapshot,
+        force_return: bool,
     ) {
-        if !callback.return_on_failure {
+        if !force_return && !callback.return_on_failure {
             return;
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
@@ -2931,6 +3052,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             origin,
             blocked,
             &closed,
+            force_return,
         ) {
             let now = self.owner_now().get();
             // A committed return to the previous square is still a teleport.
@@ -3004,8 +3126,25 @@ fn commit_quest_step_refusal(
     origin: MovementPositionSnapshot,
     pz_blocked: bool,
     closed: &dyn crate::map::floor::CellBlocker,
+    force_return: bool,
 ) -> Option<MovementPositionSnapshot> {
-    use crate::map::floor::{prepare_quest_callback_teleport, prepare_quest_step_refusal};
+    use crate::map::floor::{
+        prepare_quest_callback_teleport, prepare_quest_step_refusal, prepare_quest_step_return,
+    };
+    if force_return {
+        let proof = prepare_quest_step_return(
+            runtime,
+            cells,
+            actor,
+            session,
+            entered,
+            origin.position(),
+            closed,
+            origin.facing(),
+        )
+        .ok()?;
+        return runtime.commit_source_step(proof).ok();
+    }
     let destination = callback.failure_teleport.map_or(origin.position(), local);
     if callback.effects.force_failure_teleport {
         let mut relocate = |destination| {
@@ -3042,17 +3181,117 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A source callback owns a native route only when its full binding
-/// matches and callback selection at this tile is unambiguous. Ordinary step proofs
-/// still enforce entry collision, doors, pacing, occupancy and protection-zone rules.
+/// A source callback owns the native route only when its binding is unambiguous.
+/// A blocked stateless source also needs the paced owner's landing proof.
 pub(super) struct CallbackPortals<'a> {
     pub inner: &'a dyn crate::map::floor::CellBlocker,
     pub map: Option<&'a BundleMap>,
     pub callbacks: &'a [Callback],
+    pub blocked_stateless: Option<(MovementLocalPosition, &'a Callback, u64)>,
 }
+impl<'a> CallbackPortals<'a> {
+    fn unique_step(&self, at: TilePos) -> Option<(&'a Callback, u64, u8, u32)> {
+        let map = self.map?;
+        let base = map.overlay.base().tile(at.x, at.y, at.floor)?;
+        let mut selected = None;
+        for (ordinal, (&id, _)) in base
+            .ids()
+            .iter()
+            .zip(base.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .enumerate()
+        {
+            let ordinal = u8::try_from(ordinal).ok()?;
+            let key = placement_key(at, ordinal)?;
+            if map.facts.base_hidden(key) {
+                continue;
+            }
+            for callback in self.callbacks.iter().filter(|c| {
+                c.actor_kind == world_callbacks::ActorKind::Player
+                    && c.trigger == Trigger::StepIn
+                    && matches(map, c, key)
+            }) {
+                if selected.replace((callback, key, ordinal, id)).is_some() {
+                    return None;
+                }
+            }
+        }
+        selected
+    }
+
+    pub(super) fn stateless_step(
+        &self,
+        position: MovementLocalPosition,
+    ) -> Option<(&'a Callback, u64)> {
+        let map = self.map?;
+        let at = native(position)?;
+        if !self.callbacks.iter().any(|callback| {
+            waterfall_step_destination(callback).is_some()
+                && callback
+                    .selector
+                    .position
+                    .is_some_and(|source| tile(source) == at)
+        }) {
+            return None;
+        }
+        let (callback, key, ordinal, id) = self.unique_step(at)?;
+        waterfall_step_destination(callback)?;
+        (callback
+            .selector
+            .position
+            .is_some_and(|source| tile(source) == at)
+            && unchanged_step_source(map, at, key)
+            && map
+                .facts
+                .base_entry(at, ordinal, id)
+                .is_some_and(|entry| entry.bound))
+        .then_some((callback, key))
+    }
+}
+
+fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
+    crate::map::view::placement_of(key).is_some_and(|(position, ordinal)| {
+        position == at
+            && map.facts.object_revision(key) == 0
+            && !map.facts.base_hidden(key)
+            && map
+                .overlay
+                .tile(at)
+                .is_none_or(|overlay| !overlay.is_hidden(ordinal))
+            && map.facts.phase_tile(at).is_ok_and(|phase| phase.is_none())
+    })
+}
+
+// Crystal's Waterfall step-ins bind action 50022 to a fixed source and local landing.
+pub(super) fn waterfall_step_destination(callback: &Callback) -> Option<MovementLocalPosition> {
+    (matches!(
+        callback.key.as_str(),
+        "oteryn:quest-callback/waterfall-cliff"
+            | "oteryn:quest-callback/waterfall-cave-entry"
+            | "oteryn:quest-callback/waterfall-cave-exit"
+    ) && callback.selector.action == Some(50022)
+        && !character_fence_required(callback)
+        && callback.world_requirements.is_empty()
+        && !callback.effects.scripted_teleport)
+        .then_some(callback.teleport)
+        .flatten()
+        .map(local)
+}
+
 impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
     fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
         self.inner.blocks(cell)
+    }
+    fn admits_blocked_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
+        self.blocked_stateless
+            .is_some_and(|(source, callback, key)| {
+                (source.x, source.y, i32::from(source.floor)) == (cell.x, cell.y, cell.z)
+                    && self
+                        .stateless_step(source)
+                        .is_some_and(|(selected, placement)| {
+                            std::ptr::eq(selected, callback) && placement == key
+                        })
+            })
     }
     fn owns_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
         let Some(map) = self.map else {
@@ -3090,37 +3329,7 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
         }) {
             return false;
         }
-        let Some(base) = map.overlay.base().tile(at.x, at.y, at.floor) else {
-            return false;
-        };
-        let mut selected = None;
-        for (ordinal, (&id, _)) in base
-            .ids()
-            .iter()
-            .zip(base.depths())
-            .filter(|(_, depth)| **depth == 0)
-            .enumerate()
-        {
-            let Ok(ordinal) = u8::try_from(ordinal) else {
-                return false;
-            };
-            let Some(key) = placement_key(at, ordinal) else {
-                return false;
-            };
-            if map.facts.base_hidden(key) {
-                continue;
-            }
-            for callback in self
-                .callbacks
-                .iter()
-                .filter(|c| player_step(c) && matches(map, c, key))
-            {
-                if selected.replace((callback, key, ordinal, id)).is_some() {
-                    return false;
-                }
-            }
-        }
-        selected.is_some_and(|(c, key, ordinal, id)| {
+        self.unique_step(at).is_some_and(|(c, key, ordinal, id)| {
             (native_source(c)
                 && (c.effects.step_in_transition.is_some()
                     || c.selector.native.as_ref().is_some_and(|source| {

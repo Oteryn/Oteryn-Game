@@ -319,7 +319,17 @@ fn evaluate_source(
             .and_then(|draw| u8::try_from(draw).ok())
         })
     } else {
-        source.plan_storage(&input)
+        source.plan_storage_with_soul_melody(&input, |note| {
+            // The command and note index bind the same draw in preview and under lock.
+            oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
+                *request.command.game_session_id().as_bytes(),
+                request.command.command_id().get(),
+                *b"BigfootSoulTones",
+                note,
+                4,
+            )
+            .and_then(|draw| u8::try_from(draw).ok())
+        })
     }
 }
 

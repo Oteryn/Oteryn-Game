@@ -21,6 +21,7 @@ fn self_origin_button_saves_only_on_supported_spells_and_worlds() -> TestResult 
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
     };
     let payload = encode_catalog(&[
         selected.clone(),

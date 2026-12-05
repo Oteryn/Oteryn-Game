@@ -1,0 +1,20 @@
+[
+  {
+    "mechanic": "0733-gem-reshape-choice",
+    "kind": "handlers",
+    "id": "0733-gem-reshape-choice-resolve",
+    "status": "supported",
+    "commands": [
+      6475
+    ],
+    "direction": "client_to_server",
+    "capability": 733,
+    "entry": "protocol.rs::resolve",
+    "not_applicable": {
+      "input": "The Gem Atelier presents Keep and Take for the pending paid offer.",
+      "settings": "The Gem Atelier has no client settings.",
+      "state": "The Wheel panel stores the pending offer from the 6210 projection.",
+      "view": "The Gem Atelier panel renders the recovered offer."
+    }
+  }
+]

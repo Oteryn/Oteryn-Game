@@ -20,6 +20,7 @@ fn self_origin_hotkey_queues_only_supported_available_spells()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
     };
     let light = SpellCatalogEntry {
         cast_index: 72,
@@ -129,6 +130,7 @@ fn opted_in_spell_cursor_hotkey_uses_position() -> Result<(), Box<dyn std::error
             available: true,
             cooldown_groups: vec![],
             rune_item: None,
+            needs_direction: None,
         };
         outbox.spell_catalog_initialize(
             true,

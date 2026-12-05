@@ -1322,7 +1322,7 @@ pub(super) fn world_cells(
 
 // Construct the whole connection future outside the shared quest scenario's poll frame.
 #[inline(never)]
-fn boxed_quest_connection<'wire>(
+pub(super) fn boxed_quest_connection<'wire>(
     server: &'wire mut tokio::io::DuplexStream,
     admitted: AdmittedSession,
     owner: &'wire crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,

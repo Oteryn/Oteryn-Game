@@ -27,6 +27,26 @@ struct SourceBossRoster {
     epoch: u64,
 }
 
+async fn retry_source_boss_reconcile<T>(
+    root: &crate::durability::DurabilityRoot,
+    mut attempt: impl AsyncFnMut() -> Result<T, DurabilityError>,
+) -> Result<T, DurabilityError> {
+    // Each attempt holds the spell lane permit only while it reads; the permit
+    // forbids holder waits, so it is dropped before the retry queues on the FIFO.
+    let budget = super::super::AdmissionRetryBudget::for_command(root);
+    loop {
+        match attempt().await {
+            Err(DurabilityError::RootUnavailable)
+                if budget
+                    .retries_unavailable(
+                        crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                    )
+                    .await => {}
+            result => return result,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct PublishingParties {
     reservations: std::sync::Mutex<Vec<PartyReservation>>,
@@ -766,6 +786,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if admission().is_none() {
             return true;
         }
+        if session.is_some() {
+            return retry_source_boss_reconcile(self.root, async || {
+                let Some(_permit) = self.spell_lane_permit().await else {
+                    return Ok(false);
+                };
+                let Some((admission, wire_command, active)) = admission() else {
+                    return Ok(true);
+                };
+                // The active dispatcher must see its pending original before reconciliation.
+                if active.strong_count() != 0
+                    || wire_command
+                        .is_some_and(|command| self.states.command_ingress.pending(command))
+                {
+                    return Ok(false);
+                }
+                match self
+                    .source_boss_admission(&admission, SourceBossAdmission::Reconcile)
+                    .await
+                {
+                    Ok(true) => match self.bundle_map() {
+                        Some(map) => Ok(self.publish_paid_source_boss(map, admission.id).await),
+                        None => Ok(false),
+                    },
+                    Ok(false) => Ok(self.clear_source_boss(admission.id)),
+                    Err(error) => Err(error),
+                }
+            })
+            .await
+            .unwrap_or(false);
+        }
         let Some(_permit) = self.spell_lane_permit().await else {
             return false;
         };
@@ -780,13 +830,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let read_receipt =
             || self.source_boss_admission(&admission, SourceBossAdmission::Reconcile);
-        let paid = if session.is_some() {
-            super::super::AdmissionRetryBudget::for_command(self.root)
-                .retry_durability("source_boss_admission_reconcile", read_receipt)
-                .await
-        } else {
-            read_receipt().await
-        };
+        let paid = read_receipt().await;
         match paid {
             Ok(true) => match self.bundle_map() {
                 Some(map) => self.publish_paid_source_boss(map, admission.id).await,
@@ -885,4 +929,80 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
         "oteryn:quest-callback/nrwicked/arbaziloth" => Some(SourceBossLever::Arbaziloth),
         _ => None,
     }
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn fresh_source_boss_reconcile_queues_on_holder_refusal()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::{CheckoutOutcome, DurabilityRoot, spell_owner_commit::SpellLane};
+    use crate::foundation::{ChannelId, WorldId};
+    use crate::gameplay_transport::connection::join_stage;
+    use std::{
+        cell::Cell,
+        future::{Future, poll_fn},
+        task::Poll,
+        time::Duration,
+    };
+    use tokio::time::Instant;
+
+    let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/unused")?;
+    let identity = |seed| {
+        [
+            seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+        ]
+    };
+    let lane = SpellLane::new(
+        WorldId::decode(&identity(1)).map_err(|error| format!("{error:?}"))?,
+        ChannelId::decode(&identity(2)).map_err(|error| format!("{error:?}"))?,
+    );
+    let peer = lane.try_acquire_unparked().ok_or("test lane is not idle")?;
+    let read_attempts = Cell::new(0);
+    let mut reconcile = std::pin::pin!(join_stage(
+        Some(Instant::now() + Duration::from_secs(3)),
+        retry_source_boss_reconcile(&root, async || {
+            let Some(_permit) = lane.acquire().await.ok() else {
+                return Ok(false);
+            };
+            assert!(crate::durability::holder_wait_forbidden());
+            read_attempts.set(read_attempts.get() + 1);
+            if read_attempts.get() == 1 {
+                assert!(matches!(
+                    root.checkout_semantic_pass().checkout_outcome(),
+                    CheckoutOutcome::Busy(_)
+                ));
+                Err(DurabilityError::RootUnavailable)
+            } else {
+                Ok(true)
+            }
+        }),
+    ));
+    let blocked_by_peer = poll_fn(|context| Poll::Ready(reconcile.as_mut().poll(context))).await;
+    assert!(
+        blocked_by_peer.is_pending(),
+        "reconcile must queue behind the peer on the spell lane"
+    );
+    assert_eq!(read_attempts.get(), 0);
+    drop(peer);
+    let first = poll_fn(|context| Poll::Ready(reconcile.as_mut().poll(context))).await;
+    assert_eq!(
+        read_attempts.get(),
+        1,
+        "the permit was acquired and the read ran"
+    );
+    assert!(
+        matches!(first, Poll::Pending),
+        "busy receipt read refused instead of retrying: {first:?}"
+    );
+    assert!(
+        root.has_holder_waiter(),
+        "the receipt read must join the holder FIFO"
+    );
+    assert!(
+        lane.try_acquire_unparked().is_some(),
+        "holder wait must not reserve the spell lane"
+    );
+    assert!(matches!(reconcile.await, Some(Ok(true))));
+    assert_eq!(read_attempts.get(), 2);
+    Ok(())
 }

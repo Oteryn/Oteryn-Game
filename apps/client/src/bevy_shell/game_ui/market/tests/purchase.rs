@@ -47,9 +47,14 @@ fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> Test
         .find_map(|(entity, action)| matches!(action.kind, Kind::Item(0)).then_some(entity))
         .ok_or("named catalogue row")?;
     app.world_mut().trigger(Activate { entity: select });
-    publish_book(app, commands, outbox)
+    publish_book(app, commands, outbox, false)
 }
-fn publish_book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
+fn publish_book(
+    app: &mut App,
+    commands: &mut CommandsReceiver,
+    outbox: &Outbox,
+    shortcut: bool,
+) -> TestResult {
     let command = feature(commands)?;
     outbox.bevy_market_reply(
         &command,
@@ -65,6 +70,17 @@ fn publish_book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox)
             },
         })?,
     );
+    if shortcut {
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .market_finish_open_book(true)
+        );
+    }
     super::super::purchase::install(app);
     app.update();
     Ok(())
@@ -159,13 +175,8 @@ fn normal_market_loads_catalogue_after_an_abandoned_or_refused_shortcut() -> Tes
             open(&mut app.world_mut().non_send_mut::<HostOwner>());
             app.update();
             assert!(link(&app)?.market_panel().open);
-            assert!(
-                link(&app)?
-                    .market_panel()
-                    .details
-                    .is_discarding_open_book_reply()
-            );
-            assert!(link(&app)?.market_panel().details.pending.is_some());
+            assert!(link(&app)?.market_shortcut_waiting());
+            assert!(link(&app)?.market_panel().details.pending.is_none());
             assert_eq!(
                 link(&app)?.task_board_panel().open,
                 matches!(navigation, BeforeReply::OpenMarket)
@@ -245,7 +256,7 @@ fn native_shortcut_book_without_catalogue_item_submits_original_offer_once() -> 
             .link
             .market_open_book(42)
     );
-    publish_book(&mut app, &mut commands, &outbox)?;
+    publish_book(&mut app, &mut commands, &outbox, true)?;
     assert_purchase(&mut app, &mut commands, "Item 42")
 }
 

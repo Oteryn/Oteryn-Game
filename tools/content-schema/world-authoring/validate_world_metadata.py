@@ -16,6 +16,9 @@ from convert_world_metadata import (
     CLASSIC_QUEST_CAPTURE,
     MAP_NAMESPACE,
     SCRIPT_TELEPORTS,
+    WARRENS_PORTAL_NAMESPACE,
+    ConvertError,
+    warrens_portals,
 )
 from jsonschema import Draft202012Validator
 from quest_chest_bindings import REVISION as STARTUP_REVISION
@@ -170,6 +173,15 @@ def family_records(
         if family == "Transition.Teleport"
         else {}
     )
+    authored = {}
+    if family == "Transition.Teleport":
+        try:
+            rows, pin = warrens_portals(root, map_extent)
+            authored = {row["declaration"]["identity"]["key"]: row for row in rows}
+            if summary.get("drift_watch_warrens_teleports") != pin:
+                errors.append(f"{family}: Warrens descriptor pin differs from source")
+        except (ConvertError, OSError) as error:
+            errors.append(f"{family}: {error}")
     for record in records:
         declaration = record.get("declaration", {})
         key = declaration.get("identity", {}).get("key")
@@ -180,6 +192,15 @@ def family_records(
                 "revision": "definition-r1",
             }:
                 errors.append(f"{key}: source binding target differs from identity")
+            if (
+                family == "Transition.Teleport"
+                and bound.get("identity_namespace") == WARRENS_PORTAL_NAMESPACE
+            ):
+                if authored.pop(key, None) != record:
+                    errors.append(
+                        f"{key}: Warrens portal differs from its authored record"
+                    )
+                continue
             expected_revision = (
                 STARTUP_REVISION
                 if family == "Transition.Teleport"
@@ -213,6 +234,8 @@ def family_records(
         errors.append(
             f"{family}: missing classic quest teleport sources {sorted(startup)}"
         )
+    if authored:
+        errors.append(f"{family}: missing Warrens portals {sorted(authored)}")
     return records
 
 

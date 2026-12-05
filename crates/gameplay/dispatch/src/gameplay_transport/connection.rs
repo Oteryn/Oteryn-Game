@@ -951,6 +951,20 @@ where
                     )),
                 )
                 .await
+                .map(|(result, proof)| {
+                    // Decision A: the owner's leaf waits end at or after the join deadline with
+                    // `Unavailable`; the peer still learns the exchange state it reached.
+                    let expired = matches!(result, Err(AdmissionRefusal::Unavailable))
+                        && tokio::time::Instant::now() >= deadline;
+                    (
+                        if expired {
+                            Err(progress.timed_out())
+                        } else {
+                            result
+                        },
+                        proof,
+                    )
+                })
                 .unwrap_or_else(|| (Err(progress.timed_out()), None))
             } else {
                 (
@@ -976,25 +990,18 @@ where
                         _ => None,
                     };
                     if let Some(code) = code {
-                        let refusal_deadline =
-                            tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND;
-                        let refusal_deadline = if game_proof {
-                            refusal_deadline
-                        } else {
-                            deadline.min(refusal_deadline)
-                        };
-                        let _ =
-                            tokio::time::timeout_at(refusal_deadline, send_error(stream, code, 0))
-                                .await;
+                        let _ = bounded_leaf_wait(
+                            None,
+                            ADMISSION_REFUSAL_WRITE_BOUND,
+                            send_error(stream, code, 0),
+                        )
+                        .await;
                         return Err(ConnectionEnd::AdmissionRefused(refusal));
                     }
                     report_admission_refusal(refusal);
                     return Err(ConnectionEnd::ResumeUnavailable);
                 }
             };
-            if tokio::time::Instant::now() >= deadline {
-                return Err(join_unavailable(stream, resumed, 0).await);
-            }
             let continuity = resumed.continuity;
             // CAP-NEG-1: the resumed session keeps its original selection. The owning authority
             // refuses a resume that cannot keep it before committing; this never acknowledges one.
@@ -1006,8 +1013,11 @@ where
             }
             // A real activity receipt/current owner supplies the exact scope;
             // no House acknowledgement or unsolicited command result is used.
-            let Ok(Ok(activity_scope)) =
-                tokio::time::timeout_at(deadline, authority.activity_scope_snapshot(resumed)).await
+            let Ok(activity_scope) = crate::durability::with_holder_deadline(
+                deadline,
+                authority.activity_scope_snapshot(resumed),
+            )
+            .await
             else {
                 super::operator_event(&format!(
                     "event=resume_bootstrap_failed phase=activity_scope code={}",
@@ -1042,13 +1052,16 @@ where
             else {
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
-            write_join_frame(stream, &accepted, resumed, 0, deadline).await?;
+            write_join_frame(stream, &accepted, resumed, 0).await?;
             if let Some(confirmation) = fast_proof {
                 fast_reconnect_exchange::retain_acceptance(confirmation, resumed, accepted);
             }
             let generation = continuity.connection_generation;
-            let Ok(Ok(house_ack)) =
-                tokio::time::timeout_at(deadline, authority.house_scope_ack(resumed)).await
+            let Ok(house_ack) = crate::durability::with_holder_deadline(
+                deadline,
+                authority.house_scope_ack(resumed),
+            )
+            .await
             else {
                 return Err(join_unavailable(stream, resumed, generation).await);
             };
@@ -1071,7 +1084,7 @@ where
                 }) else {
                     return Err(join_unavailable(stream, resumed, generation).await);
                 };
-                write_join_frame(stream, &ack, resumed, generation, deadline).await?;
+                write_join_frame(stream, &ack, resumed, generation).await?;
                 let mut resumed = resumed;
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
@@ -1140,8 +1153,9 @@ where
             if let AdmissionRefusal::Classified(error) = refusal {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
-                let _ = tokio::time::timeout_at(
-                    deadline.min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
                     send_error(stream, error, 0),
                 )
                 .await;
@@ -1150,8 +1164,9 @@ where
                 && status.lock == oteryn_protocol_oteryn::channel_switch::SwitchLock::ChannelFull
             {
                 let frame = oteryn_protocol_oteryn::admission_queue::encode_channel_full();
-                let _ = tokio::time::timeout_at(
-                    deadline.min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
                     write_frame(stream, &frame),
                 )
                 .await;
@@ -1160,8 +1175,9 @@ where
                 && let Ok(frame) =
                     oteryn_protocol_oteryn::admission_queue::encode_queue_refusal(queue)
             {
-                let _ = tokio::time::timeout_at(
-                    deadline.min(tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND),
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
                     write_frame(stream, &frame),
                 )
                 .await;
@@ -1169,7 +1185,7 @@ where
             return Err(ConnectionEnd::AdmissionRefused(refusal));
         }
     };
-    if join_requires_recovery() || tokio::time::Instant::now() >= deadline {
+    if join_requires_recovery() {
         return Err(join_unavailable(stream, admitted, 0).await);
     }
     admitted.continuity.selected_capabilities = selected;
@@ -1207,7 +1223,7 @@ where
         } else {
             accepted
         };
-    write_join_frame(stream, &accepted, admitted, 0, deadline).await?;
+    write_join_frame(stream, &accepted, admitted, 0).await?;
     Ok(admitted)
 }
 
@@ -1283,7 +1299,11 @@ where
         }
         Ok(_) => FoundationProtocolError::UnknownMessageType,
     };
-    let _ = send_error(stream, error, admitted.continuity.connection_generation).await;
+    let _ = join_leaf_wait(
+        ADMISSION_REFUSAL_WRITE_BOUND,
+        send_error(stream, error, admitted.continuity.connection_generation),
+    )
+    .await;
     ConnectionEnd::AdmittedThenClosed(admitted, error)
 }
 
@@ -1841,7 +1861,11 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     error: FoundationProtocolError,
 ) -> ConnectionEnd {
-    let _ = send_error(stream, error, admitted.continuity.connection_generation).await;
+    let _ = join_leaf_wait(
+        ADMISSION_REFUSAL_WRITE_BOUND,
+        send_error(stream, error, admitted.continuity.connection_generation),
+    )
+    .await;
     ConnectionEnd::AdmittedThenClosed(admitted, error)
 }
 
@@ -1854,21 +1878,18 @@ async fn write_join_frame<S: AsyncWrite + Unpin>(
     frame: &[u8],
     admitted: AdmittedSession,
     generation: u64,
-    deadline: tokio::time::Instant,
 ) -> Result<(), ConnectionEnd> {
-    if tokio::time::Instant::now() >= deadline {
-        return Err(join_unavailable(stream, admitted, generation).await);
-    }
     let mut started = false;
-    match tokio::time::timeout_at(
-        deadline,
+    match bounded_leaf_wait(
+        None,
+        ADMISSION_REFUSAL_WRITE_BOUND,
         write_frame_with_progress(stream, frame, &mut started),
     )
     .await
     {
-        Ok(Ok(())) => Ok(()),
-        Err(_) if !started => Err(join_unavailable(stream, admitted, generation).await),
-        Ok(Err(_)) | Err(_) => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        Some(Ok(())) => Ok(()),
+        None if !started => Err(join_unavailable(stream, admitted, generation).await),
+        Some(Err(_)) | None => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
     }
 }
 
@@ -1882,9 +1903,12 @@ async fn optional_reconnect_proof(
     let now = tokio::time::Instant::now();
     let allowance =
         (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
-    if let Some(Ok(proof)) = join_stage(
-        Some(now + allowance),
-        Box::pin(authority.issue_reconnect_proof(admitted)),
+    if let Ok(Ok(proof)) = tokio::time::timeout_at(
+        now + allowance,
+        crate::durability::with_holder_deadline(
+            now + allowance,
+            authority.issue_reconnect_proof(admitted),
+        ),
     )
     .await
     {
@@ -1904,7 +1928,8 @@ tokio::task_local! {
 }
 
 /// Reserve the greater part of the remaining shared budget for required
-/// admission work. A ready optional observation still gets an immediate poll.
+/// admission work. Unlike required stages, this best-effort enrichment keeps
+/// its own small total cap. A ready optional observation still gets an immediate poll.
 pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Option<T> {
     let Some(deadline) = crate::durability::holder_deadline() else {
         return Some(stage.await);
@@ -1914,9 +1939,19 @@ pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Op
         (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
     #[cfg(test)]
     if STALL_OPTIONAL_JOIN_STAGE.try_with(|()| ()).is_ok() {
-        return join_stage(Some(now + allowance), std::future::pending()).await;
+        return tokio::time::timeout_at(
+            now + allowance,
+            crate::durability::with_holder_deadline(now + allowance, std::future::pending::<T>()),
+        )
+        .await
+        .ok();
     }
-    join_stage(Some(now + allowance), stage).await
+    tokio::time::timeout_at(
+        now + allowance,
+        crate::durability::with_holder_deadline(now + allowance, stage),
+    )
+    .await
+    .ok()
 }
 
 pub(super) async fn join_stage<T>(
@@ -1924,17 +1959,43 @@ pub(super) async fn join_stage<T>(
     stage: impl Future<Output = T>,
 ) -> Option<T> {
     if let Some(deadline) = deadline {
-        if tokio::time::Instant::now() >= deadline {
-            return None;
-        }
-        tokio::time::timeout_at(
-            deadline,
-            crate::durability::with_holder_deadline(deadline, stage),
-        )
-        .await
-        .ok()
+        // The join deadline bounds holder waits only; a stage that starts after it
+        // still runs and is refused only if it has to wait for the holder.
+        Some(crate::durability::with_holder_deadline(deadline, stage).await)
     } else {
         Some(stage.await)
+    }
+}
+
+/// Selects the leaf deadline required by decision A: a join may extend an
+/// existing wait bound, but an expired join can never shorten that bound.
+pub(super) fn join_leaf_deadline(leaf_bound: std::time::Duration) -> Option<tokio::time::Instant> {
+    crate::durability::holder_deadline()
+        .map(|join| join.max(tokio::time::Instant::now() + leaf_bound))
+}
+
+/// Bounds a wait that already had `leaf_bound` before decision A: outside a join it keeps that
+/// bound; inside one (task-local or the explicit `join`) it takes the later of the two.
+pub(super) async fn bounded_leaf_wait<T>(
+    join: Option<tokio::time::Instant>,
+    leaf_bound: std::time::Duration,
+    wait: impl Future<Output = T>,
+) -> Option<T> {
+    let floor = tokio::time::Instant::now() + leaf_bound;
+    let deadline = join
+        .or_else(crate::durability::holder_deadline)
+        .map_or(floor, |join| join.max(floor));
+    tokio::time::timeout_at(deadline, wait).await.ok()
+}
+
+/// Bounds one join-path leaf wait while leaving the same wait unbounded outside a join.
+pub(super) async fn join_leaf_wait<T>(
+    leaf_bound: std::time::Duration,
+    wait: impl Future<Output = T>,
+) -> Option<T> {
+    match join_leaf_deadline(leaf_bound) {
+        Some(deadline) => tokio::time::timeout_at(deadline, wait).await.ok(),
+        None => Some(wait.await),
     }
 }
 
@@ -1942,13 +2003,14 @@ pub(super) async fn join_stage<T>(
 /// prepared or sent reports `SESSION_JOIN_UNAVAILABLE` once before the transport closes, at
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
-async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
-    let ordinary = tokio::time::Instant::now() + ADMISSION_REFUSAL_WRITE_BOUND;
-    let deadline = join_recovery::join_deadline()
-        .or_else(crate::durability::holder_deadline)
-        .map_or(ordinary, |deadline| ordinary.min(deadline));
-    let _ = tokio::time::timeout_at(
-        deadline,
+async fn send_join_unavailable<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    generation: u64,
+    join: Option<tokio::time::Instant>,
+) {
+    let _ = bounded_leaf_wait(
+        join,
+        ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
             stream,
             FoundationProtocolError::SessionJoinUnavailable,
@@ -1964,8 +2026,19 @@ fn join_unavailable<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     generation: u64,
 ) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
+    join_unavailable_by(stream, admitted, generation, None)
+}
+
+/// [`join_unavailable`] for a caller outside the task-local join scope that holds the join
+/// deadline itself.
+fn join_unavailable_by<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    generation: u64,
+    join: Option<tokio::time::Instant>,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
     Box::pin(async move {
-        send_join_unavailable(stream, generation).await;
+        send_join_unavailable(stream, generation, join).await;
         ConnectionEnd::AdmittedThenDisconnected(admitted)
     })
 }

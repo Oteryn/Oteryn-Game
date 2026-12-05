@@ -1176,6 +1176,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/qcx_threatened_dreams.rs",
         1,
     ),
+    // Radiant Expedition supplies its Bundle combat view and withholds qualification.
+    ("gameplay_transport/postgres_tests/radiant_expedition.rs", 1),
     ("gameplay_transport/postgres_tests/ranged_attack.rs", 1),
     // QUESTPC4 source callback and reset fixtures bind their explicit source room.
     (

@@ -57,6 +57,7 @@ pub(super) async fn install_boards(
             kills: ["rat", "cave_rat", "troll", "goblin", "orc"]
                 .into_iter()
                 .map(|name| WeeklyKillTask {
+                    content_generation: None,
                     race: format!("oteryn:creature.{name}"),
                     required: 50,
                     current: 0,
@@ -68,6 +69,8 @@ pub(super) async fn install_boards(
         bounty: BountyBoard {
             state: BountyStatus::Active,
             active: Some(BountyTask {
+                content_generation: None,
+                rarity_bonus_raised_grade: None,
                 elite: false,
                 dust: 0,
                 race: "oteryn:creature.rat".into(),
@@ -199,6 +202,8 @@ pub(super) async fn prepare_selection(
     .into_iter()
     .zip(0_u8..)
     .map(|(race, slot)| BountyTask {
+        content_generation: None,
+        rarity_bonus_raised_grade: None,
         elite: false,
         dust: 0,
         race: race.into(),

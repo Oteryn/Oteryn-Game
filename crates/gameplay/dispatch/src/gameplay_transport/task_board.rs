@@ -42,6 +42,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
                     wire::CAPABILITY_TASK_BOARD_V1
                         | wire::full::CAPABILITY_WEEKLY_RESULTS_V1
                         | wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1
+                        | wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1
                 )
         })
         .collect()
@@ -199,7 +200,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.shared_task_board_catalogue() else {
             return TaskBoardReply::Rejected;
         };
-        {
+        let markers_selected = admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1);
+        let markers_generation_is_current = {
             let runtime = self.runtime.lock().await;
             let binding = runtime.binding();
             if !admitted
@@ -222,7 +227,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return TaskBoardReply::Rejected;
             }
-        }
+            markers_selected
+                && super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
+        };
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
         // lane only after checking that no intervening death remains unresolved.
@@ -332,7 +339,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .contains(wire::full::CAPABILITY_WEEKLY_RESULTS_V1),
                 daily_capability.then_some(&catalogue.items),
             )
-            .and_then(|reply| wire::full::encode_reply(&reply).ok())
+            .and_then(|reply| {
+                if markers_selected {
+                    let generation = self
+                        .active_generation
+                        .filter(|_| markers_generation_is_current)
+                        .and_then(|active| {
+                            let digest = active.identity().server_artifact_digest();
+                            (Some(digest) == catalogue.content_generation).then_some((
+                                digest,
+                                super::charm_progression::canonical_races()?,
+                                active.native_gameplay()?.creature_profiles(),
+                            ))
+                        });
+                    wire::full::encode_reply_with_markers(
+                        &reply,
+                        projection::markers(
+                            &result,
+                            generation.map(|(digest, races, _)| (digest, races)),
+                            |key, revision| {
+                                catalogue
+                                    .creatures
+                                    .binary_search_by(|creature| creature.race.as_str().cmp(key))
+                                    .is_ok()
+                                    && generation.is_some_and(|(_, _, profiles)| {
+                                        profiles.records.iter().any(|record| {
+                                            let target = &record.profile.target;
+                                            target.key == key && target.revision == revision
+                                        })
+                                    })
+                            },
+                        ),
+                    )
+                    .ok()
+                } else {
+                    wire::full::encode_reply(&reply).ok()
+                }
+            })
         };
         encoded.map_or(TaskBoardReply::Unavailable, TaskBoardReply::Payload)
     }
@@ -348,6 +391,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(catalogue) => catalogue,
             None if matches!(request.action, TaskBoardAction::CreditKill { .. }) => {
                 Arc::new(TaskBoardCatalogue {
+                    content_generation: None,
                     creatures: Vec::new(),
                     content_revision: String::new(),
                     items: std::collections::BTreeMap::new(),

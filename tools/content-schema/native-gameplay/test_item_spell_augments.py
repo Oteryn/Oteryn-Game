@@ -1,6 +1,9 @@
+import hashlib
+import json
+from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
-from item_spell_augments import parse_item_spell_augments
+from item_spell_augments import parse_item_spell_augments, pinned_item_spell_augments
 
 
 def item(kind, value="4", spell="fierce berserk"):
@@ -15,6 +18,29 @@ class ItemSpellAugments(unittest.TestCase):
         self.assertEqual(canary, [{"spell": "fierce berserk", "kind": "base_damage", "value": 400}])
         self.assertEqual(canary[0], crystal[0])
         self.assertEqual(crystal[1]["kind"], "base_healing")
+
+    def test_qualified_legs_augment_matches_active_fierce_berserk(self):
+        content = Path(__file__).resolve().parents[3] / "content"
+        manifest = json.loads((content / "spells.manifest.json").read_bytes())
+        pin = manifest["catalog"]
+        catalogue = (content / pin["path"]).read_bytes()
+        self.assertEqual(hashlib.sha256(catalogue).hexdigest(), pin["sha256"])
+        spell, = [
+            entry["bundle"]["spell"]
+            for entry in json.loads(catalogue)["bundles"]
+            if entry["bundle"]["spell"]["name"] == "Fierce Berserk"
+        ]
+        self.assertEqual(spell["carrier"], "instant")
+        facts = pinned_item_spell_augments()
+        self.assertEqual(
+            [a["value"] for a in facts[43876]
+             if a["kind"] == "critical_extra_damage" and a["spell"].lower() == spell["name"].lower()],
+            [800],
+        )
+        self.assertIn(
+            {"spell": "avatar of steel", "kind": "cooldown", "value": 900000},
+            facts[43876],
+        )
 
     def test_all_numeric_stages_and_cooldown_units(self):
         for kind in ("base healing", "critical hit chance", "critical extra damage", "mana leech", "life leech"):

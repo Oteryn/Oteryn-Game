@@ -2,10 +2,20 @@ use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::wheel_allocation::WheelResponse;
 
 impl Outbox {
-    pub(in crate::play) fn wheel_initialize(&self, selected: bool, atelier_v2: bool) {
+    pub(in crate::play) fn wheel_initialize(
+        &self,
+        selected: bool,
+        atelier_v2: bool,
+        reshape_choice: bool,
+    ) {
         let mut m = lock(&self.0);
         m.wheel.selected = selected;
         m.wheel.atelier_v2 = selected && atelier_v2;
+        m.wheel.reshape_choice_selected = m.wheel.atelier_v2 && reshape_choice;
+        if !m.wheel.reshape_choice_selected {
+            m.wheel.reshape_offer = None;
+            m.wheel.reshape_offer_grades = None;
+        }
     }
 
     pub(in crate::play) fn wheel_result(&self, response: &WheelResponse) {

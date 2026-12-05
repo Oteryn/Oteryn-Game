@@ -1332,11 +1332,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut states = self.states.spell_states.lock().await;
             states.replace_cooldown_transport(actor, session_id, successor);
             // M06-CLOSE: the resumed transport takes over the session's pending door closes.
-            self.states.step_publications.resume(
+            let stranded = self.states.step_publications.resume(
                 actor,
                 session_id,
                 states.cooldown_transport_generation(actor, session_id),
             );
+            // A blocked-source portal STEP whose callback a busy holder deferred would leave
+            // the actor on the blocked tile: return it to its origin before control resumes.
+            if let Some(map) = self.bundle_map() {
+                for (index, origin, entered) in stranded {
+                    if let Some(callback) = self.callback_content().get(index)
+                        && runtime.read_actor_position(actor) == Ok(entered)
+                    {
+                        self.refuse_quest_step(
+                            None,
+                            &mut runtime,
+                            &mut states,
+                            actor,
+                            session_id,
+                            map,
+                            callback,
+                            entered,
+                            origin,
+                            true,
+                        );
+                    }
+                }
+            }
             if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false

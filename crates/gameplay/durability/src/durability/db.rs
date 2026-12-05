@@ -155,7 +155,7 @@ fn note_holder_contention(contended: bool) {
     });
 }
 
-/// Limit every holder operation of this owner to its remaining budget.
+/// Limit holder waits of this owner to its remaining budget.
 pub async fn with_holder_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
     HOLDER_DEADLINE
         .scope(Some(holder_deadline().map_or(deadline, |outer| outer.min(deadline))), future)
@@ -169,6 +169,17 @@ pub async fn outside_holder_deadline<F: Future>(future: F) -> F::Output {
 
 pub fn holder_deadline() -> Option<TokioInstant> {
     HOLDER_DEADLINE.try_with(|deadline| *deadline).ok().flatten()
+}
+
+/// Selects the SQL leaf deadline without allowing an expired join to shorten
+/// the existing database-pass bound.
+pub(crate) fn join_leaf_deadline_from(
+    join: Option<TokioInstant>,
+    now: TokioInstant,
+) -> TokioInstant {
+    join.map_or(now + DB_PASS_DEADLINE, |deadline| {
+        deadline.max(now + DB_PASS_DEADLINE)
+    })
 }
 
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
@@ -2381,9 +2392,9 @@ impl DurabilityRoot {
         }))
     }
 
-    /// [`Self::try_issue_semantic_pass`] for work owed to an outer operation
-    /// budget: the pass deadline is the earlier of the ordinary one and
-    /// `deadline`, and an already expired budget issues nothing.
+    /// [`Self::try_issue_semantic_pass`] for work owed to an explicit operation
+    /// budget. The holder deadline gates issuance but does not shorten a pass
+    /// after it starts.
     #[track_caller]
     pub(crate) fn try_issue_semantic_pass_by(
         &self,
@@ -2399,7 +2410,8 @@ impl DurabilityRoot {
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let issued = Instant::now();
         let now = TokioInstant::now();
-        let deadline = holder_deadline().map_or(deadline, |outer| outer.min(deadline));
+        // The join deadline bounds holder waits only; a pass that finds an idle
+        // holder starts under its own explicit budget.
         if deadline <= now {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
@@ -2412,18 +2424,12 @@ impl DurabilityRoot {
         })
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
-        let now = TokioInstant::now();
-        let deadline = holder_deadline().map_or(now + self.pass_deadline(), |budget| {
-            bounded_pass_deadline(now, self.pass_deadline(), budget)
-        });
-        (now < deadline)
-            .then_some(deadline)
-            .ok_or(DurabilityError::RootPassDeadlineExceeded)
+        Ok(TokioInstant::now() + self.pass_deadline())
     }
 
 }
 
-/// The earlier of the ordinary pass deadline from `now` and an outer `budget`.
+/// The earlier of the ordinary pass deadline from `now` and an explicit pass budget.
 fn bounded_pass_deadline(now: TokioInstant, pass: Duration, budget: TokioInstant) -> TokioInstant {
     (now + pass).min(budget)
 }
@@ -2467,11 +2473,20 @@ impl<T> SemanticPassReturn<T> {
 }
 
 impl IssuedSemanticPass {
+    /// Decision A: a join deadline may extend this pass's existing deadline,
+    /// never shorten it; the outer timer and the SQL timeouts both use it.
+    pub(crate) fn extended_to_join(mut self, join: Option<TokioInstant>) -> Self {
+        if let Some(join) = join {
+            self.deadline = self.deadline.max(join);
+        }
+        self
+    }
+
     /// Give one atomic Market expiry time for the deferred custody checks at
     /// the supported escrow item limit.
     pub(super) fn with_market_expiry_budget(mut self, end: TokioInstant) -> Self {
         let expiry_deadline = end.min(TokioInstant::now() + Duration::from_secs(5));
-        self.deadline = holder_deadline().map_or(expiry_deadline, |outer| outer.min(expiry_deadline));
+        self.deadline = expiry_deadline;
         self
     }
 
@@ -2703,10 +2718,14 @@ async fn begin_transaction<'a>(
         let millis = u64::try_from(remaining.as_millis().max(1))
             .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
         let timeout_value = format!("{millis}ms");
+        let lock_timeout_value = format!(
+            "{}ms",
+            postgres_lock_timeout_millis(deadline, TokioInstant::now())?
+        );
         let lock_timeout = if PERIODIC_LOCK_BUDGET.try_with(|()| ()).is_ok() {
             "1ms"
         } else {
-            &timeout_value
+            &lock_timeout_value
         };
         tokio::time::timeout_at(
             deadline,
@@ -2732,6 +2751,14 @@ async fn begin_transaction<'a>(
         span.set_code(DB_TRANSACTION_FAILED);
     }
     result
+}
+
+fn postgres_lock_timeout_millis(
+    pass_deadline: TokioInstant,
+    now: TokioInstant,
+) -> Result<u64, DurabilityError> {
+    u64::try_from(pass_deadline.saturating_duration_since(now).as_millis().max(1))
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
 }
 
 /// The opener of every transaction that can insert a type-2 audit event (GOLD-FEE-ACT-PACKET-1

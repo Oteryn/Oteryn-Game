@@ -100,6 +100,7 @@ fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = TaskBoardPanel {
         selected: true,
+        markers_selected: true,
         ..TaskBoardPanel::default()
     };
     let query = full_request(&mut panel, FullIntent::Refresh).ok_or("query request")?;

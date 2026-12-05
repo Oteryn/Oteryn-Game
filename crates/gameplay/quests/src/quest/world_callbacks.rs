@@ -850,6 +850,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/children-grease.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/cradle-of-monsters.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -981,6 +984,10 @@ fn load_callback_documents(
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/step-in-transitions.json"
     ))?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
+        true,
+    )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
     ))?);
@@ -3149,6 +3156,10 @@ mod tests {
         let source = include_str!("../../../../../content/quests/authored-world-callbacks.json");
         assert!(parse(source).is_err());
         parse_with_provenance(source, true)?;
+        let lantern =
+            include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json");
+        assert!(parse(lantern).is_err());
+        parse_with_provenance(lantern, true)?;
         let mut value: serde_json::Value =
             serde_json::from_str(source).map_err(|e| e.to_string())?;
         value["callbacks"][0]["key"] = "oteryn:quest-callback/source-masquerade".into();

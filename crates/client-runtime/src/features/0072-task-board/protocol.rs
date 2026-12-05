@@ -21,7 +21,21 @@ pub async fn send_full<S: SessionStream>(
     ) {
         return Err(SessionError::SessionUnusable);
     }
-    task_board::full::decode_reply(&result.payload).map_err(|_| SessionError::SessionUnusable)
+    decode_full_reply(&result.payload, session.selected_capabilities())
+}
+
+/// Decode a full board using the receiving session's negotiated capabilities.
+pub fn decode_full_reply(
+    payload: &[u8],
+    selected_capabilities: &[u32],
+) -> Result<task_board::full::Reply, SessionError> {
+    use task_board::full;
+    if selected_capabilities.contains(&full::CAPABILITY_TASK_BOARD_MARKERS_V1) {
+        full::decode_reply_with_markers(payload).map(|(reply, _)| reply)
+    } else {
+        full::decode_reply(payload)
+    }
+    .map_err(|_| SessionError::SessionUnusable)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,3 +70,7 @@ pub async fn send<S: SessionStream>(
         reply,
     })
 }
+
+#[cfg(test)]
+#[path = "tests/markers.rs"]
+mod tests;

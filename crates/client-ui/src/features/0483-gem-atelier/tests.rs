@@ -61,7 +61,7 @@ fn reply() -> v2::AtelierReply {
 #[test]
 fn a_v2_reply_decodes_into_gems_without_domains_and_the_vessel_board() -> Result<(), Error> {
     let bytes = wire(v2::encode_reply(&reply()))?;
-    let projection = decode_reply(&bytes).ok_or("decode")?;
+    let projection = decode_reply(&bytes, false).ok_or("decode")?;
     assert_eq!(projection.atelier.revision, 4);
     assert_eq!(projection.atelier.gems.len(), 2);
     let socketed = &projection.atelier.gems[0];
@@ -94,7 +94,7 @@ fn current_board_hides_reserved_rows_in_the_legacy_wire_envelope() -> Result<(),
         row.gem = None;
     }
     let bytes = wire(v2::encode_reply(&view))?;
-    let projection = decode_reply(&bytes).ok_or("decode")?;
+    let projection = decode_reply(&bytes, false).ok_or("decode")?;
     assert_eq!(projection.board.slots.len(), 8);
     assert_eq!(projection.board.slots[4].quality, 2);
     Ok(())

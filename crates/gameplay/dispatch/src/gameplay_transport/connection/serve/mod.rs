@@ -246,6 +246,22 @@ async fn close<S: AsyncWrite + Unpin>(
     ServeEnd::Closed(error)
 }
 
+/// [`close`] for a join stage that has left its deadline scope: the error write keeps the join
+/// deadline (decision A) instead of waiting on the peer without a bound.
+async fn close_by<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    error: FoundationProtocolError,
+    join: Option<tokio::time::Instant>,
+) -> ServeEnd {
+    match join {
+        Some(join) => {
+            crate::durability::with_holder_deadline(join, close(stream, admitted, error)).await
+        }
+        None => close(stream, admitted, error).await,
+    }
+}
+
 // Construct the coroutine in a synchronous frame that drops before the live loop is polled.
 pub(super) fn start_admitted_actor<S, A>(
     stream: &mut S,
@@ -272,16 +288,44 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
     fence: crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence,
     frames: &[Vec<u8>],
     started: &mut bool,
+    policy: LivenessPolicy,
 ) -> Option<std::io::Result<()>> {
-    fence
-        .publish(async {
-            for frame in frames {
-                write_frame_with_progress(stream, frame, started).await?;
-            }
-            join_published();
-            Ok(())
-        })
+    let stall_bound = policy.interval.saturating_mul(policy.missed_limit);
+    let timed_out = || Some(Err(std::io::Error::from(std::io::ErrorKind::TimedOut)));
+    // Decision A: each frame is one peer-write leaf with its own stall bound, taken
+    // again per frame; the timer stays outside the generation fence. The last frame
+    // records publication in the same fenced future, so no pause can land between.
+    let Some((last, head)) = frames.split_last() else {
+        return match super::join_leaf_wait(stall_bound, fence.publish(async { join_published() }))
+            .await
+        {
+            Some(Some(())) => Some(Ok(())),
+            Some(None) => None,
+            None => timed_out(),
+        };
+    };
+    for frame in head {
+        match super::join_leaf_wait(
+            stall_bound,
+            fence.publish(write_frame_with_progress(stream, frame, started)),
+        )
         .await
+        {
+            Some(Some(Ok(()))) => {}
+            Some(Some(Err(error))) => return Some(Err(error)),
+            Some(None) => return None,
+            None => return timed_out(),
+        }
+    }
+    let last = async {
+        write_frame_with_progress(stream, last, started).await?;
+        join_published();
+        Ok(())
+    };
+    match super::join_leaf_wait(stall_bound, fence.publish(last)).await {
+        Some(result) => result,
+        None => timed_out(),
+    }
 }
 
 async fn serve_admitted_actor<S, A>(
@@ -317,7 +361,7 @@ where
         )
         .await
         else {
-            return join_unavailable(stream, admitted, generation).await;
+            return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         };
         match scope {
             Ok(Some(next)) => scoped_authority = Some(next),
@@ -326,7 +370,7 @@ where
                 if join_deadline
                     .is_some_and(|deadline| tokio::time::Instant::now() >= deadline) =>
             {
-                return join_unavailable(stream, admitted, generation).await;
+                return join_unavailable_by(stream, admitted, generation, join_deadline).await;
             }
             Err(()) => return ServeEnd::Disconnected.finish(admitted),
         }
@@ -336,12 +380,12 @@ where
         let Some(staff_ready) =
             join_stage(join_deadline, Box::pin(authority.staff_refresh(admitted))).await
         else {
-            return join_unavailable(stream, admitted, generation).await;
+            return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         };
         if !staff_ready {
             return if join_deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
             {
-                join_unavailable(stream, admitted, generation).await
+                join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
                 ServeEnd::Disconnected.finish(admitted)
             };
@@ -355,11 +399,11 @@ where
         )
         .await
         else {
-            return join_unavailable(stream, admitted, generation).await;
+            return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         };
         if !callbacks_ready {
             return if join_deadline.is_some() {
-                join_unavailable(stream, admitted, generation).await
+                join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
                 ServeEnd::Disconnected.finish(admitted)
             };
@@ -423,7 +467,7 @@ where
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
             record_join_progress("held_unplayable", admitted.first_entry);
             return if join_deadline.is_some() {
-                join_unavailable(stream, admitted, generation).await
+                join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
                 Box::pin(hold_refused(stream, admitted, policy)).await
             };
@@ -431,12 +475,12 @@ where
         record_join_progress("baseline", admitted.first_entry);
         let Some(baseline) = join_stage(join_deadline, Box::pin(authority.observe(actor))).await
         else {
-            return join_unavailable(stream, admitted, generation).await;
+            return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         };
         let Some(baseline) = baseline else {
             record_join_progress("held_no_baseline", admitted.first_entry);
             return if join_deadline.is_some() {
-                join_unavailable(stream, admitted, generation).await
+                join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
                 Box::pin(hold_refused(stream, admitted, policy)).await
             };

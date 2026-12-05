@@ -203,6 +203,12 @@ async fn training(
     Ok(Dispatch::Training(result))
 }
 
+// Build the selected handler future without reserving its storage in the router poll frame.
+#[inline(never)]
+fn start_registered<F: Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
 include!(concat!(env!("OUT_DIR"), "/mechanic_routes.rs"));
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

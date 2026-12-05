@@ -688,8 +688,14 @@ fn run_capped_fast_reconnect(confirm: Option<bool>, expected: u32) -> Result<(),
                 )
                 .await;
             }
-            // The authority is still waiting on durability when the listener's deadline expires.
-            std::future::pending().await
+            // The authority is still waiting on durability when the listener's deadline expires;
+            // like the real owner, its leaf wait ends at the pass floor as `Unavailable`.
+            let _ = crate::gameplay_transport::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                std::future::pending::<()>(),
+            )
+            .await;
+            Err(AdmissionRefusal::Unavailable)
         }
     }
 

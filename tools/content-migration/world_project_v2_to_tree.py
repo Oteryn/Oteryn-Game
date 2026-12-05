@@ -1338,7 +1338,7 @@ def convert_tree(stage) -> int:
     npc_declarations = [
         row for row in declarations["records"] if row.get("kind") == "NPC"
     ]
-    if len(npc_declarations) != 1292:
+    if len(npc_declarations) != 1296:
         raise RuntimeError(f"NPC_SOURCE_COUNT_MISMATCH:{len(npc_declarations)}")
 
     npc_rows = []
@@ -1468,7 +1468,7 @@ def convert_tree(stage) -> int:
     dialogue_declarations = [
         row for row in declarations["records"] if row.get("kind") == "Dialogue"
     ]
-    if len(dialogue_declarations) != 855:
+    if len(dialogue_declarations) != 859:
         raise RuntimeError(
             f"DIALOGUE_SOURCE_COUNT_MISMATCH:{len(dialogue_declarations)}"
         )
@@ -1564,7 +1564,7 @@ def convert_tree(stage) -> int:
     service_records = [
         row for row in declarations["records"] if row.get("kind") == "Service"
     ]
-    if len(service_records) != 402:
+    if len(service_records) != 404:
         raise RuntimeError(f"SERVICE_SOURCE_COUNT_MISMATCH:{len(service_records)}")
 
     service_shards: dict[str, list[str]] = {}

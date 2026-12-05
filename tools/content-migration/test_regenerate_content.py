@@ -117,6 +117,74 @@ def unmerged(root: Path) -> list[str]:
     return git(root, "diff", "--name-only", "--diff-filter=U").split()
 
 
+def test_world_regeneration_stages_generated_closure_only() -> None:
+    modified = [
+        "content/world/placements/index.json",
+        "content/world/placements/region-z07-x126-y121.b3",
+        "content/world/spawns/index.json",
+        "content/world/transitions/index.json",
+        "content/world/transitions/teleports-00000-00499.json",
+        "content/world/areas/islands/index.json",
+        "content/world/npc-placements/placements-00500-00999.json",
+        "content/quests/missions/quest-state.json",
+        "content/quests/native-death-bindings/qmech-m24-targuna-herald.json",
+        "content/quests/questpc7-world-callbacks.json",
+        "tools/content-schema/world-authoring/samples/islands-capture-v1.json",
+        "tools/content-schema/world-authoring/samples/source-capture-v1.json",
+        "tools/content-schema/quest-authoring/samples/server-completion/explore-area-candidates.json",
+    ]
+    donor = "tools/content-schema/quest-authoring/samples/donor-source"
+    modified += [
+        f"{donor}/{path}"
+        for path in (
+            "components248/crosswalk.json",
+            "components248/dialogue.json.gz",
+            "components248/summary.json",
+            "coverage.json",
+            "npc-dependencies.json",
+            "npc-index.json",
+            "npc.json.gz",
+        )
+    ]
+    added = [
+        "content/world/placements/region-z08-x127-y121.b3",
+        "content/world/spawns/spawns-drift-watch-warrens.json",
+        "content/world/transitions/teleports-00500-00881.json",
+    ]
+    removed = "content/world/transitions/teleports-00500-00879.json"
+    source = "tools/content-schema/world-authoring/samples/drift-watch-warrens.json"
+    manual = [source, "content/world/transitions/teleports-manual.json", SOURCES]
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        git(root, "init", "-q")
+        write(root, "content/manifest.json", {"managed_files": []})
+        write(root, rc.PIN_PATH, PIN_TEST)
+        for path in [*modified, removed, *manual]:
+            write(root, path, "before")
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "before regeneration")
+        for path in [*modified, *added, *manual]:
+            write(root, path, "after")
+        (root / removed).unlink()
+
+        with patch.dict(os.environ, {"GIT_INDEX_FILE": str(root / ".git/regenerated-index")}):
+            git(root, "read-tree", "HEAD")
+            with patch.object(rc, "ROOT", root):
+                conflict_inventory = rc.derived_paths()
+                assert rc.needs_person(removed, conflict_inventory)
+                assert rc.needs_person(modified[1], conflict_inventory)
+                rc.stage_generated_outputs([])
+            staged = set(git(root, "diff", "--cached", "--name-status").splitlines())
+            expected = {
+                *(f"M\t{path}" for path in modified),
+                *(f"A\t{path}" for path in added),
+                f"D\t{removed}",
+            }
+            assert staged == expected, (sorted(expected - staged), sorted(staged - expected))
+        assert not git(root, "diff", "--cached", "--name-only")
+
+
 def test_import_conflict_fails_closed_and_keeps_both_sides() -> None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -1781,6 +1849,7 @@ def main() -> None:
         test_normal_repin_updates_raw_extent_without_rewriting_history_checks,
         test_source_cohort_extent_separates_npc_profiles_and_tracks_successors,
         test_no_stage_checks_binary_conflicts_without_decoding,
+        test_world_regeneration_stages_generated_closure_only,
         test_worker_conflict_scan_accepts_binary_and_rejects_unresolved_paths,
         test_import_conflict_fails_closed_and_keeps_both_sides,
         test_interactions_index_conflict_fails_closed,

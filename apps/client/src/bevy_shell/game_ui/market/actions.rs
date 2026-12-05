@@ -1,5 +1,4 @@
 use super::*;
-use bevy::input_focus::FocusCause;
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Close,
@@ -296,31 +295,5 @@ pub(super) fn finish_character_filter(owner: &HostOwner, state: &mut State) {
         if available {
             perform(owner, state, action, "");
         }
-    }
-}
-
-pub(super) fn focus_shortcut(
-    panel: &MarketPanel,
-    state: &mut State,
-    focus: &mut InputFocus,
-    overlay: Entity,
-) {
-    if let Some(definition) = shortcut_book(panel)
-        && panel.details.pending.is_none()
-    {
-        if state
-            .seen
-            .as_ref()
-            .and_then(|seen| seen.details.shortcut_book)
-            != panel.details.shortcut_book
-        {
-            focus.set(overlay, FocusCause::Navigated);
-        }
-        state.selected = panel
-            .details
-            .items
-            .iter()
-            .find(|ware| ware.definition == definition)
-            .cloned();
     }
 }

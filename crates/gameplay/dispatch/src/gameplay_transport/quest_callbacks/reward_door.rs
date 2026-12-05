@@ -1,5 +1,6 @@
 //! A reward door reads the actual once-claim and commits through the native door book.
 use super::*;
+use crate::foundation::SourceStepCommitProof;
 use crate::map::door::DoorUse;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -7,7 +8,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         clippy::too_many_arguments,
         reason = "the selected native door and sealed movement share one owner turn"
     )]
-    pub(super) fn execute_reward_door(
+    pub(in crate::gameplay_transport) fn execute_reward_door(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
@@ -34,6 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let level = states
             .get(runtime, actor, session)
             .map_or(0, |s| s.character_facts().level);
+        let toggle_for_step = || doors.toggle(key, expected_revision, false, level, true);
         if !doors.blocks(target) {
             let Ok(census) = runtime.positioned_actor_census() else {
                 return UseDisposition::Rejected;
@@ -60,13 +62,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     return UseDisposition::NotPossible;
                 };
-                let Ok(snapshot) = runtime.commit_source_step_and_project(proof, || {
-                    matches!(
-                        doors.toggle(key, expected_revision, false, level, true),
-                        Some(DoorUse::Toggled { open: false, .. })
-                    )
-                }) else {
-                    return UseDisposition::Rejected;
+                let snapshot = match commit_reward_door_step(runtime, proof, false, toggle_for_step)
+                {
+                    Ok(snapshot) => snapshot,
+                    Err(disposition) => return disposition,
                 };
                 if let Some(who_session) = who_session {
                     states.stage_special_movement_step(
@@ -112,13 +111,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return UseDisposition::NotPossible;
         };
-        let Ok(snapshot) = runtime.commit_source_step_and_project(proof, || {
-            matches!(
-                doors.toggle(key, expected_revision, false, level, true),
-                Some(DoorUse::Toggled { open: true, .. })
-            )
-        }) else {
-            return UseDisposition::Rejected;
+        let snapshot = match commit_reward_door_step(runtime, proof, true, toggle_for_step) {
+            Ok(snapshot) => snapshot,
+            Err(disposition) => return disposition,
         };
         states.stage_special_movement_step(
             runtime,
@@ -140,6 +135,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         UseDisposition::Committed
     }
+}
+
+fn commit_reward_door_step(
+    runtime: &mut ChannelRuntimeV1,
+    proof: impl SourceStepCommitProof,
+    open: bool,
+    toggle: impl FnOnce() -> Option<DoorUse>,
+) -> Result<MovementPositionSnapshot, UseDisposition> {
+    let mut toggle_result = None;
+    runtime
+        .commit_source_step_and_project(proof, || {
+            toggle_result = toggle();
+            matches!(toggle_result, Some(DoorUse::Toggled { open: actual, .. }) if actual == open)
+        })
+        .map_err(|_| match toggle_result {
+            Some(DoorUse::Stale) => UseDisposition::StaleState,
+            _ => UseDisposition::Rejected,
+        })
 }
 
 fn destination_of(target: TilePos) -> MovementLocalPosition {

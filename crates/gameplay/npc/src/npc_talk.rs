@@ -66,7 +66,9 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/m13-goblin-capture.json"),
     include_str!("../../../../content/quests/npc-callbacks/m16-targuna-marker.json"),
     include_str!("../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
+    include_str!("../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
+    include_str!("../../../../content/quests/npc-callbacks/radiant-expedition.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../content/quests/npc-callbacks/travora-tickets.json"),
 ];
@@ -1010,9 +1012,21 @@ impl NpcTalkBook {
                     Vec::new(),
                 )
             } else if !travel_routes.is_empty() {
+                let mut greeting = format!("Greetings, I am {}.", npc.name);
+                let mut farewell = "Farewell.".to_owned();
+                if matches!(
+                    reference.key.as_str(),
+                    "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge"
+                ) && let Some(dialogue) = &npc.bank_dialogue
+                    && let ([greet], [bye]) =
+                        (dialogue.greet.as_slice(), dialogue.farewell.as_slice())
+                {
+                    greeting.clone_from(greet);
+                    farewell.clone_from(bye);
+                }
                 (
-                    format!("Greetings, I am {}.", npc.name),
-                    "Farewell.".into(),
+                    greeting,
+                    farewell,
                     Some("Ask me for a passage to your destination.".into()),
                     Vec::new(),
                 )
@@ -1285,7 +1299,11 @@ impl NpcTalkBook {
                         Some(line)
                     } else if dark_messages.is_some() {
                         Some(dark_trails::WALKAWAY.into())
-                    } else if rune_shop || reference.key == MORDECAI || valentina {
+                    } else if rune_shop
+                        || reference.key == MORDECAI
+                        || valentina
+                        || reference.key == "oteryn:npc.zella_fenwick"
+                    {
                         npc.bank_dialogue
                             .as_ref()
                             .and_then(|dialogue| dialogue.walkaway.first().cloned())

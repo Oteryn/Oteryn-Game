@@ -21,13 +21,9 @@ impl SessionCatalog {
         {
             return Ok(None);
         }
-        let payload = crate::gameplay_transport::spell_catalog::observe(
-            authority,
-            actor,
-            admitted.game_session_id,
-        )
-        .await
-        .ok_or(ServeEnd::Disconnected)?;
+        let payload = crate::gameplay_transport::spell_catalog::observe(authority, actor, admitted)
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
         domains.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
                 domain_id: wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
@@ -52,12 +48,8 @@ impl SessionCatalog {
     ) -> Result<(), ServeEnd> {
         // A temporarily unavailable read cannot manufacture a negative knowledge projection.
         // Retain the prior catalog and retry on the next owner cadence.
-        let Some(payload) = crate::gameplay_transport::spell_catalog::observe(
-            authority,
-            actor,
-            admitted.game_session_id,
-        )
-        .await
+        let Some(payload) =
+            crate::gameplay_transport::spell_catalog::observe(authority, actor, admitted).await
         else {
             return Ok(());
         };
@@ -116,9 +108,20 @@ mod tests {
     #[test]
     fn spell_catalog_refreshes_level_learning_and_vocation_without_duplicates()
     -> Result<(), Box<dyn std::error::Error>> {
+        exercise_catalog_refresh(false)
+    }
+
+    #[test]
+    fn spell_catalog_direction_is_negotiated_on_join_and_refresh()
+    -> Result<(), Box<dyn std::error::Error>> {
+        exercise_catalog_refresh(true)?;
+        exercise_catalog_refresh(false)
+    }
+
+    fn exercise_catalog_refresh(directional: bool) -> Result<(), Box<dyn std::error::Error>> {
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(|| {
+            .spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
@@ -126,8 +129,24 @@ mod tests {
                     .block_on(async {
                         use crate::gameplay_transport::actor_spell::tests as fixture;
                         let (_, actor, session) = fixture::runtime_with_player(0x70);
+                        let mut spells = crate::spell::cast::v1_spell_book()?.spells;
+                        let sample: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../../tools/content-schema/spell-authoring/samples/executable-spell-catalog.json"
+                        )))
+                        .map_err(|error| error.to_string())?;
+                        let wave = sample["bundles"]
+                            .as_array()
+                            .and_then(|rows| rows.iter().find(|row| {
+                                row["bundle"]["spell"]["identity"]["key"] == "candidate:spell/ice_wave"
+                            }))
+                            .ok_or("authored Ice Wave")?;
+                        spells.push(oteryn_gameplay_content::content::spell_data::authoring::spell_from_bundle(
+                            &wave["bundle"], &wave["dependencies"],
+                        ).map_err(|error| error.to_string())?);
                         let authority = Authority {
-                            book: crate::spell::cast::v1_spell_book()?,
+                            book: crate::spell::SpellBook::canonical(spells)
+                                .map_err(|error| error.to_string())?,
                             state: RefCell::new(
                                 crate::spell::cast::PlayerSpellState::new(fixture::FACTS, 0, 0)
                                     .ok_or("state")?,
@@ -151,12 +170,13 @@ mod tests {
                                 .is_none()
                         );
                         assert!(domains.is_empty());
+                        let mut supported = vec![wire::CAPABILITY_ACTOR_SPELL_CATALOG_V1];
+                        if directional {
+                            supported.push(wire::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1);
+                        }
                         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                            &[OfferedCapability {
-                                id: wire::CAPABILITY_ACTOR_SPELL_CATALOG_V1,
-                                requires: &[],
-                            }],
-                            &[wire::CAPABILITY_ACTOR_SPELL_CATALOG_V1],
+                            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                            &supported,
                         )
                         .ok_or("selection")?;
                         let mut catalog =
@@ -165,6 +185,19 @@ mod tests {
                                 .map_err(|_| "initial")?
                                 .ok_or("catalog")?;
                         assert_eq!(domains.len(), 1);
+                        if !directional {
+                            let entries = authority.observe_spell_catalog(actor, session)
+                                .await.ok_or("legacy observation")?;
+                            assert_eq!(domains[0].payload, wire::encode_catalog(&entries)
+                                .map_err(|_| "legacy encode")?);
+                        }
+                        let entries =
+                            wire::decode_catalog(&domains[0].payload).map_err(|_| "join decode")?;
+                        let wave = entries.iter().find(|entry| entry.words == "exevo frigo hur")
+                            .ok_or("Ice Wave in admitted catalog")?;
+                        assert_eq!(wave.needs_direction, directional.then_some(true));
+                        assert!(entries.iter().filter(|entry| entry.cast_index != wave.cast_index)
+                            .all(|entry| entry.needs_direction == directional.then_some(false)));
                         let (mut server, mut client) = tokio::io::duplex(65536);
                         let mut sequence = 0;
                         for change in 0..3 {
@@ -213,6 +246,14 @@ mod tests {
                                     .observe_spell_catalog(actor, session)
                                     .await
                                     .ok_or("observation")?
+                                    .into_iter()
+                                    .map(|mut entry| {
+                                        if !directional {
+                                            entry.needs_direction = None;
+                                        }
+                                        entry
+                                    })
+                                    .collect::<Vec<_>>()
                             );
                             catalog
                                 .refresh(

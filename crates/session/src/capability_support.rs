@@ -244,6 +244,9 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
     property_services::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1,
     actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
+    spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_MARKERS_V1,
+    atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -367,6 +370,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::support_intake::CAPABILITY_SUPPORT_INTAKE_V1,
     oteryn_protocol_oteryn::task_board::full::CAPABILITY_WEEKLY_RESULTS_V1,
     atelier::v2::CAPABILITY_GEM_ATELIER_V2,
+    atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
     // WU26 own sanction record, command 6240.
     oteryn_protocol_oteryn::sanction_record::CAPABILITY_SANCTION_RECORD_V1,
     highscores_catalogue::CAPABILITY,
