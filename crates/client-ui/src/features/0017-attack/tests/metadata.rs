@@ -40,3 +40,64 @@ fn battle_metadata_rejects_unrequested_actors_and_rotates_bounded_batches()
     );
     Ok(())
 }
+
+#[test]
+fn battle_metadata_distinguishes_refusal_malformed_reply_and_unexpected_actor()
+-> Result<(), &'static str> {
+    let target = EntityRef {
+        identity: [1; 16],
+        generation: 1,
+    };
+    let foreign = encode_reply(&[PlayerMetadata {
+        entity: EntityRef {
+            identity: [2; 16],
+            ..target
+        },
+        vocation: Some(4),
+        same_guild: Some(true),
+    }])
+    .ok_or("foreign reply")?;
+    let mut state = PlayerMetadataState::new(true);
+    let now = std::time::Instant::now();
+    for (index, (status, payload, message)) in [
+        (
+            CommandStatus::Rejected,
+            Vec::new(),
+            "Player details request refused",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            Vec::new(),
+            "Player details reply expired",
+        ),
+        (
+            CommandStatus::Accepted,
+            vec![1],
+            "Invalid player details reply",
+        ),
+        (
+            CommandStatus::Accepted,
+            foreign,
+            "Player details reply did not match the requested players",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let now = now + std::time::Duration::from_secs(index as u64);
+        metadata_request(&mut state, &[target], now).ok_or("query")?;
+        assert_eq!(state.status(), "Loading player details…");
+        state.finish(&ServerMechanicResponse {
+            command_id: index as u64 + 1,
+            server_sequence: index as u64 + 1,
+            status,
+            payload,
+        });
+        assert!(state.values.is_empty());
+        assert_eq!(
+            state.status(),
+            format!("{message}; Any filters include unknown players")
+        );
+    }
+    Ok(())
+}
