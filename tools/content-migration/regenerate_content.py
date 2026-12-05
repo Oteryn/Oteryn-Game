@@ -1351,6 +1351,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-authoring/crystal_traversal.py"])
     run(["python3", "tools/content-migration/build_floor_catalogue.py"])
     run(["python3", "tools/content-migration/build_ladder_catalogue.py"])
+    run(["python3", "tools/content-schema/world-authoring/banner_survey_room.py", "--apply"])
     refresh_world_metadata()
     # The palette refresh can change the placement index after the scenery pass.
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])

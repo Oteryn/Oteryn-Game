@@ -1260,6 +1260,9 @@ def build(
         import fathers_burden_containers
 
         fathers_burden_containers.overlay_outputs(out)
+        import banner_survey_room
+
+        banner_survey_room.overlay_outputs(out, ROOT)
     return out
 
 
@@ -1319,6 +1322,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
     authored_clock_items = donor_delta(summary)
     jimmy_stub = jimmy_stub_delta(summary)
     fathers_burden = summary.get("source", {}).get("fathers_burden_containers", {})
+    survey_room = summary.get("source", {}).get("banner_survey_room", {})
 
     def count(row: dict, key: str) -> int:
         return row.get(key, 0)
@@ -1340,6 +1344,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(summary.get("source", {}).get("spirit_will_pickups", {}), "items_added")
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
         - count(fathers_burden, "items_added")
+        - count(survey_room, "items_added")
         - count(drafted, "replaced_items_added")
         + count(replace, "items_removed")
         + count(rework, "replaced_items_removed")
@@ -1349,7 +1354,8 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(rework, "tiles_added")
         - count(drafted, "tiles_added")
         - count(authored, "tiles_added")
-        - jimmy_stub["tiles"],
+        - jimmy_stub["tiles"]
+        - count(survey_room, "tiles_added"),
     }
 
 
