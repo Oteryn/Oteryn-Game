@@ -454,20 +454,31 @@ impl Outbox {
         let Some(names) = mailbox.chat.console.metadata.pending.take() else {
             return;
         };
-        let levels = matches!(
+        let accepted = matches!(
             result.status,
             oteryn_session::CommandStatus::Accepted
                 | oteryn_session::CommandStatus::DuplicateReplay
-        )
-        .then(|| oteryn_client_runtime::chat::console::decode_levels(&result.payload))
-        .flatten()
-        .filter(|levels| levels.len() == names.len());
+        );
+        let levels = accepted
+            .then(|| oteryn_client_runtime::chat::console::decode_levels(&result.payload))
+            .flatten()
+            .filter(|levels| levels.len() == names.len());
         mailbox
             .chat
             .console
             .metadata
             .finish_query(&names, levels.is_some());
-        let Some(levels) = levels else { return };
+        let Some(levels) = levels else {
+            mailbox.chat.feedback = Some(
+                if accepted {
+                    "Invalid speaker level reply"
+                } else {
+                    "The server refused the speaker level request"
+                }
+                .into(),
+            );
+            return;
+        };
         for (name, level) in names.into_iter().zip(levels) {
             if let Some(level) = level {
                 mailbox.chat.console.metadata.levels.insert(name, level);
