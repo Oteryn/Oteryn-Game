@@ -223,6 +223,38 @@ pub fn decode_item(v: &[u8]) -> Option<[u8; 16]> {
     v.try_into().ok()
 }
 
+/// A clicked podium may be addressed by its session-scoped item handle. The original
+/// 16-byte UUID encoding remains canonical and accepted for older clients.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryItem {
+    Instance([u8; 16]),
+    Handle(crate::item_view::ItemHandle),
+}
+
+impl QueryItem {
+    pub fn encode(self) -> Vec<u8> {
+        match self {
+            Self::Instance(item) => item.to_vec(),
+            Self::Handle(handle) => {
+                let mut bytes = vec![1];
+                bytes.extend(handle.get().to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if let [1, handle @ ..] = bytes
+            && handle.len() == 8
+        {
+            return Some(Self::Handle(crate::item_view::ItemHandle::new(
+                u64::from_be_bytes(handle.try_into().ok()?),
+            )?));
+        }
+        decode_item(bytes).map(Self::Instance)
+    }
+}
+
 /// The committed display of one podium, or `None` when it shows nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Projection {
@@ -502,6 +534,21 @@ mod tests {
         assert!(SetResult::decode(&[0, 1]).is_none());
         assert_eq!(decode_item(&[4; 16]), Some([4; 16]));
         assert!(decode_item(&[4; 17]).is_none());
+    }
+
+    #[test]
+    fn podium_query_item_handle_is_additive_and_round_trips() {
+        let legacy = QueryItem::Instance([4; 16]);
+        assert_eq!(legacy.encode(), [4; 16]);
+        assert_eq!(QueryItem::decode(&legacy.encode()), Some(legacy));
+
+        let handle = QueryItem::Handle(crate::item_view::ItemHandle::MAX);
+        assert_eq!(QueryItem::decode(&handle.encode()), Some(handle));
+        assert!(QueryItem::decode(&[0; 9]).is_none());
+        assert_eq!(
+            QueryItem::decode(&[1; 16]),
+            Some(QueryItem::Instance([1; 16]))
+        );
     }
 }
 

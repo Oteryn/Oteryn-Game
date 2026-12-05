@@ -34,6 +34,20 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn podium_item(&self, payload: &[u8]) -> Option<[u8; 16]> {
+        match oteryn_protocol_oteryn::house_podium::QueryItem::decode(payload)? {
+            oteryn_protocol_oteryn::house_podium::QueryItem::Instance(item) => Some(item),
+            oteryn_protocol_oteryn::house_podium::QueryItem::Handle(handle) => {
+                let crate::gameplay_transport::item_view::ItemKey::Instance(item) =
+                    self.items.as_ref()?.resolve(handle)?
+                else {
+                    return None;
+                };
+                Some(item)
+            }
+        }
+    }
+
     pub(super) async fn route<A: FreshAdmissionAuthority>(
         &mut self,
         authority: &A,
@@ -72,7 +86,8 @@ impl State {
                 | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
         ) {
             self.stash_rows = None;
-            return routing::house_podium::route(authority, admitted, command).await;
+            return routing::house_podium::route(authority, admitted, command, self.items.as_ref())
+                .await;
         }
         // W18 rotation has its own capability445 and current named-House owner,
         // independently of the hireling service. The registered route retains
