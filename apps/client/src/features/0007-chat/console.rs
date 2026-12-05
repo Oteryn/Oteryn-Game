@@ -168,13 +168,27 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn chat_export_log(
         &self,
+        scope: u64,
+        tab: ConsoleTab,
+        channel: Option<&oteryn_client_ui::chat::ChannelTab>,
         destination: Option<(std::path::PathBuf, bool)>,
-    ) -> bevy_tasks::Task<()> {
-        let snapshot = lock(&self.mailbox).chat.clone();
+    ) -> Option<bevy_tasks::Task<()>> {
+        let snapshot = {
+            let mut mailbox = lock(&self.mailbox);
+            let panel = &mut mailbox.chat;
+            if panel.scope != scope
+                || panel.console.tab != tab
+                || panel.console.current.as_ref() != channel
+            {
+                return None;
+            }
+            let snapshot = panel.clone();
+            panel.feedback = Some("Saving channel log…".into());
+            snapshot
+        };
         let mailbox = self.mailbox.clone();
         let language = oteryn_client_ui::localization::current();
-        self.local_persistence_notice("Saving channel log…".into());
-        bevy_tasks::IoTaskPool::get_or_init(|| {
+        Some(bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
         })
         .spawn(async move {
@@ -198,7 +212,7 @@ impl PlayLink {
                 })();
                 report_log_result(&mailbox, &result);
             });
-        })
+        }))
     }
     #[cfg(bevy_shell)]
     pub(crate) fn local_persistence_notice(&self, message: String) {
