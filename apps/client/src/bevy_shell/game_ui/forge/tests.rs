@@ -643,3 +643,85 @@ fn apply_preview(
     );
     Ok(())
 }
+
+#[test]
+fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Error> {
+    use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
+    use oteryn_session::CommandStatus;
+
+    let mut p = panel()?;
+    p.open = true;
+    let mut quote = p.preview.quote.clone().ok_or("quote")?;
+    quote.resources.dust_limit = 100;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click(&mut app, Kind::Submit)?;
+    let PlayCommand::ServerMechanic(first) = commands.try_recv()? else {
+        return Err("paid Forge attempt".into());
+    };
+    outbox.bevy_forge_test_result(&ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: Vec::new(),
+    });
+    app.update();
+    click(&mut app, Kind::Submit)?;
+    assert!(commands.try_recv().is_err());
+
+    click_label(&mut app, "Retry")?;
+    let PlayCommand::ServerMechanic(retry) = commands.try_recv()? else {
+        return Err("Forge retry".into());
+    };
+    assert_eq!(retry.capability, first.capability);
+    assert_eq!(retry.command_type, first.command_type);
+    assert_eq!(retry.payload, first.payload);
+    click_label(&mut app, "Retry")?;
+    assert!(commands.try_recv().is_err());
+
+    outbox.bevy_forge_test_result(&ServerMechanicResponse {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload:
+            br#"{"operation":"fusion","succeeded":true,"applied":true,"bonus":0,"result":null}"#
+                .to_vec(),
+    });
+    app.update();
+    assert!(current(&app)?.retry.is_none());
+    assert!(!has_text(&mut app, "Retry"));
+
+    // A settled pair still requires current candidates and a fresh quote.
+    click(&mut app, Kind::Refresh)?;
+    quote.first = item(4, 1)?;
+    quote.second = item(5, 1)?;
+    apply_preview(
+        &outbox,
+        commands.try_recv()?,
+        wire::Payload::Page(wire::Page {
+            after: 0,
+            next: None,
+            items: vec![quote.first.clone(), quote.second.clone()],
+            resources: quote.resources,
+        }),
+    )?;
+    app.update();
+    click(&mut app, Kind::First(4))?;
+    click(&mut app, Kind::Second(5))?;
+    click(&mut app, Kind::Quote)?;
+    quote.selection = current(&app)?.selection().ok_or("new pair")?;
+    apply_preview(&outbox, commands.try_recv()?, wire::Payload::Quote(quote))?;
+    app.update();
+    click(&mut app, Kind::Submit)?;
+    let PlayCommand::ServerMechanic(next) = commands.try_recv()? else {
+        return Err("new Forge attempt".into());
+    };
+    assert_ne!(
+        Request::decode(&next.payload)
+            .ok_or("new request")?
+            .occurrence,
+        Request::decode(&first.payload)
+            .ok_or("original request")?
+            .occurrence
+    );
+    Ok(())
+}

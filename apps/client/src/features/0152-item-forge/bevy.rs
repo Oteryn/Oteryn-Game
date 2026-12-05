@@ -19,6 +19,7 @@ pub(crate) enum ForgeControl {
     Protect,
     Quote,
     Submit,
+    Retry,
     Refresh,
     Next,
     Convert(Operation),
@@ -57,6 +58,14 @@ pub(crate) fn forge_action_enabled(panel: &Panel) -> bool {
                     .item(handle)
                     .is_some_and(|item| !item.container)
             })
+}
+
+pub(crate) fn forge_retry_enabled(panel: &Panel) -> bool {
+    panel.open
+        && panel.selected
+        && !panel.pending
+        && panel.preview.pending.is_none()
+        && panel.retry.is_some()
 }
 
 impl PlayLink {
@@ -123,6 +132,12 @@ impl PlayLink {
                     return false;
                 }
                 Action::Forge
+            }
+            ForgeControl::Retry => {
+                if !forge_retry_enabled(panel) {
+                    return false;
+                }
+                Action::Retry
             }
             ForgeControl::Refresh => Action::Refresh,
             ForgeControl::Next => Action::Next,

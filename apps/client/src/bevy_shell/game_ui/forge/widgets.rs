@@ -248,6 +248,17 @@ pub(super) fn render(
                 .as_ref()
                 .is_some_and(|page| page.next.is_some()),
     );
+    if panel.retry.is_some() {
+        button(
+            commands,
+            skins,
+            footer,
+            key,
+            Kind::Retry,
+            "Retry",
+            forge_retry_enabled(panel),
+        );
+    }
     button(commands, skins, footer, key, Kind::Close, "Close", true);
 }
 fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {

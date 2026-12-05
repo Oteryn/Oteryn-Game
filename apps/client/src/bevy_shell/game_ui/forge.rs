@@ -7,7 +7,9 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use crate::play::feature_0152_item_forge::view::{ForgeControl as Intent, forge_action_enabled};
+use crate::play::feature_0152_item_forge::view::{
+    ForgeControl as Intent, forge_action_enabled, forge_retry_enabled,
+};
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
@@ -60,6 +62,7 @@ enum Kind {
     Protect,
     Quote,
     Submit,
+    Retry,
     Refresh,
     Next,
     HistoryPage(usize),
@@ -270,6 +273,7 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
         Kind::Protect => Intent::Protect,
         Kind::Quote => Intent::Quote,
         Kind::Submit => Intent::Submit,
+        Kind::Retry => Intent::Retry,
         Kind::Refresh => Intent::Refresh,
         Kind::Next => Intent::Next,
         Kind::Convert(operation) => Intent::Convert(operation),
