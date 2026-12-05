@@ -101,7 +101,9 @@ fn refresh_payload(
 ) -> Result<Option<Vec<u8>>, SessionError> {
     match result {
         Ok(result) => Ok(accepted_payload(result)),
-        Err(error @ (SessionError::ActivityScopeChanged | SessionError::ScopeChanged)) => Err(error),
+        Err(error @ (SessionError::ActivityScopeChanged | SessionError::ScopeChanged)) => {
+            Err(error)
+        }
         // A failed read cannot undo a received mutation. The session still owns
         // transport failure handling and rejects further traffic if poisoned.
         Err(_) if preserve_receipt => Ok(None),
