@@ -25,6 +25,9 @@ impl<S: SessionStream> Session<S> {
         let owned = parameter_cast
             || gated_routes()
                 .any(|(id, commands, _)| id == capability && commands.contains(&command_type));
+        let owned = owned
+            || (capability_support::cyclopedia_raid_warning_query(capability, command_type, payload)
+                && self.is_selected(property_services::cyclopedia_map::CAPABILITY_CYCLOPEDIA_MAP_V1));
         if !owned || !self.is_selected(capability) {
             return Err(SessionError::CapabilityNotSelected { capability });
         }

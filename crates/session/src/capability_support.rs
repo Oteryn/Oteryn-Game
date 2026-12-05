@@ -236,6 +236,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
+    oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     oteryn_protocol_oteryn::highscores_loyalty::CAPABILITY_HIGHSCORES_LOYALTY_V2,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
@@ -401,6 +402,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {
@@ -408,6 +410,16 @@ pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'sta
         .iter()
         .copied()
         .filter(|(capability, _, _)| CLIENT_GATED_CAPABILITIES.contains(capability))
+}
+
+// Capability 626 extends an existing map command with a single negotiated selector.
+pub(super) fn cyclopedia_raid_warning_query(capability: u32, kind: u32, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::cyclopedia::{COMMAND_TYPE_CYCLOPEDIA_QUERY, raid_warnings};
+
+    capability == raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1
+        && CLIENT_GATED_CAPABILITIES.contains(&capability)
+        && kind == COMMAND_TYPE_CYCLOPEDIA_QUERY
+        && payload == raid_warnings::QUERY
 }
 
 pub(super) fn capability_of_domain(domain_id: u32) -> Option<u32> {

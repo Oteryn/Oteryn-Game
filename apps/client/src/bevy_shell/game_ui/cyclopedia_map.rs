@@ -42,6 +42,7 @@ struct Donation;
 enum Kind {
     Flag(u8),
     ShowFlags,
+    RaidWarnings,
     Surface,
     Opacity,
     Atlas(usize),
@@ -111,6 +112,7 @@ fn activate(
             state.faded = (state.faded + 25) % 125;
             state.snapshot = None;
         }
+        Kind::RaidWarnings => play.link.cyclopedia_raid_warnings_refresh(true),
         Kind::Close => play.link.cyclopedia_atlas_close(),
         Kind::Atlas(index) => play.link.cyclopedia_atlas_action(index),
         Kind::Floor { previous } => play.link.cyclopedia_map_floor(previous),
@@ -209,6 +211,7 @@ fn project(
         .filter(|_| owner.phase == Phase::Playing)
         .and_then(|play| {
             play.link.cyclopedia_atlas_pump();
+            play.link.cyclopedia_raid_warnings_refresh(false);
             play.link.cyclopedia_atlas_panel()
         });
     if state.generation != owner.generation() || panel.is_none() {
@@ -350,8 +353,12 @@ fn project(
         ("Donate", Kind::Explore(Intent::Donate)),
         ("Region atlas", Kind::Explore(Intent::RegionAtlas)),
         ("Next atlas page", Kind::Explore(Intent::AtlasNext)),
+        ("Raid warnings", Kind::RaidWarnings),
         ("Close", Kind::Close),
     ] {
+        if kind == Kind::RaidWarnings && !panel.raid_warnings.selected {
+            continue;
+        }
         let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 130.),
@@ -364,6 +371,7 @@ fn project(
             .observe(activate)
             .id();
         if kind != Kind::Close && (!panel.selected || panel.pending || panel.speed_pending)
+            || kind == Kind::RaidWarnings && panel.raid_warnings.pending
             || kind == Kind::Surface && (panel.geometry.floor > 7 || missing)
             || kind == Kind::Opacity && (!state.surface || panel.geometry.floor >= 7)
         {
@@ -413,6 +421,16 @@ fn project(
             )
         },
     );
+    if let Some(message) = panel.raid_warnings.feedback {
+        label(&mut commands, &skins, root, message);
+    } else if let Some(warnings) = &panel.raid_warnings.confirmed {
+        let caption = if warnings.is_empty() {
+            "No active raid warnings"
+        } else {
+            "Raid warnings: orange for areas, red for subareas"
+        };
+        label(&mut commands, &skins, root, caption);
+    }
     let drawing = atlas_view::project(&panel);
     label(&mut commands, &skins, root, drawing.caption);
     let canvas = commands
@@ -454,7 +472,20 @@ fn project(
         Color::srgb(0.5, 0.3, 0.5),
     ];
     for rect in drawing.rects {
+        use atlas_view::RaidWarningLayer;
         let [x, y, w, h] = rect.bounds;
+        let (name, color) = match rect.warning {
+            Some(RaidWarningLayer::Area) => {
+                ("Area raid warning", Color::srgba(1., 0.5, 0.05, 0.60))
+            }
+            Some(RaidWarningLayer::Subarea) => {
+                ("Subarea raid warning", Color::srgba(0.95, 0.12, 0.08, 0.75))
+            }
+            None => (
+                "Cyclopedia footprint",
+                colors[usize::from(rect.color)].with_alpha(0.32),
+            ),
+        };
         let cell = commands
             .spawn((
                 Node {
@@ -465,7 +496,8 @@ fn project(
                     height: px(h as f32),
                     ..default()
                 },
-                BackgroundColor(colors[usize::from(rect.color)].with_alpha(0.32)),
+                Name::new(name),
+                BackgroundColor(color),
             ))
             .id();
         commands.entity(canvas).add_child(cell);

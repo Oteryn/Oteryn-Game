@@ -45,6 +45,11 @@ pub(super) fn initialize<T: Stepper>(
         mailbox.party.typed_feedback = session.feature_selected(617);
     }
     outbox.properties_initialize(session);
+    outbox.cyclopedia_raid_warnings_initialize(
+        session.feature_selected(
+            oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
+        ),
+    );
     outbox.analyser_initialize_for_session(session);
     outbox.spell_catalog_initialize_for_session(
         session.feature_selected(287),
