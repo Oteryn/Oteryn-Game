@@ -11,7 +11,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::map::{WorldBase, overlay::TilePos, view};
 use oteryn_protocol_oteryn::{
     forge_world_open::{CAPABILITY_FORGE_WORLD_OPEN_V1, Request, Status},
-    item_forge::CAPABILITY_ITEM_FORGE_V1,
+    item_forge::{CAPABILITY_ITEM_FORGE_V1, ForgePosition},
     world_map::MapDefinition,
     world_spatial::ActorPosition,
 };
@@ -77,17 +77,31 @@ fn runtime_actor(runtime: &ChannelRuntimeV1, admitted: AdmittedSession) -> Optio
 }
 
 pub(super) fn reachable_tile(at: ActorPosition, request: Request) -> Result<TilePos, Status> {
+    reachable_forge(
+        at,
+        ForgePosition {
+            x: request.x,
+            y: request.y,
+            z: request.z,
+        },
+    )
+}
+
+pub(super) fn reachable_forge(
+    at: ActorPosition,
+    forge: ForgePosition,
+) -> Result<TilePos, Status> {
     // Crystal 201189f8, src/lua/creature/actions.cpp:269–280.
-    if at.floor != i16::from(request.z)
-        || at.x.abs_diff(i32::from(request.x)) > 1
-        || at.y.abs_diff(i32::from(request.y)) > 1
+    if at.floor != i16::from(forge.z)
+        || at.x.abs_diff(i32::from(forge.x)) > 1
+        || at.y.abs_diff(i32::from(forge.y)) > 1
     {
         return Err(Status::OutOfReach);
     }
     super::world_map::tile_pos(ActorPosition {
-        x: i32::from(request.x),
-        y: i32::from(request.y),
-        floor: -i16::from(request.z),
+        x: i32::from(forge.x),
+        y: i32::from(forge.y),
+        floor: -i16::from(forge.z),
     })
     .ok_or(Status::OutOfReach)
 }

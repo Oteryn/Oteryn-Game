@@ -1,6 +1,6 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority, SessionItemView};
 use super::Dispatch;
-use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, item_forge::Request};
+use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, item_forge::LocatedRequest};
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
@@ -23,11 +23,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             bytes,
         ));
     }
-    let Some(request) = Request::decode(command.payload) else {
+    let Some(request) = LocatedRequest::decode(command.payload) else {
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
     };
     let bytes = authority
-        .item_forge(*admitted, command.command_id, request, item_view)
+        .item_forge_at(
+            *admitted,
+            command.command_id,
+            request.request,
+            request.forge,
+            item_view,
+        )
         .await?;
     Some(Dispatch::Reply(
         if bytes.is_empty() {

@@ -1,7 +1,13 @@
 //! P18 command bytes → current composed owner → native rows, receipts and read-back.
 use super::item_forge_fixtures::support;
-
 use super::TestResult;
+
+#[test]
+fn mutations_are_refused_after_player_moves_out_of_forge_reach() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("forge-out-of-reach", || {
+        support::scenario(support::Case::MutationsOutOfReach)
+    })
+}
 
 
 #[path = "item_forge/legacy_budget.rs"]

@@ -40,6 +40,7 @@ pub(in super::super) enum Case {
     DustCap,
     Refusals,
     Fences,
+    MutationsOutOfReach,
     Concurrent,
     NoRoom,
     Stash,
@@ -198,6 +199,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,
+            Case::MutationsOutOfReach => {
+                super::mutations_out_of_reach(&h, &owner, &mut admitted).await?
+            }
             Case::Concurrent => super::concurrent(&h, &owner, &mut admitted).await?,
             Case::NoRoom => super::no_room(&h, &owner, &mut admitted).await?,
             Case::Stash => super::materials_and_history::stash(&h, &owner, &mut admitted).await?,
