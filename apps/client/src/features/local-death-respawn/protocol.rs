@@ -21,6 +21,35 @@ pub(in crate::play) fn event_actor_vitals(event: &SessionEvent) -> Option<&Actor
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum OccurrenceQuery {
+    Due,
+    Pending,
+    Finished,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ReplyFailure {
+    Refused,
+    Invalid,
+    Expired,
+}
+
+impl ReplyFailure {
+    fn decode<T>(
+        result: &GatedCommandResult,
+        decode: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Result<T, Self> {
+        match result.status {
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                decode(&result.payload).ok_or(Self::Invalid)
+            }
+            CommandStatus::Rejected => Err(Self::Refused),
+            CommandStatus::DuplicateOutcomeExpired => Err(Self::Expired),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DeathState {
     pub(crate) dead: bool,
@@ -37,7 +66,8 @@ pub(crate) struct DeathState {
     outcome_selected: bool,
     loss_notice: Option<Arc<str>>,
     occurrence_selected: bool,
-    occurrence_due: bool,
+    occurrence_query: Option<([u8; 16], OccurrenceQuery)>,
+    pub(super) occurrence_failure: Option<ReplyFailure>,
     report: Option<(DeathType, u64)>,
     occurrence: Option<DeathOccurrence>,
     pending: bool,
@@ -58,11 +88,15 @@ impl DeathState {
         });
         if self.query_death == self.deaths && !self.dead {
             self.details_death = Some(self.deaths);
-            self.occurrence_due = self.occurrence_selected
+            if self.occurrence_selected
                 && self.occurrence.is_none()
-                && protection
-                    .as_ref()
-                    .is_some_and(|value| Some(value.occurrence) != self.receipt_before);
+                && let Some(value) = &protection
+                && Some(value.occurrence) != self.receipt_before
+                && !self.occurrence_query.is_some_and(|(id, _)| id == value.occurrence)
+            {
+                self.occurrence_query = Some((value.occurrence, OccurrenceQuery::Due));
+                self.occurrence_failure = None;
+            }
         }
         self.protection = protection;
         self.report = report;
@@ -86,8 +120,12 @@ impl DeathState {
     pub(in crate::play) fn respawned(&self) -> bool {
         self.respawned
     }
-    pub(super) fn waiting_for_report(&self) -> bool {
-        self.report_selected && !self.report_finished
+    pub(super) fn waiting_for_details(&self) -> bool {
+        (self.report_selected && !self.report_finished)
+            || matches!(
+                self.occurrence_query,
+                Some((_, OccurrenceQuery::Due | OccurrenceQuery::Pending))
+            )
     }
     pub(in crate::play) fn legacy_protection_selected(&self) -> bool {
         self.selected && !self.report_selected
@@ -162,7 +200,8 @@ impl Mailbox {
                     self.death.protection.as_ref().map(|value| value.occurrence);
                 self.death.details_death = None;
                 self.death.report_finished = false;
-                self.death.occurrence_due = false;
+                self.death.occurrence_query = None;
+                self.death.occurrence_failure = None;
                 self.death_reset_commands = true;
                 self.cancel_death_gameplay_requests();
                 self.daily_reward.pending = false;
@@ -198,13 +237,13 @@ impl PlayView {
         self.death.deaths
     }
 
-    /// Acknowledge only the displayed death, after respawn and the negotiated report.
+    /// Acknowledge only the displayed death, after respawn and its pending details.
     /// This is local presentation state, never a synthetic respawn request.
     pub fn acknowledge_death(&mut self, link: &PlayLink) -> bool {
         let mut mailbox = lock(&link.mailbox);
         if mailbox.death.dead
-            || mailbox.death.waiting_for_report()
-            || self.death.waiting_for_report()
+            || mailbox.death.waiting_for_details()
+            || self.death.waiting_for_details()
             || !self.death.awaiting_acknowledgement()
             || self.death.deaths != mailbox.death.deaths
         {
@@ -252,7 +291,8 @@ impl Outbox {
         mailbox.death.loss_notice = None;
         mailbox.death.retained_report_queried = false;
         mailbox.death.occurrence_selected = occurrence;
-        mailbox.death.occurrence_due = false;
+        mailbox.death.occurrence_query = None;
+        mailbox.death.occurrence_failure = None;
         mailbox.death.report = None;
         mailbox.death.occurrence = None;
     }
@@ -288,12 +328,16 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let death = &mut mailbox.death;
         death.pending = false;
-        if death.query_death == death.deaths
-            && !death.dead
-            && accepted(result)
-            && let Some(DeathOccurrenceReply(reply)) = DeathOccurrenceReply::decode(&result.payload)
-        {
-            death.occurrence = reply;
+        if death.query_death != death.deaths || death.dead {
+            return;
+        }
+        let Some((id, OccurrenceQuery::Pending)) = death.occurrence_query else {
+            return;
+        };
+        death.occurrence_query = Some((id, OccurrenceQuery::Finished));
+        match ReplyFailure::decode(result, DeathOccurrenceReply::decode) {
+            Ok(DeathOccurrenceReply(reply)) => death.occurrence = reply,
+            Err(failure) => death.occurrence_failure = Some(failure),
         }
     }
 
@@ -339,19 +383,25 @@ pub(in crate::play) fn receive_command(
         while commands.try_recv().is_ok() {}
         mailbox.cancel_activity_requests();
         mailbox.death.pending = false;
-        mailbox.death.occurrence_due = false;
+        mailbox.death.occurrence_query = mailbox
+            .death
+            .occurrence_query
+            .filter(|(_, query)| matches!(query, OccurrenceQuery::Finished));
         mailbox.death.refresh = mailbox.death.selected;
         mailbox.activity_reset_commands = false;
     }
     let blocked = mailbox.world_input_blocked();
-    if mailbox.death.occurrence_due && !mailbox.death.dead && !mailbox.death.pending {
-        mailbox.death.occurrence_due = false;
-        mailbox.death.pending = true;
+    let death = &mut mailbox.death;
+    if !death.dead
+        && !death.pending
+        && let Some((id, OccurrenceQuery::Due)) = death.occurrence_query
+    {
+        death.occurrence_query = Some((id, OccurrenceQuery::Pending));
+        death.pending = true;
         return Ok(PlayCommand::Feature(
             oteryn_client_ui::combat_occurrences::request_death_occurrence(),
         ));
     }
-    let death = &mut mailbox.death;
     if death.selected && !death.dead && !death.pending {
         // Enrich the retained receipt before polling ordinary commands.
         // For observed deaths, wait for authoritative respawn and query once per death.
