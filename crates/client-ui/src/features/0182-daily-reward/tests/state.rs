@@ -305,3 +305,21 @@ fn remote_collection_waits_for_server_token_balance() {
     ));
     assert_eq!(panel.access, Some(confirmed));
 }
+
+#[test]
+fn reward_wall_details_show_current_streak_bonus() {
+    let mut panel = DailyRewardPanel {
+        details: Some(daily_reward::details::Details::empty(1)),
+        wall: Some(daily_reward::DailyRewardWall {
+            lane_day: 3,
+            streak: 3,
+            jokers: 0,
+            claimed: false,
+            claim_enabled: true,
+        }),
+        ..Default::default()
+    };
+    assert!(details_text(&panel).contains("a 3% chance to gain double weapon proficiency XP"));
+    panel.details = None;
+    assert!(details_text(&panel).contains("a 3% chance to gain double weapon proficiency XP"));
+}
