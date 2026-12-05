@@ -17,6 +17,9 @@ impl HostOwner {
                 "Offline training confirmed. Logged out.".into()
             }
             PlayEnd::LoggedOut => "Logged out. Choose a character after signing in again.".into(),
+            PlayEnd::LogoutUnconfirmed => {
+                "The connection closed before logout was confirmed.".into()
+            }
             PlayEnd::Ended(class) => error_text(crate::GameplayEntryError::Rejected(class)),
         };
         let batch = if matches!(end, PlayEnd::LoggedOut) {
