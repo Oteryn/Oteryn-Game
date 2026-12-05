@@ -213,7 +213,6 @@ pub fn encode_guild_query(q: &GuildQuery) -> WireResult<Vec<u8>> {
     let tag = match q {
         GuildQuery::Own => 1,
         GuildQuery::Invitations => 3,
-        GuildQuery::OutgoingInvitations => 4,
         GuildQuery::Roster { guild, after } => {
             put(&mut b, 1, guild);
             if let Some(c) = after {
@@ -228,16 +227,15 @@ pub fn encode_guild_query(q: &GuildQuery) -> WireResult<Vec<u8>> {
 }
 pub fn decode_guild_query(bytes: &[u8]) -> WireResult<GuildQuery> {
     bounded(bytes, MAX_GUILD_REQUEST_BYTES)?;
-    let (tag, b) = one(bytes, 4)?;
+    let (tag, b) = one(bytes, 3)?;
     if tag != 2 {
         if !b.is_empty() {
             return bad();
         }
-        return Ok(match tag {
-            1 => GuildQuery::Own,
-            3 => GuildQuery::Invitations,
-            4 => GuildQuery::OutgoingInvitations,
-            _ => return bad(),
+        return Ok(if tag == 1 {
+            GuildQuery::Own
+        } else {
+            GuildQuery::Invitations
         });
     }
     let f = fields(b, 2)?;

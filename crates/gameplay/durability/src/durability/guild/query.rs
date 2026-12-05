@@ -2,8 +2,8 @@
 use crate::durability::db::commit_semantic_read;
 use super::*;
 use oteryn_protocol_oteryn::guild::{
-    GuildInvitation, GuildMember, GuildOutgoingInvitation, GuildQuery, GuildQueryResult,
-    GuildRosterCursor, GuildSummary, MAX_GUILD_PAGE_ENTRIES,
+    GuildInvitation, GuildMember, GuildQuery, GuildQueryResult, GuildRosterCursor, GuildSummary,
+    MAX_GUILD_PAGE_ENTRIES,
 };
 
 impl DurabilityRoot {
@@ -70,12 +70,6 @@ async fn answer(
         };
     };
     let guild = *member.guild_id.as_bytes();
-    if query == GuildQuery::OutgoingInvitations {
-        if member.rank.level() > 2 {
-            return Err(GuildError::InvalidInput);
-        }
-        return outgoing_invitations(tx, guild).await;
-    }
     let row = sqlx::query(
         "SELECT name,state,revision::text FROM game_guilds WHERE guild_id=encode($1,'hex')::uuid",
     )
@@ -161,33 +155,8 @@ async fn answer(
                 next,
             })
         }
-        GuildQuery::Invitations | GuildQuery::OutgoingInvitations => Err(GuildError::InvalidInput),
+        GuildQuery::Invitations => Err(GuildError::InvalidInput),
     }
-}
-
-async fn outgoing_invitations(
-    tx: &mut Transaction<'_, Postgres>,
-    guild: [u8; 16],
-) -> Result<GuildQueryResult> {
-    let rows = sqlx::query(
-        "SELECT i.character_id::text,r.name,i.expires_at FROM game_guild_invitations i JOIN game_character_roots r USING(character_id) WHERE i.guild_id=encode($1,'hex')::uuid AND i.expires_at>floor(extract(epoch FROM transaction_timestamp())*1000)::bigint ORDER BY i.character_id LIMIT 500",
-    )
-    .bind(guild.as_slice())
-    .fetch_all(&mut **tx)
-    .await?;
-    let entries = rows
-        .iter()
-        .map(|r| {
-            Ok(GuildOutgoingInvitation {
-                guild,
-                character: uuid_text(&r.try_get::<String, _>("character_id")?)?,
-                name: r.try_get("name")?,
-                expires_at_unix_ms: u64::try_from(r.try_get::<i64, _>("expires_at")?)
-                    .map_err(|_| invalid())?,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(GuildQueryResult::OutgoingInvitations(entries))
 }
 
 async fn invitations(

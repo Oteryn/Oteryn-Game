@@ -331,15 +331,6 @@ fn scenario() -> TestResult {
             1,
         )
         .await?;
-        let GuildQueryResult::OutgoingInvitations(outgoing) =
-            query(&owner, &mut leader, GuildQuery::OutgoingInvitations).await?
-        else {
-            return Err("missing outgoing guild invitations".into());
-        };
-        assert_eq!(outgoing.len(), 1);
-        assert_eq!(outgoing[0].guild, guild);
-        assert_eq!(outgoing[0].character, second);
-        assert_eq!(outgoing[0].name, "Guest Two");
         intent(
             &owner,
             &mut leader,
