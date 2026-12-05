@@ -233,7 +233,7 @@ fn draw_tutorial(
 }
 
 // Observer-relative values follow party_skull::PartyIcon's wire contract.
-fn party_icon_rgb(value: u8, skull: bool) -> [u8; 3] {
+pub(crate) fn party_icon_rgb(value: u8, skull: bool) -> [u8; 3] {
     if skull {
         match value {
             1 => [5, 5, 0],
