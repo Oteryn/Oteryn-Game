@@ -264,3 +264,64 @@ fn native_session_negotiates_vip_unavailable_detail() -> Result<(), BoxError> {
         .join()
         .map_err(|_| "VIP detail session test panicked")?
 }
+
+#[test]
+fn native_session_negotiates_character_info_refusal() -> Result<(), BoxError> {
+    use property_services::character_info::{
+        CAPABILITY_CHARACTER_INFO_REFUSAL_V1, CAPABILITY_CHARACTER_INFO_V1,
+        COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation, CharacterInfoRefusal, PageRequest,
+        encode_operation,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                let (client, mut server) = tokio::io::duplex(64 * 1024);
+                let selected = [
+                    CAPABILITY_CHARACTER_INFO_V1,
+                    CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+                ];
+                let peer = tokio::spawn(async move {
+                    join_peer(&mut server, CLIENT_SUPPORTED_CAPABILITIES, &selected, &[]).await?;
+                    let frame = read_frame(&mut server).await?;
+                    let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_type, COMMAND_TYPE_CHARACTER_INFO);
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1,
+                            41,
+                            command.command_id,
+                            CommandStatus::Rejected,
+                            &[CharacterInfoRefusal::AuthorizationDenied as u8],
+                        )?,
+                    )
+                    .await?;
+                    Ok::<(), BoxError>(())
+                });
+                let mut session =
+                    Session::admit(client, admission_with(CLIENT_SUPPORTED_CAPABILITIES)?).await?;
+                assert!(session.is_selected(CAPABILITY_CHARACTER_INFO_REFUSAL_V1));
+                let payload = encode_operation(CharacterInfoOperation::QueryVisible {
+                    character: uuid_v7(4),
+                    page: PageRequest {
+                        offset: 0,
+                        limit: 1,
+                    },
+                });
+                let result = session
+                    .gated_command(CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO, &payload)
+                    .await?;
+                assert_eq!(result.status, CommandStatus::Rejected);
+                assert_eq!(
+                    result.payload,
+                    [CharacterInfoRefusal::AuthorizationDenied as u8]
+                );
+                peer.await??;
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "Character Info refusal session test panicked")?
+}
