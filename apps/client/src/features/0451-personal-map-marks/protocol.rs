@@ -14,17 +14,16 @@ impl Outbox {
         result: &GatedCommandResult,
     ) -> Result<(), SessionError> {
         let malformed = || SessionError::SessionUnusable;
-        if !matches!(
+        let marks = if matches!(
             result.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
         ) {
-            return if result.payload.is_empty() {
-                Ok(())
-            } else {
-                Err(malformed())
-            };
-        }
-        let marks = PersonalMapMarks::decode(&result.payload).ok_or_else(malformed)?;
+            PersonalMapMarks::decode(&result.payload).ok_or_else(malformed)?
+        } else if result.payload.is_empty() {
+            PersonalMapMarks::default()
+        } else {
+            return Err(malformed());
+        };
         crate::play::mailbox::lock(&self.0)
             .pushed
             .personal_map_marks = Some(marks);
