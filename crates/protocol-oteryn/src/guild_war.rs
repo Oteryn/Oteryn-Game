@@ -6,11 +6,8 @@ use crate::charm_wire::{
 pub const CAPABILITY_GUILD_WAR_V1: u32 = 103;
 pub const CAPABILITY_GUILD_WAR_ESCROW_V1: u32 = 723;
 pub const COMMAND_TYPE_GUILD_WAR_INTENT: u32 = 119;
-pub const COMMAND_TYPE_GUILD_WAR_LIST: u32 = 6470;
 pub const MAX_GUILD_WAR_REQUEST_BYTES: usize = 64;
 pub const MAX_GUILD_WAR_STAKE: u32 = 2_000_000_000;
-pub const MAX_GUILD_WAR_LIST_ENTRIES: usize = 50;
-pub const MAX_GUILD_WAR_NAME_BYTES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuildWarIntent {
@@ -49,26 +46,6 @@ pub struct GuildWarResult {
     pub score: Option<[u16; 2]>,
     /// Current terminal reason (frag limit, duration, refusal, or cancellation), if ended.
     pub outcome: Option<u8>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuildWarGuildEntry {
-    pub guild: [u8; 16],
-    pub name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuildWarEntry {
-    pub war: [u8; 16],
-    pub opponent: [u8; 16],
-    pub opponent_name: String,
-    pub state: u8,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuildWarList {
-    pub guilds: Vec<GuildWarGuildEntry>,
-    pub wars: Vec<GuildWarEntry>,
 }
 
 fn uuid(bytes: &[u8]) -> WireResult<[u8; 16]> {
@@ -232,95 +209,6 @@ pub fn decode_guild_war_result(bytes: &[u8]) -> WireResult<GuildWarResult> {
     })
 }
 
-pub fn encode_guild_war_list(value: &GuildWarList) -> WireResult<Vec<u8>> {
-    if value.guilds.len() > MAX_GUILD_WAR_LIST_ENTRIES
-        || value.wars.len() > MAX_GUILD_WAR_LIST_ENTRIES
-    {
-        return Err(CyclopediaWireError::Malformed);
-    }
-    let mut out = Vec::new();
-    for entry in &value.guilds {
-        uuid(&entry.guild)?;
-        if entry.name.is_empty() || entry.name.len() > MAX_GUILD_WAR_NAME_BYTES {
-            return Err(CyclopediaWireError::Malformed);
-        }
-        let mut message = Vec::new();
-        push_message_field(&mut message, 1, &entry.guild);
-        push_message_field(&mut message, 2, entry.name.as_bytes());
-        push_message_field(&mut out, 1, &message);
-    }
-    for entry in &value.wars {
-        uuid(&entry.war)?;
-        uuid(&entry.opponent)?;
-        if entry.opponent_name.is_empty() || entry.opponent_name.len() > MAX_GUILD_WAR_NAME_BYTES {
-            return Err(CyclopediaWireError::Malformed);
-        }
-        let mut message = Vec::new();
-        push_message_field(&mut message, 1, &entry.war);
-        push_message_field(&mut message, 2, &entry.opponent);
-        push_message_field(&mut message, 3, entry.opponent_name.as_bytes());
-        push_varint_field(&mut message, 4, u64::from(entry.state));
-        push_message_field(&mut out, 2, &message);
-    }
-    Ok(out)
-}
-
-fn string(bytes: &[u8]) -> WireResult<String> {
-    if bytes.is_empty() || bytes.len() > MAX_GUILD_WAR_NAME_BYTES {
-        return Err(CyclopediaWireError::Malformed);
-    }
-    String::from_utf8(bytes.to_vec()).map_err(|_| CyclopediaWireError::Malformed)
-}
-
-pub fn decode_guild_war_list(bytes: &[u8]) -> WireResult<GuildWarList> {
-    let (mut cursor, mut guilds, mut wars) = (0, Vec::new(), Vec::new());
-    while cursor < bytes.len() {
-        match read_varint(bytes, &mut cursor)? {
-            10 if guilds.len() < MAX_GUILD_WAR_LIST_ENTRIES => {
-                let message = read_bytes(bytes, &mut cursor)?;
-                let (mut c, mut guild, mut name) = (0, None, None);
-                while c < message.len() {
-                    match read_varint(message, &mut c)? {
-                        10 => set_once(&mut guild, uuid(read_bytes(message, &mut c)?)?)?,
-                        18 => set_once(&mut name, string(read_bytes(message, &mut c)?)?)?,
-                        _ => return Err(CyclopediaWireError::Malformed),
-                    }
-                }
-                guilds.push(GuildWarGuildEntry {
-                    guild: guild.ok_or(CyclopediaWireError::Malformed)?,
-                    name: name.ok_or(CyclopediaWireError::Malformed)?,
-                });
-            }
-            18 if wars.len() < MAX_GUILD_WAR_LIST_ENTRIES => {
-                let message = read_bytes(bytes, &mut cursor)?;
-                let (mut c, mut war, mut opponent, mut name, mut state) =
-                    (0, None, None, None, None);
-                while c < message.len() {
-                    match read_varint(message, &mut c)? {
-                        10 => set_once(&mut war, uuid(read_bytes(message, &mut c)?)?)?,
-                        18 => set_once(&mut opponent, uuid(read_bytes(message, &mut c)?)?)?,
-                        26 => set_once(&mut name, string(read_bytes(message, &mut c)?)?)?,
-                        32 => set_once(
-                            &mut state,
-                            u8::try_from(read_varint(message, &mut c)?)
-                                .map_err(|_| CyclopediaWireError::Malformed)?,
-                        )?,
-                        _ => return Err(CyclopediaWireError::Malformed),
-                    }
-                }
-                wars.push(GuildWarEntry {
-                    war: war.ok_or(CyclopediaWireError::Malformed)?,
-                    opponent: opponent.ok_or(CyclopediaWireError::Malformed)?,
-                    opponent_name: name.ok_or(CyclopediaWireError::Malformed)?,
-                    state: state.ok_or(CyclopediaWireError::Malformed)?,
-                });
-            }
-            _ => return Err(CyclopediaWireError::Malformed),
-        }
-    }
-    Ok(GuildWarList { guilds, wars })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,22 +253,6 @@ mod tests {
             );
         }
         assert!(decode_guild_war_intent(&[0; 65]).is_err());
-        let list = GuildWarList {
-            guilds: vec![GuildWarGuildEntry {
-                guild: id,
-                name: "Opponent Guild".into(),
-            }],
-            wars: vec![GuildWarEntry {
-                war: id,
-                opponent: id,
-                opponent_name: "Opponent Guild".into(),
-                state: 1,
-            }],
-        };
-        assert_eq!(
-            decode_guild_war_list(&encode_guild_war_list(&list)?),
-            Ok(list)
-        );
         let result = GuildWarResult {
             code: 1,
             war: id,
