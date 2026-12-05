@@ -9,7 +9,7 @@ use tokio::io::AsyncReadExt;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Clone, Copy)]
-enum WalkCase {
+pub(super) enum WalkCase {
     InvalidActor,
     FloorChange,
     Recovered,
@@ -254,6 +254,7 @@ async fn scenario(case: WalkCase) -> TestResult {
     let mut bytes = Vec::new();
     client.read_to_end(&mut bytes).await?;
     let mut notices = Vec::new();
+    let mut outcomes = Vec::new();
     let mut frames = bytes.as_slice();
     while !frames.is_empty() {
         let size = usize::try_from(u32::from_be_bytes(frames[..4].try_into()?))?;
@@ -262,6 +263,13 @@ async fn scenario(case: WalkCase) -> TestResult {
             let delta = decode_state_delta(envelope.payload())?;
             if delta.domain_id == 23 {
                 notices.push(decode_tutorial_notice(delta.payload).map_err(debug)?);
+            } else if delta.domain_id
+                == oteryn_protocol_oteryn::target_move::STATE_DOMAIN_TARGET_MOVE
+            {
+                outcomes.push(
+                    oteryn_protocol_oteryn::target_move::decode_target_move_outcome(delta.payload)
+                        .map_err(debug)?,
+                );
             }
         }
         frames = &frames[4 + size..];
@@ -277,10 +285,21 @@ async fn scenario(case: WalkCase) -> TestResult {
             vec![TutorialNotice::StatusText("There is no way.".into())]
         }
     );
+    use oteryn_protocol_oteryn::target_move::TargetMoveOutcomeReason;
+    assert_eq!(
+        outcomes,
+        match case {
+            WalkCase::Refused => vec![TargetMoveOutcomeReason::Blocked],
+            WalkCase::RetryUnreachable | WalkCase::Unreachable => {
+                vec![TargetMoveOutcomeReason::Unreachable]
+            }
+            WalkCase::Recovered | WalkCase::FloorChange | WalkCase::InvalidActor => vec![],
+        }
+    );
     Ok(())
 }
 
-fn run(case: WalkCase) -> TestResult {
+pub(super) fn run(case: WalkCase) -> TestResult {
     match std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -297,10 +316,6 @@ fn run(case: WalkCase) -> TestResult {
     }
 }
 
-#[test]
-fn autowalk_refusal_retries_once_then_emits_no_way() -> TestResult {
-    run(WalkCase::Refused)
-}
 #[test]
 fn autowalk_refusal_recomputes_once_and_recovers_without_notice() -> TestResult {
     run(WalkCase::Recovered)

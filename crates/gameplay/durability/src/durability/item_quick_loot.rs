@@ -586,7 +586,7 @@ async fn attempt_move<C: ItemLoopContent>(
                 let destination_id = match destination {
                     LoopDestination::Container(id) => Some(id),
                     LoopDestination::MainBackpack => load_slot(tx, fence.character_id).await?.map(|slot| slot.item_instance_id),
-                    LoopDestination::Ground(_) => None,
+                    LoopDestination::Ground(_) | LoopDestination::Trash(_) => None,
                 };
                 if destination_id == Some(source) {
                     return refuse(LoopMoveRefusal::NotSupported);

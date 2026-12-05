@@ -1243,7 +1243,7 @@ impl DurabilityRoot {
                         i64::from(line.quantity_before == 0)
                             - i64::from(line.quantity_after == 0 && !shop.equipment.contains_key(&line.item_instance_id))
                     }).sum();
-                    let added = direct_delta + i64::from(shop.bag_id.is_some())
+                    let added = direct_delta + i64::try_from(shop.bag_ids.len()).unwrap_or(i64::MAX)
                         + hireling.as_ref().map_or(0, hireling::Extra::nested_outputs);
                     if added > 0 {
                         let carried: i64 = sqlx::query_scalar(
@@ -1266,7 +1266,8 @@ impl DurabilityRoot {
                             return Ok(Err(NpcTradeError::InvalidInput));
                         };
                         let required = u64::from(unit_weight) * u64::from(units)
-                            + u64::from(request.shopping_bag.as_ref().and_then(|bag| bag.weight).unwrap_or(0));
+                            + u64::from(request.shopping_bag.as_ref().and_then(|bag| bag.weight).unwrap_or(0))
+                                * u64::try_from(shop.bag_ids.len()).unwrap_or(u64::MAX);
                         let weight_check = buy_weight_bounds(&mut tx, &fence, weights).await
                             .and_then(|bounds| buy_weight_fits(bounds, required, &plan, &request, weights));
                         if let Err(error) = weight_check {
@@ -1488,7 +1489,7 @@ fn trade_message(
         minted_gold_units: plan.minted_gold_units,
         bank_debit: plan.bank_debit.clone(),
         sell_all,
-        shopping_bag: shop.bag_id.map(|id| id.to_vec()),
+        shopping_bag: shop.bag_ids.first().map(|id| id.to_vec()),
         hireling_package: None,
         house_furniture_kit: None,
         house_key: None,
@@ -1531,7 +1532,7 @@ async fn apply_trade(
     let options = serde_json::json!({
         "fluid_subtype": request.fluid_subtype,
         "full_charges": request.full_charges,
-        "shopping_bag_item_id": shop.bag_id.map(|id| sqlx::types::Uuid::from_bytes(id).to_string()),
+        "shopping_bag_item_id": shop.bag_ids.first().map(|id| sqlx::types::Uuid::from_bytes(*id).to_string()),
         "include_equipped": request.include_equipped,
         "equipment_revision_before": shop.equipment_revision,
     });
@@ -1644,11 +1645,11 @@ async fn apply_trade(
             .bind(request.transaction_id.as_slice())
             .execute(&mut **tx)
             .await?;
-            if let Some(bag) = shop.bag_id.filter(|_| line.kind == NpcTradeLineKind::ItemMint) {
+            if !shop.bag_ids.is_empty() && line.kind == NpcTradeLineKind::ItemMint {
                 if line.item_instance_id == plan.item_instance_id {
                     shop.insert_bag(tx, (world_id, fence.character_id), backpack, request, plan).await?;
                 }
-                shop_options::insert_nested(tx, world_id, &bag, request, plan, line).await?;
+                shop_options::insert_nested(tx, world_id, &shop.bag_ids, request, plan, line).await?;
             } else {
                 sqlx::query(
                     "INSERT INTO game_item_container_entries(item_instance_id, world_id, \

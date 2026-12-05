@@ -159,8 +159,13 @@ impl CreatureAiState {
         };
 
         // Maintenance: an ineligible target is dropped.
+        let inherited_target = facts
+            .summon_master
+            .and_then(|master| master.target)
+            .filter(|actor| find(*actor).is_some());
         let mut target = forced_target
             .map(|(actor, _)| actor)
+            .or(inherited_target)
             .or(self.target)
             .filter(|actor| find(*actor).is_some());
         // CREATURE-AI-0 §4.3: the ordinary search takes the nearest eligible candidate when
@@ -221,13 +226,24 @@ impl CreatureAiState {
         }
 
         let target_position = target.and_then(find).map(|candidate| candidate.position);
-        let goal = self.choose_goal(
-            position,
-            target.zip(target_position),
-            fleeing,
-            attack_distance,
-            !perceived.is_empty(),
-        );
+        let goal = if target.is_none()
+            && self.is_summon
+            && let Some(master) = facts.summon_master
+        {
+            MovementGoal::KeepDistance {
+                actor: master.actor,
+                at: master.position,
+                distance: 2,
+            }
+        } else {
+            self.choose_goal(
+                position,
+                target.zip(target_position),
+                fleeing,
+                attack_distance,
+                !perceived.is_empty(),
+            )
+        };
 
         // §2.1 item 5: the profile's non-melee entries at this think's target.
         let attack_target = target.zip(target_position).map(|(actor, at)| AttackTarget {
@@ -619,6 +635,14 @@ impl CreatureAiTable {
                 player.eligible &=
                     runtime.is_tibiadrome(actor) == runtime.is_tibiadrome(player.actor);
             }
+            let summon_master = runtime.native_summon_master(actor).and_then(|master| {
+                let master_entry = self.entry(master)?;
+                Some(SummonMasterFacts {
+                    actor: master,
+                    position: runtime.read_actor_position(master).ok()?.position(),
+                    target: master_entry.state.target(),
+                })
+            });
             let Some(entry) = self.entry_mut(actor) else {
                 continue;
             };
@@ -635,6 +659,7 @@ impl CreatureAiTable {
                 now_us,
                 root,
                 revisions,
+                summon_master,
             };
             let sequence = reserved.occurrence.sequence;
             if let Ok(report) = entry

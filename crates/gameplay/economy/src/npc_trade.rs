@@ -256,10 +256,11 @@ pub fn plan_buy_with_packaging(
     }
     let item_stacks =
         usize::try_from(units.div_ceil(maximum)).map_err(|_| PlanError::InvalidInput)?;
-    if packed && item_stacks > BACKPACK_ENTRIES_MAX {
-        return Err(PlanError::DoesNotFit);
-    }
-    let purchase_slots = if packed { 1 } else { item_stacks };
+    let purchase_slots = if packed {
+        item_stacks.div_ceil(BACKPACK_ENTRIES_MAX)
+    } else {
+        item_stacks
+    };
     let mut inputs = Vec::new();
     // §5.3: a price of 0 pays from no coin, so no coin stack is an input or refused.
     for entry in entries.iter().filter(|entry| entry.live && total != 0) {

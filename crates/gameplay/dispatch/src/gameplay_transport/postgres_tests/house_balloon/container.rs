@@ -5,6 +5,74 @@ use crate::gameplay_transport::container_view::ContainerObservation;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::ItemKey;
 
+pub(super) async fn access_scenario(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::durability::item_loop_move::LoopMoveRefusal;
+
+    let actor = admitted.runtime_actor.ok_or("House access actor")?;
+    let fence = admitted.item_fence.ok_or("House access fence")?;
+    let move_item = |command_id, item, target| {
+        owner.move_loop_item(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: Some(fence),
+            },
+            LoopMove {
+                item,
+                count: None,
+                target,
+                slot: None,
+            },
+        )
+    };
+    let receipts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_loop_move_receipts")
+            .fetch_one(&h.pool)
+            .await
+    };
+    let before = receipts().await?;
+    sqlx::query("DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND character_id=encode($3,'hex')::uuid")
+        .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&h.pool).await?;
+    assert_eq!(
+        move_item(90, ItemKey::Instance(id(72)), LoopTarget::Container(ItemKey::Instance(id(71)))).await,
+        LoopMoveResult::Refused(LoopMoveRefusal::HouseAccess),
+    );
+    assert_eq!(receipts().await?, before, "an ACL refusal writes no move receipt");
+
+    sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+        .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&h.pool).await?;
+    assert_eq!(
+        move_item(91, ItemKey::Instance(id(72)), LoopTarget::Container(ItemKey::Instance(id(71)))).await,
+        LoopMoveResult::Committed,
+        "an invited guest may move an item from a House tile",
+    );
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_house_ownership SET owner_character_id=encode($1,'hex')::uuid WHERE world_id=encode($2,'hex')::uuid AND house_key=$3")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(HOUSE).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_house_properties SET owner_character_id=encode($1,'hex')::uuid WHERE world_id=encode($2,'hex')::uuid AND house_key=$3")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(HOUSE).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND character_id=encode($3,'hex')::uuid")
+        .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    let role: String = sqlx::query_scalar("SELECT role FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)")
+        .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(role, "OWNER");
+    assert_eq!(
+        move_item(92, ItemKey::Instance(id(73)), LoopTarget::Container(ItemKey::Instance(id(72)))).await,
+        LoopMoveResult::Committed,
+        "the House owner may move an item from a House tile",
+    );
+    eprintln!("HOUSE_TILE_ACCESS_POSTGRES uninvited=refused guest=committed owner=committed");
+    Ok(())
+}
+
 pub(super) async fn scenario(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,

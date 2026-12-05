@@ -691,7 +691,63 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             fishing_skill = skill;
             attempt.fishing_try = Some(now);
             let consumable = if mechanical_sewer { nail } else { worm };
-            if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
+            let caught = oteryn_gameplay_items::fishing::catches(skill, roll);
+            if mechanical_sewer && !caught {
+                let shock_draw = deterministic_decision_u64(
+                    &GameplayDecisionRoot::from_bytes(native.source_digest()),
+                    DecisionOccurrenceId::from_bytes(occurrence),
+                    "fishing.catch",
+                    1,
+                )
+                .ok()?;
+                let shock_roll =
+                    u32::try_from(crate::spell::uniform_draw(shock_draw, 1, 100)).ok()?;
+                if shock_roll <= 10 {
+                    let runtime = self.runtime.lock().await;
+                    let mut states = self.states.spell_states.lock().await;
+                    if states
+                        .apply_creature_damage_kind(
+                            &runtime,
+                            actor,
+                            command.game_session_id,
+                            35,
+                            crate::player_lethal::PlayerHitKind::Energy,
+                            crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                                self.owner_now().get(),
+                            ),
+                            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+                        )
+                        .is_some()
+                    {
+                        if let Some(member) = native
+                            .spell_appearances()
+                            .and_then(|appearances| appearances.for_look_type(33))
+                            && let Some(state) =
+                                states.get_mut(&runtime, actor, command.game_session_id)
+                            && crate::spell::actor_conditions::apply_appearance(
+                                state,
+                                member.selection(),
+                                member.look_type(),
+                                4_000,
+                                self.owner_now().get() / 1_000,
+                            )
+                            .is_ok()
+                        {
+                            let _ = state.advance_batch_revision();
+                        }
+                        if let Some(map) = self.bundle_map() {
+                            map.facts.emit_movement_effect(target_pos, 11);
+                        }
+                        self.states.chat.publish_quest_speech(
+                            &runtime,
+                            actor,
+                            command.game_session_id,
+                            "Yikes! That DID hurt!",
+                        );
+                    }
+                }
+            }
+            if !caught || consumable.is_none() {
                 return disposition(UseDisposition::NothingToUse);
             }
             request.tool = Some(rod);

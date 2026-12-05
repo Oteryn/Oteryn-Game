@@ -146,6 +146,17 @@ fn refusal_detail_maps_only_refusals() {
     assert_eq!(RefusalDetail::of_step(StepDisposition::Rejected), None);
 }
 
+#[test]
+fn house_item_move_denied_detail_round_trips() -> WireResult<()> {
+    let mut bytes = vec![0x08, 0x09];
+    append_refusal_detail(&mut bytes, WITH, Some(RefusalDetail::HouseItemMoveDenied));
+    let (payload, detail) = split_refusal_detail(&bytes)?;
+    assert_eq!(payload, [0x08, 0x09]);
+    assert_eq!(detail, Some(RefusalDetail::HouseItemMoveDenied));
+    assert_eq!(RefusalDetail::from_wire(9), detail);
+    Ok(())
+}
+
 /// Canary `actions.cpp:183`: `playerPos.z > pos.z` (the target is above) is `FIRSTGOUPSTAIRS`.
 /// Native floors grow upwards, so an actor below the target has the smaller floor.
 #[test]

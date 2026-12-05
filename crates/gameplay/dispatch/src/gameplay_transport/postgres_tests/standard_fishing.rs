@@ -345,6 +345,14 @@ fn m09_gathering_wire_mechanical_sewer_water_reaches_complete_classifier() -> Te
     run_gathering(9306, 4597, Some(4609), Some(9307), true)
 }
 #[test]
+fn fishing_mechanical_sewer_failed_roll_shocks_for_donor_damage_and_effect() -> TestResult {
+    run_mechanical_sewer_shock(false, true)
+}
+#[test]
+fn fishing_mechanical_sewer_success_has_no_shock() -> TestResult {
+    run_mechanical_sewer_shock(true, false)
+}
+#[test]
 fn m09_gathering_wire_mechanical_water_outside_sewers_returns_nothing_to_use() -> TestResult {
     run_gathering_at(9306, 4597, Some(4597), None, false, false, SculptureSetup::Base)
 }
@@ -505,6 +513,17 @@ fn run_gathering(
     run_gathering_at(tool, target, after, yield_item, committed, true, SculptureSetup::Base)
 }
 
+fn run_mechanical_sewer_shock(committed: bool, expect_shock: bool) -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() { return Ok(()); }
+    let started = std::time::Instant::now();
+    std::thread::Builder::new().stack_size(256 << 20).spawn(move || {
+        gathering_scenario(9306, 4597, committed.then_some(4609), committed.then_some(9307),
+            committed, true, SculptureSetup::Base, Some(expect_shock)).map_err(|e| e.to_string())
+    })?.join().map_err(|_| "mechanical fishing shock e2e panic")??;
+    eprintln!("FISHING_PG_CASE_EXECUTED committed={committed} shock={expect_shock} elapsed_ms={}", started.elapsed().as_millis());
+    Ok(())
+}
+
 fn run_gathering_at(
     tool: u16,
     target: u16,
@@ -522,7 +541,7 @@ fn run_gathering_at(
         .stack_size(256 << 20)
         .spawn(move || {
             gathering_scenario(
-                tool, target, after, yield_item, committed, in_sewers, setup,
+                tool, target, after, yield_item, committed, in_sewers, setup, None,
             )
             .map_err(|e| e.to_string())
         })?
@@ -543,6 +562,7 @@ fn gathering_scenario(
     committed: bool,
     in_sewers: bool,
     setup: SculptureSetup,
+    expect_shock: Option<bool>,
 ) -> TestResult {
     let full_nested = matches!(
         setup,
@@ -972,6 +992,12 @@ fn gathering_scenario(
         let started = std::time::Instant::now();
         let session = admitted.game_session_id;
         let command_id = admitted.continuity.next_command_id;
+        let health_before = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            states.get(&runtime, deps.actor, session).ok_or("mechanical fishing player state")?.vitals().health
+        };
+        let effects_before = map.facts().movement_effects_since(0).len();
         // Resume after a valid prior handle history. The next inventory snapshot issues the
         // carried tool at the third handle, as in the existing fishing fixture. The carried
         // sculpture material is issued the second handle, ahead of the tool.
@@ -1018,6 +1044,16 @@ fn gathering_scenario(
                     &actual,
                 )
                 .unwrap_or(0);
+                if let Some(expect_shock) = expect_shock {
+                    let shock = oteryn_simulation_determinism::deterministic_decision_u64(
+                        &oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(native.source_digest()),
+                        oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(occurrence),
+                        "fishing.catch", 1,
+                    ).ok().and_then(|draw| u32::try_from(crate::spell::uniform_draw(draw, 1, 100)).ok())
+                        .is_some_and(|roll| roll <= 10);
+                    return oteryn_gameplay_items::fishing::catches(10, catch_roll) == committed
+                        && shock == (expect_shock || committed);
+                }
                 // Exercise the wire at a donor-qualified roll outside the old Crystal tiers.
                 match (target_id, after, yield_item) {
                     (7442 | 7444 | 7445, Some(_), None) => return (10_000..=20_000).contains(&roll),
@@ -1138,6 +1174,19 @@ fn gathering_scenario(
                 UseDisposition::NothingToUse
             }
         );
+        if let Some(expect_shock) = expect_shock {
+            let health_after = {
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                states.get(&runtime, deps.actor, session).ok_or("mechanical fishing player state after use")?.vitals().health
+            };
+            assert_eq!(health_before - health_after, if expect_shock { 35 } else { 0 },
+                "only the donor failure shock damages the player");
+            let effects = map.facts().movement_effects_since(0);
+            assert_eq!(effects[effects_before..].iter().map(|(_, _, effect)| *effect).collect::<Vec<_>>(),
+                if expect_shock { vec![11] } else { Vec::new() },
+                "CONST_ME_ENERGYHIT is emitted only by the shock branch");
+        }
         let state: Option<i64> =
             sqlx::query_scalar("SELECT state_item_id FROM game_terrain_tool_transforms")
                 .fetch_optional(&harness.pool)

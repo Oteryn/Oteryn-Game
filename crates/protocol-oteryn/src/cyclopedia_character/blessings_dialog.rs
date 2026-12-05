@@ -25,7 +25,7 @@ pub struct Snapshot {
 }
 
 fn keys(out: &mut Vec<u8>, values: &[String]) -> Option<()> {
-    if values.len() > 8 {
+    if values.len() > 9 {
         return None;
     }
     out.push(values.len() as u8);
@@ -53,7 +53,7 @@ fn take<'a>(tail: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
 }
 fn read_keys(tail: &mut &[u8]) -> Option<Vec<String>> {
     let count = take(tail, 1)?[0];
-    if count > 8 {
+    if count > 9 {
         return None;
     }
     let mut values = Vec::with_capacity(usize::from(count));
@@ -64,13 +64,25 @@ fn read_keys(tail: &mut &[u8]) -> Option<Vec<String>> {
     Some(values)
 }
 pub const COMMAND_TYPE_BLESSINGS_HOLDINGS: u32 = 6330;
-pub const MAX_HOLDINGS_REPLY_BYTES: usize = 1 + 8 * (1 + 128 + 2);
+pub const ADVENTURERS_BLESSING_KEY: &str = "oteryn:blessing.adventurers_blessing";
+const HOLDINGS_ELIGIBILITY_EXTENSION: u8 = 0xff;
+pub const MAX_HOLDINGS_REPLY_BYTES: usize = 1 + 9 * (1 + 128 + 2) + 2 + 9;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Eligibility {
+    /// The current Character and World policy permit this blessing.
+    pub eligible: bool,
+    /// The blessing currently protects the Character.
+    pub active: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holding {
     pub key: String,
     pub held: bool,
     pub store_copies: u8,
+    /// Added after the original holdings payload. `None` decodes legacy replies.
+    pub eligibility: Option<Eligibility>,
 }
 
 pub fn encode_holdings(holdings: &[Holding]) -> Option<Vec<u8>> {
@@ -79,6 +91,16 @@ pub fn encode_holdings(holdings: &[Holding]) -> Option<Vec<u8>> {
     keys(&mut out, &names)?;
     for row in holdings {
         out.extend_from_slice(&[u8::from(row.held), row.store_copies]);
+    }
+    if holdings.iter().any(|row| row.eligibility.is_some()) {
+        if holdings.iter().any(|row| row.eligibility.is_none()) {
+            return None;
+        }
+        out.extend_from_slice(&[HOLDINGS_ELIGIBILITY_EXTENSION, holdings.len() as u8]);
+        for row in holdings {
+            let eligibility = row.eligibility?;
+            out.push(u8::from(eligibility.eligible) | (u8::from(eligibility.active) << 1));
+        }
     }
     Some(out)
 }
@@ -89,14 +111,34 @@ pub fn decode_holdings(bytes: &[u8]) -> Option<Vec<Holding>> {
     }
     let mut tail = bytes;
     let names = read_keys(&mut tail)?;
-    let (rows, rest) = tail.as_chunks::<2>();
-    if !rest.is_empty() || rows.len() != names.len() {
+    let row_bytes = take(&mut tail, names.len().checked_mul(2)?)?;
+    let (rows, rest) = row_bytes.as_chunks::<2>();
+    if !rest.is_empty() {
         return None;
     }
+    let eligibility = if tail.is_empty() {
+        vec![None; names.len()]
+    } else {
+        if take(&mut tail, 1)?[0] != HOLDINGS_ELIGIBILITY_EXTENSION
+            || usize::from(take(&mut tail, 1)?[0]) != names.len()
+        {
+            return None;
+        }
+        let flags = take(&mut tail, names.len())?;
+        flags
+            .iter()
+            .map(|flag| {
+                (*flag <= 3).then_some(Some(Eligibility {
+                    eligible: flag & 1 != 0,
+                    active: flag & 2 != 0,
+                }))
+            })
+            .collect::<Option<Vec<_>>>()?
+    };
     let holdings = names
         .into_iter()
-        .zip(rows)
-        .map(|(key, &[held, store_copies])| {
+        .zip(rows.iter().zip(eligibility))
+        .map(|(key, (&[held, store_copies], eligibility))| {
             Some(Holding {
                 key,
                 held: match held {
@@ -105,10 +147,11 @@ pub fn decode_holdings(bytes: &[u8]) -> Option<Vec<Holding>> {
                     _ => return None,
                 },
                 store_copies,
+                eligibility,
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    (encode_holdings(&holdings)?.as_slice() == bytes).then_some(holdings)
+    (tail.is_empty() && encode_holdings(&holdings)?.as_slice() == bytes).then_some(holdings)
 }
 
 impl Snapshot {
@@ -197,11 +240,19 @@ mod holdings_tests {
                 key: "oteryn:blessing.spiritual_shielding".into(),
                 held: true,
                 store_copies: 0,
+                eligibility: Some(Eligibility {
+                    eligible: true,
+                    active: true,
+                }),
             },
             Holding {
                 key: "oteryn:blessing.twist_of_fate".into(),
                 held: false,
                 store_copies: 2,
+                eligibility: Some(Eligibility {
+                    eligible: false,
+                    active: false,
+                }),
             },
         ];
         let mut bytes = encode_holdings(&rows).ok_or("holdings encoding")?;
@@ -211,10 +262,27 @@ mod holdings_tests {
                 .as_slice(),
             &rows
         );
-        let flags = bytes.len() - 4;
+        let flags = 1 + rows.iter().map(|row| 1 + row.key.len()).sum::<usize>();
         bytes[flags] = 2;
         assert!(decode_holdings(&bytes).is_none());
         assert!(encode_holdings(&[rows[1].clone(), rows[0].clone()]).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn blessing_holdings_codec_accepts_legacy_payload_without_eligibility()
+    -> Result<(), &'static str> {
+        let rows = [Holding {
+            key: "oteryn:blessing.the_spiritual_shielding".into(),
+            held: false,
+            store_copies: 0,
+            eligibility: None,
+        }];
+        let bytes = encode_holdings(&rows).ok_or("legacy holdings encoding")?;
+        assert_eq!(
+            decode_holdings(&bytes).ok_or("legacy holdings decoding")?,
+            rows
+        );
         Ok(())
     }
 }

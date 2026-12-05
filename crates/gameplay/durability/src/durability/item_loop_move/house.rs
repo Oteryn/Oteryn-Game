@@ -71,6 +71,21 @@ pub(super) async fn current(
     Ok(true)
 }
 
+pub(super) async fn invited(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &HouseActionContext,
+) -> LoopResult<bool> {
+    let role: Option<String> = sqlx::query_scalar(
+        "SELECT role FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid) LIMIT 1",
+    )
+    .bind(context.house().world_id().as_bytes().as_slice())
+    .bind(context.house().house_key())
+    .bind(context.fence().character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(role.is_some_and(|role| matches!(role.as_str(), "OWNER" | "SUBOWNER" | "GUEST")))
+}
+
 pub(super) async fn path(
     tx: &mut Transaction<'_, Postgres>,
     context: &HouseActionContext,
@@ -107,11 +122,16 @@ pub(super) async fn prepare<C: ItemLoopContent>(
     content: &C,
     request: &LoopMoveRequest,
 ) -> LoopResult<()> {
+    if !invited(tx, context).await? {
+        return refuse(LoopMoveRefusal::HouseAccess);
+    }
     let source = path(tx, context, request.item).await?;
     let destination = match &request.destination {
         LoopDestination::Container(parent) => path(tx, context, *parent).await?,
         LoopDestination::MainBackpack => None,
-        LoopDestination::Ground(_) => return refuse(LoopMoveRefusal::NotSupported),
+        LoopDestination::Ground(_) | LoopDestination::Trash(_) => {
+            return refuse(LoopMoveRefusal::NotSupported);
+        }
     };
     let mut capacities = serde_json::Map::new();
     capacities.insert(

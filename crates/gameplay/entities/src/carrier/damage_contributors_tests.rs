@@ -12,6 +12,66 @@
 use super::*;
 
 #[test]
+fn doctor_marrow_survives_until_the_monster_phase_ends() {
+    let mut owner = NamespaceContinuityGuard::from_pre_production_grant(grant(351, 1));
+    let mut carrier = ChannelActorCarrier::bootstrap_pre_production(&mut owner, 2).expect("slots");
+    let doctor = carrier
+        .admit_creature(&owner, ActorState(1), "oteryn:creature.doctor_marrow", 100)
+        .expect("Doctor Marrow");
+    let monster = carrier
+        .admit_creature(&owner, ActorState(2), "oteryn:creature.the_monster", 100)
+        .expect("The Monster");
+    let hit = |carrier: &mut ChannelActorCarrier,
+               actor: ActorRef,
+               target: &'static [u8],
+               occurrence: &'static [u8]|
+     -> Result<OwnerDamageResult, CarrierError> {
+        let mut binding = occurrence.to_vec();
+        binding.extend_from_slice(b"\0doctor-marrow-phase-v1");
+        carrier.commit_creature_damage_inner(
+            &owner,
+            actor,
+            OwnerDamageCommand {
+                target,
+                occurrence,
+                binding: &binding,
+                damage: 100,
+            },
+            None,
+            false,
+        )
+    };
+
+    let protected = hit(
+        &mut carrier,
+        doctor,
+        b"oteryn:creature.doctor_marrow",
+        b"marrow-phase",
+    )
+    .expect("protected hit");
+    assert_eq!(
+        (protected.health_before, protected.health_after),
+        (100, 100)
+    );
+    let phase_end = hit(
+        &mut carrier,
+        monster,
+        b"oteryn:creature.the_monster",
+        b"monster-phase",
+    )
+    .expect("phase-ending hit");
+    assert_eq!(phase_end.health_after, 0);
+    let lethal = hit(
+        &mut carrier,
+        doctor,
+        b"oteryn:creature.doctor_marrow",
+        b"marrow-lethal",
+    )
+    .expect("post-phase lethal hit");
+    assert_eq!(lethal.health_after, 0);
+}
+
+#[test]
 fn current_session_ai_damage_shares_are_creature_scoped_and_reconnect_fenced() {
     let mut owner = NamespaceContinuityGuard::from_pre_production_grant(grant(350, 1));
     let mut carrier = ChannelActorCarrier::bootstrap_pre_production(&mut owner, 2).expect("slots");

@@ -54,6 +54,25 @@ fn target_intents_round_trip_at_their_byte_bound() {
 }
 
 #[test]
+fn creature_marks_round_trip_with_color_and_duration() {
+    let mark = CreatureMark {
+        creature: target(u64::MAX),
+        color: u8::MAX,
+        duration_ms: u32::MAX,
+    };
+    let payload = encode_creature_mark(&mark).expect("encode mark");
+    assert_eq!(payload.len(), MAX_CREATURE_MARK_BYTES);
+    assert_eq!(decode_creature_mark(&payload), Ok(mark));
+    assert_eq!(
+        encode_creature_mark(&CreatureMark {
+            duration_ms: 0,
+            ..mark
+        }),
+        Err(AttackWireError::Malformed)
+    );
+}
+
+#[test]
 fn target_intents_fail_closed() {
     assert_eq!(
         encode_attack_target_intent(Some(&target(0))),

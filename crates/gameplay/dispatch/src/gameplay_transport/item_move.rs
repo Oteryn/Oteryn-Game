@@ -104,6 +104,7 @@ pub(super) const fn loop_outcome(refusal: LoopMoveRefusal) -> ItemMoveOutcome {
         LoopMoveRefusal::NotPickupable => ItemMoveOutcome::NotPickupable,
         LoopMoveRefusal::Overweight
         | LoopMoveRefusal::WeightUnknown
+        | LoopMoveRefusal::HouseAccess
         | LoopMoveRefusal::Rejected => ItemMoveOutcome::Rejected,
     }
 }
@@ -114,6 +115,7 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
     match refusal {
         LoopMoveRefusal::Overweight => Some(RefusalDetail::NotEnoughCapacity),
         LoopMoveRefusal::NotPickupable => Some(RefusalDetail::CannotPickup),
+        LoopMoveRefusal::HouseAccess => Some(RefusalDetail::HouseItemMoveDenied),
         _ => None,
     }
 }

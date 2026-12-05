@@ -133,6 +133,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.actor_combat_state(actor, game_session_id, false).await
     }
 
+    pub(in crate::gameplay_transport) async fn take_actor_creature_mark(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::attack::CreatureMark> {
+        self.states
+            .attack
+            .lock()
+            .await
+            .take_creature_mark(actor, game_session_id)
+    }
+
     pub(super) async fn actor_combat_state(
         &self,
         actor: ExactActorRef,

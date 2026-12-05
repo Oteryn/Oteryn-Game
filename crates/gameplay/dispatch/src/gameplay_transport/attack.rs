@@ -42,9 +42,10 @@ use crate::foundation::encode_state_delta;
 #[cfg(test)]
 use oteryn_protocol_oteryn::attack::FightMode as WireFightMode;
 use oteryn_protocol_oteryn::attack::{
-    ActorCombatState, AttackIntentDisposition, ChaseMode, DELTA_TYPE_ACTOR_COMBAT_STATE_V1,
-    FightModes, MAX_ATTACK_TARGET_CHANGES_PER_SECOND, MAX_FIGHT_MODE_CHANGES_PER_SECOND,
-    STATE_DOMAIN_ACTOR_COMBAT_STATE, encode_actor_combat_state,
+    ActorCombatState, AttackIntentDisposition, ChaseMode, CreatureMark,
+    DELTA_TYPE_ACTOR_COMBAT_STATE_V1, DELTA_TYPE_CREATURE_MARK_V1, FightModes,
+    MAX_ATTACK_TARGET_CHANGES_PER_SECOND, MAX_FIGHT_MODE_CHANGES_PER_SECOND,
+    STATE_DOMAIN_ACTOR_COMBAT_STATE, encode_actor_combat_state, encode_creature_mark,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use oteryn_simulation_determinism::{
@@ -181,6 +182,30 @@ impl CombatContinuity {
         self.sent = Some(state);
         Some(Some((delta_sequence, frame)))
     }
+
+    pub fn mark_delta(
+        &mut self,
+        generation: u64,
+        sequence: u64,
+        mark: &CreatureMark,
+    ) -> Option<(u64, Vec<u8>)> {
+        let from = self.revision;
+        let to = from.checked_add(1)?;
+        let delta_sequence = sequence.checked_add(1)?;
+        let payload = encode_creature_mark(mark).ok()?;
+        let frame = encode_state_delta(
+            generation,
+            delta_sequence,
+            STATE_DOMAIN_ACTOR_COMBAT_STATE,
+            from,
+            to,
+            DELTA_TYPE_CREATURE_MARK_V1,
+            &payload,
+        )
+        .ok()?;
+        self.revision = to;
+        Some((delta_sequence, frame))
+    }
 }
 
 pub use oteryn_gameplay_combat_rules::resolution::WEAPON_REFRESH_MICROS;
@@ -239,6 +264,7 @@ struct ActorAttack {
     last_offensive_action: Option<SemanticTimeMicros>,
     transcendence_tick_us: Option<u64>,
     imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
+    creature_mark: Option<CreatureMark>,
 }
 
 impl ActorAttack {
@@ -646,6 +672,7 @@ impl ChannelAttackStates {
                     last_offensive_action: None,
                     transcendence_tick_us: None,
                     imbuement_fight: None,
+                    creature_mark: None,
                 });
                 self.entries.len() - 1
             }
@@ -817,6 +844,37 @@ impl ChannelAttackStates {
                 in_fight: false,
             },
         }
+    }
+
+    /// Queues Crystal's short attack square for the attacked player's next combat publication.
+    pub(in crate::gameplay_transport) fn mark_creature_attack(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        session: GameSessionId,
+        source: ExactActorRef,
+        color: u8,
+        duration_ms: u32,
+    ) {
+        if let Some(entry) = self.entry(runtime, target, session) {
+            entry.creature_mark = Some(CreatureMark {
+                creature: EntityRef {
+                    identity: source.placement_identity(),
+                    generation: source.actor_local_generation(),
+                },
+                color,
+                duration_ms,
+            });
+        }
+    }
+
+    pub(in crate::gameplay_transport) fn take_creature_mark(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<CreatureMark> {
+        let index = self.index(actor, session)?;
+        self.entries.get_mut(index)?.creature_mark.take()
     }
 
     pub(super) fn party_attack_state(
@@ -1556,6 +1614,10 @@ mod tests;
 #[cfg(test)]
 #[path = "attack_gate_tests.rs"]
 pub(super) mod gate_tests;
+
+#[cfg(test)]
+#[path = "attack/creature_mark_tests.rs"]
+mod creature_mark_tests;
 
 /// SPELL-TARGET-1: a held target inside the spell range but outside the reference window is
 /// out of sight (`TargetIllegal` in ordinary combat).

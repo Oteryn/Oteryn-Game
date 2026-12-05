@@ -764,6 +764,19 @@ impl ChannelActorCarrier {
         }
         let index = self.validate_ref(continuity, actor_ref)?;
         self.assert_slot_spell_unreserved(index)?;
+        // Crystal's Cradle of Monsters encounter keeps Doctor Marrow invulnerable
+        // while The Monster is alive. Resolve this from the same owner snapshot as
+        // the HP write so the phase transition cannot race the lethal hit.
+        let doctor_marrow_phase = self.slots.iter().any(|slot| {
+            matches!(
+                slot,
+                Slot::CreatureOccupied {
+                    target_identity,
+                    health,
+                    ..
+                } if target_identity.as_ref() == b"oteryn:creature.the_monster" && *health > 0
+            )
+        });
         if binding.is_empty()
             || attacker.is_some_and(|attacker| attacker.lease_generation == 0)
             || (attacker.is_none() && (occurrence.is_empty() || occurrence.contains(&0)))
@@ -858,7 +871,11 @@ impl ChannelActorCarrier {
         // The receipt retains the original request: retrying at a new HP fraction cannot
         // change the already committed hit or its damage attribution.
         let (effective_damage, arbaziloth_shields) = match &self.slots[index] {
-            Slot::CreatureOccupied { spell_combat, .. } => {
+            Slot::CreatureOccupied {
+                target_identity,
+                spell_combat,
+                ..
+            } => {
                 let damage = if health_change_resolved {
                     // Periodic owner turns have already resolved each tick against its current HP.
                     damage
@@ -871,6 +888,13 @@ impl ChannelActorCarrier {
                         )?,
                         None => damage,
                     }
+                };
+                let damage = if target_identity.as_ref() == b"oteryn:creature.doctor_marrow"
+                    && doctor_marrow_phase
+                {
+                    0
+                } else {
+                    damage
                 };
                 let mut shields = spell_combat.arbaziloth_shields;
                 let damage = match shields.as_mut() {

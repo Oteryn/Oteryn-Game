@@ -12,7 +12,7 @@ use super::behaviour_profile::{CreatureBehaviourProfile, ProfileRefusal};
 use super::targeting::{self, TargetCandidate};
 use super::{
     CREATUREAI0_THINK_WINDOW_MICROS, CREATUREAI0_THINKS_PER_WINDOW, CREATUREAI1_WAKE_CANDIDATES,
-    CreatureAiState, CreatureAiTable, CreatureThinkFacts, ThinkReport,
+    CreatureAiState, CreatureAiTable, CreatureThinkFacts, SummonMasterFacts, ThinkReport,
 };
 use crate::ability::RevisionSet;
 use crate::content::{
@@ -264,6 +264,20 @@ impl CreatureAiTable {
         players: &[TargetCandidate],
     ) -> Vec<(ExactActorRef, ThinkReport)> {
         let mut reports = Vec::new();
+        let master_facts = self
+            .entries
+            .values()
+            .filter_map(|entry| {
+                let actor = entry.state.actor();
+                Some((
+                    actor,
+                    (
+                        entry.state.target(),
+                        runtime.read_actor_position(actor).ok()?.position(),
+                    ),
+                ))
+            })
+            .collect::<Vec<_>>();
         for &actor in taken {
             let Some(health) = runtime.live_creature_health(actor) else {
                 self.remove(actor);
@@ -284,6 +298,15 @@ impl CreatureAiTable {
                 now_us,
                 root,
                 revisions,
+                summon_master: runtime.native_summon_master(actor).and_then(|master| {
+                    let (_, (target, position)) =
+                        master_facts.iter().find(|(actor, _)| *actor == master)?;
+                    Some(SummonMasterFacts {
+                        actor: master,
+                        position: *position,
+                        target: *target,
+                    })
+                }),
             };
             let report = self.think(actor, &facts);
             let Some(Ok(report)) = report else {

@@ -492,7 +492,20 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
             return Err(AuditError::InvalidInput);
         }
     }
-    let bag_fee = if packed { super::npc_trade::shop_options::BAG_PRICE } else { 0 };
+    let backpack_count = if packed {
+        value
+            .lines
+            .iter()
+            .filter(|line| line.kind == LINE_ITEM_MINT)
+            .count()
+            .div_ceil(20)
+    } else {
+        0
+    };
+    let bag_fee = u64::try_from(backpack_count)
+        .ok()
+        .and_then(|count| count.checked_mul(super::npc_trade::shop_options::BAG_PRICE))
+        .ok_or(AuditError::InvalidInput)?;
     if command.command_id == 0
         || (value.include_equipped && (!sell_all || value.house_key.is_some()))
         || value.runtime_scope_ownership_generation == 0

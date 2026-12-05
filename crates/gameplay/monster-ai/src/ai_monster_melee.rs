@@ -1125,6 +1125,7 @@ mod tests {
             now_us: 0,
             root: &root,
             revisions: &revisions,
+            summon_master: None,
         };
         let report = owner
             .creature_ai

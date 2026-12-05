@@ -48,10 +48,50 @@
           ],
           "monsters": [
             {
+              "creature": "oteryn:creature.doctor_marrow",
+              "position": {
+                "x": 33838,
+                "y": 32591,
+                "floor": -12
+              }
+            },
+            {
               "creature": "oteryn:creature.the_monster",
               "position": {
                 "x": 33845,
                 "y": 32591,
+                "floor": -12
+              }
+            },
+            {
+              "creature": "oteryn:creature.antenna",
+              "position": {
+                "x": 33834,
+                "y": 32589,
+                "floor": -12
+              }
+            },
+            {
+              "creature": "oteryn:creature.antenna",
+              "position": {
+                "x": 33840,
+                "y": 32589,
+                "floor": -12
+              }
+            },
+            {
+              "creature": "oteryn:creature.antenna",
+              "position": {
+                "x": 33834,
+                "y": 32593,
+                "floor": -12
+              }
+            },
+            {
+              "creature": "oteryn:creature.antenna",
+              "position": {
+                "x": 33840,
+                "y": 32593,
                 "floor": -12
               }
             }

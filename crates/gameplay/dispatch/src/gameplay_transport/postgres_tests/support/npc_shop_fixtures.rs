@@ -338,6 +338,7 @@ pub(super) enum ShopScenario {
     SuspendedCapacity,
     MissingProfile,
     PackedBuy,
+    PackedBuyInsufficientFunds,
     EquippedSale,
 }
 
@@ -347,7 +348,8 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
 
 pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<bool>) -> TestResult {
     let wandering_rashid = matches!(case, ShopScenario::Rashid);
-    let packed = matches!(case, ShopScenario::PackedBuy);
+    let packed = matches!(case, ShopScenario::PackedBuy | ShopScenario::PackedBuyInsufficientFunds);
+    let packed_insufficient = matches!(case, ShopScenario::PackedBuyInsufficientFunds);
     let equipped = matches!(case, ShopScenario::EquippedSale);
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
     let suspended = matches!(case, ShopScenario::SuspendedCapacity);
@@ -555,6 +557,8 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         // Alice retains the synthetic four-gold meat offer for the generic case.
         let sold_item = if wandering_rashid {
             "oteryn:item.tibia.i5917"
+        } else if packed {
+            "oteryn:item.tibia.i3357"
         } else if equipped {
             "oteryn:item.tibia.i3447"
         } else {
@@ -681,7 +685,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         if bulk || weight_limit {
             // Exercise the weight boundary separately from the bulk side and quantity limits.
             // The bulk case buys 150 meat, so give that fixture room for the full purchase.
-            let level = if bulk { 200_i64 } else { 1_i64 };
+            let level = if packed { 1_000_i64 } else if bulk { 200_i64 } else { 1_i64 };
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
@@ -707,10 +711,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         } else if bulk {
             seed_main_backpack(
                 &h,
-                &[
-                    ("oteryn:item.tibia.i3031", 100),
-                    ("oteryn:item.tibia.i3031", 100),
-                ],
+                &[("oteryn:item.tibia.i3031", if packed_insufficient { 25 } else { 100 })],
             )
             .await?;
         } else {
@@ -811,7 +812,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                     &h.pool,
                     NPC_TRADE_WRITE_LOCK,
                     bulk_exchange(&owner, &mut admitted, npc, 1, NpcTradeSide::Buy,
-                        (150, packed), NpcIntentDisposition::Ok),
+                        (if packed { 25 } else { 150 }, packed), NpcIntentDisposition::Ok),
                 ).await?;
                 relog_with_totals(&h, admitted, &before).await?;
                 drop(owner);
@@ -819,36 +820,48 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 drop(seal);
                 return h.cleanup().await;
             }
+            let before = footprint(&h).await?;
             let buy = bulk_exchange(
                 &owner,
                 &mut admitted,
                 npc,
                 1,
                 NpcTradeSide::Buy,
-                (150, packed),
-                NpcIntentDisposition::Ok,
+                (if packed { 25 } else { 150 }, packed),
+                if packed_insufficient { NpcIntentDisposition::InsufficientFunds } else { NpcIntentDisposition::Ok },
             );
             let (window, bought) = if let Some(request) = &contender {
                 antidup::with_competing_session(&h.pool, request, NPC_TRADE_WRITE_LOCK, buy).await?
             } else {
                 buy.await?
             };
+            if packed_insufficient {
+                assert!(bought.is_none());
+                assert_eq!(footprint(&h).await?, before);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let bought = bought.ok_or("buy inventory")?;
             if packed {
                 assert_eq!(carried(&h).await?, vec![
-                    ("oteryn:item.tibia.i3031".to_owned(), 30),
-                    ("oteryn:item.tibia.i21411".to_owned(), 1),
+                    ("oteryn:item.tibia.i3031".to_owned(), 35),
+                    ("oteryn:item.tibia.i2854".to_owned(), 1),
+                    ("oteryn:item.tibia.i2854".to_owned(), 1),
                 ]);
-                let children: Vec<i64> = sqlx::query_scalar(
-                    "SELECT i.quantity FROM game_npc_trades t JOIN game_item_nested_entries n
-                      ON n.parent_item_instance_id=t.shopping_bag_item_id
+                let children: Vec<(i64, i64)> = sqlx::query_as(
+                    "SELECT count(*), max(n.placement_ordinal)::bigint FROM game_item_instances b
+                      JOIN game_item_nested_entries n ON n.parent_item_instance_id=b.item_instance_id
                       JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id
-                      WHERE i.definition_production_key=$1 ORDER BY i.quantity"
-                ).bind(MEAT).fetch_all(&h.pool).await?;
-                assert_eq!(children, vec![50, 100]);
+                      WHERE b.minted_transaction_id=(SELECT transaction_id FROM game_npc_trades)
+                        AND b.definition_production_key='oteryn:item.tibia.i2854'
+                        AND i.definition_production_key=$1 GROUP BY b.item_instance_id ORDER BY count(*) DESC"
+                ).bind(sold_item).fetch_all(&h.pool).await?;
+                assert_eq!(children, vec![(20, 20), (5, 5)]);
                 let total: i64 = sqlx::query_scalar("SELECT total_gold_units FROM game_npc_trades")
                     .fetch_one(&h.pool).await?;
-                assert_eq!(total, 170);
+                assert_eq!(total, 65);
                 if interrupt_commit == Some(false) {
                     let after = antidup::totals(&h.pool).await?;
                     relog_with_totals(&h, admitted, &after).await?;

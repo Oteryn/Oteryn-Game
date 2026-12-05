@@ -589,6 +589,14 @@ fn step_of(
             gold: trade.total_gold_units,
         }),
         Err(NpcTradeError::Unavailable(_)) => Err(Box::new(NpcTradeStep::Unknown)),
+        Err(NpcTradeError::InsufficientFunds) => Err(Box::new(NpcTradeStep::Refused(
+            NpcTradeRefusal::only(NpcIntentDisposition::InsufficientFunds),
+        ))),
+        Err(NpcTradeError::CapacityExceeded | NpcTradeError::DoesNotFit) => {
+            Err(Box::new(NpcTradeStep::Refused(NpcTradeRefusal::only(
+                NpcIntentDisposition::InsufficientCapacity,
+            ))))
+        }
         Err(_) => Err(Box::new(NpcTradeStep::rejected())),
     }
 }

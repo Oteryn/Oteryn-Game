@@ -67,3 +67,10 @@ message ActorCombatStateV1 {
   bool secure = 4;
   bool in_fight = 5;
 }
+
+// Delta type 2: a timed client-palette square around one creature. At most 40 bytes.
+message CreatureMarkV1 {
+  oteryn.protocol.v1.world_spatial.EntityRefV1 creature = 1;
+  uint32 color = 2;
+  uint32 duration_ms = 3;
+}

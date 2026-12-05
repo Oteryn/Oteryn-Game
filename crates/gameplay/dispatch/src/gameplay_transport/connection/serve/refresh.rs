@@ -477,6 +477,23 @@ where
         return Ok(());
     };
     sounds(stream, authority, session).await?;
+    if let Some(mark) = authority
+        .take_creature_mark(session.actor, session.admitted.game_session_id)
+        .await
+    {
+        let Some((delta_sequence, frame)) = session.admitted.continuity.combat.mark_delta(
+            session.generation,
+            session.sequence,
+            &mark,
+        ) else {
+            return Err(ServeEnd::Disconnected);
+        };
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        if write_frame(stream, &frame).await.is_err() {
+            return Err(ServeEnd::Disconnected);
+        }
+    }
     if session.chase_due.is_none()
         && state.target.is_some()
         && state.modes.chase == ChaseMode::Chase

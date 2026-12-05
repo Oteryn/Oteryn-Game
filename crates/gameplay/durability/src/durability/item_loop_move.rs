@@ -143,6 +143,8 @@ pub enum LoopDestination {
     /// A direct entry of this container of the carried tree (the main backpack included).
     Container([u8; 16]),
     Ground(LoopGround),
+    /// A trash-holder destination. Content decides whether its exception keeps the Ground drop.
+    Trash(LoopGround),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -154,6 +156,10 @@ pub struct LoopMoveRequest {
     /// carried source names none. A source elsewhere is `Stale`.
     pub pickup_cell: Option<Vec<u8>>,
     pub destination: LoopDestination,
+}
+
+fn ground_destination(destination: &LoopDestination) -> bool {
+    matches!(destination, LoopDestination::Ground(_) | LoopDestination::Trash(_))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +177,8 @@ pub enum LoopMoveRefusal {
     Overweight,
     WeightUnknown,
     NotPickupable,
+    /// The actor is not invited to the House that owns the source item.
+    HouseAccess,
     Rejected,
 }
 
@@ -255,6 +263,9 @@ pub trait ItemLoopContent: ItemWeightLookup {
     /// Only Ground-to-Ground relocation may admit a movable, non-portable profile.
     fn loop_ground_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts> {
         self.loop_facts(definition)
+    }
+    fn trash_holder_consumes(&self, _definition: &TypedDefinitionRef) -> bool {
+        false
     }
     /// Called only after the durable native corpse source proof and Ground-only
     /// destination gate. It grants no inventory or trade admission.
@@ -729,6 +740,7 @@ enum Target {
         entries: Vec<BackpackEntry>,
     },
     Ground(GroundPlacement),
+    Trash,
     Depot {
         town: u16,
         box_number: u8,
@@ -914,6 +926,19 @@ async fn plan_loop_destination<C: ItemLoopContent>(
     let slot = load_slot(tx, character).await?;
 
     let target = match destination {
+        LoopDestination::Trash(ground) => {
+            if content.trash_holder_consumes(definition) {
+                Target::Trash
+            } else {
+                Target::Ground(GroundPlacement {
+                    spatial_position: ground.spatial_position.clone(),
+                    corpse_ref: Vec::new(),
+                    map_revision: ground.map_revision.clone(),
+                    content_revision: ground.content_revision.clone(),
+                    native_room_placement_context: ground.placement_context.clone(),
+                })
+            }
+        }
         LoopDestination::Ground(ground) => {
             if source == SourceKind::Ground {
                 return refuse(LoopMoveRefusal::NotSupported);
@@ -1074,7 +1099,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     false
                 }
             },
-            Target::Ground(_) | Target::Depot { .. } => false,
+            Target::Ground(_) | Target::Trash | Target::Depot { .. } => false,
         };
     // STACK-1: the newest compatible stack with room receives first; never on the Ground.
     let mut receiver = None;
@@ -1214,9 +1239,9 @@ async fn plan_loop_destination<C: ItemLoopContent>(
     }
 
     Ok(PlannedDestination {
+        rest: if matches!(target, Target::Trash) { 0 } else { rest },
         target,
         receiver,
-        rest,
     })
 }
 
@@ -1301,6 +1326,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                     if !house::current(tx, node, context).await? {
                         return refuse(LoopMoveRefusal::Rejected);
                     }
+                    if !house::invited(tx, context).await? {
+                        return refuse(LoopMoveRefusal::HouseAccess);
+                    }
                 }
                 Some(_) => return refuse(LoopMoveRefusal::Rejected),
                 None => {
@@ -1317,7 +1345,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     }
 
     // Match MINT: take admission locks first, then the corpse cap, then the Ground owner lock.
-    if request.pickup_cell.is_none() && matches!(request.destination, LoopDestination::Ground(_)) {
+    if request.pickup_cell.is_none() && ground_destination(&request.destination) {
         super::item_mint::lock_corpse_cap(tx, scope).await?;
     }
 
@@ -1447,7 +1475,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         if row.try_get::<bool, _>("fixed_map_cask")? {
             return refuse(LoopMoveRefusal::NotSupported);
         }
-        if !matches!(request.destination, LoopDestination::Ground(_))
+        if !ground_destination(&request.destination)
             && (native_corpse
                 || row.try_get::<bool, _>("corpse_has_loot")?
                 || (rat_stage && row.try_get::<bool, _>("materialized_corpse")?))
@@ -1458,7 +1486,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 LoopMoveRefusal::NotSupported
             });
         }
-        let source_corpse_drag = matches!(request.destination, LoopDestination::Ground(_))
+        let source_corpse_drag = ground_destination(&request.destination)
             && row.try_get::<bool, _>("source_corpse_drag")?;
         if !row.try_get::<bool, _>("loop_pickup")?
             && !native_corpse
@@ -1548,7 +1576,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     let facts = if native_corpse {
         content.loop_native_corpse_facts(&definition)
     } else if source == SourceKind::Ground
-        && matches!(request.destination, LoopDestination::Ground(_))
+        && ground_destination(&request.destination)
     {
         content.loop_ground_facts(&definition)
     } else {
@@ -1561,7 +1589,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         return refuse(LoopMoveRefusal::Rejected);
     }
     if matches!(source, SourceKind::Main | SourceKind::Nested { .. })
-        && matches!(request.destination, LoopDestination::Ground(_))
+        && ground_destination(&request.destination)
         && row.try_get::<bool, _>("carried_transform")?
     {
         facts.stack = super::item_transfer::ItemStackClass::NonStackable;
@@ -1575,7 +1603,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         return refuse(LoopMoveRefusal::NotSupported);
     }
     let (height, size) = loop_subtree(tx, request.item).await?;
-    if matches!(request.destination, LoopDestination::Ground(_)) {
+    if ground_destination(&request.destination) {
         let store_bound: bool = sqlx::query_scalar(
             "WITH RECURSIVE tree(item,depth) AS (
                  SELECT encode($1,'hex')::uuid,0
@@ -1670,6 +1698,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         ),
         Target::Depot { .. } => (KIND_DEPOT, None, None),
         Target::Ground(_) => (KIND_GROUND, None, None),
+        Target::Trash => (KIND_NONE, None, None),
     };
     let mut teleport_landing = None;
     let target = match target {
@@ -2052,6 +2081,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 .execute(&mut **tx)
                 .await?;
             }
+            Target::Trash => {}
         }
     }
     if matches!(scope, RuntimeScopeRefV1::Channel { .. })
@@ -2504,6 +2534,9 @@ impl DurabilityRoot {
                                 if context.fence()!=fence || !house::current(&mut tx,&node,context).await? {
                                     return Ok(Err(LoopMoveRefusal::Rejected));
                                 }
+                                if !house::invited(&mut tx, context).await? {
+                                    return Ok(Err(LoopMoveRefusal::HouseAccess));
+                                }
                                 {
                                     let mut intent=json!({"character": fence.character_id.as_bytes(),"request":request,"house":context.house().house_key()});
                                     // Absent means legacy20; v2 binds25 without changing old receipt bytes.
@@ -2554,6 +2587,7 @@ impl DurabilityRoot {
                                         .await?
                                         .map(|backpack| backpack.item_instance_id),
                                     LoopDestination::Ground(_) => None,
+                                    LoopDestination::Trash(_) => None,
                                 };
                                 if let Some(parent) = parent {
                                     container_sort::place_at_slot(
