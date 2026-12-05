@@ -87,6 +87,65 @@ fn normal_cast_preserves_held_target_with_aim_capability() -> Result<(), BoxErro
         .map_err(|_| "cast test thread panicked")?
 }
 
+#[test]
+fn refused_cursor_cast_does_not_retry_facing() -> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let (client, mut server) = tokio::io::duplex(65536);
+                    let peer = tokio::spawn(async move {
+                        admit_peer(&mut server, true, false).await?;
+                        read_frame(&mut server).await?;
+                        let mut result = vec![8, 7, 16, 2];
+                        bytes(&mut result, 5, &[8, 10]);
+                        write_frame(&mut server, &envelope(8, 1, 41, &result)).await?;
+                        assert!(
+                            read_frame(&mut server).await.is_err(),
+                            "cursor refusal sent a second cast"
+                        );
+                        Ok::<(), BoxError>(())
+                    });
+                    let mut session = Session::admit(
+                        client,
+                        Admission {
+                            appearance_items: None,
+                            schema_revision: 1,
+                            character_id: CharacterId::decode(&identity(4))?,
+                            admission_material: b"grant",
+                            client_build_id: "cursor-cast-test",
+                            supported_capabilities: &[6, 17, 480],
+                            deadline: Duration::from_secs(5),
+                        },
+                    )
+                    .await?;
+                    let report = run_combat(
+                        &mut session,
+                        &mut SpellFeedback::default(),
+                        CombatCommand::CastCursor {
+                            spell: NonZeroU32::MIN,
+                            position: oteryn_session::SpellTargetPosition {
+                                x: 11,
+                                y: 22,
+                                floor: 7,
+                            },
+                            direction: None,
+                        },
+                    )
+                    .await;
+                    drop(session);
+                    peer.await??;
+                    assert_eq!(report?, CombatReport::Cast(SpellCastDisposition::Rejected));
+                    Ok::<(), BoxError>(())
+                })
+        })?
+        .join()
+        .map_err(|_| "cast test thread panicked")?
+}
+
 async fn admit_peer(stream: &mut DuplexStream, selected: bool, held: bool) -> Result<(), BoxError> {
     read_frame(stream).await?;
     let mut accepted = Vec::new();
