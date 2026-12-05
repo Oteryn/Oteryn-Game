@@ -78,6 +78,56 @@ fn highscores_rows_and_own_row_highlight() -> TestResult {
     Ok(())
 }
 #[test]
+fn highscores_own_rank_labels_the_returned_category() -> TestResult {
+    use bevy::ecs::system::RunSystemOnce;
+
+    for (category, label) in [(1, "Experience"), (5, "Sword"), (10, "Achievement points")] {
+        let mut world = World::new();
+        let frame = world.spawn(Node::default()).id();
+        let mut panel = panel();
+        panel.category = category;
+        panel.reply.as_mut().ok_or("highscores reply")?.category = category;
+        world
+            .run_system_once(move |mut commands: Commands| {
+                let skin = Skins {
+                    buttons: source::ButtonImages {
+                        up: Handle::default(),
+                        down: Handle::default(),
+                    },
+                    checked: Handle::default(),
+                    unchecked: Handle::default(),
+                    frame: Handle::default(),
+                    inset: Handle::default(),
+                    font: Handle::default(),
+                };
+                widgets::body(
+                    &mut commands,
+                    &skin,
+                    frame,
+                    Action {
+                        generation: 1,
+                        revision: 1,
+                        kind: Kind::Refresh,
+                    },
+                    &panel,
+                    &[],
+                    None,
+                    60000,
+                );
+            })
+            .map_err(|error| format!("{error:?}"))?;
+        let wanted = format!("Your rank: 51 — Own Hero | knight | level 100 | {label}: 900");
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(&world)
+                .any(|text| text.0 == wanted)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn highscores_paging_bounds() -> TestResult {
     for (kind, page) in [
         (Kind::First, 1),
