@@ -41,3 +41,15 @@ fn house_move_out_strict_codec() {
     }
     assert!(decode_house_move_out_reply(&[0; MAX_REPLY_BYTES + 1]).is_err());
 }
+
+#[test]
+fn house_move_out_refusal_reasons_round_trip() {
+    for reason in [
+        HouseMoveOutRefusalReason::Permission,
+        HouseMoveOutRefusalReason::NoticeWindow,
+        HouseMoveOutRefusalReason::Conflict,
+    ] {
+        let bytes = encode_house_move_out_refusal(reason);
+        assert_eq!(decode_house_move_out_refusal(&bytes), Ok(reason));
+    }
+}

@@ -279,7 +279,9 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
                 owner
                     .house_move_out_command(before_notice, 2, COMMAND_TYPE_HOUSE_MOVE_OUT, &bytes)
                     .await,
-                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected
+                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected(
+                    HouseMoveOutRefusalReason::Conflict
+                )
             ));
             let cancel_before = admitted;
             let cancelled = command(&owner, &mut admitted, 3, 2, 0).await?;
@@ -330,7 +332,28 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
                 owner
                     .house_move_out_command(stale, 7, COMMAND_TYPE_HOUSE_MOVE_OUT, &bytes)
                     .await,
-                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected
+                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected(
+                    HouseMoveOutRefusalReason::Permission
+                )
+            ));
+            let invalid_notice = encode_house_move_out_request(&HouseMoveOutRequest {
+                house: HOUSE.into(),
+                action: 1,
+                due_at_unix_ms: 1,
+            })
+            .map_err(debug)?;
+            assert!(matches!(
+                owner
+                    .house_move_out_command(
+                        admitted,
+                        8,
+                        COMMAND_TYPE_HOUSE_MOVE_OUT,
+                        &invalid_notice,
+                    )
+                    .await,
+                crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected(
+                    HouseMoveOutRefusalReason::NoticeWindow
+                )
             ));
             // No capability, malformed payload, invalid deadlines and wrong owner.
             for (mut session, kind, bytes) in seed::invalid_commands(original, admitted, due)? {

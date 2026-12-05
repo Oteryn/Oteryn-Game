@@ -28,6 +28,31 @@ pub struct HouseMoveOutReply {
     pub delivered: u32,
 }
 
+/// A terminal move-out refusal that the client may present without guessing from an empty reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum HouseMoveOutRefusalReason {
+    /// The current character/session is not permitted to manage this house.
+    Permission = 1,
+    /// The requested deadline is outside the supported notice window.
+    NoticeWindow = 2,
+    /// The command conflicts with an existing or concurrently changed disposition.
+    Conflict = 3,
+}
+
+pub fn encode_house_move_out_refusal(reason: HouseMoveOutRefusalReason) -> Vec<u8> {
+    vec![8, reason as u8]
+}
+
+pub fn decode_house_move_out_refusal(bytes: &[u8]) -> Result<HouseMoveOutRefusalReason, Error> {
+    match bytes {
+        [8, 1] => Ok(HouseMoveOutRefusalReason::Permission),
+        [8, 2] => Ok(HouseMoveOutRefusalReason::NoticeWindow),
+        [8, 3] => Ok(HouseMoveOutRefusalReason::Conflict),
+        _ => Err(Error::Malformed),
+    }
+}
+
 fn valid_house(house: &str) -> bool {
     house.len() <= 512
         && house

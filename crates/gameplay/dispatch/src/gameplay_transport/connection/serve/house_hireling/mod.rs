@@ -69,6 +69,7 @@ impl State {
             oteryn_protocol_oteryn::house_podium::COMMAND_QUERY
                 | oteryn_protocol_oteryn::house_podium::COMMAND_SET
                 | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
+                | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
         ) {
             self.stash_rows = None;
             return routing::house_podium::route(authority, admitted, command).await;
@@ -81,6 +82,24 @@ impl State {
             return routing::house_rotation::route(authority, admitted, command).await;
         }
         match command.command_type {
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_INTENT
+            | oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY => {
+                return Some(routing::house::route(authority, self.actor, admitted, command).await);
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_GUILD_ACL => {
+                return Some(
+                    routing::house::guild_acl(authority, self.actor, admitted, command).await,
+                );
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_AUCTION_LIST => {
+                return Some(
+                    routing::house::auction_list(authority, self.actor, admitted, command).await,
+                );
+            }
+            oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+            | oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => {
+                return routing::house_move_out::route(authority, admitted, command).await;
+            }
             oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING => {
                 return Some(
                     routing::mana_shield_remaining::route(authority, *admitted, command.payload)
