@@ -69,5 +69,8 @@ pub(in crate::play) fn edit(
             return;
         }
         *slot = value;
+        if field == 0 {
+            panel.summary.clear();
+        }
     }
 }
