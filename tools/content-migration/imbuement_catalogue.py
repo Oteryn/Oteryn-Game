@@ -185,7 +185,8 @@ def generate(root):
     canary = parse(raw)
     cross_check(canary, json.loads((root / CRYSTAL_FACTS).read_bytes()))
     # The repository rustfmt.toml is the only layout, so `cargo fmt` never rewrites the table.
-    basic_scroll_bytes = (root / BASIC_SCROLL_FACTS).read_bytes()
+    # The reviewed facts use LF, while a Windows checkout may use CRLF.
+    basic_scroll_bytes = (root / BASIC_SCROLL_FACTS).read_bytes().replace(b"\r\n", b"\n")
     if hashlib.sha256(basic_scroll_bytes).hexdigest() != BASIC_SCROLL_FACTS_SHA256:
         raise ValueError('IMBUEMENT_BASIC_SCROLL_FACTS_DIGEST')
     basic_scrolls = json.loads(basic_scroll_bytes)
