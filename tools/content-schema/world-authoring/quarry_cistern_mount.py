@@ -26,7 +26,7 @@ def rat_sites(read):
     return cells
 
 
-def restore_pre_cistern(previous, document, quarry_tiles):
+def restore_pre_cistern(previous, document, quarry_tiles, *, root=cistern.ROOT):
     """Recover only the known Cistern edits, in memory, before exact replay."""
     index, capture = (json.loads(previous[p]) for p in (cistern.INDEX, cistern.CAPTURE))
     if index["source"] != capture["source"] or index["totals"] != capture["totals"]:
@@ -41,9 +41,9 @@ def restore_pre_cistern(previous, document, quarry_tiles):
         path = cistern.PLACEMENTS / cistern.codec.region_name(*address)
         return path, previous[path.as_posix()], {}
 
-    footprint = cistern.build(document, placements=index, read_region=empty_region)[
-        "authored"
-    ]
+    footprint = cistern.build(
+        document, placements=index, read_region=empty_region, root=root
+    )["authored"]
     quarry = document["quarry"]
     ingress, egress = (quarry["seam"][key] for key in ("ingress_z10", "return_z10"))
     approach = {(*at, quarry["z"]) for at in ingress[2:] + egress[:-2]}
@@ -103,7 +103,9 @@ def restore_pre_cistern(previous, document, quarry_tiles):
     return scratch
 
 
-def placement_outputs(outputs, root, quarry_outputs, authored_tiles):
+def placement_outputs(
+    outputs, root, quarry_outputs, authored_tiles, *, expected_quarry_predecessor=None
+):
     """Apply the pair to source bytes, or verify a resident pair without writing."""
 
     def read(path):
@@ -111,6 +113,8 @@ def placement_outputs(outputs, root, quarry_outputs, authored_tiles):
 
     descriptor = cistern.DESCRIPTOR.relative_to(cistern.ROOT).as_posix()
     if descriptor not in outputs and not (root / descriptor).is_file():
+        if expected_quarry_predecessor is not None:
+            raise ValueError("Resident Cistern descriptor is missing")
         quarry_outputs(outputs, root)
         return []
 
@@ -138,7 +142,7 @@ def placement_outputs(outputs, root, quarry_outputs, authored_tiles):
             ):
                 raise ValueError(f"Missing authenticated Warrens Rat cell: {(x, y, z)}")
             parent_tiles.append(tile)
-    facts = cistern.seam_terrain(index["palette"], parent_tiles)
+    facts = cistern.seam_terrain(index["palette"], parent_tiles, root=root)
     for tile in parent_tiles:
         stack = tile[5]
         if (
@@ -168,7 +172,18 @@ def placement_outputs(outputs, root, quarry_outputs, authored_tiles):
     scratch = outputs | previous | {DESCRIPTOR: quarry_descriptor}
     resident = cistern.SOURCE in index["source"]
     if resident:
-        scratch.update(restore_pre_cistern(previous, document, expected_quarry))
+        scratch.update(
+            restore_pre_cistern(previous, document, expected_quarry, root=root)
+        )
+    if expected_quarry_predecessor is not None and (
+        not resident
+        or any(
+            scratch[path] != raw for path, raw in expected_quarry_predecessor.items()
+        )
+    ):
+        raise ValueError(
+            "Resident Cistern Quarry predecessor differs from recovery receipt"
+        )
     quarry_base = scratch[qpath]
     quarry_outputs(scratch, root)
     quarry_admission = scratch[qpath]
@@ -185,6 +200,7 @@ def placement_outputs(outputs, root, quarry_outputs, authored_tiles):
         quarry_admission=quarry_admission,
         rat_spawns=rats,
         descriptor_bytes=raw_descriptor,
+        root=root,
     )
     if resident:
         for path, expected in replacements.items():

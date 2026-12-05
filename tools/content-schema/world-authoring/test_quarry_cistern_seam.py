@@ -1,5 +1,6 @@
 """Synthetic Quarry admission fixture and bounded two-region seam checks."""
 
+import base64
 import io
 import json
 import unittest
@@ -549,6 +550,7 @@ class QuarryCisternSeam(unittest.TestCase):
         self.assertEqual(transition_outputs(root, transitions, expected), expected)
         for path in original.keys() - set(cistern.placement_paths(self.document)):
             self.assertEqual(original[path], outputs[path])
+        self.check_legacy_quarry_recovery(original, snapshot)
 
         qregion = outputs[quarry.REGION]
         qaddr, tiles = cistern.cells(qregion)
@@ -570,3 +572,117 @@ class QuarryCisternSeam(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pre-projection fingerprint"):
             quarry.overlay_outputs(corrupted, root)
         self.assertEqual(corrupted, damaged)
+
+    @staticmethod
+    def link_target_catalogues(root):
+        for directory in (
+            "content/items/definitions",
+            "content/world/objects",
+            "content/world/terrain",
+            "content/world/worlds",
+        ):
+            (root / directory).mkdir(parents=True, exist_ok=True)
+            for path in (cistern.ROOT / directory).glob("*.json"):
+                (root / directory / path.name).symlink_to(path)
+
+    def test_quarry_check_uses_target_stock_catalogue(self):
+        import drift_watch_quarry as quarry
+        from quarry_cistern_mount import rat_sites
+
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            self.link_target_catalogues(root)
+            paths = set(quarry.OUTPUTS) | set(quarry.RECOVERY_INPUTS)
+            for x, y, z in rat_sites(lambda path: (quarry.ROOT / path).read_bytes()):
+                if z in self.document["warrens"]["floors"]:
+                    name = cistern.codec.region_name(z, x // 256, y // 256)
+                    paths.add((cistern.PLACEMENTS / name).as_posix())
+            for path in paths:
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(quarry.ROOT / path)
+
+            quarry.publish(root, check=True, recover_only=False)
+
+            pad = self.document["terrain"]["pad"]
+            start = pad["terrain_shard"]
+            shard = (
+                root / f"content/world/terrain/terrain-{start:05}-{start + 499:05}.json"
+            )
+            terrain = cistern.read_json(shard)
+            record = next(
+                row
+                for row in terrain["records"]
+                if row["identity"]["key"] == f"oteryn:terrain.tibia.i{pad['item']}"
+            )
+            record["walkable"]["value"] = False
+            shard.unlink()
+            shard.write_bytes(cistern.metadata.canonical(terrain))
+            with self.assertRaisesRegex(ValueError, "not admitted stock Terrain"):
+                quarry.publish(root, check=True, recover_only=False)
+
+    def test_default_report_reads_resident_cistern(self):
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cistern.main([]), 0)
+        stats = json.loads(output.getvalue())
+        self.assertEqual(stats["new_tiles"], 422)
+        self.assertEqual(stats["loop_steps"], {"full": 62, "short": 24})
+
+    def check_legacy_quarry_recovery(self, original, resident_outputs):
+        import drift_watch_quarry as quarry
+
+        inputs = {
+            path: (quarry.ROOT / path).read_bytes() for path in quarry.RECOVERY_INPUTS
+        }
+        quarry_only = original.copy()
+        quarry.quarry_outputs(quarry_only, quarry.ROOT)
+        for resident, mismatch in ((False, False), (True, False), (True, True)):
+            with (
+                self.subTest(resident=resident, mismatch=mismatch),
+                TemporaryDirectory() as work,
+            ):
+                root = Path(work)
+                self.link_target_catalogues(root)
+                files = (
+                    resident_outputs
+                    if resident
+                    else original | {quarry.REGION: quarry_only[quarry.REGION]}
+                )
+                for path, data in (files | inputs).items():
+                    target = root / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+                after = {path: quarry_only[path] for path in quarry.QUARRY_OUTPUTS}
+                if mismatch:
+                    after[quarry.SUMMARY] += b"\n"
+                raw = quarry.canonical(
+                    {
+                        "inputs": {
+                            quarry.DESCRIPTOR: quarry.digest(inputs[quarry.DESCRIPTOR])
+                        },
+                        "before": {
+                            path: quarry.digest(original[path])
+                            for path in quarry.QUARRY_OUTPUTS
+                        },
+                        "after": {
+                            path: base64.b64encode(data).decode("ascii")
+                            for path, data in after.items()
+                        },
+                    }
+                )
+                receipt = root / quarry.RECOVERY
+                receipt.parent.mkdir()
+                recorded = quarry.digest(raw).encode("ascii") + b"\n" + raw
+                receipt.write_bytes(recorded)
+                if mismatch:
+                    with self.assertRaisesRegex(ValueError, "predecessor differs"):
+                        quarry.publish(root, check=False, recover_only=True)
+                    self.assertEqual(receipt.read_bytes(), recorded)
+                else:
+                    quarry.publish(root, check=False, recover_only=True)
+                    self.assertFalse(receipt.exists())
+                expected = resident_outputs if resident else quarry_only
+                self.assertEqual(
+                    {path: (root / path).read_bytes() for path in quarry.OUTPUTS},
+                    {path: expected[path] for path in quarry.OUTPUTS},
+                )

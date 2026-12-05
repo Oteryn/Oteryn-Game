@@ -9,6 +9,7 @@ import hashlib
 import json
 import sys
 from collections import Counter, defaultdict, deque
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -57,7 +58,7 @@ def validate_stock(entry, terrain, walkable):
         raise ValueError(f"{item} is not admitted stock Terrain for this role")
 
 
-def stock_terrain(document, palette):
+def stock_terrain(document, palette, *, root=ROOT):
     by_id = {entry["source_item_id"]: (i, entry) for i, entry in enumerate(palette)}
     stock = {}
     for name, spec in document["terrain"].items():
@@ -66,11 +67,11 @@ def stock_terrain(document, palette):
         terrain_start = spec["terrain_shard"]
         item_start = spec["item_shard"]
         terrain_shard = read_json(
-            ROOT
+            root
             / f"content/world/terrain/terrain-{terrain_start:05}-{terrain_start + 499:05}.json"
         )
         item_shard = read_json(
-            ROOT
+            root
             / f"content/items/definitions/items-{item_start:05}-{item_start + 499:05}.json"
         )
         terrain = next(
@@ -99,12 +100,12 @@ def cells(raw):
     }
 
 
-def region(placements, address):
+def region(placements, address, *, root=ROOT):
     path = PLACEMENTS / codec.region_name(*address)
     record = next(
         row for row in placements["regions"] if row["path"] == path.as_posix()
     )
-    raw = (ROOT / path).read_bytes()
+    raw = (root / path).read_bytes()
     actual, tiles = cells(raw)
     if (
         actual != address
@@ -197,12 +198,12 @@ def encode_overlay(address, tiles):
     return codec.encode_region(*address, sectors)
 
 
-def build(document, *, placements=None, read_region=None):
+def build(document, *, placements=None, read_region=None, root=ROOT):
     if placements is None:
-        placements = read_json(ROOT / INDEX)
+        placements = read_json(root / INDEX)
     if read_region is None:
-        read_region = region
-    stock = stock_terrain(document, placements["palette"])
+        read_region = partial(region, root=root)
+    stock = stock_terrain(document, placements["palette"], root=root)
     by_symbol = {spec["symbol"]: name for name, spec in document["terrain"].items()}
     ox, oy, z = document["origin"]
 
@@ -219,7 +220,7 @@ def build(document, *, placements=None, read_region=None):
     address = z, ox // 256, oy // 256
     if {(tz, x // 256, y // 256) for x, y, tz in layout} != {address}:
         raise ValueError("Cistern must fit the authored B3 region")
-    bounds = read_json(ROOT / "content/world/worlds/worlds-00000-00000.json")[
+    bounds = read_json(root / "content/world/worlds/worlds-00000-00000.json")[
         "records"
     ][0]["declaration"]["bounds"]
     if any(
@@ -302,13 +303,13 @@ def build(document, *, placements=None, read_region=None):
     }
 
 
-def seam_terrain(palette, tiles):
+def seam_terrain(palette, tiles, *, root=ROOT):
     """Look up only the four admitted contact/perimeter stacks."""
     indexes = {index for tile in tiles for index, _, _ in tile[5]}
     by_id = {palette[index]["source_item_id"]: index for index in indexes}
     facts = {}
     for family in ("terrain", "world_object"):
-        for item, record in catalogue_records(family, ROOT):
+        for item, record in catalogue_records(family, root):
             if item not in by_id:
                 continue
             index = by_id[item]
@@ -339,7 +340,9 @@ def transition(source, destination, object_ref):
     }
 
 
-def project_seam(document, admission, candidate, *, placements=None, read_region=None):
+def project_seam(
+    document, admission, candidate, *, placements=None, read_region=None, root=ROOT
+):
     """Dry-run the seam using the coordinator's independently admitted Quarry tiles.
 
     Supply two maps keyed by (x, y, z), with stock codec tile tuples and staging
@@ -348,10 +351,10 @@ def project_seam(document, admission, candidate, *, placements=None, read_region
     Returned region bytes and Transition declarations go to separate owners.
     """
     if placements is None:
-        placements = read_json(ROOT / INDEX)
+        placements = read_json(root / INDEX)
     if read_region is None:
-        read_region = region
-    base = build(document, placements=placements, read_region=read_region)
+        read_region = partial(region, root=root)
+    base = build(document, placements=placements, read_region=read_region, root=root)
     palette = placements["palette"]
     quarry = document["quarry"]
     qz = quarry["z"]
@@ -400,7 +403,7 @@ def project_seam(document, admission, candidate, *, placements=None, read_region
     ):
         raise ValueError("Missing admitted Quarry aperture or contact")
 
-    facts = seam_terrain(palette, (candidate[p] for p in cuts + contacts))
+    facts = seam_terrain(palette, (candidate[p] for p in cuts + contacts), root=root)
     opened = {}
     for position in cuts + contacts:
         tile = candidate[position]
@@ -511,6 +514,7 @@ def stage_overlay(
     quarry_admission,
     rat_spawns,
     descriptor_bytes,
+    root=ROOT,
     published=None,
 ):
     """Return bounded B3 replacements and separate first-party transition records.
@@ -579,7 +583,12 @@ def stage_overlay(
     if len(returns) != 1 or old_links[returns[0]] != 1 or returns[0][1] != 1949:
         raise ValueError("Missing canonical pre-seam Quarry return")
     projected = project_seam(
-        document, admission, candidate, placements=index, read_region=read_region
+        document,
+        admission,
+        candidate,
+        placements=index,
+        read_region=read_region,
+        root=root,
     )
 
     replacements, provenance = {}, {}
@@ -787,6 +796,35 @@ def verify_resident(root, replacements, transitions, descriptor_bytes):
         )
 
 
+def route_stats(document):
+    placements = read_json(ROOT / INDEX)
+    if SOURCE not in placements["source"]:
+        return build(document, placements=placements)["stats"]
+
+    from drift_watch_quarry import DESCRIPTOR as QUARRY_DESCRIPTOR
+    from drift_watch_quarry import authored_tiles, overlay_outputs
+    from quarry_cistern_mount import restore_pre_cistern
+
+    overlay_outputs({}, ROOT)
+    previous = {path: (ROOT / path).read_bytes() for path in placement_paths(document)}
+    quarry_tiles = authored_tiles(
+        read_json(ROOT / QUARRY_DESCRIPTOR), placements["palette"]
+    )
+    restored = restore_pre_cistern(previous, document, quarry_tiles)
+
+    def restored_region(_placements, address):
+        path = PLACEMENTS / codec.region_name(*address)
+        raw = restored[path.as_posix()]
+        actual, tiles = cells(raw)
+        if actual != address:
+            raise ValueError(f"Restored region address disagrees with {path}")
+        return path, raw, tiles
+
+    return build(
+        document, placements=json.loads(restored[INDEX]), read_region=restored_region
+    )["stats"]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     modes = parser.add_subparsers(dest="mode")
@@ -827,9 +865,7 @@ def main(argv=None):
     try:
         if args.mode is None:
             print(
-                json.dumps(
-                    build(read_json(DESCRIPTOR))["stats"], indent=2, sort_keys=True
-                )
+                json.dumps(route_stats(read_json(DESCRIPTOR)), indent=2, sort_keys=True)
             )
             return 0
         descriptor = read_operand(args.descriptor, "Cistern descriptor")
