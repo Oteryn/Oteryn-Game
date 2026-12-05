@@ -3,11 +3,39 @@
 //! Reuses the existing fresh-session Harness, Dependencies and activated production generation.
 
 #[test]
+fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
+    let route = include_str!("connection/routing/item_move.rs");
+    let compact = route.split_whitespace().collect::<String>();
+    // Only a command with no durable write may be refused; after a committed MINT the
+    // retry resumes from the receipt (#3760 slice D).
+    assert!(compact.contains(
+        "ItemMoveStep::RetryPrecommitSqliftransport::current_write()==transport::WriteState::Absent=>{Dispatch::ItemMove(ItemMoveOutcome::Rejected"
+    ));
+    assert!(compact.contains("ItemMoveStep::RetryPrecommitSql=>returnNone"));
+    assert!(route.contains("ItemMoveStep::RetryReceiptSql => return None"));
+    assert!(route.contains("ItemMoveStep::Disconnect => return None"));
+}
+
+#[test]
+fn non_mint_command_9_only_parks_for_holder_contention() {
+    let route = include_str!("connection/routing/item_move.rs");
+    assert!(route.contains(
+        "ItemMoveStep::HolderBusy(busy) => {\n            transport::park_command(busy);"
+    ));
+    let compact: String = route.split_whitespace().collect();
+    assert!(compact.contains(
+        "ItemMoveStep::RetryPrecommitSql|ItemMoveStep::RetryReceiptSqlifretry_sql_until(sql_retry_until).await"
+    ));
+    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::Retry"));
+    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql|ItemMoveStep::Disconnect"));
+}
+
+#[test]
 fn non_mint_command_9_busy_exhaustion_parks_instead_of_disconnects() {
     let route = include_str!("connection/routing/item_move.rs");
-    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
-    assert!(route.contains("ItemMoveStep::Retry | ItemMoveStep::Disconnect => return None"));
-    assert!(!route.contains("ItemMoveStep::Retry => Dispatch::Retry(transport::HolderBusy)"));
+    assert!(route.contains(
+        "ItemMoveStep::HolderBusy(busy) => {\n            transport::park_command(busy);"
+    ));
     let owner = include_str!("item_move.rs");
     assert!(owner.contains("LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale"));
     assert!(owner.contains("LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy)"));
@@ -54,6 +82,16 @@ fn m06_holder_fifo_map_pickup_after_mint_queues_when_holder_is_busy() -> TestRes
         return Ok(());
     };
     scenario_after_mint(AfterMint::BusyHolder, false, 0, None)
+}
+
+// #3760 slice D: once the MINT committed, a failed Ground read on the resend is a receipt
+// retry, never the precommit rejection; the next resend replays without a second MINT.
+#[test]
+fn committed_map_mint_with_unavailable_ground_retries_receipt_not_rejection() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::UnavailableGround, false, 0, None)
 }
 
 #[test]
@@ -182,6 +220,8 @@ enum AfterMint {
     /// The holder is checked out between MINT and the Ground reread.
     BusyHolder,
     BusyReceipt,
+    /// As `Crash`, then the resend's first Ground read fails without holder contention.
+    UnavailableGround,
 }
 
 fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> TestResult {
@@ -199,7 +239,7 @@ fn scenario_after_mint(
     epoch: u64,
     teleport: Option<Teleport>,
 ) -> TestResult {
-    let crash = after_mint == AfterMint::Crash;
+    let crash = matches!(after_mint, AfterMint::Crash | AfterMint::UnavailableGround);
     // These three full database bootstraps share the test cluster. Serialize this fixture's
     // setup/teardown so concurrent migrations cannot exhaust the owner's fixed DB deadlines.
     static DATABASE_BOOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -1017,6 +1057,36 @@ fn scenario_after_mint(
                 );
                 sqlx::raw_sql("DROP TRIGGER test_map_pickup_crash ON game_item_loop_move_receipts; DROP FUNCTION test_map_pickup_crash()") .execute(&harness.pool).await?;
             }
+            if after_mint == AfterMint::UnavailableGround {
+                // The receipt checkout finds the committed MINT; the Ground read after it
+                // fails without holder contention (a table only that read joins is locked
+                // until the pass ends), so the loop owner returns Retry inside the lane.
+                std::sync::Arc::get_mut(&mut owner.states)
+                    .ok_or("isolated fixture state")?
+                    .loop_ground = Default::default();
+                let mut lock = harness.pool.begin().await?;
+                sqlx::raw_sql(
+                    "LOCK TABLE game_elemental_energy_field_receipts IN ACCESS EXCLUSIVE MODE",
+                )
+                .execute(&mut *lock)
+                .await?;
+                let (step, write) = crate::gameplay_transport::with_command_write(
+                    crate::gameplay_transport::WriteState::Absent,
+                    item_move(
+                        &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                    ),
+                )
+                .await;
+                lock.rollback().await?;
+                assert_eq!(
+                    step,
+                    ItemMoveStep::RetryReceiptSql,
+                    "a committed MINT must not be refused as a precommit failure"
+                );
+                assert_eq!(write, crate::gameplay_transport::WriteState::Committed);
+                assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
+                println!("map pickup slice D: committed MINT retried from its receipt");
+            }
             if matches!(after_mint, AfterMint::BusyHolder | AfterMint::BusyReceipt) {
                 let ItemKey::MapBase { placement_key, .. } = key else {
                     return Err("expected a map placement".into());
@@ -1226,7 +1296,7 @@ async fn refuse_ground_drop_checkout(
     }
     assert!(matches!(
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()),
-        Err(crate::durability::DurabilityError::RootUnavailable)
+        Err(crate::durability::DurabilityError::RootNotReady)
     ));
     let waiter = owner
         .root

@@ -81,6 +81,7 @@ pub(in crate::gameplay_transport) fn value_command_guard() -> Result<(), Box<dyn
             "COMMAND_TYPE_FORGE_WORLD_OPEN".into(),
             "COMMAND_TYPE_HOTKEY_EQUIP".into(),
             "COMMAND_TYPE_HOUSE_TRANSFER".into(),
+            "COMMAND_TYPE_ITEM_MOVE_INTENT".into(),
             "COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE".into(),
             "COMMAND_TYPE_USE_INTENT".into(),
             "COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT".into(),

@@ -506,7 +506,7 @@ async fn drag_with_busy_corpse_publication(
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
-        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, HolderBusy, detect_parked_command,
+        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, detect_parked_command,
         item_move::{LoopMoveReplay, LoopMoveResult},
         loop_move::{BEFORE_FRESH_CORPSE_PUBLICATION, committed_loop_move, move_loop_item},
     };
@@ -560,10 +560,11 @@ async fn drag_with_busy_corpse_publication(
             .ok_or("corpse publication queued while holding the Channel lane")?,
     );
     if exhaust_budget {
-        assert!(matches!(
-            tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?,
-            Err(HolderBusy)
-        ));
+        assert!(
+            tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving)
+                .await?
+                .is_err()
+        );
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert_eq!(
             Box::pin(committed_loop_move(owner, command)).await,

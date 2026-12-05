@@ -230,7 +230,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             advanced::DueKind::Footprint => {
                 // A pending or busy callback keeps its source cursor for the next unit.
                 match self.resolve_rotten_movement_callbacks(permit).await {
-                    Ok(_) | Err(super::HolderBusy) => {}
+                    Ok(_) | Err(_) => {}
                 }
             }
             _ => return Err(()),

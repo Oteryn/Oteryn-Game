@@ -231,10 +231,10 @@ fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
     // return the existing retry/busy outcome. It may never become the terminal
     // transport outcomes named here. Limit inspection to the arm body so
     // unrelated validation refusals in the same function are not allow-listed.
-    for marker in [
-        "CheckoutOutcome::Busy",
-        "HolderBusy(",
-        "ItemMoveStep::Retry",
+    for (marker, allows_sql_rejection) in [
+        ("CheckoutOutcome::Busy", false),
+        ("HolderBusy(", false),
+        ("ItemMoveStep::RetryPrecommitSql", true),
     ] {
         for (offset, _) in code.match_indices(marker) {
             let tail = &code[offset..];
@@ -266,7 +266,8 @@ fn fifo_source_violations(name: &str, source: &str) -> Vec<String> {
             .unwrap_or(body.len());
             let arm = &body[..end];
             if arm.contains("Disconnect")
-                || (!arm.contains("park_command(")
+                || (!allows_sql_rejection
+                    && !arm.contains("park_command(")
                     && (arm.contains("Rejected") || arm.contains("rejected()")))
             {
                 violations.push(format!(
@@ -755,10 +756,14 @@ fn holder_fifo_source_guard_detects_checkout_error_erasures() {
 
 #[test]
 fn holder_fifo_source_guard_distinguishes_retry_from_disconnect() {
-    let retry = "match step { ItemMoveStep::Retry => { retry() } _ => Dispatch::Disconnect }";
-    let fatal = "match step { ItemMoveStep::Retry => { Dispatch::Disconnect } _ => retry() }";
+    let retry =
+        "match step { ItemMoveStep::RetryPrecommitSql => { retry() } _ => Dispatch::Disconnect }";
+    let fatal =
+        "match step { ItemMoveStep::RetryPrecommitSql => { Dispatch::Disconnect } _ => retry() }";
     assert!(fifo_source_violations("retry.rs", retry).is_empty());
     assert_eq!(fifo_source_violations("fatal.rs", fatal).len(), 1);
+    let sql_rejected = "match step { ItemMoveStep::RetryPrecommitSql => Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None), _ => retry() }";
+    assert!(fifo_source_violations("sql_rejected.rs", sql_rejected).is_empty());
     let distinct = "match step { CheckoutOutcome::Busy(busy) => ItemMoveStep::HolderBusy(busy), CheckoutOutcome::Failed(_) => Dispatch::Disconnect }";
     assert!(fifo_source_violations("distinct.rs", distinct).is_empty());
     let parked = "match checkout { CheckoutOutcome::Busy(busy) => { park_command(busy); return StepOutcome::rejected(); } _ => accept() }";
@@ -776,7 +781,7 @@ fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
     let mut violations = Vec::new();
     for (name, source) in CHECKOUT_ROUTES {
         let code = compact_code(source);
-        for (at, word) in code.match_indices("RootUnavailable") {
+        for (at, word) in code.match_indices("RootNotReady") {
             let after = code[at + word.len()..].trim_start_matches([')', ',']);
             let before = &code[..at];
             let in_matches = before
@@ -787,7 +792,7 @@ fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
                 || after.starts_with('|')
                 || after.starts_with("if")
             {
-                violations.push(format!("{name}: RootUnavailable matched at byte {at}"));
+                violations.push(format!("{name}: RootNotReady matched at byte {at}"));
             }
         }
         // The Option wrapper hides the checkout error; these routes take
@@ -826,8 +831,27 @@ fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
 fn a_busy_holder_is_not_a_retryable_move() {
     use crate::durability::DurabilityError;
     assert!(!super::loop_move::retryable_move_error(
-        &DurabilityError::RootUnavailable
+        &DurabilityError::RootNotReady
     ));
-    assert!(super::checkout_outcome(&DurabilityError::RootUnavailable).is_some());
+    assert!(super::checkout_outcome(&DurabilityError::RootNotReady).is_some());
+    assert!(
+        super::checkout_outcome(&DurabilityError::HolderBusy(
+            crate::durability::HolderBusy::for_test()
+        ))
+        .is_some()
+    );
     assert!(super::checkout_outcome(&DurabilityError::RootPassDeadlineExceeded).is_none());
+}
+
+#[test]
+fn lane_step_error_classifies_typed_and_root_busy() {
+    use crate::durability::{DurabilityError, HolderBusy};
+    assert!(matches!(
+        super::LaneStepError::classify(&DurabilityError::HolderBusy(HolderBusy::for_test())),
+        super::LaneStepError::Busy(_)
+    ));
+    assert!(matches!(
+        super::LaneStepError::classify(&DurabilityError::RootNotReady),
+        super::LaneStepError::Busy(_)
+    ));
 }

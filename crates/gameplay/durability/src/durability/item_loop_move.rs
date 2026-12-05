@@ -2644,7 +2644,7 @@ impl DurabilityRoot {
             .checkout_outcome()
         {
             super::CheckoutOutcome::Acquired((replay, _)) => Ok(replay),
-            super::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
     }

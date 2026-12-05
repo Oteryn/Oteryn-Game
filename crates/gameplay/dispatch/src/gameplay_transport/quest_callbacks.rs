@@ -2128,12 +2128,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(permit) if source_lever => (permit, None),
                 Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
                     Ok(policy) => (permit, policy),
-                    Err(super::HolderBusy) => {
+                    Err(busy) => {
                         drop(permit);
-                        match self.command_special_movement_policy(actor, command.game_session_id, false).await {
-                            Some(value) => value,
-                            None => return UseDisposition::Rejected,
-                        }
+                        super::flag_busy(busy);
+                        return UseDisposition::StaleState;
                     }
                 },
                 None if source_lever => match self.spell_lane_permit().await {
@@ -2392,9 +2390,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .run_step_quest_callbacks(permit, actor, session, origin, entered, Some(binding))
             .await;
         if position == entered
-            && !super::NO_HOLDER_WAIT
-                .try_with(std::cell::Cell::get)
-                .unwrap_or(false)
+            && !super::pending_holder_busy()
             && let Some(map) = self.bundle_map()
         {
             self.rollback_quest_step(actor, session, map, binding.0, entered, origin, true)
@@ -2463,10 +2459,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             entered
         };
-        if super::NO_HOLDER_WAIT
-            .try_with(std::cell::Cell::get)
-            .unwrap_or(false)
-        {
+        if super::pending_holder_busy() {
             return entered;
         }
         if binding.is_some() {

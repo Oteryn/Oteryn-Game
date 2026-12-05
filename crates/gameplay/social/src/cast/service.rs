@@ -142,7 +142,7 @@ async fn run(
             .await
         {
             Ok(worker) => break worker,
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+            Err(oteryn_gameplay_durability::durability::DurabilityError::RootNotReady)
                 if tokio::time::Instant::now() < deadline =>
             {
                 let now = tokio::time::Instant::now();
@@ -667,7 +667,7 @@ async fn apply_durable_attempt(
                 match root.cast_account_banned(node, *account, a.account).await {
                     Ok(true) => return Err(Error::Unavailable),
                     Ok(false) => {}
-                    Err(DurabilityError::RootUnavailable) => return Ok(DurablePreflight::Busy),
+                    Err(DurabilityError::RootNotReady) => return Ok(DurablePreflight::Busy),
                     Err(_) => return Err(Error::Unavailable),
                 }
             }
@@ -688,7 +688,7 @@ async fn apply_durable_attempt(
                 };
                 match root.ban_cast_account(node, account, subject, record).await {
                     Ok(()) => {}
-                    Err(DurabilityError::RootUnavailable) => return Ok(DurablePreflight::Busy),
+                    Err(DurabilityError::RootNotReady) => return Ok(DurablePreflight::Busy),
                     Err(_) => return Err(Error::Unavailable),
                 }
                 for held in accounts

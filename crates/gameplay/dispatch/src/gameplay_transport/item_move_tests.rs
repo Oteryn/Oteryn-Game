@@ -796,7 +796,7 @@ fn a_refused_transfer_answers_its_outcome_without_deltas() -> TestResult {
 }
 
 #[test]
-fn an_unknown_transfer_or_an_unreadable_backpack_after_it_disconnects() -> TestResult {
+fn unknown_transfer_disconnects_but_unreadable_backpack_preserves_commit() -> TestResult {
     run(async {
         let mut view = opened();
         let source = entry(&view, 5);
@@ -820,7 +820,7 @@ fn an_unknown_transfer_or_an_unreadable_backpack_after_it_disconnects() -> TestR
         *authority.inventory.borrow_mut() = None;
         assert_eq!(
             step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
-            ItemMoveStep::Disconnect
+            result(ItemMoveOutcome::Moved)
         );
         Ok(())
     })
@@ -1500,7 +1500,7 @@ fn the_equipment_replay_answers_moved_for_a_stale_handle_without_a_move() -> Tes
 }
 
 #[test]
-fn an_unknown_equipment_move_or_unreadable_slots_after_it_disconnect() -> TestResult {
+fn unknown_equipment_move_disconnects_but_unreadable_slots_preserve_commit() -> TestResult {
     run(async {
         let shown = inventory(&[1, 2]);
         let mut view = wearing(shown.clone());
@@ -1533,7 +1533,7 @@ fn an_unknown_equipment_move_or_unreadable_slots_after_it_disconnect() -> TestRe
                 EQUIP
             )
             .await,
-            ItemMoveStep::Disconnect
+            result(ItemMoveOutcome::Moved)
         );
         Ok(())
     })

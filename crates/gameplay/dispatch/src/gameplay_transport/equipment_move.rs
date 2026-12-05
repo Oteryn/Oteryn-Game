@@ -201,27 +201,14 @@ pub(super) async fn read_current_equipment(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     game_session_id: GameSessionId,
 ) -> Option<character_equipment::EquipmentSnapshot> {
-    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::{DurabilityError, SqlxFailureClass};
     let retry = super::AdmissionRetryBudget::for_command(admission.root);
     let store = FreshAdmissionStore::from_root(admission.root.clone());
     // Join snapshots interleave these reads for multiple admitted players.
     // A busy holder proves neither an absent equipment view nor stale control.
     let current = retry
-        .retry_unavailable(async || {
-            store
-                .current_session_at(game_session_id)
-                .await
-                .map_err(|error| match error {
-                    DurabilityError::RootUnavailable
-                    | DurabilityError::RootPassDeadlineExceeded
-                    | DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
-                        Unavailable
-                    }
-                    _ => Rejected,
-                })
-        })
+        .retry_command_guard(async || store.current_session_at(game_session_id).await)
         .await
+        .map_err(super::flag_checkout)
         .ok()?
         .0;
     if current.session_state() != GameSessionState::Active {
@@ -260,25 +247,32 @@ pub(super) async fn read_equipment_within(
     fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
     digest: [u8; 32],
 ) -> Option<character_equipment::EquipmentSnapshot> {
-    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::{DurabilityError, SqlxFailureClass};
-    let read = retry
-        .retry_unavailable(async || {
-            admission
-                .root
-                .read_movement_equipment(admission.character, admission.holder, fence, digest)
-                .await
-                .map_err(|error| match error {
-                    character_equipment::EquipmentError::Durability(
-                        DurabilityError::RootUnavailable
-                        | DurabilityError::RootPassDeadlineExceeded
-                        | DurabilityError::Database(SqlxFailureClass::RetryableStatement),
-                    ) => Unavailable,
-                    _ => Rejected,
-                })
-        })
-        .await
-        .ok()?;
+    let read = loop {
+        match admission
+            .root
+            .read_movement_equipment(admission.character, admission.holder, fence, digest)
+            .await
+        {
+            Ok(read) => break read,
+            Err(character_equipment::EquipmentError::Durability(error)) => {
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    if retry
+                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        continue;
+                    }
+                    super::park_command(busy);
+                } else if super::loop_move::retryable_move_error(&error)
+                    && retry.retries_changed_snapshot().await
+                {
+                    continue;
+                }
+                return None;
+            }
+            Err(_) => return None,
+        }
+    };
     if read.fence() != fence || read.equipment().content_digest != digest {
         return None;
     }
@@ -477,7 +471,7 @@ pub(super) async fn committed_equipment_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
-    let budget = AdmissionRetryBudget::for_command(admission.root);
+    let budget = AdmissionRetryBudget::for_item_command(admission.root);
     loop {
         match admission
             .root
@@ -500,9 +494,12 @@ pub(super) async fn committed_equipment_move(
                     return None;
                 }
             }
-            CheckoutOutcome::Failed(
-                crate::durability::DurabilityError::RootPassDeadlineExceeded,
-            ) if budget.retries_changed_snapshot().await => continue,
+            CheckoutOutcome::Failed(error)
+                if super::loop_move::retryable_move_error(&error)
+                    && budget.retries_changed_snapshot().await =>
+            {
+                continue;
+            }
             CheckoutOutcome::Failed(error) => {
                 super::report_checkout_failure(&error);
                 return None;
@@ -691,7 +688,7 @@ async fn move_equipment_inner(
     if !trade_ready {
         return refused(RejectionStage::EquipmentTrade);
     }
-    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let retry = super::AdmissionRetryBudget::for_item_command(admission.root);
     // The clock retains its pending occurrence if a checkpoint needs reconciliation.
     match retry
         .retry_equipment_checkpoint(async || {
@@ -799,15 +796,19 @@ async fn move_equipment_inner(
         )
     };
     let committed = if source_selection {
-        retry
-            .retry_unavailable(async || match commit().await.checkout_outcome() {
-                super::CheckoutOutcome::Busy(_) => {
-                    Err(super::connection::AdmissionRefusal::Unavailable)
+        loop {
+            match commit().await.checkout_outcome() {
+                super::CheckoutOutcome::Busy(busy) => {
+                    if !retry
+                        .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        break super::CheckoutOutcome::Busy(busy);
+                    }
                 }
-                result => Ok(result),
-            })
-            .await
-            .unwrap_or(super::CheckoutOutcome::Busy(super::HolderBusy))
+                result => break result,
+            }
+        }
     } else {
         commit().await.checkout_outcome()
     };
@@ -830,10 +831,12 @@ async fn move_equipment_inner(
             apply_noxious_claw_equip(admission, actor, session, &receipt).await;
             match refreshed {
                 super::CheckoutOutcome::Acquired(()) => EquipmentMoveResult::Committed,
-                super::CheckoutOutcome::Busy(busy) => EquipmentMoveResult::Busy(busy),
+                // The move receipt is already durable.  A refused reconciliation read is
+                // owed by `equipment_move_refresh_pending`; it cannot erase the known reply.
+                super::CheckoutOutcome::Busy(_) => EquipmentMoveResult::Committed,
                 super::CheckoutOutcome::Failed(error) => {
                     error.report();
-                    EquipmentMoveResult::Unknown
+                    EquipmentMoveResult::Committed
                 }
             }
         }
@@ -895,7 +898,7 @@ async fn settle_equipment_move(
         CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
     };
     let mut clocks = admission.states.timed_items.sessions.lock().await;
-    if matches!(refreshed, CheckoutOutcome::Busy(_)) {
+    if !matches!(refreshed, CheckoutOutcome::Acquired(())) {
         clocks
             .entry(session)
             .or_default()

@@ -674,7 +674,9 @@ where
     *step = "inventory_pending";
     let item_deadline_epoch = authority.item_deadline_epoch();
     let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
-        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+        view.inventory_refresh_pending
+            || view.corpse_refresh_pending
+            || view.item_deadline_epoch != item_deadline_epoch
     });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()

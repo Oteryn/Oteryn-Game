@@ -79,7 +79,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: Option<ItemKey>,
         pulled: &mut Option<(ExactActorRef, crate::foundation::GameSessionId)>,
     ) -> Result<Option<UseOutcome>, RopeUseError> {
-        let busy = || RopeUseError::HolderBusy(crate::gameplay_transport::HolderBusy);
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
@@ -117,10 +116,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
             .map_err(|error| match error {
-                crate::durability::item_use::ItemUseError::Unavailable(error)
-                    if super::super::checkout_outcome(&error).is_some() =>
-                {
-                    busy()
+                crate::durability::item_use::ItemUseError::Unavailable(error) => {
+                    super::super::checkout_outcome(&error)
+                        .map_or(RopeUseError::Preflight, RopeUseError::HolderBusy)
                 }
                 _ => RopeUseError::Preflight,
             })?;
@@ -181,11 +179,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .map_err(|_| RopeUseError::Preflight)?;
         match refreshed {
             Ok(Ok(())) => {}
-            Ok(Err(error)) if super::super::checkout_outcome(&error).is_some() => {
-                return Err(busy());
+            Ok(Err(error)) => {
+                if let Some(busy) = super::super::checkout_outcome(&error) {
+                    return Err(RopeUseError::HolderBusy(busy));
+                }
+                return Ok(Some(UseOutcome::rejected()));
             }
-            Err(_) => return Err(busy()),
-            Ok(Err(_)) => return Ok(Some(UseOutcome::rejected())),
+            Err(_) => return Err(RopeUseError::OutcomeUnknown),
         }
         let optional_pvp = self
             .special_movement_policy(&permit, actor, command.game_session_id)
@@ -303,7 +303,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 Ok(LoopMoveResult::HolderBusy(holder)) => {
                                     return Err(RopeUseError::HolderBusy(holder));
                                 }
-                                Ok(LoopMoveResult::Busy) => return Err(busy()),
+                                Ok(LoopMoveResult::Busy) => {
+                                    return Err(RopeUseError::OutcomeUnknown);
+                                }
                                 Ok(
                                     LoopMoveResult::Retry
                                     | LoopMoveResult::TooFar

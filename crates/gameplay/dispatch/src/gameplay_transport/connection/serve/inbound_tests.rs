@@ -866,6 +866,11 @@ fn activity_successor_rejects_already_queued_old_move_before_counter() -> TestRe
                         Input {
                             frame: old_frame,
                             arrived_while_buffered: false,
+                            deadline: tokio::time::Instant::now()
+                                + std::time::Duration::from_secs(30),
+                            holder_waiter: None,
+                            park: None,
+                            write: crate::gameplay_transport::WriteState::Absent,
                             buffered_original: false,
                             received_at: tokio::time::Instant::now(),
                         },

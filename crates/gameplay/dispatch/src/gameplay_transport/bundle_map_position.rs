@@ -122,7 +122,7 @@ pub(super) async fn observe(
         match attempt {
             Ok(update) => return update,
             // The attempt has released the Channel lane; queue for the holder.
-            Err(HolderBusy) => {
+            Err(_) => {
                 if !retry
                     .retries_unavailable(AdmissionRefusal::Unavailable)
                     .await

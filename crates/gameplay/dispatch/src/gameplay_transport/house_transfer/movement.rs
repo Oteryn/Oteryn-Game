@@ -181,7 +181,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !context.3
                 && !matches!(
                     result,
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady
+                        | crate::durability::DurabilityError::HolderBusy(_))
                 )
             {
                 return result.ok().map(|()| context.2);
@@ -190,6 +191,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
+                if let Err(error) = &result
+                    && let Some(busy) = error.holder_busy()
+                {
+                    crate::gameplay_transport::park_command(busy);
+                }
                 return None;
             }
         }
@@ -209,10 +215,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return (StepOutcome::rejected(), None);
         }
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
+        let current = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
-            .await
-        else {
+            .await;
+        let Some((current, _)) = crate::gameplay_transport::flag_lane_checkout(
+            crate::gameplay_transport::CheckoutResult::classify(current).checkout_outcome(),
+        ) else {
             return (StepOutcome::rejected(), None);
         };
         if current.session_state() != GameSessionState::Active {
@@ -221,7 +229,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = crate::gameplay_transport::item_fence_of(current) else {
             return (StepOutcome::rejected(), None);
         };
-        let Some(lane) = self.spell_lane_permit().await else {
+        let Some(lane) = crate::gameplay_transport::flag_lane_checkout(
+            self.try_spell_lane_permit().await.checkout_outcome(),
+        ) else {
             return (StepOutcome::rejected(), None);
         };
         let (runtime, states) = self.runtime_with_spell_states().await;
@@ -322,11 +332,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(delay).await;
             } else if !matches!(
                 result,
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady
+                    | crate::durability::DurabilityError::HolderBusy(_))
             ) || !retry
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
+                if let Err(error) = &result
+                    && let Some(busy) = error.holder_busy()
+                {
+                    crate::gameplay_transport::park_command(busy);
+                }
                 return context.2;
             }
         }
@@ -765,7 +781,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<bool, crate::durability::DurabilityError> {
         if !self.ensure_source_map_initialized().await {
             // Source readiness can change while the shared holder is busy.
-            return Err(crate::durability::DurabilityError::RootUnavailable);
+            return Err(crate::durability::DurabilityError::RootNotReady);
         }
         let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
@@ -858,7 +874,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             otherwise => otherwise.and(
                 context
                     .3
-                    .ok_or(crate::durability::DurabilityError::RootUnavailable),
+                    .ok_or(crate::durability::DurabilityError::RootNotReady),
             ),
         }
     }

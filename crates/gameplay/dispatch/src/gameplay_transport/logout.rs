@@ -229,7 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match self.refresh_pvp_locks_result(actor, session, None).await {
             Ok(()) => {}
-            Err(crate::durability::DurabilityError::RootUnavailable) => {
+            Err(crate::durability::DurabilityError::RootNotReady) => {
                 // This preflight only reads. A missed checkout cannot have
                 // released the Character or changed the combat lock.
                 operator_event("event=logout_busy stage=pvp_refresh");
@@ -670,7 +670,7 @@ impl AdmissionRetryBudget<'_> {
                 Ok(value) => return Ok(value),
                 Err(error) => {
                     #[cfg(test)]
-                    if matches!(error, DurabilityError::RootUnavailable)
+                    if matches!(error, DurabilityError::RootNotReady)
                         && let Ok(Some(barrier)) =
                             DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
                                 if *target == stage {
@@ -683,18 +683,27 @@ impl AdmissionRetryBudget<'_> {
                         barrier.0.notify_one();
                         barrier.1.notified().await;
                     }
-                    if !self.retry_holder && matches!(error, DurabilityError::RootUnavailable) {
+                    if !self.retry_holder
+                        && matches!(
+                            error,
+                            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
+                        )
+                    {
                         return Err(error);
                     }
-                    if matches!(error, DurabilityError::RootUnavailable)
-                        && self
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
+                    if matches!(
+                        error,
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
+                    ) && self
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
                     {
                         continue;
                     }
                     let kind = match &error {
-                        DurabilityError::RootUnavailable => "holder_busy",
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => {
+                            "holder_busy"
+                        }
                         DurabilityError::Database(_)
                         | DurabilityError::Migration(_)
                         | DurabilityError::SchemaIncompatible(_) => "storage",

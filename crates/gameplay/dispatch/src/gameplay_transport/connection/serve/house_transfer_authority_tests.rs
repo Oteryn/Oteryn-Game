@@ -890,3 +890,246 @@ fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(),
         Ok(())
     })
 }
+
+// Slice B (#3760) B.3: a podium walk stores the authority's busy STEP as a park
+// and holds one holder ticket.
+struct PodiumWalkAuthority {
+    root: crate::durability::DurabilityRoot,
+    busy: Cell<bool>,
+    steps: Cell<u32>,
+}
+
+impl FreshAdmissionAuthority for PodiumWalkAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn paced_step(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: StepDirection,
+    ) -> (StepOutcome, Option<Duration>) {
+        self.steps.set(self.steps.get() + 1);
+        if self.busy.get() {
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+        }
+        (StepOutcome::rejected(), None)
+    }
+
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        Some(&self.root)
+    }
+}
+
+#[test]
+fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), String> {
+    run_command_test(|| async {
+        use crate::durability::DurabilityRoot;
+
+        let (mut admitted, actor) = command_fixture(&[])?;
+        let authority = PodiumWalkAuthority {
+            root: DurabilityRoot::connect_test_runtime(
+                "postgresql://unused@localhost/unused?host=%2Fproc%2Foteryn-podium-walk",
+            )
+            .map_err(|e| format!("{e:?}"))?,
+            busy: Cell::new(true),
+            steps: Cell::new(0),
+        };
+        let (mut services, _) = house_hireling::State::prepare(&authority, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        DurabilityRoot::with_holder_owner(async {
+            let mut sink = tokio::io::sink();
+            let mut walk = PodiumWalk {
+                command_id: 1,
+                item: [7; 16],
+                steps: std::collections::VecDeque::from([StepDirection::East]),
+                waiter: None,
+                busy_deadline: None,
+            };
+            assert!(!authority.root.has_holder_waiter());
+
+            let first = walk
+                .advance(&mut sink, &authority, &mut services, &mut admitted)
+                .await
+                .map_err(|_| "first podium step")?;
+            let deadline = walk
+                .busy_deadline
+                .ok_or("busy podium step set no deadline")?;
+            assert!(
+                matches!(first, PodiumTurn::Park { deadline: parked, .. } if parked == deadline)
+            );
+            assert!(
+                walk.waiter.is_some(),
+                "a busy podium step must take a holder ticket"
+            );
+            assert!(authority.root.has_holder_waiter());
+
+            // This owner cannot enqueue again while its ticket is held, so a walk that
+            // re-enqueued on every Busy would come back without a ticket here.
+            let second = walk
+                .advance(&mut sink, &authority, &mut services, &mut admitted)
+                .await
+                .map_err(|_| "second podium step")?;
+            assert!(
+                matches!(second, PodiumTurn::Park { deadline: parked, .. } if parked == deadline)
+            );
+            assert_eq!(walk.busy_deadline, Some(deadline));
+            assert!(
+                walk.waiter.is_some(),
+                "the podium ticket must be held across Busy retries"
+            );
+            assert!(authority.root.has_holder_waiter());
+
+            authority.busy.set(false);
+            let third = walk
+                .advance(&mut sink, &authority, &mut services, &mut admitted)
+                .await
+                .map_err(|_| "third podium step")?;
+            assert!(matches!(
+                third,
+                PodiumTurn::Finish(Dispatch::Reply(CommandStatus::Rejected, _))
+            ));
+            assert!(walk.waiter.is_none());
+            assert_eq!(walk.busy_deadline, None);
+            assert!(
+                !authority.root.has_holder_waiter(),
+                "a non-Busy podium outcome must leave the holder queue"
+            );
+            assert_eq!(authority.steps.get(), 3);
+            Ok::<(), String>(())
+        })
+        .await
+    })
+}
+
+// Slice B (#3760) B.4: a House STEP parked on a busy holder retries on each Turn and wakes
+// Expired once its wait reaches `deadline - PARK_RESERVE`. House input carries
+// `WriteState::Absent`, so the command is answered Rejected and the connection stays up.
+#[derive(Default)]
+struct ParkedStepAuthority {
+    steps: Cell<u32>,
+}
+
+impl FreshAdmissionAuthority for ParkedStepAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    async fn paced_step(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: StepDirection,
+    ) -> (StepOutcome, Option<Duration>) {
+        self.steps.set(self.steps.get() + 1);
+        crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy::for_test());
+        (StepOutcome::rejected(), None)
+    }
+}
+
+#[test]
+fn expired_house_step_without_write_is_refused_in_sequence() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+        };
+        use tokio::io::AsyncWriteExt;
+
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[])?;
+        let authority = ParkedStepAuthority::default();
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &authority,
+                &authority,
+                &mut None,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                    payload: &oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                        StepDirection::East,
+                    ),
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            let sent = tokio::time::Instant::now();
+            write_frame(&mut client, &frame)
+                .await
+                .map_err(|e| e.to_string())?;
+            let reply = loop {
+                let frame = read_frame(&mut client)
+                    .await
+                    .map_err(|e| format!("House closed before answering the expired STEP: {e}"))?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply =
+                        decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                    break (reply.command_id, reply.status);
+                }
+            };
+            let waited = tokio::time::Instant::now() - sent;
+            client.shutdown().await.map_err(|e| e.to_string())?;
+            while read_frame(&mut client).await.is_ok() {}
+            Ok::<_, String>((reply, waited))
+        };
+        let (end, driven) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(serving, driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let (reply, waited) = driven?;
+        assert_eq!(reply, (1, CommandStatus::Rejected));
+        assert!(
+            authority.steps.get() >= 2,
+            "a Turn wake before expiry must retry the parked STEP"
+        );
+        assert!(waited >= crate::gameplay_transport::COMMAND_HOLDER_WINDOW - PARK_RESERVE);
+        assert!(waited < crate::gameplay_transport::COMMAND_HOLDER_WINDOW);
+        let Err(end) = end else {
+            return Err("expected the client to end the House stream".into());
+        };
+        let ConnectionEnd::AdmittedThenDisconnected(_) = *end else {
+            return Err("House snapshot was never published".into());
+        };
+        Ok(())
+    })
+}

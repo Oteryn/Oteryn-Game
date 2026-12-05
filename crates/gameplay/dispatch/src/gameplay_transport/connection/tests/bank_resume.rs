@@ -20,7 +20,7 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
         if self.guard_deferred {
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         } else {
             Ok(())
         }

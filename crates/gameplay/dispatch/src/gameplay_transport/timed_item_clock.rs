@@ -5,7 +5,7 @@ use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
 use crate::durability::item_timed_state::TimedWriteError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::{CheckoutOutcome, DurabilityError, HolderBusy};
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -79,10 +79,16 @@ impl ClockCheckpointError {
     pub(super) fn classify<T>(result: Result<T, Self>) -> CheckoutOutcome<T, Self> {
         match result {
             Ok(value) => CheckoutOutcome::Acquired(value),
-            Err(error) if matches!(error.durability(), Some(DurabilityError::RootUnavailable)) => {
-                CheckoutOutcome::Busy(HolderBusy)
+            Err(error) => {
+                if let Some(busy) = error
+                    .durability()
+                    .and_then(crate::durability::classify_checkout_error)
+                {
+                    CheckoutOutcome::Busy(busy)
+                } else {
+                    CheckoutOutcome::Failed(error)
+                }
             }
-            Err(error) => CheckoutOutcome::Failed(error),
         }
     }
 }
@@ -91,8 +97,8 @@ impl ClockCheckpointError {
 fn holder_fifo_equipment_checkpoint_distinguishes_busy_and_failure() {
     let classify = |error| ClockCheckpointError::classify::<()>(Err(error));
     assert!(matches!(
-        classify(DurabilityError::RootUnavailable.into()),
-        CheckoutOutcome::Busy(HolderBusy)
+        classify(DurabilityError::RootNotReady.into()),
+        CheckoutOutcome::Busy(_)
     ));
     assert!(matches!(
         classify(ClockCheckpointError::rejected("session fence")),

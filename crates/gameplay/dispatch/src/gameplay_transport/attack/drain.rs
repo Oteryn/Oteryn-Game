@@ -207,7 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .map_err(|error| match error {
                             CharacterProgressionError::Unavailable(
-                                DurabilityError::RootUnavailable,
+                                DurabilityError::RootNotReady,
                             ) => AdmissionRefusal::Unavailable,
                             _ => AdmissionRefusal::Rejected,
                         })
@@ -344,7 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 crate::durability::CheckoutOutcome::Busy(busy) => {
                     crate::gameplay_transport::flag_busy(busy);
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 }
                 crate::durability::CheckoutOutcome::Failed(error) => {
                     crate::gameplay_transport::report_checkout_failure(&error);

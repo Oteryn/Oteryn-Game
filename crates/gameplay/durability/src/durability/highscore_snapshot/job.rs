@@ -130,7 +130,7 @@ fn retry_soon_after_pass(
 fn contended(error: &SnapshotError) -> bool {
     matches!(
         error,
-        SnapshotError::Unavailable(DurabilityError::RootUnavailable)
+        SnapshotError::Unavailable(DurabilityError::RootNotReady)
     )
 }
 

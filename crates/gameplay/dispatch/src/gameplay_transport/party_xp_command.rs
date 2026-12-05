@@ -66,8 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = match self.current_quest_fence_durable(session).await {
             Ok(Some(fence)) => fence,
             Err(
-                error @ (DurabilityError::RootUnavailable
-                | DurabilityError::RootPassDeadlineExceeded),
+                error @ (DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded),
             ) => return Err(error),
             _ => return Ok(result(ChatDisposition::Rejected)),
         };
@@ -118,7 +117,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;

@@ -154,7 +154,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let results_query = kind == wire::full::COMMAND_WEEKLY_RESULTS;
         let elite_command = kind == wire::full::COMMAND_ELITE_BOUNTY;
         let daily_command = kind == wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN;
-        let daily_capability = admitted.continuity.selected_capabilities
+        let daily_capability = admitted
+            .continuity
+            .selected_capabilities
             .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1);
         if daily_command != (action == TaskBoardAction::ClaimDailyBountyToken)
             || (daily_command && !daily_capability)
@@ -242,7 +244,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
         };
-        let Ok(Some(fence)) = self.current_quest_fence(admitted.game_session_id).await else {
+        let fence = self
+            .current_quest_fence_durable(admitted.game_session_id)
+            .await;
+        let Some(Some(fence)) =
+            super::flag_lane_checkout(super::CheckoutResult::classify(fence).checkout_outcome())
+        else {
             return TaskBoardReply::Rejected;
         };
         if fence.character_id.as_bytes() != item_fence.character_id.as_bytes()
@@ -260,6 +267,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(backpack) => backpack,
+                Err(crate::durability::item_transfer::ItemTransferError::Unavailable(error)) => {
+                    super::flag_checkout(error);
+                    return TaskBoardReply::Unavailable;
+                }
                 Err(_) => return TaskBoardReply::Rejected,
             };
             let runtime = self.runtime.lock().await;
@@ -292,11 +303,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
-            Err(
-                crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable,
-                ),
-            ) => return TaskBoardReply::Rejected,
+            Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(error)) => {
+                super::flag_checkout(error);
+                return TaskBoardReply::Unavailable;
+            }
             Err(_) => return TaskBoardReply::Unavailable,
         };
         drop(permit);

@@ -103,7 +103,7 @@ pub(super) async fn execute(
     {
         Ok(prepared) => prepared,
         // A busy root issued no semantic pass; no new VIP write has started.
-        Err(crate::durability::DurabilityError::RootUnavailable) => {
+        Err(crate::durability::DurabilityError::RootNotReady) => {
             let detail = if admitted
                 .continuity
                 .selected_capabilities

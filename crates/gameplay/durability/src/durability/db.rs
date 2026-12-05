@@ -116,12 +116,19 @@ pub fn holder_wait_forbidden() -> bool {
     holder_queue::holder_wait_forbidden()
 }
 
-pub async fn observe_checkout_refusal<F: Future>(future: F) -> (F::Output, bool) {
+pub async fn observe_checkout_refusal<F: Future>(
+    future: F,
+) -> (F::Output, Option<super::HolderBusy>) {
     let refused = Arc::new(AtomicBool::new(false));
     let result = CHECKOUT_REFUSED
         .scope(Some(Arc::clone(&refused)), future)
         .await;
-    (result, refused.load(Ordering::Relaxed))
+    (
+        result,
+        refused
+            .load(Ordering::Relaxed)
+            .then_some(super::HolderBusy(())),
+    )
 }
 
 fn note_checkout_refusal() {
@@ -610,9 +617,9 @@ impl RootResidentLedger {
         loop {
             let next = current
                 .checked_add(bytes)
-                .ok_or(DurabilityError::RootUnavailable)?;
+                .ok_or(DurabilityError::RootNotReady)?;
             if next > self.limit {
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
             match self.used.compare_exchange_weak(
                 current,
@@ -655,7 +662,7 @@ impl ProductionRootAdmission {
     fn try_acquire() -> Result<Self, DurabilityError> {
         PRODUCTION_ROOT_ADMITTED
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| DurabilityError::RootUnavailable)?;
+            .map_err(|_| DurabilityError::RootNotReady)?;
         Ok(Self { committed: false })
     }
 
@@ -742,7 +749,7 @@ struct RootICharge {
 fn checked_charge_add(total: usize, additional: usize) -> Result<usize, DurabilityError> {
     total
         .checked_add(additional)
-        .ok_or(DurabilityError::RootUnavailable)
+        .ok_or(DurabilityError::RootNotReady)
 }
 
 fn checked_runtime_stack_reservation(
@@ -751,7 +758,7 @@ fn checked_runtime_stack_reservation(
 ) -> Result<usize, DurabilityError> {
     worker_stack_request
         .checked_mul(blocking_pool_thread_cap)
-        .ok_or(DurabilityError::RootUnavailable)
+        .ok_or(DurabilityError::RootNotReady)
 }
 
 fn conservative_heap_resident_charge(requested: usize) -> Result<usize, DurabilityError> {
@@ -761,37 +768,37 @@ fn conservative_heap_resident_charge(requested: usize) -> Result<usize, Durabili
     let word = std::mem::size_of::<usize>();
     let alignment = word
         .checked_mul(2)
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
     let metadata = word
         .checked_mul(2)
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
     let minimum = word
         .checked_mul(4)
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
     let with_metadata = requested
         .checked_add(metadata)
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
     let rounded = with_metadata
         .checked_add(alignment - 1)
         .and_then(|value| value.checked_div(alignment))
         .and_then(|value| value.checked_mul(alignment))
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
     Ok(rounded.max(minimum))
 }
 
 fn arc_allocation_request<T>() -> Result<usize, DurabilityError> {
     use std::alloc::Layout;
-    let counters = Layout::array::<AtomicUsize>(2).map_err(|_| DurabilityError::RootUnavailable)?;
+    let counters = Layout::array::<AtomicUsize>(2).map_err(|_| DurabilityError::RootNotReady)?;
     let (layout, _) = counters
         .extend(Layout::new::<T>())
-        .map_err(|_| DurabilityError::RootUnavailable)?;
+        .map_err(|_| DurabilityError::RootNotReady)?;
     Ok(layout.pad_to_align().size())
 }
 
 fn root_i_reservation_bytes(lengths: [usize; 5]) -> Result<usize, DurabilityError> {
     let mut total = std::mem::size_of::<DurabilityRootConfig>()
         .checked_add(std::mem::size_of::<DurabilityRoot>())
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
 
     for requested in lengths.into_iter().chain([
         TRANSPORT_IP_TEXT_MAX_BYTES,
@@ -805,7 +812,7 @@ fn root_i_reservation_bytes(lengths: [usize; 5]) -> Result<usize, DurabilityErro
         let pool_allocations = sqlx::pool::retained_pool_core_allocation_sizes::<Postgres>(
             connections,
         )
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
         for requested in pool_allocations.into_iter().chain([
             maintenance.future_box_request,
             maintenance.task_cell_request,
@@ -828,14 +835,14 @@ fn root_i_reservation_bytes(lengths: [usize; 5]) -> Result<usize, DurabilityErro
         WP3_RUNTIME_MAX_BLOCKING_THREADS,
         WP3_RUNTIME_WORKER_STACK_BYTES,
     )
-    .ok_or(DurabilityError::RootUnavailable)?;
+    .ok_or(DurabilityError::RootNotReady)?;
     if runtime_profile.scheduler_worker_count != WP3_RUNTIME_WORKER_THREADS
         || runtime_profile.blocking_pool_thread_cap
             != WP3_RUNTIME_WORKER_THREADS + WP3_RUNTIME_MAX_BLOCKING_THREADS
         || runtime_profile.additional_blocking_worker_limit != WP3_RUNTIME_MAX_BLOCKING_THREADS
         || runtime_profile.worker_stack_request != WP3_RUNTIME_WORKER_STACK_BYTES
     {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     for requested in runtime_profile.heap_requests {
         if requested != 0 {
@@ -887,7 +894,7 @@ impl<const N: usize> FixedText<N> {
     }
 
     fn as_str(&self) -> Result<&str, DurabilityError> {
-        std::str::from_utf8(&self.bytes[..self.len]).map_err(|_| DurabilityError::RootUnavailable)
+        std::str::from_utf8(&self.bytes[..self.len]).map_err(|_| DurabilityError::RootNotReady)
     }
 }
 
@@ -905,7 +912,7 @@ impl<const N: usize> fmt::Write for FixedText<N> {
 
 fn retain_transport_ip_text(transport_ip: IpAddr) -> Result<String, DurabilityError> {
     let mut text = FixedText::<TRANSPORT_IP_TEXT_MAX_BYTES>::new();
-    write!(&mut text, "{transport_ip}").map_err(|_| DurabilityError::RootUnavailable)?;
+    write!(&mut text, "{transport_ip}").map_err(|_| DurabilityError::RootNotReady)?;
     retain_exact_string(text.as_str()?)
 }
 
@@ -913,7 +920,7 @@ fn checked_retained_config_input_len(lengths: [usize; 5]) -> Result<usize, Durab
     lengths.into_iter().try_fold(0usize, |total, length| {
         total
             .checked_add(length)
-            .ok_or(DurabilityError::RootUnavailable)
+            .ok_or(DurabilityError::RootNotReady)
     })
 }
 
@@ -927,14 +934,14 @@ fn validate_retained_config_input_lengths(lengths: [usize; 5]) -> Result<usize, 
         || root_ca > ROOT_CA_PEM_MAX_BYTES
         || aggregate > RETAINED_CONFIG_MAX_BYTES
     {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     Ok(aggregate)
 }
 
 fn validate_dns_server_name(name: &str) -> Result<(), DurabilityError> {
     if !name.is_ascii() || name.ends_with('.') || name.parse::<IpAddr>().is_ok() {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     for label in name.split('.') {
         let bytes = label.as_bytes();
@@ -946,7 +953,7 @@ fn validate_dns_server_name(name: &str) -> Result<(), DurabilityError> {
                 .iter()
                 .any(|byte| !byte.is_ascii_alphanumeric() && *byte != b'-')
         {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
     }
     Ok(())
@@ -955,22 +962,22 @@ fn validate_dns_server_name(name: &str) -> Result<(), DurabilityError> {
 fn checked_root_der_total(current: usize, next: usize) -> Result<usize, DurabilityError> {
     let total = current
         .checked_add(next)
-        .ok_or(DurabilityError::RootUnavailable)?;
+        .ok_or(DurabilityError::RootNotReady)?;
     if total > ROOT_CA_MAX_AGGREGATE_DER_BYTES {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     Ok(total)
 }
 
 fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
     if !root_ca_pem.is_ascii() {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
 
     let has_crlf = root_ca_pem.windows(2).any(|window| window == b"\r\n");
     for (index, byte) in root_ca_pem.iter().copied().enumerate() {
         if byte == b'\r' && root_ca_pem.get(index + 1).copied() != Some(b'\n') {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         if has_crlf
             && byte == b'\n'
@@ -980,14 +987,14 @@ fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
                 .copied()
                 != Some(b'\r')
         {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         if !has_crlf && byte == b'\r' {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
     }
 
-    let text = std::str::from_utf8(root_ca_pem).map_err(|_| DurabilityError::RootUnavailable)?;
+    let text = std::str::from_utf8(root_ca_pem).map_err(|_| DurabilityError::RootNotReady)?;
     let mut lines: Vec<&str> = if has_crlf {
         text.split("\r\n").collect()
     } else {
@@ -997,7 +1004,7 @@ fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
         lines.pop();
     }
     if lines.is_empty() || lines.iter().any(|line| line.is_empty()) {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
 
     let mut index = 0usize;
@@ -1005,13 +1012,13 @@ fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
     let mut aggregate_der = 0usize;
     while index < lines.len() {
         if lines[index] != "-----BEGIN CERTIFICATE-----" {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         certificate_count = certificate_count
             .checked_add(1)
-            .ok_or(DurabilityError::RootUnavailable)?;
+            .ok_or(DurabilityError::RootNotReady)?;
         if certificate_count > ROOT_CA_MAX_CERTIFICATES {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         index += 1;
 
@@ -1020,7 +1027,7 @@ fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
             index += 1;
         }
         if start == index || index >= lines.len() {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let encoded_lines = &lines[start..index];
         if encoded_lines
@@ -1031,16 +1038,16 @@ fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
                 .last()
                 .is_none_or(|line| line.is_empty() || line.len() > 64)
         {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
 
         let encoded_len = encoded_lines.iter().try_fold(0usize, |total, line| {
             total
                 .checked_add(line.len())
-                .ok_or(DurabilityError::RootUnavailable)
+                .ok_or(DurabilityError::RootNotReady)
         })?;
         if encoded_len % 4 != 0 {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let mut encoded = String::with_capacity(encoded_len);
         for line in encoded_lines {
@@ -1055,28 +1062,28 @@ fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
         if padding > 2
             || encoded.as_bytes()[..encoded.len().saturating_sub(padding)].contains(&b'=')
         {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let decoded_len = encoded_len
             .checked_div(4)
             .and_then(|groups| groups.checked_mul(3))
             .and_then(|bytes| bytes.checked_sub(padding))
-            .ok_or(DurabilityError::RootUnavailable)?;
+            .ok_or(DurabilityError::RootNotReady)?;
         if decoded_len > ROOT_CA_MAX_DER_BYTES {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let decoded = STANDARD
             .decode(encoded.as_bytes())
-            .map_err(|_| DurabilityError::RootUnavailable)?;
+            .map_err(|_| DurabilityError::RootNotReady)?;
         if decoded.len() != decoded_len {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         aggregate_der = checked_root_der_total(aggregate_der, decoded_len)?;
         index += 1;
     }
 
     if certificate_count == 0 {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     Ok(())
 }
@@ -1084,7 +1091,7 @@ fn validate_root_ca_pem(root_ca_pem: &[u8]) -> Result<(), DurabilityError> {
 fn retain_exact_string(input: &str) -> Result<String, DurabilityError> {
     let mut retained = String::with_capacity(input.len());
     if retained.capacity() != input.len() {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     retained.push_str(input);
     Ok(retained)
@@ -1093,7 +1100,7 @@ fn retain_exact_string(input: &str) -> Result<String, DurabilityError> {
 fn retain_exact_bytes(input: &[u8]) -> Result<Vec<u8>, DurabilityError> {
     let mut retained = Vec::with_capacity(input.len());
     if retained.capacity() != input.len() {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     retained.extend_from_slice(input);
     Ok(retained)
@@ -1217,7 +1224,7 @@ impl DurabilityRootConfig {
         if retained_capacity != aggregate
             || transport_ip_text.capacity() > TRANSPORT_IP_TEXT_MAX_BYTES
         {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
 
         Ok(Self {
@@ -1309,9 +1316,9 @@ fn build_wp3_runtime_owned() -> Result<tokio::runtime::Runtime, DurabilityError>
         .enable_io()
         .enable_time()
         .build()
-        .map_err(|_| DurabilityError::RootUnavailable)?;
+        .map_err(|_| DurabilityError::RootNotReady)?;
     if runtime.handle().runtime_flavor() != tokio::runtime::RuntimeFlavor::MultiThread {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     Ok(runtime)
 }
@@ -1331,10 +1338,10 @@ fn production_runtime_handle() -> Result<tokio::runtime::Handle, DurabilityError
 
     PRODUCTION_RUNTIME
         .set(build_wp3_runtime_owned()?)
-        .map_err(|_| DurabilityError::RootUnavailable)?;
+        .map_err(|_| DurabilityError::RootNotReady)?;
     Ok(PRODUCTION_RUNTIME
         .get()
-        .ok_or(DurabilityError::RootUnavailable)?
+        .ok_or(DurabilityError::RootNotReady)?
         .handle()
         .clone())
 }
@@ -1551,19 +1558,19 @@ impl DurabilityRoot {
             }
             #[cfg(not(any(test, feature = "test-support")))]
             {
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
         };
-        let runtime_handle = runtime.handle().ok_or(DurabilityError::RootUnavailable)?;
+        let runtime_handle = runtime.handle().ok_or(DurabilityError::RootNotReady)?;
         let (pool, relay_options, root_i_reservation, admission, actual_maintenance) =
             build_production_root_pool(config, runtime_handle);
         if actual_maintenance != expected_maintenance {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
 
         let root_i_charge = if production {
             std::mem::forget(root_i_reservation);
-            let admission = admission.ok_or(DurabilityError::RootUnavailable)?;
+            let admission = admission.ok_or(DurabilityError::RootNotReady)?;
             admission.commit();
             None
         } else {
@@ -1608,7 +1615,7 @@ impl DurabilityRoot {
         let runtime = match self.runtime.handle() {
             Some(handle) => handle.clone(),
             None => tokio::runtime::Handle::try_current()
-                .map_err(|_| DurabilityError::RootUnavailable)?,
+                .map_err(|_| DurabilityError::RootNotReady)?,
         };
         self.retained_receipt_publisher_pool
             .get_or_init(|| {
@@ -1627,7 +1634,7 @@ impl DurabilityRoot {
                 .then_some(pool)
             })
             .as_ref()
-            .ok_or(DurabilityError::RootUnavailable)
+            .ok_or(DurabilityError::RootNotReady)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1752,7 +1759,7 @@ impl DurabilityRoot {
         }
         if holder_wait_forbidden() {
             note_checkout_refusal();
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
         }
         self.request_ready();
         let maintenance = self.maintain_ready_once();
@@ -1761,7 +1768,7 @@ impl DurabilityRoot {
                 Ok(result) => result?,
                 Err(_) => {
                     self.request_ready();
-                    return Err(DurabilityError::RootUnavailable);
+                    return Err(DurabilityError::RootNotReady);
                 }
             }
         } else {
@@ -1770,7 +1777,7 @@ impl DurabilityRoot {
         if ready {
             Ok(())
         } else {
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         }
     }
 
@@ -1791,7 +1798,7 @@ impl DurabilityRoot {
     fn legacy_checkout<T>(checkout: super::CheckoutResult<T>) -> Result<T, DurabilityError> {
         match checkout.checkout_outcome() {
             super::CheckoutOutcome::Acquired(value) => Ok(value),
-            super::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
     }
@@ -1839,7 +1846,7 @@ impl DurabilityRoot {
             CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
         } else {
             note_checkout_refusal();
-            CheckoutOutcome::Busy(HolderBusy)
+            CheckoutOutcome::Busy(HolderBusy(()))
         })
     }
 
@@ -1976,11 +1983,33 @@ impl DurabilityRoot {
             note_checkout_refusal();
             return false;
         }
+        self.wait_turn_of(holder_queue::current_owner(), earliest, latest)
+            .await
+    }
+
+    pub async fn wait_parked_turn(
+        &self,
+        waiter: &HolderWaiter,
+        earliest: tokio::time::Instant,
+        latest: tokio::time::Instant,
+    ) -> bool {
+        if holder_wait_forbidden() {
+            return false;
+        }
+        self.wait_turn_of(waiter.owner(), earliest, latest).await
+    }
+
+    async fn wait_turn_of(
+        &self,
+        owner: holder_queue::OwnerKey,
+        earliest: tokio::time::Instant,
+        latest: tokio::time::Instant,
+    ) -> bool {
         let ready = self
             .holder_queue
             .lock()
             .ok()
-            .and_then(|queue| queue.notification(holder_queue::current_owner()))
+            .and_then(|queue| queue.notification(owner))
             .unwrap_or_else(|| Arc::clone(&self.holder_returned));
         let mut waited = false;
         loop {
@@ -1990,7 +2019,9 @@ impl DurabilityRoot {
                 return false;
             }
             if self.is_ready() && self.holder_priority.foreground_can_attempt(Instant::now()) {
-                match self.holder_turn() {
+                match self.holder_queue.lock().map_or(Turn::Kept, |queue| {
+                    queue.turn(owner, tokio::time::Instant::now())
+                }) {
                     Turn::Mine => return true,
                     Turn::Free => {
                         let retry_at = if waited { earliest.min(latest) } else { latest };
@@ -2079,7 +2110,7 @@ impl DurabilityRoot {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 self.report_stuck_holder();
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
             let _ = tokio::time::timeout(
                 remaining.min(HOLDER_RETURN_POLL),
@@ -2097,12 +2128,12 @@ impl DurabilityRoot {
         let fresh = self.pool.size() == 0;
         let remaining = deadline.saturating_duration_since(Instant::now());
         let checkout = {
-            let mut current = self.holder_owner.lock().map_err(|_| DurabilityError::RootUnavailable)?;
+            let mut current = self.holder_owner.lock().map_err(|_| DurabilityError::RootNotReady)?;
             self.record_holder_checkout(&mut current, std::panic::Location::caller(), true)
         };
         let acquired = tokio::time::timeout(remaining, self.pool.acquire())
             .await
-            .map_err(|_| DurabilityError::RootUnavailable)?;
+            .map_err(|_| DurabilityError::RootNotReady)?;
         let mut holder = match acquired {
             Ok(holder) => holder,
             Err(error) => return Err(DurabilityError::from(error)),
@@ -2119,7 +2150,7 @@ impl DurabilityRoot {
                 }
                 Err(_) => {
                     holder.close_on_drop();
-                    return Err(DurabilityError::RootUnavailable);
+                    return Err(DurabilityError::RootNotReady);
                 }
             };
         if compatibility != SchemaCompatibility::Compatible {
@@ -2135,7 +2166,7 @@ impl DurabilityRoot {
                 Ok(true)
             }
             PoolConnectionReturnDisposition::RetiredClosed
-            | PoolConnectionReturnDisposition::NoEvidence => Err(DurabilityError::RootUnavailable),
+            | PoolConnectionReturnDisposition::NoEvidence => Err(DurabilityError::RootNotReady),
         }
     }
 
@@ -2273,7 +2304,7 @@ impl DurabilityRoot {
                 _demand: demand,
                 _root_i_charge: self._root_i_charge.clone(),
             })
-            .ok_or(DurabilityError::RootUnavailable)
+            .ok_or(DurabilityError::RootNotReady)
     }
 
     /// A scheduled pass yields to waiting foreground work without creating a
@@ -2341,7 +2372,7 @@ impl DurabilityRoot {
                     CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
                 } else {
                     note_checkout_refusal();
-                    CheckoutOutcome::Busy(HolderBusy)
+                    CheckoutOutcome::Busy(HolderBusy(()))
                 }
             });
         CheckoutResult::from_outcome(outcome)

@@ -605,7 +605,7 @@ async fn read_activity_lifecycle(
             {
                 Err(EquipmentError::Durability(
                     DurabilityError::Unavailable
-                    | DurabilityError::RootUnavailable
+                    | DurabilityError::RootNotReady
                     | DurabilityError::RootPassDeadlineExceeded,
                 )) => Err(AdmissionRefusal::Unavailable),
                 result => Ok(result),
@@ -637,7 +637,7 @@ async fn read_activity_cast(
             {
                 Err(EquipmentError::Durability(
                     DurabilityError::Unavailable
-                    | DurabilityError::RootUnavailable
+                    | DurabilityError::RootNotReady
                     | DurabilityError::RootPassDeadlineExceeded,
                 )) => Err(AdmissionRefusal::Unavailable),
                 result => Ok(result),
@@ -681,9 +681,9 @@ async fn read_owned_activity_cast(
             })).await.map_err(|_| AdmissionRefusal::Unavailable)?;
             match result {
                 Err(AccessFactsError::Durability(DurabilityError::Unavailable
-                    | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded))
+                    | DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded))
                 | Err(AccessFactsError::Equipment(EquipmentError::Durability(DurabilityError::Unavailable
-                    | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded))) =>
+                    | DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded))) =>
                     Err(AdmissionRefusal::Unavailable),
                 result => Ok(result),
             }

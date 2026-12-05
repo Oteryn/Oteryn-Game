@@ -54,7 +54,7 @@ pub(super) fn classify(
             Probe::Current
         }
         Ok(_) => Probe::Lost,
-        Err(AssignmentError::Unavailable(DurabilityError::RootUnavailable)) => Probe::Busy,
+        Err(AssignmentError::Unavailable(DurabilityError::RootNotReady)) => Probe::Busy,
         Err(_) => Probe::NotReady,
     }
 }
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(with(|a| a.state = AssignmentState::Revoked), Probe::Lost);
         assert_eq!(classify(Ok(None), fact, 3), Probe::Lost);
         assert_eq!(
-            classify(Err(DurabilityError::RootUnavailable.into()), fact, 3),
+            classify(Err(DurabilityError::RootNotReady.into()), fact, 3),
             Probe::Busy
         );
         assert_eq!(

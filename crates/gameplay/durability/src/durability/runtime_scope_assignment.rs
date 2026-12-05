@@ -1275,7 +1275,7 @@ impl RuntimeScopeAssignmentWriter {
             Ok(Ok(permit)) => permit,
             Ok(Err(_)) => {
                 return Err(AssignmentError::Unavailable(
-                    DurabilityError::RootUnavailable,
+                    DurabilityError::RootNotReady,
                 ));
             }
             Err(_) => return Err(AssignmentError::QueueTimeout),

@@ -130,11 +130,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         plan: &PreparedSourceNames,
     ) -> Result<ReadSourceNames, ()> {
+        self.read_source_names_durable(permit, plan)
+            .await
+            .map_err(|_| ())
+    }
+
+    pub(super) async fn read_source_names_durable(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        plan: &PreparedSourceNames,
+    ) -> Result<ReadSourceNames, crate::durability::DurabilityError> {
         let players = self
             .root
             .read_prepared_source_player_names(permit, self.character, self.holder, &plan.players)
-            .await
-            .map_err(|_| ())?;
+            .await?;
         Ok(ReadSourceNames {
             plan: plan.clone(),
             players,

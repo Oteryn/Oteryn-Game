@@ -212,11 +212,20 @@ pub(super) async fn observe_item_target(
             .await
         {
             Ok(entries) => break entries,
-            Err(ItemTransferError::Unavailable(
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
-            )) if retry
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await => {}
+            Err(ItemTransferError::Unavailable(error)) => {
+                let busy = super::checkout_outcome(&error);
+                if (busy.is_some() || matches!(error, DurabilityError::RootPassDeadlineExceeded))
+                    && retry
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                {
+                    continue;
+                }
+                if let Some(busy) = busy {
+                    super::park_command(busy);
+                }
+                return None;
+            }
             Err(_) => return None,
         }
     };
@@ -410,7 +419,7 @@ pub(super) async fn take_corpse_entry(
     {
         CheckoutOutcome::Acquired(permit) => Ok(permit),
         CheckoutOutcome::Busy(_) => Err(ItemTransferError::Unavailable(
-            DurabilityError::RootUnavailable,
+            DurabilityError::RootNotReady,
         )),
         CheckoutOutcome::Failed(error) => Err(ItemTransferError::Unavailable(error)),
     };
@@ -521,7 +530,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable => Unavailable,
+                    DurabilityError::RootNotReady => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -552,7 +561,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        DurabilityError::RootUnavailable => Unavailable,
+                        DurabilityError::RootNotReady => Unavailable,
                         _ => Rejected,
                     })
             } else {
@@ -564,7 +573,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(DurabilityError::RootUnavailable) => Unavailable,
+                        ItemUseError::Unavailable(DurabilityError::RootNotReady) => Unavailable,
                         _ => Rejected,
                     })
             }

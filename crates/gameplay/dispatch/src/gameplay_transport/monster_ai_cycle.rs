@@ -282,7 +282,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(true) | Err(super::LaneStepError::Unavailable) => return,
             Ok(false) => {}
-            Err(super::LaneStepError::Busy(super::HolderBusy)) => {
+            Err(super::LaneStepError::Busy(_)) => {
                 drop(permit);
                 let _ = self.queued_spell_lane().await;
                 return;
@@ -693,7 +693,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(
                     super::monster_profile_cycle::ProfileTurnStop::Unavailable
-                    | super::monster_profile_cycle::ProfileTurnStop::Retry(super::HolderBusy),
+                    | super::monster_profile_cycle::ProfileTurnStop::Retry(_),
                 ) => {
                     let source_action = states.source_death_action.is_some();
                     drop((attack, states, runtime));

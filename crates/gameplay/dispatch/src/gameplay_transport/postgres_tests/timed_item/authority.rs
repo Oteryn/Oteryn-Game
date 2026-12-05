@@ -174,7 +174,7 @@ pub(super) async fn concurrency(
     for (result, request) in [(a, retry_first), (b, retry_second)] {
         let result = match result {
             Err(crate::durability::item_timed_state::TimedWriteError::Unavailable(
-                crate::durability::DurabilityError::RootUnavailable,
+                crate::durability::DurabilityError::RootNotReady,
             )) => {
                 owner
                     .root

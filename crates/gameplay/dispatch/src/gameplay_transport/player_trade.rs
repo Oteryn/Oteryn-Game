@@ -45,7 +45,7 @@ impl From<crate::durability::DurabilityError> for CheckError {
             // A semantic pass deadline (DB_PASS_DEADLINE) outlasts the foreground
             // command window, so a timed-out read cannot be retried in budget: it keeps
             // its own named cause instead of reading as retry_budget_exhausted.
-            crate::durability::DurabilityError::RootUnavailable
+            crate::durability::DurabilityError::RootNotReady
             | crate::durability::DurabilityError::Database(
                 crate::durability::SqlxFailureClass::RetryableStatement,
             ) => Self::Unavailable,

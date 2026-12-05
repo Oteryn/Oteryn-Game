@@ -161,10 +161,10 @@ pub(super) async fn post_moved(
             None
         }
         Ok(MailPostOutcome::Refused(_)) => Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
-        Err(error) if super::checkout_outcome(&error).is_some() => {
-            Some(LoopMoveResult::HolderBusy(super::HolderBusy))
-        }
-        Err(_) => Some(LoopMoveResult::Unknown),
+        Err(error) => Some(
+            super::checkout_outcome(&error)
+                .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
+        ),
     }
 }
 

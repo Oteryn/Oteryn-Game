@@ -186,7 +186,27 @@ pub use schema::{MigrationExecutor, SchemaCompatibility};
 
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HolderBusy;
+pub struct HolderBusy(pub(crate) ());
+
+impl HolderBusy {
+    #[doc(hidden)]
+    pub fn deadline() -> Self {
+        Self(())
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test() -> Self {
+        Self(())
+    }
+}
+
+pub fn classify_checkout_error(error: &DurabilityError) -> Option<HolderBusy> {
+    match error {
+        DurabilityError::HolderBusy(busy) => Some(*busy),
+        DurabilityError::RootNotReady => Some(HolderBusy(())),
+        _ => None,
+    }
+}
 
 #[must_use = "handle holder contention before dropping a checkout"]
 pub struct CheckoutResult<T, E = DurabilityError>(CheckoutOutcome<T, E>);
@@ -211,7 +231,8 @@ impl<T> CheckoutResult<T> {
     pub fn classify(result: Result<T, DurabilityError>) -> Self {
         Self(match result {
             Ok(value) => CheckoutOutcome::Acquired(value),
-            Err(DurabilityError::RootUnavailable) => CheckoutOutcome::Busy(HolderBusy),
+            Err(DurabilityError::HolderBusy(busy)) => CheckoutOutcome::Busy(busy),
+            Err(DurabilityError::RootNotReady) => CheckoutOutcome::Busy(HolderBusy(())),
             Err(error) => CheckoutOutcome::Failed(error),
         })
     }
@@ -346,7 +367,8 @@ pub enum DurabilityError {
     Migration(MigrationFailureClass),
     SchemaIncompatible(SchemaCompatibility),
     InvalidConfiguration,
-    RootUnavailable,
+    RootNotReady,
+    HolderBusy(HolderBusy),
     RootPassDeadlineExceeded,
     CommitRejected,
     CommitTransactionTimeout,
@@ -383,7 +405,8 @@ impl Display for DurabilityError {
             Self::InvalidConfiguration => {
                 formatter.write_str("game durability root configuration is invalid")
             }
-            Self::RootUnavailable => formatter.write_str("game durability root is not ready"),
+            Self::RootNotReady => formatter.write_str("game durability root is not ready"),
+            Self::HolderBusy(_) => formatter.write_str("game durability holder is busy"),
             Self::RootPassDeadlineExceeded => {
                 formatter.write_str("game durability semantic pass deadline expired")
             }
@@ -407,6 +430,11 @@ impl Display for DurabilityError {
 impl std::error::Error for DurabilityError {}
 
 impl DurabilityError {
+    #[must_use]
+    pub fn holder_busy(&self) -> Option<HolderBusy> {
+        classify_checkout_error(self)
+    }
+
     /// The registered SQLSTATE kind the database raised, kept when the error was converted.
     #[must_use]
     pub fn sqlstate(&self) -> Option<sqlstate_codes::SqlstateKind> {

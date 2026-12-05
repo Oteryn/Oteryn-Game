@@ -8,7 +8,7 @@ pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
     /// A frame read while a step waited in the buffer, or while a logout ran.
     Held(Vec<u8>, bool, tokio::time::Instant),
-    StepDue,
+    StepDue(ParkWake),
     Probe,
     ServerMessage,
     Serene,
@@ -28,7 +28,7 @@ impl Next {
             Self::Frame(Ok(_)) => "frame",
             Self::Frame(Err(_)) => "frame_error",
             Self::Held(..) => "held",
-            Self::StepDue => "step_due",
+            Self::StepDue(_) => "step_due",
             Self::Probe => "probe",
             Self::ServerMessage => "server_message",
             Self::Serene => "serene",
@@ -61,11 +61,23 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         session.input_after_refresh = false;
         Next::Held(frame, behind_step, received_at)
     } else {
-        let due = session.buffered.as_ref().map(|step| step.due);
+        let buffered = session.buffered.as_ref();
         let reading = session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
         let mut step_due = std::pin::pin!(async {
-            match due {
-                Some(due) => tokio::time::sleep_until(due).await,
+            match buffered {
+                Some(step) if step.paced => {
+                    tokio::time::sleep_until(step.due).await;
+                    ParkWake::Paced
+                }
+                Some(step) => {
+                    wait_parked(
+                        authority.item_move_holder_root(),
+                        step.holder_waiter.as_ref(),
+                        step.due,
+                        step.deadline,
+                    )
+                    .await
+                }
                 None => std::future::pending().await,
             }
         });
@@ -123,8 +135,8 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         });
         let input_after_refresh = session.input_after_refresh;
         let mut input = |context: &mut std::task::Context<'_>| {
-            if step_due.as_mut().poll(context).is_ready() {
-                return Some(Next::StepDue);
+            if let std::task::Poll::Ready(wake) = step_due.as_mut().poll(context) {
+                return Some(Next::StepDue(wake));
             }
             // CHASE-1: one ready client frame is read before a due chase step, so a client
             // step wins over the chase (RANGED-0 §8) and is never paced behind it; after

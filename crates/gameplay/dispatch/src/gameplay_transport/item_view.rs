@@ -576,6 +576,7 @@ pub struct SessionItemView {
     inventory: InventoryItems,
     /// A post-commit display read is retried on the existing visibility cadence.
     pub(super) inventory_refresh_pending: bool,
+    pub(super) corpse_refresh_pending: bool,
     pending_npc_purchase_command_ids: Vec<u64>,
     pub(super) item_deadline_epoch: u64,
     open: Option<OpenCorpse>,
@@ -611,6 +612,7 @@ impl SessionItemView {
             view_commands: continuity.view_commands,
             inventory: InventoryItems::default(),
             inventory_refresh_pending: false,
+            corpse_refresh_pending: false,
             pending_npc_purchase_command_ids: Vec::new(),
             item_deadline_epoch: 0,
             open: None,

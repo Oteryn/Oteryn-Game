@@ -815,7 +815,7 @@ impl DurabilityRoot {
             let Some(deadline) = retry_until else {
                 return result;
             };
-            if !matches!(result, Err(DurabilityError::RootUnavailable))
+            if !matches!(result, Err(DurabilityError::RootNotReady))
                 || tokio::time::Instant::now() >= deadline
             {
                 return result;

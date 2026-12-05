@@ -54,7 +54,7 @@ fn background_position_batch_completes_both_passes_with_foreground_demand_postgr
             assert!(
                 matches!(
                     crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 ),
                 "a completed operation must release its fairness grant"
             );

@@ -344,7 +344,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     if budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await => {}
-                CheckoutOutcome::Busy(_) => return Err(DurabilityError::RootUnavailable),
+                CheckoutOutcome::Busy(busy) => return Err(DurabilityError::HolderBusy(busy)),
                 CheckoutOutcome::Failed(error) => return Err(error),
             }
         }
@@ -359,14 +359,22 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 + '_,
         >,
     > {
-        use super::super::{CheckoutOutcome, CheckoutResult, HolderBusy, LaneStepError};
+        use super::super::{CheckoutOutcome, CheckoutResult, LaneStepError};
         Box::pin(async move {
             let (result, refused) = crate::durability::observe_checkout_refusal(async {
-                let permit = match self
+                let acquire = self
                     .root
-                    .without_holder_reservation(self.spell_lane.acquire())
-                    .await
-                {
+                    .without_holder_reservation(self.spell_lane.acquire());
+                let acquired = match crate::durability::holder_deadline() {
+                    Some(deadline) => match tokio::time::timeout_at(deadline, acquire).await {
+                        Ok(acquired) => acquired,
+                        Err(_) => {
+                            return CheckoutOutcome::Busy(crate::durability::HolderBusy::deadline());
+                        }
+                    },
+                    None => acquire.await,
+                };
+                let permit = match acquired {
                     Ok(permit) => permit,
                     Err(unresolved) => match self
                         .resolve_unresolved_spell_commit(unresolved)
@@ -410,9 +418,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 CheckoutOutcome::Acquired(permit)
             })
             .await;
-            CheckoutResult::from_outcome(match result {
-                _ if refused => CheckoutOutcome::Busy(HolderBusy),
-                outcome => outcome,
+            CheckoutResult::from_outcome(if let Some(busy) = refused {
+                CheckoutOutcome::Busy(busy)
+            } else {
+                result
             })
         })
     }

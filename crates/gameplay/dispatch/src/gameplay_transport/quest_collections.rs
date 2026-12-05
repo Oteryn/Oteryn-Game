@@ -3,7 +3,13 @@ use super::{ComposedFreshAdmission, connection::UseCommand};
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 
-pub(super) use after_inventory_change as after_reward;
+pub(super) async fn after_reward(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+) -> bool {
+    after_inventory_change(owner, actor, command, false).await
+}
 
 pub(super) async fn after_move(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -30,13 +36,16 @@ pub(super) async fn after_move(
     {
         return true;
     }
-    after_inventory_change(owner, actor, command).await
+    // The inventory receipt is already committed. Do not park the command between that write
+    // and its fenced quest consequences; a refused transition is owed to the refresh worker.
+    after_inventory_change(owner, actor, command, false).await
 }
 
-pub(super) async fn after_inventory_change(
+async fn after_inventory_change(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
+    park_on_busy: bool,
 ) -> bool {
     let Some(catalogue) = owner.quest_catalogue.as_ref() else {
         return true;
@@ -80,5 +89,5 @@ pub(super) async fn after_inventory_change(
             })
             .collect()
     };
-    super::quest_stage_events::commit_keys(owner, actor, command, keys).await
+    super::quest_stage_events::commit_keys(owner, actor, command, keys, park_on_busy).await
 }
