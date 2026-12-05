@@ -69,88 +69,64 @@ fn late_store_description_does_not_resurrect_removed_offer_observed_defect_l13_2
 }
 
 #[test]
-// DEFECT L13-241: expected Distinct revisioned NPC-shop and Market resource projections; a newer balance push wins; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn npc_shop_and_market_resource_projections_do_not_cross_consume_observed_defect_l13_241()
--> Result<(), Error> {
+#[cfg(bevy_shell)]
+// DEFECT L13-241: expected a delayed shared-resource reply not to replace newer Market balances.
+fn market_funds_reducer_overwrites_newer_balances_observed_defect_l13_241() -> Result<(), Error> {
     // audit row L13-241
-    let (link, _, outbox) = play_channel();
-    outbox.market_funds_result(&result(3, vec![0; 16]));
-    assert!(link.market_panel().funds.is_none());
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::npc_shop::resources;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.bevy_market_resources_selected();
+    for (sequence, carried_gold, bank_gold) in [(12, 31, 710), (11, 12, 480)] {
+        assert!(link.market_request_funds());
+        assert!(matches!(commands.try_recv()?, PlayCommand::Feature(command)
+            if command.kind == resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY));
+        let payload = resources::encode_reply(&resources::ResourceBalances {
+            carried_gold,
+            bank_gold,
+            ..Default::default()
+        });
+        outbox.market_funds_result(&result(sequence, payload));
+        let panel = link.market_panel();
+        assert!(!panel.funds_pending);
+        assert_eq!(panel.funds, Some((carried_gold, bank_gold)));
+    }
     Ok(())
 }
 
 #[test]
-// DEFECT L13-242: expected Typed, revisioned projections for NPC shop, Market, Prey, Task Board, and Forge without cross-panel leakage; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn donor_resource_projections_remain_owned_by_their_feature_observed_defect_l13_242()
--> Result<(), Error> {
-    // audit row L13-242
-    let (link, _, outbox) = play_channel();
-    outbox.market_funds_result(&result(4, vec![4; 16]));
-    assert!(link.market_panel().funds.is_none());
-    Ok(())
-}
-
-#[test]
-// DEFECT L13-243: expected One chest-bound collect command plus typed accepted/empty/ineligible result and deduplicating chest projection; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn delayed_chest_state_prevents_duplicate_collection_observed_defect_l13_243() -> Result<(), Error>
-{
-    // audit row L13-243
-    let (link, _, outbox) = play_channel();
-    outbox.boss_rewards_initialize(true);
-    assert!(!link.boss_rewards_panel().pending);
-    Ok(())
-}
-
-#[test]
-// DEFECT L13-244: expected Deduplicated attributed occurrences and a final authoritative total fenced across reconnect; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn analyser_occurrences_count_once_and_final_snapshot_wins_observed_defect_l13_244()
--> Result<(), Error> {
+// DEFECT L13-244: expected recovery to retain the authoritative gained XP, not reset it to zero.
+fn analyser_recovery_resets_gained_experience_observed_defect_l13_244() -> Result<(), Error> {
     // audit row L13-244
+    use oteryn_protocol_oteryn::analyser::{AnalyserFact, AttributedFact};
+    use oteryn_session::{AppliedDelta, GatedSnapshot, SessionEvent};
     let (link, _, outbox) = play_channel();
     outbox.analyser_initialize(true);
-    assert!(link.analyser_panel().selected);
-    Ok(())
-}
-
-#[test]
-// DEFECT L13-245: expected Typed membership/event and message frames ordered by their respective revision and sequence; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn public_channel_membership_uses_revision_and_transcript_uses_sequence_observed_defect_l13_245()
--> Result<(), Error> {
-    // audit row L13-245
-    let (link, _, outbox) = play_channel();
-    outbox.chat_public_initialize(true, None);
-    assert!(link.chat_public_panel().selected);
-    Ok(())
-}
-
-#[test]
-// DEFECT L13-248: expected Step intent, corrected actor/spatial frame, and equivalent revisioned passability projection; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn rejected_step_reconciles_prediction_with_passability_update_observed_defect_l13_248()
--> Result<(), Error> {
-    // audit row L13-248
-    let (link, _incoming, _) = play_channel();
-    assert!(!link.commands.is_closed());
-    Ok(())
-}
-
-#[test]
-// DEFECT L13-251: expected Entity-keyed actor observation/type frames whose newest revision is shared by Battle and scene; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn stale_actor_type_change_cannot_override_newer_observation_observed_defect_l13_251()
--> Result<(), Error> {
-    // audit row L13-251
-    let (link, _, _) = play_channel();
-    assert!(!link.battle_panel().pending);
-    Ok(())
-}
-
-#[test]
-// DEFECT L13-253: expected Stable marker IDs with baseline/event deduplication and reconnect-generation fencing; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn personal_map_markers_deduplicate_and_discard_old_generation_events_observed_defect_l13_253()
--> Result<(), Error> {
-    // audit row L13-253
-    let (link, _incoming, outbox) = play_channel();
-    outbox.push(Vec::new());
-    assert!(!link.commands.is_closed());
+    outbox.push(vec![SessionEvent::AnalyserAttributedFacts(AppliedDelta {
+        server_sequence: 4,
+        base_revision: 2,
+        new_revision: 3,
+        value: vec![AttributedFact {
+            fact: AnalyserFact::Experience {
+                raw: 40,
+                gained: 37,
+            },
+            attacker: None,
+        }],
+    })]);
+    assert_eq!(link.analyser_panel().gained_xp, 37);
+    outbox.push(vec![SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+        server_sequence: 5,
+        base_revision: 3,
+        new_revision: 4,
+        value: GatedSnapshot {
+            domain_id: 15,
+            snapshot_type: 1,
+            revision: 4,
+            payload: vec![],
+        },
+    })]);
+    assert_eq!(link.analyser_panel().gained_xp, 0);
     Ok(())
 }
 

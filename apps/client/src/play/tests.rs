@@ -419,29 +419,6 @@ fn an_idle_session_keeps_servicing_liveness() -> Result<(), String> {
 }
 
 #[test]
-fn heartbeat_timeout_disconnects_and_old_generation_reply_is_not_reused() -> Result<(), String> {
-    // audit row L13-232
-    let (old, serves, runtime) = task(false, 3)?;
-    assert!(matches!(
-        wait_for(&old),
-        Some(PlayEvent::Ended(PublicClass::SessionUnavailable))
-    ));
-    assert!(serves.load(Ordering::SeqCst) >= 3);
-    let (new, new_serves, new_runtime) = task(false, usize::MAX)?;
-    std::thread::sleep(Duration::from_millis(40));
-    assert!(new_serves.load(Ordering::SeqCst) > 0);
-    assert!(
-        new.poll().is_none(),
-        "the old generation terminal event is not accepted"
-    );
-    drop(old);
-    drop(new);
-    runtime.shutdown(Duration::from_millis(250));
-    new_runtime.shutdown(Duration::from_millis(250));
-    Ok(())
-}
-
-#[test]
 fn logout_terminal_reason_transitions_once_and_old_generation_end_is_rejected() {
     // audit row L13-235
     let (old, mut commands, old_outbox) = play_channel();

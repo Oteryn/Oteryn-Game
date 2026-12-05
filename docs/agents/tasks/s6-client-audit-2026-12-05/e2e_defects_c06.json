@@ -1,9 +1,9 @@
 [
  {
   "id": "L13-307",
-  "test": "bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307",
-  "observed": "No client Bosstiary frame carries or retains a cooldown expiry.",
-  "expected": "A stale cooldown frame cannot change the newest expiry."
+  "test": "apps/client/src/bevy_shell/game_ui/bosstiary/audit_cases.rs::bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307",
+  "observed": "After two real Refresh commands, the second valid cooldown reply regresses expiry from 9000 to 4000.",
+  "expected": "The newest expiry remains visible when an older expiry result is delivered to the reducer."
  },
  {
   "id": "L13-308",

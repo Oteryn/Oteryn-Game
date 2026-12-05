@@ -7,51 +7,51 @@
  },
  {
   "id": "L13-241",
-  "test": "oteryn_client::play::tests::audit_c02::npc_shop_and_market_resource_projections_do_not_cross_consume_observed_defect_l13_241",
+  "test": "apps/client/src/play/audit_c02.rs::market_funds_reducer_overwrites_newer_balances_observed_defect_l13_241",
   "result": "defect",
-  "note": "The Market funds reducer accepts the NPC-shop resource codec and has no revision or feature-owner discriminator. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "note": "Two real pending Market funds queries accept valid shared resource replies; the older reply regresses balances from 31/710 to 12/480 at the reducer boundary, not across the Session sequence fence."
  },
  {
   "id": "L13-242",
-  "test": "oteryn_client::play::tests::audit_c02::donor_resource_projections_remain_owned_by_their_feature_observed_defect_l13_242",
-  "result": "defect",
-  "note": "The available Market resource reducer has no donor-kind or owner revision and ignores the frame unless a local pending bit is set. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "test": null,
+  "result": "blocked",
+  "note": "A shared Market balance payload does not exercise distinct revisioned Prey, Task Board, Forge and NPC-shop resource projections. No such cross-feature input was driven."
  },
  {
   "id": "L13-243",
-  "test": "oteryn_client::play::tests::audit_c02::delayed_chest_state_prevents_duplicate_collection_observed_defect_l13_243",
-  "result": "defect",
-  "note": "Boss rewards initialization exposes no bound positional collect command or authoritative chest-state revision. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "test": null,
+  "result": "blocked",
+  "note": "The available boss chest preview and reward-identity commands do not deliver the revisioned position-keyed chest state and collection named by this scenario."
  },
  {
   "id": "L13-244",
-  "test": "oteryn_client::play::tests::audit_c02::analyser_occurrences_count_once_and_final_snapshot_wins_observed_defect_l13_244",
+  "test": "apps/client/src/play/audit_c02.rs::analyser_recovery_resets_gained_experience_observed_defect_l13_244",
   "result": "defect",
-  "note": "Analyser initialization selects the feature, but the client path has no final-experience snapshot/generation fence paired with occurrence identity. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "note": "The real analyser push adds 37 gained XP, then the actual resync event clears it. This pins the missing final XP projection, not occurrence deduplication."
  },
  {
   "id": "L13-245",
-  "test": "oteryn_client::play::tests::audit_c02::public_channel_membership_uses_revision_and_transcript_uses_sequence_observed_defect_l13_245",
-  "result": "defect",
-  "note": "Public-chat initialization exposes selection only; no independently ordered membership revision and transcript sequence projection exists. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "test": null,
+  "result": "blocked",
+  "note": "The public-chat path does not expose a separately revisioned membership event to reorder against the transcript sequence."
  },
  {
   "id": "L13-248",
-  "test": "oteryn_client::play::tests::audit_c02::rejected_step_reconciles_prediction_with_passability_update_observed_defect_l13_248",
-  "result": "defect",
-  "note": "The tested client path starts without an actor projection and exposes no revisioned passability frame to reconcile with rejected prediction. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "test": null,
+  "result": "blocked",
+  "note": "The movement path has step correction and spatial state, but no independently revisioned authoritative passability projection was available for this scenario."
  },
  {
   "id": "L13-251",
-  "test": "oteryn_client::play::tests::audit_c02::stale_actor_type_change_cannot_override_newer_observation_observed_defect_l13_251",
-  "result": "defect",
-  "note": "Battle begins without an entity-keyed, revisioned actor-type projection shared with the scene. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "test": null,
+  "result": "blocked",
+  "note": "World spatial entities use a unified projection; no independent entity-keyed actor-type observation revision was driven into both Battle and scene."
  },
  {
   "id": "L13-253",
-  "test": "oteryn_client::play::tests::audit_c02::personal_map_markers_deduplicate_and_discard_old_generation_events_observed_defect_l13_253",
-  "result": "defect",
-  "note": "The event reducer accepts an empty batch, but no query/baseline/add-marker generation protocol is represented. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "test": null,
+  "result": "blocked",
+  "note": "Personal map pins are stored in the local profile; the case has no server baseline/add-marker identity and generation input to reorder."
  },
  {
   "id": "L13-254",

@@ -19,9 +19,9 @@
   },
   {
     "id": "L13-232",
-    "test": "play::tests::heartbeat_timeout_disconnects_and_old_generation_reply_is_not_reused",
-    "result": "blocked",
-    "note": "Real session loop services liveness to its failure bound, ends, and a replacement link does not receive the old terminal event. Intended classification: pass. Execution blocked by three pre-existing Fake initializers missing the resources field."
+    "test": "apps/client/src/play/tests_audit.rs::heartbeat_timeout_disconnects_and_old_generation_reply_is_not_reused",
+    "result": "pass",
+    "note": "Paused Tokio time drives the real session-silence deadline. The new session answers a probe and rejects old-generation wire traffic without an ACK."
   },
   {
     "id": "L13-233",

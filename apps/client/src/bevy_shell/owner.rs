@@ -527,43 +527,6 @@ fn offline_message() -> &'static str {
 mod tests;
 
 #[cfg(test)]
-mod audit_liveness_tests {
-    #[test]
-    fn dropped_first_ping_and_delayed_second_only_samples_matching_round_trip()
-    -> Result<(), Box<dyn std::error::Error>> {
-        // audit row L13-283
-        use oteryn_protocol_oteryn::{
-            decode_wire_envelope, encode_liveness_ack, encode_liveness_probe,
-        };
-        let first = encode_liveness_probe(1, 10)?;
-        let second = encode_liveness_probe(1, 11)?;
-        assert_eq!(
-            oteryn_protocol_oteryn::decode_liveness_probe(decode_wire_envelope(&first)?.payload())?,
-            10
-        );
-        let delayed = decode_wire_envelope(&second)?;
-        let probe = oteryn_protocol_oteryn::decode_liveness_probe(delayed.payload())?;
-        let ack = encode_liveness_ack(1, probe, 0)?;
-        assert_eq!(decode_wire_envelope(&ack)?.liveness_ack(1)?.probe_id, 11);
-        Ok(())
-    }
-
-    #[test]
-    fn delayed_ping_back_cannot_acknowledge_a_newer_heartbeat()
-    -> Result<(), Box<dyn std::error::Error>> {
-        // audit row L13-284
-        use oteryn_protocol_oteryn::{decode_wire_envelope, encode_liveness_ack};
-        let stale = encode_liveness_ack(1, 20, 9)?;
-        let current = encode_liveness_ack(1, 21, 9)?;
-        assert_ne!(
-            decode_wire_envelope(&stale)?.liveness_ack(1)?.probe_id,
-            decode_wire_envelope(&current)?.liveness_ack(1)?.probe_id
-        );
-        Ok(())
-    }
-}
-
-#[cfg(test)]
 #[path = "live_assets/tests.rs"]
 mod live_asset_tests;
 

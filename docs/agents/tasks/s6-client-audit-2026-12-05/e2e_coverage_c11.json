@@ -18,12 +18,6 @@
   "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
  },
  {
-  "id": "L12-182",
-  "test": null,
-  "result": "uncovered",
-  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
- },
- {
   "id": "L12-183",
   "test": null,
   "result": "uncovered",

@@ -478,6 +478,9 @@ fn global_options_apply_restart_and_cancel_preserve_identical_state() -> TestRes
         .preferences
         .clone();
     let restarted = crate::play::SettingsState::new(Some(path.clone())).preferences;
+    assert_ne!(applied.resource_hud.values, before.resource_hud.values);
+    assert_eq!(applied.audio.master_volume, 37);
+    assert_eq!(applied.interface_scale, 125);
     assert_eq!(
         serde_json::to_value(&applied)?,
         serde_json::to_value(&restarted)?

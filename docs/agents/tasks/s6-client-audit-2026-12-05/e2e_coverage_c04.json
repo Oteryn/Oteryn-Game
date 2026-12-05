@@ -13,15 +13,15 @@
  },
  {
   "id": "L13-283",
-  "test": "apps/client/src/bevy_shell/owner.rs::dropped_first_ping_and_delayed_second_only_samples_matching_round_trip",
-  "result": "blocked",
-  "note": "Wire correlation test added; bevy-shell execution is blocked because the container lacks ALSA development metadata."
+  "test": "apps/client/src/play/tests_audit.rs::dropped_first_ping_only_acknowledges_the_second_probe",
+  "result": "pass",
+  "note": "After an omitted first probe, the production Session responds only to delivered probe 11. Server RTT sampling is not asserted."
  },
  {
   "id": "L13-284",
-  "test": "apps/client/src/bevy_shell/owner.rs::delayed_ping_back_cannot_acknowledge_a_newer_heartbeat",
+  "test": null,
   "result": "blocked",
-  "note": "Wire correlation test added; bevy-shell execution is blocked because the container lacks ALSA development metadata."
+  "note": "Stale ACK credit and RTT samples are owned by server Liveness, not the client heartbeat responder. The client test cannot establish the server sample invariant by comparing probe IDs."
  },
  {
   "id": "L13-285",

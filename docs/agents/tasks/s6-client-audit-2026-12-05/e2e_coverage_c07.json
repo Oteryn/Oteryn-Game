@@ -30,12 +30,6 @@
   "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
  },
  {
-  "id": "L01-002",
-  "test": null,
-  "result": "uncovered",
-  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
- },
- {
   "id": "L02-005",
   "test": null,
   "result": "uncovered",

@@ -1,8 +1,8 @@
 [
  {
   "id": "L08-016",
-  "test": "oteryn_client::play::tests::feature_0170_arena::hazard_play::active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_polling_observed_defect_l08_016",
+  "test": "apps/client/src/features/0170-arena/tests/hazard_play.rs::active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_polling_observed_defect_l08_016",
   "result": "defect",
-  "note": "The real arena outbox reducer decodes the delayed pre-disconnect hazard frame as the reply to the resumed poll and replaces the fresh phase-2 hazard snapshot. The test records the observed phase-1 replacement to keep the build gate green, then verifies polling continues."
+  "note": "With explicit frame timestamps, an injected delayed accepted result replaces the fresh hazards at the Arena reducer boundary; transport normally rejects stale frame identities."
  }
 ]

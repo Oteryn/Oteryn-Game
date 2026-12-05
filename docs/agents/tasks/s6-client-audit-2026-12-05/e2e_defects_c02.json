@@ -7,51 +7,15 @@
  },
  {
   "id": "L13-241",
-  "test": "oteryn_client::play::tests::audit_c02::npc_shop_and_market_resource_projections_do_not_cross_consume_observed_defect_l13_241",
-  "observed": "The Market funds reducer accepts the NPC-shop resource codec and has no revision or feature-owner discriminator.",
-  "expected": "Distinct revisioned NPC-shop and Market resource projections; a newer balance push wins."
- },
- {
-  "id": "L13-242",
-  "test": "oteryn_client::play::tests::audit_c02::donor_resource_projections_remain_owned_by_their_feature_observed_defect_l13_242",
-  "observed": "The available Market resource reducer has no donor-kind or owner revision and ignores the frame unless a local pending bit is set.",
-  "expected": "Typed, revisioned projections for NPC shop, Market, Prey, Task Board, and Forge without cross-panel leakage."
- },
- {
-  "id": "L13-243",
-  "test": "oteryn_client::play::tests::audit_c02::delayed_chest_state_prevents_duplicate_collection_observed_defect_l13_243",
-  "observed": "Boss rewards initialization exposes no bound positional collect command or authoritative chest-state revision.",
-  "expected": "One chest-bound collect command plus typed accepted/empty/ineligible result and deduplicating chest projection."
+  "test": "apps/client/src/play/audit_c02.rs::market_funds_reducer_overwrites_newer_balances_observed_defect_l13_241",
+  "observed": "With a funds query pending, a delayed valid resource result overwrites the newer visible Market balances.",
+  "expected": "The newer visible Market balances survive an older funds reply."
  },
  {
   "id": "L13-244",
-  "test": "oteryn_client::play::tests::audit_c02::analyser_occurrences_count_once_and_final_snapshot_wins_observed_defect_l13_244",
-  "observed": "Analyser initialization selects the feature, but the client path has no final-experience snapshot/generation fence paired with occurrence identity.",
-  "expected": "Deduplicated attributed occurrences and a final authoritative total fenced across reconnect."
- },
- {
-  "id": "L13-245",
-  "test": "oteryn_client::play::tests::audit_c02::public_channel_membership_uses_revision_and_transcript_uses_sequence_observed_defect_l13_245",
-  "observed": "Public-chat initialization exposes selection only; no independently ordered membership revision and transcript sequence projection exists.",
-  "expected": "Typed membership/event and message frames ordered by their respective revision and sequence."
- },
- {
-  "id": "L13-248",
-  "test": "oteryn_client::play::tests::audit_c02::rejected_step_reconciles_prediction_with_passability_update_observed_defect_l13_248",
-  "observed": "The tested client path starts without an actor projection and exposes no revisioned passability frame to reconcile with rejected prediction.",
-  "expected": "Step intent, corrected actor/spatial frame, and equivalent revisioned passability projection."
- },
- {
-  "id": "L13-251",
-  "test": "oteryn_client::play::tests::audit_c02::stale_actor_type_change_cannot_override_newer_observation_observed_defect_l13_251",
-  "observed": "Battle begins without an entity-keyed, revisioned actor-type projection shared with the scene.",
-  "expected": "Entity-keyed actor observation/type frames whose newest revision is shared by Battle and scene."
- },
- {
-  "id": "L13-253",
-  "test": "oteryn_client::play::tests::audit_c02::personal_map_markers_deduplicate_and_discard_old_generation_events_observed_defect_l13_253",
-  "observed": "The event reducer accepts an empty batch, but no query/baseline/add-marker generation protocol is represented.",
-  "expected": "Stable marker IDs with baseline/event deduplication and reconnect-generation fencing."
+  "test": "apps/client/src/play/audit_c02.rs::analyser_recovery_resets_gained_experience_observed_defect_l13_244",
+  "observed": "A real attributed fact sets gained XP to 37; the resync event clears it and supplies no final XP total.",
+  "expected": "Recovery projects the authoritative gained XP rather than leaving a zero total."
  },
  {
   "id": "L13-254",

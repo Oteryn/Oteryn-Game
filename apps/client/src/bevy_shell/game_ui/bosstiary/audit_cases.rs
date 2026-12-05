@@ -5,20 +5,40 @@ use super::*;
 fn bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-307
-    use oteryn_client_runtime::raw_feature::GatedCommandResult;
-    let (link, _commands, outbox) = crate::play::play_channel();
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::boss_encounter::{
+        BossCooldownEntry, COMMAND_TYPE_BOSS_COOLDOWNS, encode_bosstiary_list,
+    };
+    let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.bevy_bosstiary_initialize();
-    // These are the real command-result bytes consumed by the Bosstiary reducer. The protocol
-    // currently has no cooldown frame, so neither ordered result can retain an expiry.
-    for (sequence, payload) in [(2, vec![9, 0, 0, 0]), (1, vec![4, 0, 0, 0])] {
-        outbox.bevy_bosstiary_result(&GatedCommandResult {
-            command_id: sequence,
-            server_sequence: sequence,
-            status: oteryn_session::CommandStatus::Accepted,
-            payload,
-        });
+    let boss_key = "audit:cooldown";
+    for (sequence, expiry) in [(2, 9_000), (1, 4_000)] {
+        link.boss_encounter_request(Intent::Refresh);
+        assert!(
+            matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_BOSS_COOLDOWNS)
+        );
+        let payload = encode_bosstiary_list(
+            1_000,
+            &[BossCooldownEntry {
+                boss_key: boss_key.into(),
+                available_at_unix_ms: expiry,
+            }],
+            false,
+            &[],
+            0,
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let mut response = accepted(payload);
+        response.command_id = sequence;
+        response.server_sequence = sequence;
+        outbox.bevy_bosstiary_result(&response);
+        let snapshot = link
+            .boss_encounter_panel()
+            .snapshot
+            .ok_or("cooldown snapshot")?;
+        assert_eq!(snapshot.cooldowns, [(boss_key.into(), expiry)]);
     }
-    assert!(link.boss_encounter_panel().summary.is_empty());
     Ok(())
 }
 

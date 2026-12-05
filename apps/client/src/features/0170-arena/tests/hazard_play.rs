@@ -87,11 +87,12 @@ fn active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_pol
     ));
 
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(4, 4), 0, &[])?;
-    view.project_arena_hazards(&link, std::time::Instant::now())?;
+    let received_at = link.arena_panel().hazards_received_at.ok_or("hazard timestamp")?;
+    view.project_arena_hazards(&link, received_at)?;
     assert_eq!(link.arena_panel().drome.map(|reply| reply.phase), Some(2));
     assert_eq!(view.scene().drome_hazard_tiles(), 2);
 
-    let resumed_poll = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let resumed_poll = first_poll + std::time::Duration::from_secs(2);
     link.arena_refresh(resumed_poll);
     let _resumed_request = commands.try_recv()?;
     outbox.arena_result(&result(2, 2, frame(1, 20_000_000, &[(2, 2)])?));

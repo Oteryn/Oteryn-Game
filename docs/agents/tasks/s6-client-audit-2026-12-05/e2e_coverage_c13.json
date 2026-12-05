@@ -7,9 +7,9 @@
  },
  {
   "id": "L12-179",
-  "test": "bevy_shell::game_ui::options::tests::global_options_apply_restart_and_cancel_preserve_identical_state",
+  "test": "apps/client/src/bevy_shell/game_ui/options/tests.rs::global_options_apply_restart_and_cancel_preserve_identical_state",
   "result": "pass",
-  "note": "Real options owner applies and persists HUD, audio and graphics preferences; cancel is checked against memory and disk."
+  "note": "Production Apply must write the edited values 37 and 125 in memory and on disk before the restart and Cancel comparisons."
  },
  {
   "id": "L12-188",

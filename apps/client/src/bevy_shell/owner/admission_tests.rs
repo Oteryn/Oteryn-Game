@@ -304,49 +304,6 @@ fn authorize_channel_switch_keeps_explicit_id_and_refuses_different_character() 
     })
 }
 
-#[test]
-fn channel_switch_reconnect_selects_committed_destination_and_leaves_changing() -> TestResult {
-    // audit row L04-009
-    use crate::native_entry::test_support::channel_node::CHANNEL_B;
-
-    test_thread(|| {
-        let stack = Stack::start_two_channels()?;
-        let ari = stack.config().character_id;
-        stack.set_training_roster(true);
-        let mut owner = sign_in_with_explicit_character(&stack)?;
-        owner.leave("Switching channel");
-        let entry = owner.entry.as_mut().ok_or("entry")?;
-        assert!(entry.request_switch(EXPLICIT_CHARACTER.into(), CHANNEL_B.into()));
-        owner.phase = Phase::Entering;
-        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
-        assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
-        assert_eq!(
-            owner.scope.character,
-            oteryn_platform_client::native_login::parse_uuid_v7(EXPLICIT_CHARACTER)
-        );
-        assert_eq!(
-            *stack.node.login_channel.lock().map_err(|_| "channel")?,
-            CHANNEL_B
-        );
-        assert_eq!(ticket_requests(&stack), 2);
-
-        owner.leave("Switching channel");
-        let entry = owner.entry.as_mut().ok_or("entry")?;
-        assert!(entry.request_switch(ari, CHANNEL_B.into()));
-        owner.phase = Phase::Entering;
-        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
-        assert_eq!(
-            ticket_requests(&stack),
-            2,
-            "ticket issued for a different character"
-        );
-        assert_eq!(owner.phase, Phase::Offline);
-        owner.close();
-        stack.finish();
-        Ok(())
-    })
-}
-
 fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut config = stack.config();
     config.character_id = EXPLICIT_CHARACTER.into();

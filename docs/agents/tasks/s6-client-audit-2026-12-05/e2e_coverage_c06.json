@@ -1,9 +1,9 @@
 [
  {
   "id": "L13-307",
-  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307",
+  "test": "apps/client/src/bevy_shell/game_ui/bosstiary/audit_cases.rs::bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307",
   "result": "defect",
-  "note": "The Bosstiary client protocol exposes command results but no authoritative cooldown-expiry frame."
+  "note": "Real Refresh enqueues requests and valid replies project expiry 9000 then roll it back to 4000 at the Bosstiary reducer boundary, not across the Session sequence fence."
  },
  {
   "id": "L13-308",

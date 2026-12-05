@@ -49,9 +49,9 @@
  },
  {
   "id": "L04-009",
-  "test": "apps/client/src/bevy_shell/owner/admission_tests.rs::channel_switch_reconnect_selects_committed_destination_and_leaves_changing",
+  "test": null,
   "result": "blocked",
-  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+  "note": "The owner obtains the switch destination from the reply. A lost reply leaves no target for the client switch path; passing CHANNEL_B directly bypasses the audited recovery."
  },
  {
   "id": "L05-010",

@@ -1,9 +1,9 @@
 [
  {
   "id": "L13-294",
-  "test": "oteryn_client::play::feature_local_spell_action_bar::tests::item_cooldowns::action_bar_and_inventory_use_share_cooldown_when_acknowledgements_are_lost",
-  "result": "pass",
-  "note": "Real tick, cooldown query codec and cooldown result reducer; lost acknowledgements do not enqueue a second use."
+  "test": "apps/client/src/features/local-spell-action-bar/tests/item_cooldowns.rs::item_cooldown_result_selects_the_spell_fallback",
+  "result": "blocked",
+  "note": "The linked deterministic regression drives the real cooldown query and fallback cast with a pinned receipt clock. The inventory-use lost-ack path is not exercised."
  },
  {
   "id": "L13-296",

@@ -1,9 +1,9 @@
 [
  {
   "id": "L12-182",
-  "test": "oteryn_client::bevy_shell::game_ui::hud::battle::live_state_tests::stale_battle_target_reply_after_scope_leave_never_dispatches_attack",
-  "result": "blocked",
-  "note": "Scope removal leaves no battle row and the delayed mark/target reply cannot emit an attack. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+  "test": "apps/client/src/bevy_shell/game_ui/hud/battle/live_state_tests.rs::stale_battle_target_reply_after_scope_leave_never_dispatches_attack",
+  "result": "pass",
+  "note": "Real combat and Battle projections are installed; a late target after scope leave does not dispatch, while a visible fresh target dispatches through the same attack path."
  },
  {
   "id": "L12-183",

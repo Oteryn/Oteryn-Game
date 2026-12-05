@@ -1,11 +1,5 @@
 [
  {
-  "id": "L12-216",
-  "test": null,
-  "result": "uncovered",
-  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
- },
- {
   "id": "L12-226",
   "test": null,
   "result": "uncovered",
@@ -19,12 +13,6 @@
  },
  {
   "id": "L13-231",
-  "test": null,
-  "result": "uncovered",
-  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
- },
- {
-  "id": "L13-232",
   "test": null,
   "result": "uncovered",
   "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"

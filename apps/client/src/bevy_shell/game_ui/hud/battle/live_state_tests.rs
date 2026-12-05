@@ -311,13 +311,44 @@ fn stale_battle_target_reply_after_scope_leave_never_dispatches_attack() -> Test
     // audit row L12-182
     let (link, mut commands, outbox) = crate::play::play_channel();
     let target = player(TARGET, POSITION.x + 1);
-    outbox.battle_publish(None, Some(POSITION.floor), std::slice::from_ref(&target));
+    let combat = Some(oteryn_session::ActorCombatState {
+        target: None,
+        modes: oteryn_session::FightModes::DEFAULT,
+        in_fight: false,
+    });
+    outbox.battle_publish(combat, Some(POSITION.floor), std::slice::from_ref(&target));
+    assert!(
+        link.battle_panel()
+            .rows
+            .iter()
+            .any(|row| row.entity == TARGET)
+    );
     // Visibility leaves scope before the delayed target/mark reply is reduced.
-    outbox.battle_publish(None, Some(POSITION.floor), &[]);
-    outbox.battle_marks_fixture(TARGET);
+    outbox.battle_publish(combat, Some(POSITION.floor), &[]);
+    use oteryn_session::guild_emblem::{Emblem, GuildEmblem};
+    outbox.push(vec![oteryn_session::SessionEvent::GuildEmblems(
+        oteryn_session::AppliedDelta {
+            server_sequence: 2,
+            base_revision: 1,
+            new_revision: 2,
+            value: vec![GuildEmblem {
+                entity: TARGET,
+                emblem: Emblem::Enemy,
+            }],
+        },
+    )]);
     link.battle_request(oteryn_client_ui::battle::Action::Attack(TARGET));
     assert!(commands.try_recv().is_err());
     assert!(link.battle_panel().rows.is_empty());
     assert!(link.filtered_battle_rows(0).is_empty());
+    outbox.battle_publish(combat, Some(POSITION.floor), std::slice::from_ref(&target));
+    assert!(link.filtered_battle_rows(0).contains(&target));
+    link.battle_request(oteryn_client_ui::battle::Action::Attack(TARGET));
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Battle(crate::combat_input::CombatCommand::Attack(
+            TARGET
+        ))
+    ));
     Ok(())
 }
