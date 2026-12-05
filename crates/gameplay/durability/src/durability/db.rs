@@ -489,10 +489,8 @@ fn record_holder_use(
         .field("passes", oteryn_error_codes::FieldValue::U64(passes))
         .field("refused", oteryn_error_codes::FieldValue::U64(refused)),
     );
-    window
-        .callers
-        .sort_by_key(|(_, entry)| std::cmp::Reverse(entry.held));
-    for (caller, entry) in window.callers.iter().take(8) {
+    let reported = reported_callers(&mut window.callers);
+    for (caller, entry) in window.callers.iter().take(reported) {
         let site = caller.map_or_else(|| "maintenance".to_owned(), ToString::to_string);
         let mut line = oteryn_error_codes::Line::new(
             oteryn_error_codes::Level::Info,
@@ -515,6 +513,46 @@ fn record_holder_use(
         oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
     }
     *usage = None;
+}
+
+/// Orders the window's callers for the report and returns how many are reported: the eight
+/// that held the holder longest, then up to three more that were refused most. A caller that
+/// retries without waiting holds nothing, so sorting on held time alone hid the one that was
+/// refused a million times in a window (staging node boot, PvP bootstrap).
+fn reported_callers(callers: &mut [(Option<Site>, CallerUsage)]) -> usize {
+    callers.sort_by_key(|(_, entry)| std::cmp::Reverse(entry.held));
+    let held = callers.len().min(8);
+    let rest = &mut callers[held..];
+    rest.sort_by_key(|(_, entry)| std::cmp::Reverse(entry.refused));
+    held + rest
+        .iter()
+        .take_while(|(_, entry)| entry.refused > 0)
+        .take(3)
+        .count()
+}
+
+#[cfg(test)]
+#[test]
+fn holder_report_names_the_most_refused_callers() {
+    let usage = |held_ms, refused| CallerUsage {
+        held: Duration::from_millis(held_ms),
+        refused,
+        ..CallerUsage::default()
+    };
+    let spinner = std::panic::Location::caller();
+    let mut callers: Vec<(Option<Site>, CallerUsage)> =
+        (1..=9).map(|held_ms| (None, usage(held_ms, 1))).collect();
+    callers.push((Some(spinner), usage(0, 1_064_178)));
+    callers.push((None, usage(0, 0)));
+    let reported = reported_callers(&mut callers);
+    assert_eq!(reported, 10);
+    assert!(
+        callers[..reported]
+            .iter()
+            .any(|(caller, entry)| caller.is_some_and(|caller| std::ptr::eq(caller, spinner))
+                && entry.refused == 1_064_178)
+    );
+    assert!(callers[..8].iter().all(|(_, entry)| entry.held >= Duration::from_millis(2)));
 }
 
 /// Process name on the durability diagnostic lines (NBDIAG-4).
