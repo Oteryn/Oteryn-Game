@@ -82,7 +82,9 @@ fn t115_cost_and_chance_detail_follows_the_selected_offer_and_its_quote() {
     assert!(text.contains("4 × oteryn:item.gold_token"));
     assert!(panel.select_slot(0));
     assert!(panel.can_apply());
-    panel.details = None;
+    if let Some(details) = &mut panel.details {
+        details.quotes[0].recipe_available = false;
+    }
     assert!(!panel.can_apply());
 }
 
@@ -120,4 +122,23 @@ fn imbuement_parity_clears_stale_window_on_transport_refusal() {
     assert!(panel.details_affordable.is_empty());
     assert!(panel.feedback.is_some());
     assert!(request(&mut panel, Intent::Apply).is_none());
+}
+
+#[test]
+fn imbuement_parity_allows_apply_after_material_details_refusal() -> Result<(), &'static str> {
+    let mut panel = panel();
+    let command = details::request(&mut panel).ok_or("material details request")?;
+    details::apply(
+        &mut panel,
+        &command,
+        &oteryn_client_runtime::raw_feature::GatedCommandResult {
+            command_id: 1,
+            status: oteryn_client_runtime::raw_feature::CommandStatus::Rejected,
+            server_sequence: 1,
+            payload: vec![],
+        },
+    );
+    assert!(panel.details_feedback.is_some());
+    assert!(request(&mut panel, Intent::Apply).is_some());
+    Ok(())
 }

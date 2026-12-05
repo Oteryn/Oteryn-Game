@@ -146,15 +146,14 @@ impl ImbuePanel {
                         applied.slot == self.slot
                             || conflict_group(applied.family) == conflict_group(offer.family)
                     })
-                    && (!self.details_selected
-                        || self.details.as_ref().is_some_and(|details| {
-                            Some(details.item) == self.item
-                                && details.quotes.iter().any(|quote| {
-                                    quote.family == offer.family
-                                        && quote.tier == offer.tier
-                                        && quote.recipe_available
-                                })
-                        }))
+                    && !self.details.as_ref().is_some_and(|details| {
+                        Some(details.item) == self.item
+                            && details.quotes.iter().any(|quote| {
+                                quote.family == offer.family
+                                    && quote.tier == offer.tier
+                                    && !quote.recipe_available
+                            })
+                    })
             })
     }
     pub fn can_clear(&self) -> bool {
@@ -198,9 +197,7 @@ pub fn request(panel: &mut ImbuePanel, intent: Intent) -> Option<ImbueCommand> {
         }
         Intent::Apply => {
             if !panel.can_apply() {
-                panel.feedback = Some(tr!(
-                    "Select an empty slot and an available offer; refresh missing material details"
-                ));
+                panel.feedback = Some(tr!("This imbuement is not allowed"));
                 return None;
             }
             let window = panel.window.as_ref()?;
