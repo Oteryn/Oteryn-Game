@@ -503,6 +503,66 @@ def transition_outputs(
     return out
 
 
+def authored_teleport_rows(root: Path, catalogue: dict, items: dict):
+    import authored_teleport_placements as authored
+
+    capture, digest = authored.capture(root)
+    if capture is None:
+        return [], None
+    revision = capture["revision"]
+    records = []
+    for row in capture["placements"]:
+        x, y, z = row["position"]
+        item = row["appearance"]
+        key = f"oteryn:transition.teleport.x{x}_y{y}_z{z}"
+        carrier = object_reference(item, catalogue, items)
+        if carrier != ref("Item", f"oteryn:item.tibia.i{item}"):
+            raise ConvertError(f"{key}: authored teleport requires a canonical Item")
+        records.append(
+            {
+                "declaration": {
+                    "from": position(x, y, z),
+                    "identity": {"key": key, "revision": REVISION},
+                    "kind": "Transition",
+                    "object": carrier,
+                    "to": position(*row["attributes"]["teleport"]),
+                    "transition_kind": "teleport",
+                },
+                "source_bindings": [
+                    {
+                        **binding(
+                            "Transition", key, authored.NAMESPACE, f"{x},{y},{z}:{item}"
+                        ),
+                        "source_key": authored.SOURCE_KEY,
+                        "source_revision": revision,
+                    }
+                ],
+            }
+        )
+    return unique(records, "authored teleports"), {
+        "path": authored.CAPTURE,
+        "sha256": digest,
+        "revision": revision,
+    }
+
+
+def mount_authored_teleports(root, records, summary, catalogue, items):
+    from authored_teleport_placements import NAMESPACE, SOURCE
+
+    authored, proof = authored_teleport_rows(root, catalogue, items)
+    resident = [
+        row
+        for row in records
+        if row["source_bindings"][0]["identity_namespace"] == NAMESPACE
+    ]
+    if resident and resident != authored:
+        raise ConvertError("resident authored teleports differ from their source")
+    if proof is not None:
+        if not resident:
+            records.extend(authored)
+        summary[SOURCE] = proof
+
+
 def classic_quest_teleports(
     raw: bytes,
     records: list[dict],
@@ -543,6 +603,7 @@ def classic_quest_teleports(
         record = {"declaration": declaration, "source_bindings": [exact]}
         records.append(record)
         positions[(x, y, z)] = record
+    mount_authored_teleports(root, records, summary, catalogue, items)
     summary["classic_quest_teleports"] = {
         "path": CLASSIC_QUEST_CAPTURE,
         "sha256": hashlib.sha256(raw).hexdigest(),

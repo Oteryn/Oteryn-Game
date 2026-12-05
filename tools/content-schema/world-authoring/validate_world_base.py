@@ -1022,9 +1022,15 @@ def validate(
         errors.append(f"{SUMMARY}: map floors must be [0, {codec.MAX_FLOOR}]")
     fill = summary.get("fill", {})
     try:
+        import authored_teleport_placements as authored
         from qready1_clock_landmarks import validate_installed
 
         validate_installed(root, index, summary)
+        authored_proof = authored.placement_proof(root)
+        if index["source"].get(authored.SOURCE) != authored_proof:
+            raise ValueError("authored teleport placement proof differs")
+        if authored_proof is not None:
+            authored.require_anchors({}, root, index, installed=True)
         base = world_otbm_totals(index["totals"], summary)
     except (ValueError, OSError, KeyError) as error:
         errors.append(f"{SUMMARY}: authored landmark: {error}")
