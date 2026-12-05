@@ -686,7 +686,18 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        assert_eq!(before.tracks.len(), 2_437);
+        let windward_stage = "oteryn:quest-progress/windward-survey/stage";
+        assert_eq!(
+            before.tracks.get(windward_stage),
+            Some(&QuestTrack {
+                key: windward_stage.into(),
+                quest: "oteryn:quest.authored.windward_survey".into(),
+                initial: 0,
+                min: 0,
+                max: 3,
+            })
+        );
+        assert_eq!(before.tracks.len(), 2_438);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

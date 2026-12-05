@@ -1,20 +1,28 @@
-//! Original #3631 terrain candidate exercised through native STEP and USE.
+//! Windward entry, return, and optional survey through framed commands.
 //! Only the earlier Stag stage is seeded, inside this disposable fixture.
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::classic_quests_fixtures::install_positions;
 use super::desert_earned_route_fixtures::walk_to;
 use super::fixture::{Harness, debug, id, run};
 use super::l6_paradox_native_fixtures::at;
+use super::qd_world_fixtures::select_talk_capabilities;
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
+use super::qh_authored_cases_fixtures::framed_talk;
 use super::quest_world_callbacks_fixtures::{local, wire};
 use super::source_world_crop::compile_regions;
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::quest_log::{
+    QuestLogContinuity, QuestLogLines, QuestLogObservation, QuestLogState,
+};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, Trigger};
 use oteryn_gameplay_quests::quest::{loader, world_callbacks};
+use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
+use oteryn_protocol_oteryn::quest_log::{QuestLogQuery, QuestLogView, decode_quest_log};
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result,
     encode_use_intent,
@@ -23,14 +31,20 @@ use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_PACED_MOVEMENT_V1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection,
     StepDisposition, decode_step_result_profile, encode_step_intent,
 };
+use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 
 const APPROACH: Position = point(32428, 32490, -5);
 const ENTRY: Position = point(32429, 32489, -5);
 const LANDING: Position = point(32518, 32490, -1);
+const INSPECT: Position = point(LANDING.x, LANDING.y - 1, LANDING.floor);
+const NPC_POSITION: Position = point(32428, 32489, -5);
 const WALL: Position = point(32519, 32486, -1);
 const STANCE: Position = point(WALL.x, WALL.y + 1, WALL.floor);
 const EXTERIOR: Position = point(32429, 32490, -5);
 
+const NPC: &str = "oteryn:npc.onfroi_day";
+const QUEST: &str = "oteryn:quest.authored.windward_survey";
+const TRACK: &str = "oteryn:quest-progress/windward-survey/stage";
 const STAG: &str = crate::durability::stag_beaks::STAGE;
 const RESTORED: i64 = 13;
 const ENTRY_KEY: &str = "oteryn:quest-callback/authored-windward-survey-entry";
@@ -41,7 +55,7 @@ const fn point(x: u16, y: u16, floor: i8) -> Position {
 }
 
 #[test]
-fn windward_survey_room_native_entry_refuses_then_admits_without_quest_writes() -> TestResult {
+fn windward_survey_room_native_route_and_optional_report() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -75,15 +89,23 @@ fn windward_survey_room_native_entry_refuses_then_admits_without_quest_writes() 
                 tile(APPROACH),
                 native,
                 |diagnostic| {
-                    [APPROACH, ENTRY, LANDING, WALL, STANCE, EXTERIOR]
-                        .iter()
-                        .any(|pos| {
-                            (pos.x, pos.y, pos.floor)
-                                == (diagnostic.x, diagnostic.y, diagnostic.floor)
-                        })
+                    [
+                        APPROACH,
+                        ENTRY,
+                        LANDING,
+                        WALL,
+                        STANCE,
+                        EXTERIOR,
+                        INSPECT,
+                        NPC_POSITION,
+                    ]
+                    .iter()
+                    .any(|pos| {
+                        (pos.x, pos.y, pos.floor) == (diagnostic.x, diagnostic.y, diagnostic.floor)
+                    })
                 },
             )?;
-            for cell in [APPROACH, ENTRY, LANDING, STANCE, EXTERIOR] {
+            for cell in [APPROACH, ENTRY, LANDING, STANCE, EXTERIOR, INSPECT] {
                 assert!(
                     world.enterable(tile(cell)),
                     "expected walkable Windward seam at {cell:?}"
@@ -158,6 +180,10 @@ fn windward_survey_room_native_entry_refuses_then_admits_without_quest_writes() 
                 super::quest_world_callbacks_fixtures::callback("order-of-the-stag-crypt-exit")?;
             assert_eq!(stag_exit.trigger, Trigger::Use);
             assert!(registered.contains(&stag_exit));
+            let journal =
+                oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&loaded)?;
+            owner.quest_log_content =
+                Some(QuestLogLines::new(journal.content).ok_or("journal bounds")?);
             owner.quest_catalogue = Some(Arc::new(catalogue));
 
             let mut admitted = deps.admitted;
@@ -218,6 +244,17 @@ fn windward_survey_room_native_entry_refuses_then_admits_without_quest_writes() 
                     &[4, 6, 11, CAPABILITY_PACED_MOVEMENT_V1, 15, 18],
                 )
                 .ok_or("Windward movement and use capabilities")?;
+            select_talk_capabilities(
+                &owner,
+                &mut admitted,
+                &[CAPABILITY_NPC_SERVICE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+            )?;
+            assert!(
+                oteryn_gameplay_quests::quest::reward_callbacks::load()?
+                    .iter()
+                    .any(|reward| reward.npc == NPC && reward.carried_item.is_none())
+            );
+            let [npc] = install_positions(&owner, &admitted, [NPC], [NPC_POSITION]).await?;
 
             let character = fence.character_id.as_bytes().as_slice();
             step(
@@ -232,6 +269,16 @@ fn windward_survey_room_native_entry_refuses_then_admits_without_quest_writes() 
                 .await?;
             owner.refresh_quest_session(session, false).await;
             let before = saved_quest(&h, character).await?;
+            framed_talk(
+                &mut owner,
+                &mut admitted,
+                npc,
+                "windward survey",
+                NpcIntentDisposition::Rejected,
+                Some("I cannot start a survey for you right now."),
+            )
+            .await?;
+            assert_eq!(survey_progress(&h, character).await?, (0, 0, 0));
             step(
                 &mut owner,
                 &mut admitted,
@@ -270,6 +317,72 @@ fn windward_survey_room_native_entry_refuses_then_admits_without_quest_writes() 
                 assert_eq!(saved_quest(&h, character).await?, before);
                 assert_eq!(live_items(&h).await?, items);
             }
+            assert_eq!(survey_progress(&h, character).await?, (0, 0, 0));
+            framed_talk(
+                &mut owner,
+                &mut admitted,
+                npc,
+                "windward report",
+                NpcIntentDisposition::Rejected,
+                Some("I cannot file a report until you check the floor."),
+            )
+            .await?;
+            framed_talk(
+                &mut owner,
+                &mut admitted,
+                npc,
+                "windward survey",
+                NpcIntentDisposition::Ok,
+                None,
+            )
+            .await?;
+            assert_eq!(survey_progress(&h, character).await?, (1, 1, 0));
+
+            step(
+                &mut owner,
+                &mut admitted,
+                StepDirection::North,
+                StepDisposition::Moved,
+                LANDING,
+            )
+            .await?;
+            assert_eq!(survey_progress(&h, character).await?, (1, 1, 0));
+            step(
+                &mut owner,
+                &mut admitted,
+                StepDirection::North,
+                StepDisposition::Moved,
+                INSPECT,
+            )
+            .await?;
+            assert_eq!(survey_progress(&h, character).await?, (2, 2, 0));
+            walk_to(&mut owner, &mut admitted, STANCE).await?;
+            return_through_wall(&mut owner, &mut admitted).await?;
+            owner.refresh_quest_session(session, false).await;
+            assert_eq!(survey_progress(&h, character).await?, (2, 2, 0));
+            assert_survey_journal(&owner, &admitted, false).await?;
+
+            for disposition in [NpcIntentDisposition::Ok, NpcIntentDisposition::Rejected] {
+                framed_talk(
+                    &mut owner,
+                    &mut admitted,
+                    npc,
+                    "windward report",
+                    disposition,
+                    None,
+                )
+                .await?;
+                owner.refresh_quest_session(session, false).await;
+                assert_eq!(survey_progress(&h, character).await?, (3, 3, 1));
+            }
+            assert_survey_journal(&owner, &admitted, true).await?;
+            let unchanged_predecessor = saved_quest(&h, character)
+                .await?
+                .into_iter()
+                .filter(|(_, _, row)| row["quest_key"] != QUEST && row["track_key"] != TRACK)
+                .collect::<Vec<_>>();
+            assert_eq!(unchanged_predecessor, before);
+            assert_eq!(live_items(&h).await?, items);
             println!("POSTGRES_CASE_COMPLETED windward_survey_room");
             drop(owner);
             drop(authority);
@@ -359,6 +472,54 @@ async fn saved_quest(
     .bind(character)
     .fetch_all(&h.pool)
     .await?)
+}
+
+async fn survey_progress(h: &Harness, character: &[u8]) -> TestResult<(i64, i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT coalesce((SELECT value FROM game_character_quest_tracks
+                          WHERE character_id=encode($1,'hex')::uuid AND track_key=$3),0),
+                count(*), count(*) FILTER (WHERE completes)
+         FROM game_character_quest_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+    )
+    .bind(character)
+    .bind(QUEST)
+    .bind(TRACK)
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn assert_survey_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    completed: bool,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("Windward admitted actor")?;
+    let QuestLogObservation::Changed(source) = owner
+        .observe_quest_log(actor, admitted.game_session_id, None)
+        .await
+    else {
+        return Err("Windward quest log is unavailable".into());
+    };
+    let (quest_index, _) = source
+        .titles()
+        .into_iter()
+        .find(|(_, title)| title == "Windward Survey")
+        .ok_or("Windward Survey absent from journal")?;
+    let mut continuity = QuestLogContinuity::FRESH;
+    let line = QuestLogState::default()
+        .query(
+            &mut continuity,
+            &QuestLogQuery::Quest { quest_index },
+            QuestLogObservation::Changed(source),
+        )
+        .ok_or("Windward Survey line unavailable")?
+        .map_err(debug)?;
+    assert!(matches!(
+        decode_quest_log(&line.payload).map_err(debug)?.view,
+        Some(QuestLogView::Line(line)) if line.completed == completed
+    ));
+    Ok(())
 }
 
 async fn live_items(h: &Harness) -> TestResult<i64> {
