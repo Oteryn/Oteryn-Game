@@ -10,6 +10,8 @@ pub struct HistoryEntry {
     pub at_unix_ms: u64,
     pub acquired: bool,
     pub blessings: Vec<String>,
+    /// Durable NPC identity or death spatial position for this event, when recorded.
+    pub location: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +141,18 @@ impl Snapshot {
             out.push(u8::from(row.acquired));
             keys(&mut out, &row.blessings)?;
         }
+        // Optional additive trailer; decoders continue to accept snapshots without it.
+        out.push(self.history.len() as u8);
+        for row in &self.history {
+            match &row.location {
+                Some(location) if !location.is_empty() && location.len() <= 128 => {
+                    out.push(location.len() as u8);
+                    out.extend_from_slice(location);
+                }
+                None => out.push(0),
+                Some(_) => return None,
+            }
+        }
         Some(out)
     }
     pub fn decode(bytes: &[u8]) -> Option<Self> {
@@ -170,7 +184,23 @@ impl Snapshot {
                 at_unix_ms,
                 acquired,
                 blessings: read_keys(&mut tail)?,
+                location: None,
             });
+        }
+        let has_locations = !tail.is_empty();
+        if has_locations {
+            if usize::from(take(&mut tail, 1)?[0]) != history.len() {
+                return None;
+            }
+            for row in &mut history {
+                let len = usize::from(take(&mut tail, 1)?[0]);
+                row.location = (len > 0)
+                    .then(|| take(&mut tail, len).map(ToOwned::to_owned))
+                    .flatten();
+                if len > 0 && row.location.is_none() {
+                    return None;
+                }
+            }
         }
         let value = Self {
             forecast,
@@ -179,10 +209,65 @@ impl Snapshot {
             skill_protection_percent,
             history,
         };
-        if !tail.is_empty() || value.encode()? != bytes {
+        if !tail.is_empty() {
+            return None;
+        }
+        let canonical = value.encode()?;
+        if (has_locations && canonical != bytes)
+            || (!has_locations
+                && (canonical.len() != bytes.len() + 1 + value.history.len()
+                    || !canonical.starts_with(bytes)))
+        {
             return None;
         }
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn blessing_history_location_round_trips_and_legacy_is_accepted() -> Result<(), &'static str> {
+        let forecast = Forecast {
+            observed_at_unix_ms: 20,
+            level: 1,
+            experience: 0,
+            regular_blessings: 0,
+            twist: false,
+            promotion_benefit: false,
+            red_or_black: false,
+            adventurer: false,
+            pve: super::super::protection::Scenario {
+                experience_lost: 0,
+                equipment_per_mille: 0,
+                container_per_mille: 0,
+                consumption: super::super::protection::Consumption::Keep,
+                amulet_consumed: false,
+            },
+            pvp: None,
+        };
+        let snapshot = Snapshot {
+            forecast,
+            blessings: Vec::new(),
+            experience_protection_percent: 0,
+            skill_protection_percent: 100,
+            history: vec![HistoryEntry {
+                at_unix_ms: 10,
+                acquired: true,
+                blessings: vec!["oteryn:blessing.test".into()],
+                location: Some(vec![1, 2, 3]),
+            }],
+        };
+        let bytes = snapshot.encode().ok_or("encode")?;
+        assert_eq!(Snapshot::decode(&bytes).ok_or("decode")?, snapshot);
+        let legacy = &bytes[..bytes.len() - 5];
+        assert_eq!(
+            Snapshot::decode(legacy).ok_or("legacy decode")?.history[0].location,
+            None
+        );
+        Ok(())
     }
 }
 

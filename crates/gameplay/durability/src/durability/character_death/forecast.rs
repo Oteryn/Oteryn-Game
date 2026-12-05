@@ -208,14 +208,14 @@ impl DurabilityRoot {
             if history_requested {
                 // Both receipt tables have a (character_id, committed_character_revision)
                 // unique index. Bound each source before combining the newest revisions.
-                let rows = sqlx::query("SELECT committed_at, acquired, blessings FROM ( \
+                let rows = sqlx::query("SELECT committed_at, acquired, blessings, location FROM ( \
                     (SELECT committed_character_revision, committed_at, true AS acquired, \
-                     COALESCE(blessing_keys, ARRAY[blessing_key]) AS blessings \
+                     COALESCE(blessing_keys, ARRAY[blessing_key]) AS blessings, npc_identity AS location \
                      FROM game_character_npc_purchase_receipts \
                      WHERE character_id=encode($1,'hex')::uuid AND cause_kind=3 \
                      ORDER BY committed_character_revision DESC LIMIT 20) UNION ALL \
                     (SELECT committed_character_revision, committed_at, false AS acquired, \
-                     ARRAY(SELECT k FROM unnest(blessings_before) k WHERE NOT k=ANY(blessings_after) ORDER BY k COLLATE \"C\") AS blessings \
+                     ARRAY(SELECT k FROM unnest(blessings_before) k WHERE NOT k=ANY(blessings_after) ORDER BY k COLLATE \"C\") AS blessings, death_spatial_position AS location \
                      FROM game_character_death_receipts \
                      WHERE character_id=encode($1,'hex')::uuid AND blessings_before<>blessings_after \
                      ORDER BY committed_character_revision DESC LIMIT 20)) events \
@@ -228,6 +228,7 @@ impl DurabilityRoot {
                         at_unix_ms: u64::try_from(row.try_get::<i64,_>("committed_at")?).map_err(|_| narrow())?,
                         acquired: row.try_get("acquired")?,
                         blessings,
+                        location: Some(row.try_get("location")?),
                     });
                 }
             }

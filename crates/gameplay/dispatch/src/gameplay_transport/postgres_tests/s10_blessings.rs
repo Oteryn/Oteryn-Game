@@ -329,7 +329,10 @@ fn scenario(world_type: i16, amulet: bool) -> TestResult {
                 snapshot
                     .history
                     .iter()
-                    .all(|row| row.acquired && row.at_unix_ms > 0 && row.blessings.len() == 1)
+                    .all(|row| row.acquired
+                            && row.at_unix_ms > 0
+                            && row.blessings.len() == 1
+                            && row.location.as_ref().is_some_and(|location| !location.is_empty()))
             );
             assert_eq!(snapshot.blessings.len(), 3);
             if let Some(path) = std::env::var_os("OTERYN_BLESSINGS_DIALOG_CAPTURE") {
@@ -357,6 +360,13 @@ fn scenario(world_type: i16, amulet: bool) -> TestResult {
             assert_eq!(after.history.len(), 4);
             let consumed = after.history.first().ok_or("consumption event")?;
             assert!(!consumed.acquired);
+            assert!(
+                consumed
+                    .location
+                    .as_ref()
+                    .is_some_and(|location| !location.is_empty()),
+                "death history location comes from the stored death position"
+            );
             let committed_at: i64 = sqlx::query_scalar("SELECT committed_at FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid AND committed_character_revision=$2::text::numeric")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(receipt.committed_character_revision.get().to_string()).fetch_one(&h.pool).await?;
             assert_eq!(consumed.at_unix_ms, u64::try_from(committed_at)?);
