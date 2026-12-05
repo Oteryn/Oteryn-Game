@@ -307,5 +307,53 @@ fn house_catalogue_details_reach_production_panel() -> Result<(), Box<dyn std::e
     Ok(())
 }
 
+#[test]
+fn door_editor_saves_guild_and_rank_selectors() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_0049_house::{input::prepare, state::Panel};
+    use oteryn_client_runtime::house::Row;
+    use oteryn_session::property_services::house as wire;
+
+    let mut panel = Panel::default();
+    panel.model.selected = true;
+    panel.fields[0] = "01010101-0101-7101-8101-010101010101".into();
+    panel.fields[1] = "oteryn:content.area.city.thais".into();
+    prepare(&mut panel, 0)?;
+    panel.model.pending = None;
+    panel.model.page.rows.push(Row {
+        house: "oteryn:house.test".into(),
+        acl_revision: 37,
+        ..Row::default()
+    });
+    panel.fields[2] = "1".into();
+    panel.fields[4] = "02020202-0202-7202-8202-020202020202".into();
+    panel.fields[5] = "100 200 7".into();
+    panel.fields[6] = "CONFIRM".into();
+    panel.fields[7] = "@Explorers\nOfficer@Rangers".into();
+    assert!(prepare(&mut panel, 19).is_err());
+    panel.model.guild_acl_selected = true;
+    let command = prepare(&mut panel, 19)?;
+    assert_eq!((command.capability, command.kind), (49, 56));
+    let intent = wire::decode_house_intent_selected(&command.payload, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let wire::HouseAction::Door {
+        x,
+        y,
+        floor,
+        revision,
+        members,
+        guild_selectors,
+    } = intent.action
+    else {
+        return Err("expected a door access update".into());
+    };
+    assert_eq!((x, y, floor, revision), (100, 200, 7, 37));
+    assert_eq!(members.len(), 1);
+    assert_eq!(
+        guild_selectors,
+        Some(vec!["@Explorers".into(), "Officer@Rangers".into()])
+    );
+    Ok(())
+}
+
 #[path = "ownership.rs"]
 mod ownership;

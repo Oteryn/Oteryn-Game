@@ -30,6 +30,7 @@ pub(in crate::play) const BUTTONS: &[&str] = &[
     "Save guild guests",
     "Save guild subowners",
     "Catalogue order",
+    "Save door guilds",
 ];
 
 pub(in crate::play) fn prepare(
@@ -70,25 +71,14 @@ pub(in crate::play) fn prepare(
     }
     if matches!(selection, 16 | 17) {
         confirm(panel)?;
-        let rules: Vec<_> = panel.fields[7]
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .collect();
-        if rules.iter().any(|line| {
-            !line
-                .split_once('@')
-                .is_some_and(|(_, guild)| !guild.trim().is_empty() && !guild.contains('@'))
-        }) {
-            return Err("Enter one @Guild or Rank@Guild selector per line".into());
-        }
+        let rules = guild_rules(&panel.fields[7])?;
         let command =
             oteryn_client_ui::house::replace_guild_acl(&mut panel.model, selection == 17, &rules)
                 .map_err(str::to_owned)?;
         panel.fields[6].clear();
         return Ok(command);
     }
-    if selection >= 11 {
+    if matches!(selection, 11..=14) {
         use oteryn_client_runtime::house::HouseAclSelector;
         let selector = match selection {
             11 => HouseAclSelector::Guest,
@@ -126,7 +116,7 @@ pub(in crate::play) fn prepare(
         2 => Some(Action::Bid(amount()?)),
         3 => Some(Action::Guests(members()?)),
         4 => Some(Action::Subowners(members()?)),
-        5 => {
+        5 | 19 => {
             let coordinates = panel.fields[5].split_whitespace().collect::<Vec<_>>();
             let [x, y, floor] = coordinates.as_slice() else {
                 return Err(tr!("Enter door x y floor").into());
@@ -152,12 +142,34 @@ pub(in crate::play) fn prepare(
     if selection >= 2 {
         confirm(panel)?;
     }
-    let result = controller::submit(&mut panel.model, selection, action).map_err(str::to_owned);
+    let result = if let (19, Some(action)) = (selection, action.as_ref()) {
+        let rules = guild_rules(&panel.fields[7])?;
+        oteryn_client_ui::house::replace_door_acl_with_guild(&mut panel.model, action, &rules)
+    } else {
+        controller::submit(&mut panel.model, selection, action)
+    }
+    .map_err(str::to_owned);
     if result.is_ok() {
         panel.fields[6].clear();
     }
     result
 }
+fn guild_rules(text: &str) -> Result<Vec<&str>, String> {
+    let rules: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if rules.iter().any(|line| {
+        !line
+            .split_once('@')
+            .is_some_and(|(_, guild)| !guild.trim().is_empty() && !guild.contains('@'))
+    }) {
+        return Err("Enter one @Guild or Rank@Guild selector per line".into());
+    }
+    Ok(rules)
+}
+
 fn confirm(panel: &Panel) -> Result<(), String> {
     if panel.fields[6].trim() != "CONFIRM" {
         return Err(tr!("Review the selected house and enter CONFIRM to apply").into());
