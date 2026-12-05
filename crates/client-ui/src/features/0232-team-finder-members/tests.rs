@@ -128,3 +128,25 @@ fn team_finder_members_refusal_is_visible() {
             .contains("The server refused the request")
     );
 }
+
+#[test]
+fn team_finder_members_distinguishes_malformed_and_wrong_pages() -> Result<(), TeamFinderWireError>
+{
+    use oteryn_client_runtime::CommandStatus;
+
+    let wrong_page = encode_result(&TeamFinderResult::Applicants {
+        listing: None,
+        occupied_slots: 0,
+        members: vec![],
+        next: None,
+    })?;
+    assert!(
+        browse_reply_feedback(CommandStatus::Accepted, vec![255])
+            .contains("Invalid Team Finder page")
+    );
+    assert!(
+        browse_reply_feedback(CommandStatus::DuplicateReplay, wrong_page)
+            .contains("The server returned the wrong Team Finder list")
+    );
+    Ok(())
+}

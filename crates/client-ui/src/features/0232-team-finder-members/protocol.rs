@@ -71,29 +71,36 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
     let Some(kind) = panel.pending.take() else {
         return false;
     };
-    if response.status == CommandStatus::Rejected {
-        panel.feedback = tr!("The server refused the request").into();
-        return false;
-    }
-    if matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        if kind == 444 {
-            if let Ok(result) = decode_result(&response.payload)
-                && matches!(result, TeamFinderResult::Applicants { .. }) == panel.applicants
-            {
-                panel.result = Some(result);
-                panel.selected_row = 0;
-                panel.feedback = tr!("Page received").into();
-                return true;
+    panel.feedback = match response.status {
+        CommandStatus::Rejected => tr!("The server refused the request"),
+        CommandStatus::DuplicateOutcomeExpired => {
+            "The Team Finder outcome expired. Refresh to continue."
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay if kind == 444 => {
+            match decode_result(&response.payload) {
+                Err(_) => "Invalid Team Finder page. Refresh to try again.",
+                Ok(result)
+                    if matches!(result, TeamFinderResult::Applicants { .. })
+                        != panel.applicants =>
+                {
+                    "The server returned the wrong Team Finder list. Refresh to try again."
+                }
+                Ok(result) => {
+                    panel.result = Some(result);
+                    panel.selected_row = 0;
+                    panel.feedback = tr!("Page received").into();
+                    return true;
+                }
             }
-        } else if response.payload.is_empty() {
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay if response.payload.is_empty() => {
             panel.result = None;
-            panel.feedback = tr!("Decision confirmed; refresh to see current membership").into();
-            return false;
+            tr!("Decision confirmed; refresh to see current membership")
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            "Invalid Team Finder decision reply. Refresh to see current membership."
         }
     }
-    panel.feedback = tr!("Team Finder request refused or invalid reply; refresh").into();
+    .into();
     false
 }
