@@ -31,7 +31,7 @@ fn local(at: TilePos) -> MovementLocalPosition {
 }
 
 #[test]
-fn native_step_crosses_the_cistern_seam_and_returns() -> TestResult {
+fn native_step_crosses_the_cistern_seam_walks_both_circuits_and_returns() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("siltglass-cistern-step", exercise)
 }
 
@@ -44,7 +44,22 @@ fn exercise() -> TestResult {
         (North, CISTERN_LANDING),
     ];
     route.extend((32514..=32516).map(|x| (East, tile(x, 31025, -11))));
-    route.extend((31026..=31034).map(|y| (South, tile(32516, y, -11))));
+
+    // Walk the short circuit from the west aisle through the shelf gauge at
+    // (32523, 31026), then return to the same aisle waypoint.
+    route.push((South, tile(32516, 31026, -11)));
+    route.extend((32517..=32523).map(|x| (East, tile(x, 31026, -11))));
+    route.extend((31027..=31031).map(|y| (South, tile(32523, y, -11))));
+    route.extend((32516..=32522).rev().map(|x| (West, tile(x, 31031, -11))));
+    route.extend((31023..=31030).rev().map(|y| (North, tile(32516, y, -11))));
+
+    // Walk from the settling stair around the intake screen, spillway and
+    // drain bench, then turn back down the west aisle toward the exit.
+    route.extend((32517..=32534).map(|x| (East, tile(x, 31023, -11))));
+    route.extend((31024..=31036).map(|y| (South, tile(32534, y, -11))));
+    route.extend((32516..=32533).rev().map(|x| (West, tile(x, 31036, -11))));
+    route.extend((31023..=31035).rev().map(|y| (North, tile(32516, y, -11))));
+    route.extend((31024..=31034).map(|y| (South, tile(32516, y, -11))));
     route.extend([
         (West, tile(32515, 31034, -11)),
         (West, tile(32514, 31034, -11)),
@@ -67,8 +82,8 @@ fn exercise() -> TestResult {
         .ok_or("native gameplay activation")?;
     let room = activation.qualified_room();
     let bundle = source_world_crop::compile_regions(
-        tile(32513, 31025, -11),
-        tile(32516, 31034, -10),
+        tile(32513, 31023, -11),
+        tile(32534, 31036, -10),
         START,
         native,
         |diagnostic| {
