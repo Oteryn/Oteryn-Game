@@ -85,7 +85,15 @@ WARRENS_PORTAL_NAMESPACE = "oteryn/drift-watch-warrens-portal"
 WARRENS_PORTAL_SOURCE = "oteryn:source.oteryn_authored"
 WARRENS_PORTAL_ITEM = 1949
 QUARRY_PORTAL_NAMESPACE = "oteryn/drift-watch-quarry-portal"
-AUTHORED_PORTAL_NAMESPACES = (WARRENS_PORTAL_NAMESPACE, QUARRY_PORTAL_NAMESPACE)
+CISTERN_PORTAL_CAPTURE = "siltglass_cistern_teleports"
+CISTERN_PORTAL_NAMESPACE = "oteryn/authored-map-item-position"
+CISTERN_PORTAL_SOURCE = "oteryn:source.siltglass_cistern"
+AUTHORED_PORTAL_OWNERS = {
+    WARRENS_PORTAL_NAMESPACE: WARRENS_PORTAL_SOURCE,
+    QUARRY_PORTAL_NAMESPACE: WARRENS_PORTAL_SOURCE,
+    CISTERN_PORTAL_NAMESPACE: CISTERN_PORTAL_SOURCE,
+}
+AUTHORED_PORTAL_NAMESPACES = tuple(AUTHORED_PORTAL_OWNERS)
 
 FAMILIES = {
     "Area.HuntingPlace": {
@@ -475,6 +483,68 @@ def authored_portals(
     }
 
 
+def cistern_portals(root: Path, extent: dict) -> tuple[list[dict], dict | None]:
+    from quarry_cistern import DESCRIPTOR, transition
+
+    descriptor = DESCRIPTOR.relative_to(ROOT).as_posix()
+    path = root / descriptor
+    if not path.is_file():
+        return [], None
+    raw = path.read_bytes()
+    try:
+        document = json.loads(raw)
+        x, y, z = document["origin"]
+        quarry = document["quarry"]
+        qz = quarry["z"]
+        seam = quarry["seam"]
+        access_x, access_y = seam["ingress_z10"][-1]
+        return_x, return_y = seam["return_z10"][0]
+        access = (access_x, access_y, qz)
+        return_pad = (return_x, return_y, qz)
+        pads = [
+            (x + dx, y + dy, z)
+            for dx, dy in (document["pads"]["access"], document["pads"]["return"])
+        ]
+    except (IndexError, KeyError, TypeError, ValueError) as error:
+        raise ConvertError(f"{descriptor}: malformed Cistern portal source") from error
+    if (
+        (qz, z) != (10, 11)
+        or any(
+            type(px) is not int
+            or type(py) is not int
+            or type(floor) is not int
+            or not 0 <= px < min(extent["width"], 65536)
+            or not 0 <= py < min(extent["height"], 65536)
+            for px, py, floor in (access, return_pad, *pads)
+        )
+        or len({access, return_pad, *pads}) != 4
+        or [(*access[:2], z), (*return_pad[:2], z)] != pads
+    ):
+        raise ConvertError(f"{descriptor}: invalid Cistern portal anchors")
+    revision = hashlib.sha256(raw).hexdigest()
+    portal = ref("Item", f"oteryn:item.tibia.i{WARRENS_PORTAL_ITEM}")
+    rows = []
+    for source, target in ((access, pads[0]), (pads[1], return_pad)):
+        declaration = transition(source, target, portal)
+        sx, sy, sz = source
+        rows.append(
+            {
+                "declaration": declaration,
+                "source_bindings": [
+                    {
+                        "disposition": "EXACT",
+                        "external_id": f"{sx},{sy},{sz}:{WARRENS_PORTAL_ITEM}",
+                        "identity_namespace": CISTERN_PORTAL_NAMESPACE,
+                        "source_key": CISTERN_PORTAL_SOURCE,
+                        "source_revision": revision,
+                        "target": ref("Transition", declaration["identity"]["key"]),
+                    }
+                ],
+            }
+        )
+    return rows, {"basis": "ORIGINAL_OTERYN", "path": descriptor, "sha256": revision}
+
+
 def authored_portal_sources(root: Path, extent: dict):
     from drift_watch_quarry import DESCRIPTOR, SCHEMA, validate_return_portal
 
@@ -496,6 +566,7 @@ def authored_portal_sources(root: Path, extent: dict):
             ((10, 9),),
             validate=validate_return_portal,
         ),
+        CISTERN_PORTAL_CAPTURE: cistern_portals(root, extent),
     }
 
 
@@ -519,6 +590,13 @@ def transition_outputs(
             raise ConvertError(
                 "Authored portal needs the canonical Item 1949 definition"
             )
+        if name == CISTERN_PORTAL_CAPTURE:
+            for row in authored:
+                target = row["declaration"]["to"]
+                if (target["x"], target["y"], target["floor"]) in sources:
+                    raise ConvertError(
+                        f"{name}: inert landing conflicts with a retained transition"
+                    )
         for row in authored:
             source = row["declaration"]["from"]
             cell = (source["x"], source["y"], source["floor"])
@@ -633,8 +711,7 @@ def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
         for shard in metadata["shards"]
         for record in json.loads((root / shard).read_bytes())["records"]
         if not any(
-            row["identity_namespace"] in AUTHORED_PORTAL_NAMESPACES
-            and row["source_key"] == WARRENS_PORTAL_SOURCE
+            AUTHORED_PORTAL_OWNERS.get(row["identity_namespace"]) == row["source_key"]
             for row in record["source_bindings"]
         )
         and (

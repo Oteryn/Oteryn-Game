@@ -14,6 +14,7 @@ from pathlib import Path
 
 from convert_world_metadata import (
     AUTHORED_PORTAL_NAMESPACES,
+    CISTERN_PORTAL_CAPTURE,
     CLASSIC_QUEST_CAPTURE,
     MAP_NAMESPACE,
     SCRIPT_TELEPORTS,
@@ -174,6 +175,7 @@ def family_records(
         else {}
     )
     authored = {}
+    inert_landings = set()
     if family == "Transition.Teleport":
         try:
             for name, (rows, pin) in authored_portal_sources(root, map_extent).items():
@@ -182,6 +184,8 @@ def family_records(
                         f"{family}: {name} descriptor pin differs from source"
                     )
                 for row in rows:
+                    if name == CISTERN_PORTAL_CAPTURE:
+                        inert_landings.add(_coordinates(row["declaration"]["to"]))
                     key = row["declaration"]["identity"]["key"]
                     if key in authored:
                         errors.append(f"{family}: duplicate authored portal {key}")
@@ -191,6 +195,11 @@ def family_records(
     for record in records:
         declaration = record.get("declaration", {})
         key = declaration.get("identity", {}).get("key")
+        if (
+            "from" in declaration
+            and _coordinates(declaration["from"]) in inert_landings
+        ):
+            errors.append(f"{key}: authored Cistern landing must stay inert")
         for bound in record.get("source_bindings", []):
             if bound.get("target") != {
                 "family": identity_family,

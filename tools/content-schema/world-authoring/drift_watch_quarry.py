@@ -17,8 +17,13 @@ INDEX = f"{PLACEMENTS}/index.json"
 REGION = f"{PLACEMENTS}/region-z10-x127-y121.b3"
 SUMMARY = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
 DESCRIPTOR = "tools/content-schema/world-authoring/samples/drift-watch-quarry.json"
-OUTPUTS = (REGION, INDEX, SUMMARY)
-RECOVERY_INPUTS = (DESCRIPTOR,)
+OUTPUTS = (REGION, f"{PLACEMENTS}/region-z11-x127-y121.b3", INDEX, SUMMARY)
+RECOVERY_INPUTS = (
+    DESCRIPTOR,
+    "tools/content-schema/world-authoring/quarry-cistern.json",
+    "tools/world-bundle-compiler/drift-watch-warrens-spawns.json",
+    "tools/world-bundle-compiler/quarry-survey-spawns.json",
+)
 RECOVERY = "tmp/drift-watch-quarry-recovery.json"
 SOURCE = "drift_watch_quarry"
 SCHEMA = "OTERYN_DRIFT_WATCH_QUARRY/v1"
@@ -105,18 +110,11 @@ def layout(document):
     }
 
 
-def overlay_outputs(outputs, root=ROOT):
-    def read(path):
-        return outputs[path] if path in outputs else (root / path).read_bytes()
-
-    raw_descriptor = read(DESCRIPTOR)
-    document = json.loads(raw_descriptor)
+def authored_tiles(document, palette):
     desired = layout(document)
-    index = json.loads(read(INDEX))
-    summary = json.loads(read(SUMMARY))
-    slots = {row["source_item_id"]: i for i, row in enumerate(index["palette"])}
+    slots = {row["source_item_id"]: i for i, row in enumerate(palette)}
     for item in (document["ground"], document["wall"], PORTAL_ITEM):
-        slot = index["palette"][slots[item]]
+        slot = palette[slots[item]]
         if (
             slot["provisional"]
             or slot.get("retired")
@@ -133,6 +131,18 @@ def overlay_outputs(outputs, root=ROOT):
         *tiles[at][:5],
         [*ground, (slots[PORTAL_ITEM], 0, {"teleport": PORTAL_DESTINATION})],
     )
+    return tiles
+
+
+def quarry_outputs(outputs, root=ROOT):
+    def read(path):
+        return outputs[path] if path in outputs else (root / path).read_bytes()
+
+    raw_descriptor = read(DESCRIPTOR)
+    document = json.loads(raw_descriptor)
+    index = json.loads(read(INDEX))
+    summary = json.loads(read(SUMMARY))
+    tiles = authored_tiles(document, index["palette"])
     added_items = sum(len(tile[5]) for tile in tiles.values())
     proof = {
         "basis": document["basis"],
@@ -199,6 +209,12 @@ def overlay_outputs(outputs, root=ROOT):
     outputs.update(
         {REGION: region_raw, INDEX: canonical(index), SUMMARY: canonical(summary)}
     )
+
+
+def overlay_outputs(outputs, root=ROOT):
+    from quarry_cistern_mount import placement_outputs
+
+    return placement_outputs(outputs, root, quarry_outputs, authored_tiles)
 
 
 def replace_bytes(path, data, stage):
