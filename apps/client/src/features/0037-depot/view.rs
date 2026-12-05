@@ -20,6 +20,7 @@ pub(crate) enum DepotUiAction {
     Close,
     Request(Intent),
     OpenTown,
+    OpenInbox,
 }
 #[cfg(bevy_shell)]
 impl PlayLink {
@@ -35,6 +36,7 @@ impl PlayLink {
         }
         match action {
             DepotUiAction::Close => mailbox.depot.open = false,
+            DepotUiAction::OpenInbox => super::input::enqueue_inbox(&mut mailbox, &self.commands),
             DepotUiAction::OpenTown => {
                 super::input::enqueue(&mut mailbox, &self.commands, Intent::BrowseTown(town))
             }

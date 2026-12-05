@@ -2,6 +2,7 @@ use super::{DepotReply, ItemHandle, Items};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DepotPanel {
     pub selected: bool,
+    pub inbox_selected: bool,
     pub cross_town_selected: bool,
     pub cross_town_active: bool,
     pub open: bool,

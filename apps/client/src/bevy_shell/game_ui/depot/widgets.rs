@@ -110,6 +110,9 @@ impl Widgets<'_, '_, '_> {
                 enabled,
             );
         }
+        if panel.inbox_selected {
+            self.button(root, Kind::OpenInbox, "Inbox", enabled);
+        }
         let boxes = self.line(root);
         for box_number in 1..=17 {
             self.button(

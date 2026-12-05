@@ -74,3 +74,28 @@ pub(in crate::play) fn enqueue_container(
         mailbox.depot.feedback = tr!("The session has ended");
     }
 }
+
+#[cfg(bevy_shell)]
+pub(in crate::play) fn enqueue_inbox(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+) {
+    use oteryn_session::container_tree::{
+        CAPABILITY_INBOX_CONTAINER_V1, COMMAND_TYPE_INBOX_CONTAINER_OPEN,
+    };
+    let panel = &mut mailbox.depot;
+    if !panel.selected || !panel.inbox_selected || panel.pending {
+        return;
+    }
+    let command = PlayCommand::Feature(oteryn_client_runtime::raw_feature::FeatureCommand {
+        capability: CAPABILITY_INBOX_CONTAINER_V1,
+        kind: COMMAND_TYPE_INBOX_CONTAINER_OPEN,
+        payload: Vec::new(),
+    });
+    if commands.send(command).is_ok() {
+        panel.pending = true;
+        panel.feedback = tr!("Waiting for server");
+    } else {
+        panel.feedback = tr!("The session has ended");
+    }
+}

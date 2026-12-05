@@ -431,3 +431,41 @@ fn depot_opens_another_town_and_keeps_it_when_paging() -> TestResult {
     assert_eq!(local.town, None);
     Ok(())
 }
+
+#[test]
+fn depot_inbox_button_sends_the_received_mail_container_command() -> TestResult {
+    use oteryn_session::container_tree::{
+        CAPABILITY_INBOX_CONTAINER_V1, COMMAND_TYPE_INBOX_CONTAINER_OPEN,
+    };
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    outbox.bevy_depot_inbox();
+    outbox.bevy_depot_result(Some(reply()));
+    app.update();
+
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Children, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, children, _)| {
+            children
+                .iter()
+                .any(|child| {
+                    app.world()
+                        .get::<Text>(child)
+                        .is_some_and(|text| text.0 == "Inbox")
+                })
+                .then_some(entity)
+        })
+        .ok_or("missing depot Inbox button")?;
+    app.world_mut().trigger(Activate { entity: button });
+    let PlayCommand::Feature(open) = commands.try_recv()? else {
+        return Err("missing Inbox open command".into());
+    };
+    assert_eq!(open.capability, CAPABILITY_INBOX_CONTAINER_V1);
+    assert_eq!(open.kind, COMMAND_TYPE_INBOX_CONTAINER_OPEN);
+    assert!(open.payload.is_empty());
+    app.world_mut().trigger(Activate { entity: button });
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
