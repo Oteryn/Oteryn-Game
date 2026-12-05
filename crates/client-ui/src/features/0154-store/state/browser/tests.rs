@@ -40,3 +40,50 @@ fn empty_server_store_page_clears_the_previously_selected_purchase_quote()
     assert!(!select_product(&mut panel, 0));
     Ok(())
 }
+
+#[test]
+fn store_home_shows_banner_failure_alongside_recent_offers_failure() {
+    for (status, expected) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the Store banners request",
+        ),
+        (CommandStatus::Accepted, "Invalid Store banners reply"),
+    ] {
+        let mut panel = StorePanel {
+            selected: true,
+            home_supported: true,
+            ..Default::default()
+        };
+        assert!(super::super::home(&mut panel).is_some());
+
+        super::super::apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                status: CommandStatus::Rejected,
+                server_sequence: 1,
+                payload: Vec::new(),
+            },
+        );
+        assert!(panel.pending && panel.home_banners_pending);
+        let recent_feedback = panel.feedback.clone().unwrap_or_default();
+        assert!(!recent_feedback.is_empty());
+
+        super::super::apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 2,
+                status,
+                server_sequence: 2,
+                payload: Vec::new(),
+            },
+        );
+
+        let text = super::super::panel_text(&panel);
+        assert!(text.contains(&recent_feedback), "{text}");
+        assert!(text.contains(expected), "{text}");
+        assert!(!panel.pending && !panel.home_banners_pending);
+        assert!(panel.home_banners.is_none());
+    }
+}
