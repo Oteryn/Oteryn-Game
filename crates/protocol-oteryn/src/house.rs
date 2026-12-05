@@ -20,6 +20,7 @@ pub const COMMAND_TYPE_HOUSE_AUCTION_LIST: u32 = 6390;
 pub const COMMAND_TYPE_HOUSE_QUERY: u32 = 57;
 pub const COMMAND_TYPE_GUILDHALL_LEADERSHIP: u32 = 115;
 pub const COMMAND_TYPE_HOUSE_GUILD_ACL: u32 = 6252;
+pub const COMMAND_TYPE_HOUSE_ACL_EDITOR_SAVE: u32 = 6468;
 pub const MAX_INTENT_BYTES: usize = 4168;
 pub const MAX_QUERY_BYTES: usize = 1056;
 pub const MAX_RESULT_BYTES: usize = 32768;
@@ -28,6 +29,71 @@ const MAX_GUILD_SELECTORS: usize = 100;
 const MAX_GUILD_SELECTOR_BYTES: usize = 100;
 pub const PAGE_SIZE: usize = 20;
 type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HouseAclEditorSave {
+    pub editor_id: [u8; 16],
+    pub text: String,
+}
+
+pub fn encode_house_acl_editor_save(save: &HouseAclEditorSave) -> Result<Vec<u8>> {
+    uuid(&save.editor_id)?;
+    if save.text.len() > MAX_INTENT_BYTES {
+        return Err(Error::LimitExceeded);
+    }
+    let mut out = Vec::new();
+    bytes(&mut out, 1, &save.editor_id);
+    bytes(&mut out, 2, save.text.as_bytes());
+    Ok(out)
+}
+
+pub fn decode_house_acl_editor_save(body: &[u8]) -> Result<HouseAclEditorSave> {
+    if body.len() > MAX_INTENT_BYTES + 32 {
+        return Err(Error::LimitExceeded);
+    }
+    let (mut editor_id, mut value, mut cursor) = (None, None, 0);
+    while cursor < body.len() {
+        match read_varint(body, &mut cursor)? {
+            10 => set_once(&mut editor_id, uuid(read_bytes(body, &mut cursor)?)?)?,
+            18 => {
+                let raw = read_bytes(body, &mut cursor)?;
+                if raw.len() > MAX_INTENT_BYTES {
+                    return Err(Error::LimitExceeded);
+                }
+                set_once(
+                    &mut value,
+                    std::str::from_utf8(raw)
+                        .map(str::to_owned)
+                        .map_err(|_| Error::Malformed)?,
+                )?
+            }
+            _ => return Err(Error::Malformed),
+        }
+    }
+    let save = HouseAclEditorSave {
+        editor_id: editor_id.ok_or(Error::Malformed)?,
+        text: value.ok_or(Error::Malformed)?,
+    };
+    encode_house_acl_editor_save(&save)?;
+    Ok(save)
+}
+
+pub fn encode_house_acl_editor_save_result(revision: u64) -> Result<Vec<u8>> {
+    if revision == 0 {
+        return Err(Error::Malformed);
+    }
+    let mut out = Vec::new();
+    scalar(&mut out, 1, revision);
+    Ok(out)
+}
+
+pub fn decode_house_acl_editor_save_result(body: &[u8]) -> Result<u64> {
+    let revision = single(body)?;
+    if revision == 0 {
+        return Err(Error::Malformed);
+    }
+    Ok(revision)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GuildhallLeadershipIntent {

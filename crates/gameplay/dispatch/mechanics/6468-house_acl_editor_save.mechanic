@@ -1,0 +1,7 @@
+name=house_acl_editor_save
+commands=6468
+transport=house_acl_editor_save
+composed=house_acl_editor_save
+authority=house_acl_editor_save
+[route]
+match routing::house_acl_editor_save::route(authority, &session.admitted, command).await { Some(dispatch) => dispatch, None => return Err(ServeEnd::Disconnected) }

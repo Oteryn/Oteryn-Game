@@ -7,7 +7,8 @@
     4
   ],
   "command_types": [
-    6380
+    6380,
+    6468
   ],
   "state_domains": [],
   "offered": true,
