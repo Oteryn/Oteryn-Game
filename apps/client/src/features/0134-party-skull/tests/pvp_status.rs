@@ -180,6 +180,22 @@ fn frag_limits_and_open_situations_cross_caller_and_clear_on_refusal() -> Result
                     assert!(refused.skull_timer.is_none());
                     assert!(refused.black_limits_milli.is_none());
                     assert!(refused.feedback.contains("refused"));
+                    for (intent, payload) in
+                        [(Intent::Query, vec![]), (Intent::PvpStatus, vec![8, 1])]
+                    {
+                        send(
+                            &link,
+                            &exchanges,
+                            intent,
+                            155,
+                            payload,
+                            CommandStatus::Rejected,
+                            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                        )
+                        .await
+                        .checked()?;
+                        assert!(link.party_skull_panel().feedback.contains("busy"));
+                    }
                     link.party_skull_request(Intent::Query);
                     assert!(link.party_skull_panel().pending);
                     exchanges.release.add_permits(1);
