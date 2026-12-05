@@ -15,9 +15,17 @@ struct Peer {
     emptied_last: bool,
     grow: bool,
     fail_probe: bool,
+    open_page: Option<u32>,
+    carried: Option<oteryn_session::ItemEntry>,
     queries: Option<std::sync::Arc<std::sync::Mutex<Vec<stash::StashFilter>>>>,
 }
 impl Stepper for Peer {
+    fn depot_items(&self) -> oteryn_client_runtime::depot::Items {
+        oteryn_client_runtime::depot::Items {
+            views: self.carried.into_iter().collect(),
+            ..Default::default()
+        }
+    }
     fn stash_selected(&self) -> bool {
         true
     }
@@ -43,12 +51,16 @@ impl Stepper for Peer {
                     .map_err(|_| SessionError::SessionUnusable)?;
                 assert_eq!(command.capability, stash::CAPABILITY_STASH_ACTIONS_V1);
                 assert_eq!(intent.row, [7; 16]);
-                assert_eq!(intent.action, stash::StashRowAction::Inspect);
+                if intent.action != stash::StashRowAction::Inspect {
+                    assert_eq!(self.open_page, Some(0));
+                    assert_eq!(intent.action, stash::StashRowAction::LootAdd);
+                }
                 stash::encode_stash_row_result(
                     std::num::NonZeroU32::new(42).ok_or(SessionError::SessionUnusable)?,
                 )
             }
             npc::COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+                self.open_page = None;
                 assert_eq!(npc::decode_request(&command.payload), Ok(vec![42]));
                 npc::encode_npc_prices(&[(42, Some(15))])
                     .map_err(|_| SessionError::SessionUnusable)?
@@ -84,6 +96,11 @@ impl Stepper for Peer {
     async fn stash(&mut self, command: &StashCommand) -> Result<StashResponse, SessionError> {
         let (intent, filter) = stash::decode_stash_query(&command.payload)
             .map_err(|_| SessionError::SessionUnusable)?;
+        if intent.action == stash::StashAction::Browse {
+            self.open_page = Some(intent.page);
+        } else {
+            assert_eq!(self.open_page, Some(intent.page));
+        }
         if let Some(queries) = &self.queries
             && let Some(filter) = &filter
         {
@@ -150,6 +167,13 @@ impl Stepper for Peer {
                 }
             }
         }
+        if self.prices && !self.reverse_pages && let Some(handle) = intent.action.stow_handle() {
+            assert_eq!(self.carried.map(|item| item.handle), Some(handle));
+            self.open_page = None;
+            reply.outcome = stash::StashOutcome::Committed;
+            reply.transaction = Some([8; 16]);
+            reply.stowed_quantity = 1;
+        }
         let wire = stash::encode_stash_reply(&reply).map_err(|_| SessionError::SessionUnusable)?;
         Ok(StashResponse {
             status: CommandStatus::Accepted,
@@ -194,7 +218,15 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { prices: true, ..Default::default() }, incoming, outbox));
+                let source = oteryn_session::ItemEntry {
+                    handle: 1u64.try_into()?,
+                    item_definition_ref: 42.try_into()?,
+                    count: 1.try_into()?,
+                    appearance_id: 0,
+                    sub_type: 0,
+                };
+                let peer = Peer { prices: true, carried: Some(source), ..Default::default() };
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
                         tokio::task::yield_now().await;
@@ -217,6 +249,29 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
                 assert_eq!(link.stash_price_feedback([7; 16]).as_deref(), Some("item.apple\nNPC buyback average: 15 gold\n30-day market average: no completed trades"));
                 assert_eq!(link.stash_price_feedback([8; 16]), None);
                 assert!(panel_text(&link.stash_panel()).contains("item.apple"));
+                #[cfg(bevy_shell)]
+                {
+                    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+                    mailbox.discovery.loot.selected = true;
+                }
+                #[cfg(bevy_shell)]
+                {
+                    link.stash_row_action(&link.stash_panel(), stash::StashRowIntent {
+                        row: [7; 16],
+                        action: stash::StashRowAction::LootAdd,
+                    });
+                    ready(&link).await?;
+                    assert_eq!(link.stash_panel().feedback.as_deref(), Some("Item added to the quick-loot filter"));
+                }
+                for intent in [
+                    Intent::StowQuantity { handle: source.handle, amount: 1 },
+                    Intent::StowMatching(source.handle),
+                    Intent::StowContents(source.handle),
+                ] {
+                    link.stash_request(intent);
+                    ready(&link).await?;
+                    assert_eq!(link.stash_panel().feedback.as_deref(), Some("Stowed 1 object."));
+                }
                 link.stash_filter("apple".into(), "other".into(), "Sam".into());
                 ready(&link).await?;
                 assert_eq!(link.stash_panel().trader, "Sam");
@@ -517,13 +572,22 @@ fn reverse_stash_pages_start_at_last_and_keep_withdraw_handle() -> Result<(), Er
 #[tokio::test]
 async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Error> {
     let (link, _, outbox) = play_channel();
+    let item = oteryn_session::ItemEntry {
+        handle: 1u64.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 1.try_into()?,
+        appearance_id: 0,
+        sub_type: 0,
+    };
     {
         let mut m = crate::play::mailbox::lock(&outbox.0);
         m.stash.reverse = true;
         m.stash.last_server_page = Some(3);
+        m.stash_stow_source = Some(item);
     }
     let mut peer = Peer {
         reverse_pages: true,
+        carried: Some(item),
         ..Default::default()
     };
     let command = StashCommand::filtered(

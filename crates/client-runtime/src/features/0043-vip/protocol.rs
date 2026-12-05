@@ -43,9 +43,8 @@ pub async fn send<S: SessionStream>(
         .gated_command(vip::CAPABILITY_VIP_V1, command.kind, &command.payload)
         .await?;
     let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
-        // The transport rate limiter supplies no list revision, view, or retry delay.
         vip::ResultView {
-            code: RATE_LIMITED,
+            code: 0,
             revision: 0,
             number: 0,
             wait: 0,

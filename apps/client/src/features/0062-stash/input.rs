@@ -97,13 +97,8 @@ impl PlayLink {
         displayed: &[oteryn_client_runtime::depot::ItemEntry],
         row: usize,
     ) {
-        if let Some(intent) =
-            oteryn_client_ui::stash::carried_intent(&mailbox.stash, displayed, row)
-            && let Some(command) = request(&mut mailbox.stash, intent)
-            && commands.send(PlayCommand::Stash(command)).is_err()
-        {
-            mailbox.stash.pending = false;
-            mailbox.stash.feedback = Some(tr!("The session has ended").into());
+        if let Some(intent) = oteryn_client_ui::stash::carried_intent(&mailbox.stash, displayed, row) {
+            Self::stash_enqueue_request(mailbox, commands, intent);
         }
     }
 
@@ -167,8 +162,17 @@ impl PlayLink {
         let Some(command) = request(&mut mailbox.stash, intent) else {
             return false;
         };
+        mailbox.stash_stow_source = command.intent.action.stow_handle().and_then(|handle| {
+            mailbox
+                .stash
+                .carried
+                .iter()
+                .find(|item| item.handle == handle)
+                .copied()
+        });
         if commands.send(PlayCommand::Stash(command)).is_err() {
             mailbox.stash.pending = false;
+            mailbox.stash_stow_source = None;
             mailbox.stash.feedback = Some(tr!("The session has ended").into());
             return false;
         }

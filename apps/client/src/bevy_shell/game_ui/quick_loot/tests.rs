@@ -691,10 +691,13 @@ fn managed_request(
 
 #[test]
 fn manage_containers_distributes_from_a_carried_source_and_reports_result() -> TestResult {
+    use oteryn_client_runtime::container_tree::{ContainerView, ContainerViews};
     use oteryn_session::{
         CharacterInventory, GatedCommandResult, ItemEntry,
+        item_movement::{EquipmentSlot, EquippedItem},
         quick_loot::{
-            QuickLootDestinations, decode_quick_loot_view_request, encode_quick_loot_destinations,
+            QuickLootDestination, QuickLootDestinations, decode_quick_loot_view_request,
+            encode_quick_loot_destinations,
         },
     };
 
@@ -707,13 +710,49 @@ fn manage_containers_distributes_from_a_carried_source_and_reports_result() -> T
         count: 1.try_into()?,
         sub_type: 0,
     };
+    let inner = 11.try_into()?;
+    let equipped = ItemEntry {
+        handle: 13.try_into()?,
+        ..backpack
+    };
     crate::play::PlayLink::bevy_items_fixture(
         &outbox,
         Some(CharacterInventory {
             main_backpack: Some(backpack),
+            equipment: vec![EquippedItem {
+                slot: EquipmentSlot::RightHand,
+                item: equipped,
+            }],
             ..default()
         }),
-        Some(Default::default()),
+        Some(ContainerViews {
+            views: vec![
+                ContainerView {
+                    view_id: 0,
+                    container_handle: inner,
+                    parent_handle: Some(backpack.handle),
+                    capacity: 8,
+                    entries: vec![],
+                    browse: None,
+                },
+                ContainerView {
+                    view_id: 1,
+                    container_handle: 12.try_into()?,
+                    parent_handle: None,
+                    capacity: 8,
+                    entries: vec![],
+                    browse: None,
+                },
+                ContainerView {
+                    view_id: 2,
+                    container_handle: equipped.handle,
+                    parent_handle: None,
+                    capacity: 8,
+                    entries: vec![],
+                    browse: None,
+                },
+            ],
+        }),
         true,
         true,
     );
@@ -722,26 +761,80 @@ fn manage_containers_distributes_from_a_carried_source_and_reports_result() -> T
         managed_request(&mut commands)?.action,
         QuickLootAction::ReviewDestinations
     );
+    let mut recipient_id = [9; 16];
+    recipient_id[6] = 0x70;
+    recipient_id[8] = 0x80;
+    let saved = QuickLootDestinations {
+        loot: vec![
+            QuickLootDestination {
+                category: None,
+                recipient: Recipient::Container,
+                recipient_id: Some(recipient_id),
+            },
+            QuickLootDestination {
+                category: Some(Category::Gold),
+                recipient: Recipient::MainContainer,
+                recipient_id: None,
+            },
+        ],
+        obtain: vec![],
+        fallback_to_main: false,
+    };
     let reply = GatedCommandResult {
         command_id: 1,
         server_sequence: 1,
         status: CommandStatus::Accepted,
-        payload: encode_quick_loot_destinations(&QuickLootDestinations {
-            loot: vec![],
-            obtain: vec![],
-            fallback_to_main: false,
-        })
-        .map_err(|error| format!("{error:?}"))?,
+        payload: encode_quick_loot_destinations(&saved).map_err(|error| format!("{error:?}"))?,
     };
     outbox.bevy_quick_loot_destinations_response(&reply);
     app.update();
+
+    let open_main = control(&mut app, Kind::OpenDestination(Some(Category::Gold)))?;
+    app.world_mut().trigger(Activate { entity: open_main });
+    assert_eq!(
+        commands.try_recv()?,
+        PlayCommand::ContainerView(oteryn_session::container_tree::ContainerViewIntent::Open {
+            handle: backpack.handle,
+            replace_view: None
+        })
+    );
+
+    let fallback = button_with_caption(&mut app, "Backpack fallback: off")?;
+    app.world_mut().trigger(Activate { entity: fallback });
+    let update = managed_request(&mut commands)?;
+    assert_eq!(update.action, QuickLootAction::AssignLoot);
+    assert_eq!(update.category, None);
+    assert_eq!(update.recipient, Some(Recipient::Container));
+    assert_eq!(update.recipient_id, Some(recipient_id));
+    assert!(update.fallback_to_main);
+    outbox.bevy_quick_loot_destinations_response(&GatedCommandResult {
+        payload: vec![],
+        ..reply.clone()
+    });
+    app.update();
+    assert_eq!(
+        managed_request(&mut commands)?.action,
+        QuickLootAction::ReviewDestinations
+    );
+    let saved = QuickLootDestinations {
+        fallback_to_main: true,
+        ..saved
+    };
+    outbox.bevy_quick_loot_destinations_response(&GatedCommandResult {
+        payload: encode_quick_loot_destinations(&saved).map_err(|error| format!("{error:?}"))?,
+        ..reply
+    });
+    app.update();
+    button_with_caption(&mut app, "Backpack fallback: on")?;
 
     let pick_source = button_with_caption(&mut app, "Distribute items")?;
     app.world_mut().trigger(Activate {
         entity: pick_source,
     });
     app.update();
-    let source = button_with_caption(&mut app, "Container #42 (10)")?;
+    let source = button_with_caption(&mut app, "Container (11)")?;
+    button_with_caption(&mut app, "Container #42 (13)")?;
+    assert!(button_with_caption(&mut app, "Container (12)").is_err());
     app.world_mut().trigger(Activate { entity: source });
     app.world_mut().trigger(Activate { entity: source });
     let PlayCommand::Feature(command) = commands.try_recv()? else {
@@ -750,7 +843,7 @@ fn manage_containers_distributes_from_a_carried_source_and_reports_result() -> T
     assert_eq!((command.capability, command.kind), (607, 6377));
     let uuid = [9; 16];
     let wire = decode_quick_loot_view_request(&command.payload, |handle| {
-        (handle == backpack.handle).then_some(uuid)
+        (handle == inner).then_some(uuid)
     })
     .map_err(|error| format!("{error:?}"))?;
     assert_eq!(

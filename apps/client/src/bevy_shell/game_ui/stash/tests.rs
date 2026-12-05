@@ -35,6 +35,9 @@ fn reply() -> StashResponse {
     }
 }
 fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
+    fixture_with_market(false)
+}
+fn fixture_with_market(market: bool) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, commands, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_stash_initialize(true);
@@ -52,6 +55,10 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    if market {
+        app.add_message::<bevy::input::keyboard::KeyboardInput>();
+        super::super::market::install(&mut app);
+    }
     app.update();
     refresh_key(&mut app)?;
     outbox.bevy_stash_result(&reply());
@@ -670,7 +677,8 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
         ("Loot add", stash::StashRowAction::LootAdd),
         ("Loot remove", stash::StashRowAction::LootRemove),
     ] {
-        let (mut app, mut commands, outbox) = fixture()?;
+        let (mut app, mut commands, outbox) =
+            fixture_with_market(action == stash::StashRowAction::Market)?;
         outbox.bevy_stash_actions_selected();
         outbox.bevy_market_initialize(true);
         outbox.bevy_quick_loot_selected(true);
@@ -746,9 +754,64 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
                     page: 0
                 },
             );
+            let mut offer = [1; 16];
+            offer[6] = 0x70;
+            offer[8] = 0x80;
+            outbox.bevy_market_reply(
+                &book,
+                &oteryn_session::GatedCommandResult {
+                    command_id: 41,
+                    status: CommandStatus::Accepted,
+                    server_sequence: 2,
+                    payload: market_details::encode_reply(&market_details::Reply::Book {
+                        definition: definition.get(),
+                        page: 0,
+                        rows: vec![oteryn_session::market::MarketRow {
+                            offer,
+                            definition: definition.get(),
+                            side: 2,
+                            amount: 5,
+                            price: 100,
+                            state: 1,
+                            anonymous: true,
+                        }],
+                        has_next: false,
+                        statistics: market_details::Statistics {
+                            definition: definition.get(),
+                            as_of_us: 2_592_000_000_000,
+                            ..default()
+                        },
+                    })
+                    .map_err(|error| format!("{error:?}"))?,
+                },
+            );
             let owner = app.world().non_send::<HostOwner>();
             let play = owner.play.as_ref().ok_or("play")?;
-            assert!(play.link.market_panel().open);
+            let market = play.link.market_panel();
+            assert!(market.open);
+            assert!(market.details.items.is_empty());
+            assert_eq!(
+                oteryn_client_ui::market::details::shortcut_book(&market),
+                Some(definition.get())
+            );
+            assert_eq!(market.rows[0].offer, offer);
+            app.update();
+            let labels: Vec<_> = app
+                .world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .map(|text| text.0.as_str())
+                .collect();
+            assert!(labels.contains(&"Sell Offers"));
+            assert!(labels.contains(&"500"));
+            let PlayCommand::Feature(catalogue) = commands.try_recv()? else {
+                return Err("expected Market catalogue query".into());
+            };
+            assert_eq!(catalogue.kind, market_details::COMMAND_TYPE_MARKET_DETAILS);
+            assert!(matches!(
+                market_details::decode_query(&catalogue.payload),
+                Ok(Query::Catalogue { .. })
+            ));
         }
         assert!(commands.try_recv().is_err());
     }

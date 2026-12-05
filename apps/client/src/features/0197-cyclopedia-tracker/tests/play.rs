@@ -150,6 +150,7 @@ fn tracker_add_and_remove_survive_cached_domain_publish() -> Result<(), TestErro
 async fn exercise_cached_tracker(boss: bool) -> Result<(), TestError> {
     use crate::combat_input::PlayCommand;
     use crate::play::{
+        feature_0179_hotkey_equip::view::supported_capabilities,
         play_channel,
         session_stepper::{exchange_feature, publish},
     };
@@ -177,8 +178,11 @@ async fn exercise_cached_tracker(boss: bool) -> Result<(), TestError> {
         encode_domain_snapshot(&tracker, &other)
     }
     .ok_or("tracker admission snapshot")?;
+    let advertised = supported_capabilities([0; 16], None);
+    let tracker_capability = tracker_wire::CAPABILITY_CYCLOPEDIA_TRACKER_V1;
+    assert!(advertised.contains(&tracker_capability));
     let (mut session, mut peer) = refusal_peer::admit(
-        &[tracker_wire::CAPABILITY_CYCLOPEDIA_TRACKER_V1],
+        &[tracker_capability],
         &[DomainSnapshot {
             domain_id: TRACKER_DOMAIN,
             revision: 1,

@@ -1,5 +1,6 @@
 use super::*;
-use oteryn_session::{ItemEntry, ItemHandle};
+use oteryn_session::ItemHandle;
+use std::{collections::BTreeMap, num::NonZeroU32};
 
 const LABELS: [&str; Category::ALL.len()] = [
     "Gold",
@@ -61,6 +62,22 @@ pub(super) fn render(
         );
         return;
     };
+    if saved.loot.iter().any(|entry| entry.category.is_none()) {
+        button(
+            commands,
+            skins,
+            parent,
+            key,
+            Kind::Request(Action::Managed(DestinationEdit::ToggleFallback)),
+            if saved.fallback_to_main {
+                "Backpack fallback: on"
+            } else {
+                "Backpack fallback: off"
+            },
+            180.,
+            panel,
+        );
+    }
     for (kind, title, entries) in [
         (DestinationKind::Loot, "Loot containers", &saved.loot),
         (
@@ -82,6 +99,18 @@ pub(super) fn render(
             };
             text(commands, skins, parent, format!("{label}: {recipient}"));
             let row = row_node(commands, parent);
+            if target.is_some_and(|entry| entry.recipient == Recipient::MainContainer) {
+                button(
+                    commands,
+                    skins,
+                    row,
+                    key,
+                    Kind::OpenDestination(category),
+                    "Open",
+                    60.,
+                    panel,
+                );
+            }
             button(
                 commands,
                 skins,
@@ -155,37 +184,59 @@ fn choice_button(
     commands.entity(parent).add_child(entity);
 }
 
-fn carried_containers(play: &crate::bevy_shell::owner::ActivePlay) -> Vec<ItemEntry> {
+fn carried_containers(
+    play: &crate::bevy_shell::owner::ActivePlay,
+) -> BTreeMap<ItemHandle, Option<NonZeroU32>> {
     let inventory = play.link.inventory_panel();
-    let main = inventory
-        .inventory
-        .as_ref()
-        .and_then(|inventory| inventory.main_backpack);
+    let Some(inventory) = inventory.inventory else {
+        return BTreeMap::new();
+    };
     let views = play.link.container_panel().views.unwrap_or_default();
-    let mut items = inventory.rows();
-    items.extend(main);
-    let mut visited = std::collections::BTreeSet::new();
-    let mut containers = Vec::new();
-    while let Some(item) = items.pop() {
-        if !visited.insert(item.handle) {
-            continue;
-        }
-        let view = views
-            .views
-            .iter()
-            .find(|view| view.browse.is_none() && view.container_handle == item.handle);
-        if let Some(view) = view {
-            items.extend(&view.entries);
-        }
-        if view.is_some()
-            || main == Some(item)
-            || play.view.scene().container_flag(item.appearance_id) == Some(true)
-        {
-            containers.push(item);
+    let mut carried: BTreeMap<_, _> = inventory
+        .main_backpack
+        .iter()
+        .chain(&inventory.entries)
+        .chain(inventory.equipment.iter().map(|equipment| &equipment.item))
+        .map(|item| (item.handle, Some(*item)))
+        .collect();
+    let mut proven_views = std::collections::BTreeSet::new();
+    let mut unresolved: Vec<_> = views
+        .views
+        .iter()
+        .filter(|view| view.browse.is_none())
+        .collect();
+    loop {
+        let before = unresolved.len();
+        unresolved.retain(|view| {
+            if !carried.contains_key(&view.container_handle)
+                && !view
+                    .parent_handle
+                    .is_some_and(|parent| carried.contains_key(&parent))
+            {
+                return true;
+            }
+            proven_views.insert(view.container_handle);
+            carried.entry(view.container_handle).or_insert(None);
+            carried.extend(view.entries.iter().map(|item| (item.handle, Some(*item))));
+            false
+        });
+        if unresolved.len() == before {
+            break;
         }
     }
-    containers.sort_by_key(|item| item.handle);
-    containers
+    carried
+        .into_iter()
+        .filter_map(|(handle, item)| {
+            (proven_views.contains(&handle)
+                || inventory
+                    .main_backpack
+                    .is_some_and(|main| main.handle == handle)
+                || item.is_some_and(|item| {
+                    play.view.scene().container_flag(item.appearance_id) == Some(true)
+                }))
+            .then_some((handle, item.map(|item| item.item_definition_ref)))
+        })
+        .collect()
 }
 
 fn choose(
@@ -225,19 +276,22 @@ fn choose(
                     "No carried containers available",
                 );
             }
-            for item in containers {
+            for (handle, definition) in containers {
                 choice_button(
                     &mut commands,
                     &skins,
                     choices,
                     *key,
-                    Choice::Pick(purpose, item.handle),
-                    &format!("Container #{} ({})", item.item_definition_ref, item.handle),
+                    Choice::Pick(purpose, handle),
+                    &definition.map_or_else(
+                        || format!("Container ({handle})"),
+                        |definition| format!("Container #{definition} ({handle})"),
+                    ),
                 );
             }
         }
         Choice::Pick(purpose, handle) => {
-            if containers.iter().any(|item| item.handle == handle) {
+            if containers.contains_key(&handle) {
                 let edit = match purpose {
                     Purpose::Destination(kind, category) => {
                         DestinationEdit::Set(kind, category, Some(handle))

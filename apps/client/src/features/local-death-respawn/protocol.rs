@@ -140,6 +140,15 @@ impl Mailbox {
         self.world_context.pending = false;
         self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;
+        #[cfg(bevy_shell)]
+        {
+            self.item_rotate.pending = false;
+            self.managed_move.active = None;
+        }
+        use oteryn_client_ui::quick_loot::{Action, DestinationEdit};
+        if matches!(self.discovery.loot.pending, Some(Action::Managed(DestinationEdit::Distribute(_)))) {
+            self.discovery.loot.pending = None;
+        }
     }
 
     pub(in crate::play) fn apply_death_vitals(&mut self, vitals: ActorVitals) {
@@ -396,8 +405,13 @@ pub(in crate::play) fn receive_command(
                 | PlayCommand::WorldContext(_)
                 | PlayCommand::MovementSpeech(_)
         );
+        use oteryn_session::{container_batch, item_rotate, quick_loot};
+        let feature_input = matches!(&command, PlayCommand::Feature(request) if matches!((request.capability, request.kind),
+            (item_rotate::CAPABILITY_ITEM_ROTATE_V1, item_rotate::COMMAND_TYPE_ITEM_ROTATE)
+            | (container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1, container_batch::COMMAND_TYPE_MANAGED_CONTAINER_MOVE)
+            | (quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1, quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE)));
         let movement_control = matches!(&command, PlayCommand::ServerMechanic(request) if matches!(request.capability, 64 | 82));
-        if !blocked || !(world_input || movement_control) {
+        if !blocked || !(world_input || movement_control || feature_input) {
             return Ok(command);
         }
         if matches!(command, PlayCommand::MovementSpeech(_)) {

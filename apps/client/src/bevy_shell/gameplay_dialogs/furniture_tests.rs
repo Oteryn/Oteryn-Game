@@ -309,7 +309,21 @@ async fn rotate_world_item() -> Result {
         // Object 2025 in the pinned appearances has the rotate flag.
         appearance_id: 2025.try_into()?,
     };
-    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![item])?;
+    let actor = WorldSpatialEntity {
+        entity: EntityRef {
+            identity: [8; 16],
+            generation: 1,
+        },
+        kind: EntityKind::Player,
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+        ..item
+    };
+    let mut view =
+        PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![item, actor])?;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     view.prime_icon_assets(root);
     app.world_mut()

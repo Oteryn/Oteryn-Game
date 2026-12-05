@@ -54,6 +54,7 @@ impl Outbox {
 
 impl Mailbox {
     pub(in crate::play) fn stash_end(&mut self) {
+        self.stash_stow_source = None;
         #[cfg(any(test, bevy_shell))]
         self.invalidate_stash_prices();
         self.stash = oteryn_client_ui::stash::StashPanel {

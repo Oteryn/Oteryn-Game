@@ -101,7 +101,7 @@ impl PlayView {
         if !self.scene().item_rotatable(appearance) {
             return None;
         }
-        match self.world_context_target(tile)? {
+        match self.world_context_target_for(tile, true)? {
             Target::Item(handle) => Some(UseTarget::Item(handle)),
             Target::Object(target) => Some(UseTarget::WorldObject(target)),
             _ => None,

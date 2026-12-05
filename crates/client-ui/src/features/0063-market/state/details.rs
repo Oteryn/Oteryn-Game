@@ -176,6 +176,12 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply) {
         panel.selected_offer = None;
         panel.view = super::MarketView::Browse;
         panel.definition = definition;
+        panel.details.shortcut_book = (!panel
+            .details
+            .items
+            .iter()
+            .any(|ware| ware.definition == definition))
+        .then_some(definition);
         panel.page = page;
         panel.rows = rows;
         panel.details.statistics = Some(statistics);

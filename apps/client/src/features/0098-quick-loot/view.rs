@@ -60,8 +60,14 @@ impl PlayLink {
         let panel = &mut mailbox.discovery.loot;
         let action = match control {
             QuickLootControl::OpenDestination(category) => {
-                if !panel.selected || panel.pending.is_some() || !panel.destinations.iter().any(|entry|
-                    matches!(entry, Action::Destination {category: assigned, recipient: QuickLootRecipient::MainContainer, ..} if *assigned == category)) {
+                let main = if panel.destinations_selected {
+                    panel.saved_destinations.as_ref().is_some_and(|saved| saved.loot.iter().chain(&saved.obtain).any(|entry|
+                        entry.category == category && entry.recipient == QuickLootRecipient::MainContainer))
+                } else {
+                    panel.destinations.iter().any(|entry|
+                        matches!(entry, Action::Destination {category: assigned, recipient: QuickLootRecipient::MainContainer, ..} if *assigned == category))
+                };
+                if !panel.selected || panel.pending.is_some() || !main {
                     return false;
                 }
                 return self.quick_loot_open_main(&mut mailbox);

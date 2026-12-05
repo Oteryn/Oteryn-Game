@@ -159,6 +159,10 @@ pub fn request(panel: &mut VipPanel, intent: Intent) -> Option<VipCommand> {
 
 pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
     panel.pending = false;
+    if response.result.code == 0 {
+        panel.feedback = Some(tr!("VIP request rejected").into());
+        return;
+    }
     if let Some(wait) = response.rate_limit_wait() {
         let limited = tr!("VIP request rate limited");
         panel.feedback = Some(if wait == 0 {

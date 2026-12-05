@@ -71,6 +71,10 @@ pub fn request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
 
 pub fn apply_result(panel: &mut StashPanel, response: &StashResponse) {
     panel.pending = false;
+    if response.status == oteryn_client_runtime::stash::CommandStatus::Rejected {
+        panel.feedback = Some("Stash request refused. Try again.".into());
+        return;
+    }
     panel.server_filtered = true;
     panel.page = response.reply.page;
     panel.has_more = response.reply.has_more;

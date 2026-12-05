@@ -17,6 +17,7 @@ pub enum DestinationKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DestinationEdit {
     Review,
+    ToggleFallback,
     Distribute(ItemHandle),
     Set(
         DestinationKind,
@@ -32,6 +33,7 @@ pub fn destination_request(panel: &mut Panel, edit: DestinationEdit) -> Option<F
     }
     let (action, category, recipient, handle) = match edit {
         DestinationEdit::Review => (QuickLootAction::ReviewDestinations, None, None, None),
+        DestinationEdit::ToggleFallback => (QuickLootAction::AssignLoot, None, None, None),
         DestinationEdit::Distribute(handle) => {
             (QuickLootAction::Distribute, None, None, Some(handle))
         }
@@ -55,7 +57,7 @@ pub fn destination_request(panel: &mut Panel, edit: DestinationEdit) -> Option<F
             (action, category, None, None)
         }
     };
-    let wire = QuickLootRequest {
+    let mut wire = QuickLootRequest {
         action,
         category,
         recipient,
@@ -66,6 +68,13 @@ pub fn destination_request(panel: &mut Panel, edit: DestinationEdit) -> Option<F
         filter_mode: None,
         filter_definition_ref: None,
     };
+    if edit == DestinationEdit::ToggleFallback {
+        let saved = panel.saved_destinations.as_ref()?;
+        let current = saved.loot.iter().find(|entry| entry.category.is_none())?;
+        wire.recipient = Some(current.recipient);
+        wire.recipient_id = current.recipient_id;
+        wire.fallback_to_main = !saved.fallback_to_main;
+    }
     let payload = match handle {
         Some(handle) => encode_quick_loot_view_request(&wire, handle),
         None => encode_quick_loot_request(&wire),

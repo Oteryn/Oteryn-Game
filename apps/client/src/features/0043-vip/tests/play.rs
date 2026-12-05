@@ -151,13 +151,13 @@ fn vip_shell_shortcut_runs_through_the_session_loop()
 }
 
 #[test]
-fn vip_rate_limit_keeps_the_session_and_allows_another_request()
+fn vip_failed_refresh_and_empty_stash_refusal_keep_play_usable()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use crate::play::{play_channel, run_session};
-    use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
+    use oteryn_session::{Admission, Session, read_frame, stash, test_support::wire, write_frame};
     type Error = Box<dyn std::error::Error + Send + Sync>;
     const DEADLINE: Duration = Duration::from_secs(3);
-    const CAPS: &[u32] = &[vip::CAPABILITY_VIP_V1];
+    const CAPS: &[u32] = &[vip::CAPABILITY_VIP_V1, stash::CAPABILITY_STASH_V1];
     const ID: [u8; 16] = [1, 3, 4, 5, 6, 7, 0x70, 9, 0x80, 11, 12, 13, 14, 15, 16, 17];
     const PAGE: &str = r#"{"entries":[],"next_entry":0}"#;
 
@@ -253,7 +253,7 @@ fn vip_rate_limit_keeps_the_session_and_allows_another_request()
                         vip::COMMAND_TYPE_VIP_QUERY,
                         CommandStatus::Rejected,
                         &[][..],
-                        Some("VIP request rate limited"),
+                        Some("VIP request rejected"),
                     ),
                     (
                         vip::COMMAND_TYPE_VIP_LIST,
@@ -299,6 +299,125 @@ fn vip_rate_limit_keeps_the_session_and_allows_another_request()
                     assert!(!panel.pending);
                     assert_eq!(panel.revision, 7);
                     assert_eq!(panel.view.as_deref(), Some(PAGE));
+                }
+                link.account_friends_control(3, [String::new(), "7".into()]);
+                let committed = vip::encode_result(1, 0, 0, 0, "").map_err(|_| "VIP receipt")?;
+                for (id, operation, status, payload) in [
+                    (
+                        5,
+                        vip::Operation::FriendAccept,
+                        CommandStatus::Accepted,
+                        committed.as_slice(),
+                    ),
+                    (
+                        6,
+                        vip::Operation::FriendsQuery,
+                        CommandStatus::Rejected,
+                        &[][..],
+                    ),
+                    (
+                        7,
+                        vip::Operation::FriendsQuery,
+                        CommandStatus::Rejected,
+                        &[][..],
+                    ),
+                ] {
+                    let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
+                    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                    let request = vip::decode_request(command.command_type, command.payload)
+                        .map_err(|_| "VIP request")?;
+                    assert_eq!(request.operation, operation);
+                    assert_eq!(command.command_id, id);
+                    write_frame(
+                        &mut peer,
+                        &wire::encode_command_result(1, id, id, status, payload)?,
+                    )
+                    .await?;
+                }
+                tokio::time::timeout(DEADLINE, async {
+                    while link.vip_panel().pending && !task.is_finished() {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                let panel = link.vip_panel();
+                assert_eq!(panel.revision, 0);
+                assert_eq!(panel.view.as_deref(), Some(PAGE));
+                assert_eq!(
+                    panel.feedback.as_deref(),
+                    Some("VIP change saved; list refresh failed. Refresh to try again.")
+                );
+
+                let rows = vec![stash::StashRow {
+                    handle: [7; 16],
+                    definition_key: "item.apple".into(),
+                    definition_revision: "r1".into(),
+                    quantity: 12,
+                    migration_required: false,
+                }];
+                let opened = stash::encode_stash_reply(&stash::StashReply {
+                    outcome: stash::StashOutcome::Opened,
+                    stowed_quantity: 0,
+                    transaction: None,
+                    page: 0,
+                    has_more: false,
+                    rows: rows.clone(),
+                })
+                .map_err(|_| "stash page")?;
+                use oteryn_client_ui::stash::Intent as StashIntent;
+                for id in 8..=11 {
+                    match id {
+                        8 => link.open_stash(),
+                        9 => link.stash_request(StashIntent::Withdraw { row: 0, amount: 1 }),
+                        11 => link.stash_request(StashIntent::Refresh),
+                        _ => {}
+                    }
+                    let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
+                    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_id, id);
+                    assert_eq!(command.command_type, stash::COMMAND_TYPE_STASH_INTENT);
+                    let (intent, _) =
+                        stash::decode_stash_query(command.payload).map_err(|_| "stash intent")?;
+                    let (action, status, payload) = if id == 10 {
+                        (
+                            stash::StashAction::Withdraw {
+                                row: [7; 16],
+                                amount: 1,
+                            },
+                            CommandStatus::Rejected,
+                            &[][..],
+                        )
+                    } else {
+                        (
+                            stash::StashAction::Browse,
+                            CommandStatus::Accepted,
+                            opened.as_slice(),
+                        )
+                    };
+                    assert_eq!(intent.action, action);
+                    write_frame(
+                        &mut peer,
+                        &wire::encode_command_result(1, id, id, status, payload)?,
+                    )
+                    .await?;
+                    if id != 9 {
+                        tokio::time::timeout(DEADLINE, async {
+                            while link.stash_panel().pending && !task.is_finished() {
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await?;
+                        let panel = link.stash_panel();
+                        assert!(!panel.pending);
+                        assert_eq!(panel.rows, rows);
+                        assert!(!task.is_finished());
+                        if id == 10 {
+                            assert_eq!(
+                                panel.feedback.as_deref(),
+                                Some("Stash request refused. Try again.")
+                            );
+                        }
+                    }
                 }
                 drop(link);
                 tokio::time::timeout(DEADLINE, task).await??;

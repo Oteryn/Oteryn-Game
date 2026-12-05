@@ -62,6 +62,82 @@ impl PlayLink {
 }
 
 impl Outbox {
+    pub(in crate::play) async fn stash_row_preflight(
+        &self,
+        session: &mut impl Stepper,
+        command: &FeatureCommand,
+    ) -> Result<bool, oteryn_session::SessionError> {
+        use oteryn_client_runtime::stash::StashCommand;
+        let Ok(intent) = stash::decode_stash_row_intent(&command.payload) else {
+            return Ok(false);
+        };
+        let (page, reverse, filter) = {
+            let mailbox = lock(&self.0);
+            let panel = &mailbox.stash;
+            if panel.row_action != Some(intent) {
+                return Ok(false);
+            }
+            let page = if panel.reverse {
+                panel
+                    .last_server_page
+                    .unwrap_or(0)
+                    .saturating_sub(panel.page)
+            } else {
+                panel.page
+            };
+            let filter = stash::StashFilter {
+                search: panel.query.trim().into(),
+                category: panel.category.trim().into(),
+                trader: panel.trader.trim().into(),
+                stock_order: panel.sort == oteryn_client_ui::stash::Sort::Stock,
+            };
+            (page, panel.reverse, filter)
+        };
+        let browse = StashCommand::filtered(
+            stash::StashIntent {
+                page,
+                action: stash::StashAction::Browse,
+            },
+            Some(filter),
+        )
+        .ok_or(oteryn_session::SessionError::SessionUnusable)?;
+        let mut response = session.stash(&browse).await?;
+        let opened = matches!(
+            response.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) && response.reply.outcome == stash::StashOutcome::Opened
+            && response.reply.page == page;
+        let valid = opened
+            && response
+                .reply
+                .rows
+                .iter()
+                .any(|row| row.handle == intent.row && !row.migration_required);
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.stash;
+        if panel.row_action != Some(intent) {
+            return Ok(false);
+        }
+        if !valid || !panel.open {
+            panel.pending = false;
+            panel.row_action = None;
+            if panel.open {
+                if opened {
+                    response.reply.page = panel.page;
+                    if reverse {
+                        response.reply.rows.reverse();
+                        response.reply.has_more = page > 0;
+                    }
+                    oteryn_client_ui::stash::apply_result(panel, &response);
+                }
+                panel.feedback =
+                    Some("Stash row unavailable. Refresh the stash and try again.".into());
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
     pub(in crate::play) fn stash_row_result(
         &self,
         command: &FeatureCommand,
