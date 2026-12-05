@@ -8,6 +8,7 @@ use oteryn_protocol_oteryn::player_report as wire;
 #[derive(Debug)]
 pub enum PlayerReportOutcome {
     Rejected,
+    ConversationUnavailable,
     Payload(Vec<u8>),
     Unavailable,
 }
@@ -31,55 +32,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map(|(report, suggestion)| (report, Some(suggestion))),
             ),
             wire::COMMAND_TYPE_RULE_VIOLATION_CONVERSATION => {
-                let Ok(request) = wire::decode_report_conversation(payload) else {
-                    return PlayerReportOutcome::Rejected;
-                };
-                let (Some(fence), Some(actor), Ok(_)) = (
-                    admitted.item_fence,
-                    admitted.runtime_actor,
-                    CommandId::new(id),
-                ) else {
-                    return PlayerReportOutcome::Rejected;
-                };
-                let valid = {
-                    let mut runtime = self.runtime.lock().await;
-                    let binding = runtime.binding();
-                    admitted
+                return if admitted
                     .continuity
                     .selected_capabilities
                     .contains(wire::CAPABILITY_RULE_VIOLATION_V1)
-                        && fence.game_session_id == admitted.game_session_id
-                        && fence.connection_generation.get()
-                            == admitted.continuity.connection_generation
-                        && admitted.world_id == binding.world_id()
-                        && Some(admitted.channel_id) == binding.channel_id()
-                        && fence.runtime_scope == binding.runtime_scope()
-                        && fence.scope_ownership_generation == binding.scope_generation()
-                        && runtime.owner_fence().is_ok()
-                        && runtime
-                            .player_control_facts(actor, admitted.game_session_id)
-                            .is_ok_and(|facts| facts.control_loss.is_none())
-                };
-                if !valid {
-                    return PlayerReportOutcome::Rejected;
-                };
-                let closed = matches!(request, wire::ReportConversationRequest::Close);
-                return match self
-                    .root
-                    .player_report_conversation(
-                        self.character,
-                        self.holder,
-                        fence,
-                        closed,
-                    )
-                    .await
+                    && wire::validate_report_conversation(payload).is_ok()
                 {
-                    Ok(Some(reply)) => wire::encode_report_conversation_reply(&reply).map_or(
-                        PlayerReportOutcome::Unavailable,
-                        PlayerReportOutcome::Payload,
-                    ),
-                    Ok(None) => PlayerReportOutcome::Rejected,
-                    Err(_) => PlayerReportOutcome::Unavailable,
+                    PlayerReportOutcome::ConversationUnavailable
+                } else {
+                    PlayerReportOutcome::Rejected
                 };
             }
             _ => return PlayerReportOutcome::Rejected,

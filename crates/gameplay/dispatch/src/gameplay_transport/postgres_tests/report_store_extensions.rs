@@ -17,7 +17,7 @@ fn scenario(case: u32) -> TestResult {
                 .await?;
         prepare_current_session(&harness).await?;
         let target = CharacterId::from_bytes(characters::sid(90, 1)).map_err(debug)?;
-        if matches!(case, 6333 | 6334) {
+        if case == 6333 {
             characters::historical_character(
                 &harness.pool,
                 90,
@@ -117,22 +117,6 @@ fn scenario(case: u32) -> TestResult {
             commands.push((case, payload));
         }
         if case == 6334 {
-            let mut report_payload = vec![0];
-            report_payload.extend(
-                report::encode_player_report_request(&report::PlayerReportRequest {
-                    kind: report::KIND_RULE_VIOLATION,
-                    category: 0,
-                    reason: 1,
-                    action: 0,
-                    target: "Reported Player".into(),
-                    comment: "Stored report evidence".into(),
-                    map_x: 0,
-                    map_y: 0,
-                    map_floor: 0,
-                })
-                .map_err(debug)?,
-            );
-            commands.insert(0, (report::COMMAND_TYPE_NAMED_RULE_VIOLATION, report_payload));
             commands.push((case, vec![2]));
         }
         if case == 6337 {
@@ -152,31 +136,10 @@ fn scenario(case: u32) -> TestResult {
                 assert_eq!(stored, (target_hex, 2));
                 assert_eq!(results.get(1), Some(&(CommandStatus::Rejected, Vec::new())));
             }
-            6334 => {
-                assert_eq!(results[0].0, CommandStatus::Accepted);
-                let accepted = report::decode_player_report_reply(&results[0].1).map_err(debug)?;
-                assert_eq!(accepted.code, report::PlayerReportCode::Accepted);
-                assert_eq!(results[1].0, CommandStatus::Accepted);
-                assert_eq!(
-                    report::decode_report_conversation_reply(&results[1].1).map_err(debug)?,
-                    report::ReportConversationReply {
-                        report: accepted.report,
-                        target: "Reported Player".into(),
-                        comment: "Stored report evidence".into(),
-                        closed: false,
-                    }
-                );
-                assert_eq!(results[2].0, CommandStatus::Accepted);
-                assert_eq!(
-                    report::decode_report_conversation_reply(&results[2].1).map_err(debug)?,
-                    report::ReportConversationReply {
-                        report: 0,
-                        target: String::new(),
-                        comment: String::new(),
-                        closed: true,
-                    }
-                );
-            }
+            6334 => assert_eq!(
+                results,
+                vec![(CommandStatus::Rejected, b"Sorry, not possible.".to_vec()); 2]
+            ),
             6335 => {
                 assert_eq!(results[0].0, CommandStatus::Accepted);
                 let page = browse::Page::decode(&results[0].1).map_err(debug)?;
@@ -225,7 +188,7 @@ fn named_report_dispatch_retains_non_authoritative_sanction_choice() -> TestResu
 }
 
 #[test]
-fn report_conversation_dispatch_produces_stored_report_and_closes() -> TestResult {
+fn report_conversation_dispatch_refuses_continue_and_close() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
