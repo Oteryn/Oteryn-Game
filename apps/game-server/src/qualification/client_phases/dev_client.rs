@@ -74,12 +74,20 @@ pub(super) async fn dev_client<'a>(
         deadline: Duration::from_secs(20),
     })
     .await;
-    let mut dev_client = match connected {
-        Ok(client) => client,
-        Err(error) => {
-            return Err(format!("dev client join: {error}").into());
-        }
+    let attempt = match connected {
+        Ok(client) => JoinAttempt {
+            accepted_session: Some(*client.join_snapshot().game_session_id.as_bytes()),
+            outcome: Ok(client),
+        },
+        Err(error) => JoinAttempt {
+            accepted_session: None,
+            outcome: Err(format!("dev client join: {error}").into()),
+        },
     };
+    let mut dev_client = enter_dev_client_phase(async { attempt }, |session| async move {
+        release_session(url, session, "dev_client").await
+    })
+    .await?;
     let dev_client_snapshot = dev_client.join_snapshot().clone();
 
     let dev_client_session = *dev_client_snapshot.game_session_id.as_bytes();
@@ -312,6 +320,28 @@ pub(super) async fn dev_client<'a>(
     .await
 }
 
+#[derive(Debug)]
+struct JoinAttempt<T> {
+    accepted_session: Option<[u8; 16]>,
+    outcome: TestResult<T>,
+}
+
+async fn enter_dev_client_phase<T>(
+    join: impl std::future::Future<Output = JoinAttempt<T>>,
+    release: impl AsyncFnOnce([u8; 16]) -> TestResult,
+) -> TestResult<T> {
+    let attempt = join.await;
+    match attempt.outcome {
+        Ok(client) => Ok(client),
+        Err(primary) => {
+            if let Some(session) = attempt.accepted_session {
+                let _ = release(session).await;
+            }
+            Err(primary)
+        }
+    }
+}
+
 pub(super) async fn release_session(url: &str, session: [u8; 16], label: &str) -> TestResult {
     let mut loss_error = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -476,6 +506,67 @@ fn primary_failure_survives_cleanup_failure() -> TestResult {
         .err()
         .ok_or("expected failure")?;
         assert_eq!(error.to_string(), "guild failed");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn dev_client_join_failure_after_server_accepted_releases_retained_id_without_lookup() -> TestResult
+{
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let accepted = v7(10, 1);
+        let released = Cell::new(None);
+        let released_ref = &released;
+        let error = enter_dev_client_phase(
+            async {
+                JoinAttempt::<()> {
+                    accepted_session: Some(accepted),
+                    outcome: Err("join snapshot failed".into()),
+                }
+            },
+            |session| async move {
+                released_ref.set(Some(session));
+                Err("release failed".into())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected join failure")?;
+        assert_eq!(released.get(), Some(accepted));
+        assert_eq!(error.to_string(), "join snapshot failed");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn dev_client_join_failure_before_server_accepted_does_not_release() -> TestResult {
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let releases = Cell::new(0_u8);
+        let error = enter_dev_client_phase(
+            async {
+                JoinAttempt::<()> {
+                    accepted_session: None,
+                    outcome: Err("server acceptance timed out".into()),
+                }
+            },
+            |_| async {
+                releases.set(releases.get() + 1);
+                Ok(())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected join failure")?;
+        assert_eq!(releases.get(), 0);
+        assert_eq!(error.to_string(), "server acceptance timed out");
         Ok(())
     })
 }

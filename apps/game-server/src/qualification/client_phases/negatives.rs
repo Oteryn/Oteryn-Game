@@ -251,3 +251,12 @@ pub(super) async fn admission_negatives(
 
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn negative_probe_requiring_server_close_rejects_close_timeout() {
+    assert_eq!(
+        server_close_timeout(&[]).to_string(),
+        "server did not close: Closed"
+    );
+}

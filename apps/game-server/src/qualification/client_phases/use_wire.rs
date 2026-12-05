@@ -92,11 +92,12 @@ pub(super) async fn use_wire<'a>(
                 ),
             ];
             let exchange = exchange_must_close_paced(address, exact, &segments).await;
-            if let Some(session) = exchange.accepted_session {
-                let reply = match exchange.outcome {
-                    Ok(reply) => reply,
-                    Err(error) => break (session, Err(error)),
-                };
+            if exchange.accepted_session.is_some() {
+                let (session, reply) =
+                    enter_use_wire_phase(async { exchange }, |session| async move {
+                        client_dev_client::release_session(url, session, "use_wire").await
+                    })
+                    .await?;
                 let Reply::Frames(frames) = &reply else {
                     break (session, Err("missing frames".into()));
                 };
@@ -126,8 +127,35 @@ pub(super) async fn use_wire<'a>(
     // control loss (RECONNECTABLE, epoch 1) after the missed-liveness window, then terminal
     // release after its own grace. No resume is attempted for it. This completes in full, here,
     // before character[0]'s own final re-admission below is even attempted.
-    let release = client_dev_client::release_session(url, use_session, "use_wire").await;
-    client_dev_client::finish_after_release(operation, async { release }).await
+    finish_use_wire_phase(operation, use_session, |session| async move {
+        client_dev_client::release_session(url, session, "use_wire").await
+    })
+    .await
+}
+
+async fn enter_use_wire_phase(
+    exchange: impl std::future::Future<Output = Exchange>,
+    release: impl AsyncFnOnce([u8; 16]) -> TestResult,
+) -> TestResult<([u8; 16], Reply)> {
+    let exchange = exchange.await;
+    let session = exchange
+        .accepted_session
+        .ok_or("use-wire exchange was not accepted")?;
+    match exchange.outcome {
+        Ok(reply) => Ok((session, reply)),
+        Err(primary) => {
+            let _ = release(session).await;
+            Err(primary)
+        }
+    }
+}
+
+async fn finish_use_wire_phase(
+    operation: TestResult,
+    accepted_session: [u8; 16],
+    release: impl AsyncFnOnce([u8; 16]) -> TestResult,
+) -> TestResult {
+    client_dev_client::finish_after_release(operation, release(accepted_session)).await
 }
 
 async fn finish_success_evidence(
@@ -158,6 +186,72 @@ fn mismatched_door_reply_emits_no_success_evidence() -> TestResult {
             .await;
         assert!(result.is_err());
         assert!(!emitted.get());
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn use_wire_partial_frame_timeout_releases_accepted_session_and_returns_primary_error() -> TestResult
+{
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let accepted = v7(9, 1);
+        let released = Cell::new(None);
+        let released_ref = &released;
+        let error = enter_use_wire_phase(
+            async {
+                Exchange {
+                    accepted_session: Some(accepted),
+                    outcome: Err("partial or trailing server frame".into()),
+                }
+            },
+            |session| async move {
+                released_ref.set(Some(session));
+                Ok(())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected exchange failure")?;
+        assert_eq!(released.get(), Some(accepted));
+        assert_eq!(error.to_string(), "partial or trailing server frame");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn use_wire_segment_write_error_releases_accepted_session_and_returns_primary_error() -> TestResult
+{
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let accepted = v7(9, 2);
+        let released = Cell::new(None);
+        let released_ref = &released;
+        let error = enter_use_wire_phase(
+            async {
+                Exchange {
+                    accepted_session: Some(accepted),
+                    outcome: Err(
+                        io::Error::new(io::ErrorKind::BrokenPipe, "segment flush failed").into(),
+                    ),
+                }
+            },
+            |session| async move {
+                released_ref.set(Some(session));
+                Ok(())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected exchange failure")?;
+        assert_eq!(released.get(), Some(accepted));
+        assert!(error.to_string().contains("segment flush failed"));
         Ok(())
     })
 }

@@ -155,6 +155,15 @@ pub(super) async fn admission(
     Ok(session)
 }
 
+#[cfg(test)]
+#[test]
+fn admission_probe_requiring_server_close_rejects_close_timeout() {
+    assert_eq!(
+        server_close_timeout(&[]).to_string(),
+        "server did not close: Closed"
+    );
+}
+
 pub(super) async fn concurrent_and_control_loss<'a>(
     clients: &SeamClients<'a>,
     exact: &TlsConnector,

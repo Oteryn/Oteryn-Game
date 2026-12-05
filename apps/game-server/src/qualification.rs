@@ -1002,7 +1002,7 @@ async fn exchange_must_close_paced(
                         | io::ErrorKind::BrokenPipe
                 ) => {}
             Ok(Err(error)) => return Err(error.into()),
-            Err(_) => return Err(format!("server did not close: {:?}", frames(&output)).into()),
+            Err(_) => return Err(server_close_timeout(&output)),
         }
         let reply = frames(&output);
         let complete_bytes = match &reply {
@@ -1020,6 +1020,10 @@ async fn exchange_must_close_paced(
         accepted_session,
         outcome,
     }
+}
+
+fn server_close_timeout(output: &[u8]) -> Box<dyn std::error::Error> {
+    format!("server did not close: {:?}", frames(output)).into()
 }
 
 fn frames(output: &[u8]) -> Reply {
@@ -1314,6 +1318,48 @@ fn accepted_session(reply: &Reply) -> Option<[u8; 16]> {
 
 fn accepted_session_bytes(output: &[u8]) -> Option<[u8; 16]> {
     accepted_session(&frames(output))
+}
+
+#[cfg(test)]
+mod accepted_session_bytes_tests {
+    use super::*;
+
+    fn accepted_frame(session: [u8; 16]) -> TestResult<Vec<u8>> {
+        Ok(oteryn_protocol_oteryn::encode_server_accepted(
+            &oteryn_protocol_oteryn::ServerAcceptedValue {
+                game_session_id: oteryn_protocol_oteryn::GameSessionId::decode(&session)?,
+                world_id: WorldId::decode(&v7(11, 2))?,
+                channel_id: ChannelId::decode(&v7(11, 3))?,
+                connection_generation: 1,
+                current_server_sequence: 0,
+                next_command_id: 1,
+                schema_revision: 1,
+                selected_capabilities: &[],
+            },
+        )?)
+    }
+
+    #[test]
+    fn accepted_session_bytes_parses_server_accepted_from_frame_stream() -> TestResult {
+        let session = v7(11, 1);
+        let mut stream = framed(&accepted_frame(session)?);
+        stream.extend_from_slice(&framed(&encode_protocol_error(
+            FoundationProtocolError::MalformedEnvelope,
+            0,
+        )?));
+        assert_eq!(accepted_session_bytes(&stream), Some(session));
+        Ok(())
+    }
+
+    #[test]
+    fn accepted_session_bytes_returns_none_without_server_accepted() -> TestResult {
+        let stream = framed(&encode_protocol_error(
+            FoundationProtocolError::MalformedEnvelope,
+            0,
+        )?);
+        assert_eq!(accepted_session_bytes(&stream), None);
+        Ok(())
+    }
 }
 
 async fn join<A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> (A, B) {
