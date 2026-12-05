@@ -430,3 +430,78 @@ fn parity_a_apply_case() -> TestResult {
 }
 
 mod affordability;
+
+#[derive(Resource)]
+struct ShrineWidgetFixture {
+    panel: ImbuePanel,
+    items: Vec<ItemEntry>,
+    selection: Selection,
+}
+
+fn render_shrine_widget(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    fixture: Res<ShrineWidgetFixture>,
+) {
+    widgets::build(
+        &mut commands,
+        &skins,
+        0,
+        1,
+        &fixture.panel,
+        &fixture.items,
+        &fixture.selection,
+    );
+}
+
+fn shrine_widget_text(fixture: ShrineWidgetFixture) -> Vec<String> {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_resource(fixture)
+        .add_systems(
+            Startup,
+            (crate::bevy_shell::ui::setup, render_shrine_widget).chain(),
+        );
+    app.update();
+    let world = app.world_mut();
+    world
+        .query::<&Text>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect()
+}
+
+#[test]
+fn shrine_widget_shows_material_name_and_quantity() {
+    let mut panel = panel();
+    panel.details = Some(oteryn_client_runtime::imbuement_details::Reply {
+        item: ItemHandle::MIN,
+        quotes: vec![oteryn_client_runtime::imbuement_details::Quote {
+            family: 1,
+            tier: 2,
+            gold: 500,
+            requires_premium: false,
+            recipe_available: true,
+            success_percent: 75,
+            materials: vec![oteryn_client_runtime::imbuement_details::Material {
+                definition_key: "oteryn:item.tibia.i11466".into(),
+                quantity: 4,
+            }],
+        }],
+    });
+    let output = shrine_widget_text(ShrineWidgetFixture {
+        panel,
+        items: vec![],
+        selection: Selection {
+            offer: Some(0),
+            ..Default::default()
+        },
+    });
+    assert!(
+        output
+            .iter()
+            .any(|text| text == "4 × Flask of Embalming Fluid")
+    );
+}

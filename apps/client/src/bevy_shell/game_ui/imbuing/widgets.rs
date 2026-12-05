@@ -209,7 +209,11 @@ pub(super) fn build(
                         commands,
                         skins,
                         right,
-                        &format!("{} × {}", material.quantity, material.definition_key),
+                        &format!(
+                            "{} × {}",
+                            material.quantity,
+                            material_name(&material.definition_key)
+                        ),
                     );
                 }
             } else {
@@ -312,6 +316,44 @@ pub(super) fn build(
         text(commands, skins, window, feedback);
     }
     root
+}
+fn reference_tiers() -> impl Iterator<Item = &'static serde_json::Value> {
+    static CATALOGUE: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../rulesets/items/imbuements/catalogue.json"
+        )))
+        .unwrap_or_default()
+    });
+    CATALOGUE["definitions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|definition| definition["tiers"].as_array().into_iter().flatten())
+}
+
+fn material_name(key: &str) -> &str {
+    use std::{collections::HashMap, sync::LazyLock};
+
+    // Only presentation names come from the reference catalogue. The live
+    // quote supplies the material identities, quantities, and availability.
+    static NAMES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+        reference_tiers()
+            .flat_map(|tier| tier["materials"].as_array().into_iter().flatten())
+            .filter_map(|material| {
+                Some((
+                    material["item_binding"]["key"].as_str()?.to_owned(),
+                    material["source_name"].as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    });
+    // The current server uses Ghostly Tissue for basic Punch. The reference
+    // catalogue has yet to include that binding. Use its Item definition name.
+    if key == "oteryn:item.tibia.i9690" {
+        return "ghostly tissue";
+    }
+    NAMES.get(key).map_or(key, String::as_str)
 }
 fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
     let entity = commands
