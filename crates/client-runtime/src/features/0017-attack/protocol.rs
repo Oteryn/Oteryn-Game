@@ -16,9 +16,7 @@ pub(crate) const fn attack_text(disposition: AttackIntentDisposition) -> &'stati
         AttackIntentDisposition::TargetNotVisible => "Target not visible",
         AttackIntentDisposition::TargetNotACreature => "You cannot attack that",
         AttackIntentDisposition::ProtectionZone => "You cannot attack in a protection zone",
-        AttackIntentDisposition::ReentryProtected | AttackIntentDisposition::Busy => {
-            "You cannot attack yet"
-        }
+        AttackIntentDisposition::ReentryProtected => "You cannot attack yet",
         AttackIntentDisposition::Rejected => "Attack refused",
     }
 }
