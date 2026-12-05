@@ -65,7 +65,8 @@ fn project(
     let backpack = play.link.main_backpack_handle();
     let restored =
         panel.background_poll_refused && backpack.is_some() && backpack != state.polled_backpack;
-    let refresh = panel.needs_background_poll()
+    let refresh = (panel.needs_background_poll()
+        && (!panel.background_poll_refused || backpack.is_some()))
         || ((state.hint_pending || restored) && !panel.observation.is_some_and(|o| o.offered));
     if panel.selected
         && refresh

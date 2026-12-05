@@ -305,3 +305,24 @@ fn remote_collection_waits_for_server_token_balance() {
     ));
     assert_eq!(panel.access, Some(confirmed));
 }
+
+#[test]
+fn accepted_daily_reward_query_refusal_shows_unavailable() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut panel = DailyRewardPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let command = request(&mut panel, Intent::Refresh).ok_or("query request")?;
+    let reply = decode_reply(command, &[8, 5]).map_err(|error| format!("{error:?}"))?;
+    assert!(!apply_result(
+        &mut panel,
+        &DailyRewardResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(reply),
+        },
+    ));
+    assert!(!panel.pending);
+    assert!(panel_text(&panel).contains("Daily reward content is unavailable"));
+    Ok(())
+}

@@ -1,8 +1,5 @@
 use crate::play::{Outbox, Pushed};
-use oteryn_client_runtime::{
-    CommandStatus,
-    quest_log::{MAX_FREE_TRACKED_MISSIONS, QuestLog, QuestRefusal, QuestState, QuestUpdate},
-};
+use oteryn_client_runtime::quest_log::{QuestLog, QuestState, QuestUpdate};
 use oteryn_session::{AppliedDelta, Session, SessionError, SessionStream};
 
 pub(in crate::play) fn quest_log(pushed: &mut Pushed, delta: AppliedDelta<QuestLog>) {
@@ -47,13 +44,9 @@ impl Outbox {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
         mailbox.quest_pending = false;
         let panel = &mut mailbox.quest;
-        if let Some(requested) = &panel.pending_missions {
+        if panel.pending_missions.is_some() {
             if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
                 panel.state.refusal = Some(refusal);
-            } else if result.status == CommandStatus::Rejected
-                && requested.len() > MAX_FREE_TRACKED_MISSIONS
-            {
-                panel.state.refusal = Some(QuestRefusal::MissionTrackingRejected);
             }
             if panel.state.refusal.is_some() {
                 panel.pending_missions = None;
