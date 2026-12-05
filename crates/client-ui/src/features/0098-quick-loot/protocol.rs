@@ -5,6 +5,7 @@ use oteryn_client_runtime::server_mechanic::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     LootAll,
+    Managed(super::DestinationEdit),
     Corpse([u8; 16]),
     Item(oteryn_client_runtime::inventory::ItemHandle),
     Add {
@@ -39,6 +40,7 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
         filter_definition_ref: None,
     };
     match &action {
+        Action::Managed(_) => return None,
         Action::LootAll => {}
         Action::Item(_) => wire.action = QuickLootAction::Click,
         Action::Corpse(id) => {

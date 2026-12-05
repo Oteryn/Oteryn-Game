@@ -238,6 +238,9 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         capabilities.retain(|id| {
             *id != oteryn_session::world_context::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1
         });
+        #[cfg(not(bevy_shell))]
+        capabilities
+            .retain(|id| *id != oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);
         capabilities.extend([
             615,
             616,

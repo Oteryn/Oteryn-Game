@@ -80,6 +80,9 @@ pub(super) fn apply_feature_result(
             outbox.death_occurrence_result(result)
         }
         595 => outbox.cyclopedia_character_result(result),
+        oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1 => {
+            outbox.quick_loot_destination_result(command.kind, result);
+        }
         _ => {}
     }
 }

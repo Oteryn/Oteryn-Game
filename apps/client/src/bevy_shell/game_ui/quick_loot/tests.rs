@@ -597,3 +597,94 @@ fn loot_navigation_opens_catalogue_and_store_from_panel() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn manage_containers_reads_and_edits_saved_destinations() -> TestResult {
+    use oteryn_client_ui::quick_loot::{DestinationEdit, DestinationKind};
+    use oteryn_session::quick_loot::{
+        QuickLootDestination, QuickLootDestinations, decode_quick_loot_view_request,
+        encode_quick_loot_destinations,
+    };
+    let (mut app, mut commands, outbox) = fixture(true)?;
+    let selected = oteryn_session::GatedCommandResult {
+        command_id: 0,
+        server_sequence: 0,
+        status: CommandStatus::Accepted,
+        payload: Vec::new(),
+    };
+    // Select capability 607 in the same admission state used by the dialog.
+    outbox.bevy_quick_loot_destinations_selected();
+    open(&mut app)?;
+    let read = managed_request(&mut commands)?;
+    assert_eq!(read.action, QuickLootAction::ReviewDestinations);
+    outbox.bevy_quick_loot_destinations_response(&oteryn_session::GatedCommandResult {
+        payload: encode_quick_loot_destinations(&QuickLootDestinations {
+            loot: vec![QuickLootDestination {
+                category: Some(Category::Gold),
+                recipient: Recipient::MainContainer,
+                recipient_id: None,
+            }],
+            obtain: vec![],
+            fallback_to_main: true,
+        })
+        .map_err(|error| format!("{error:?}"))?,
+        ..selected.clone()
+    });
+    app.update();
+    assert_eq!(
+        panel(&app)?
+            .saved_destinations
+            .ok_or("saved destinations")?
+            .loot[0]
+            .category,
+        Some(Category::Gold)
+    );
+    for (edit, expected) in [
+        (
+            DestinationEdit::Set(DestinationKind::Obtain, Some(Category::Gold), None),
+            QuickLootAction::AssignObtain,
+        ),
+        (
+            DestinationEdit::Clear(DestinationKind::Loot, Some(Category::Gold)),
+            QuickLootAction::UnassignLoot,
+        ),
+    ] {
+        let button = control(&mut app, Kind::Request(Action::Managed(edit)))?;
+        app.world_mut().trigger(Activate { entity: button });
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("expected managed command".into());
+        };
+        assert_eq!((command.capability, command.kind), (607, 6376));
+        let wire = decode_quick_loot_view_request(&command.payload, |_| None)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(wire.action, expected);
+        assert_eq!(wire.category, Some(Category::Gold));
+        outbox.bevy_quick_loot_destinations_response(&selected);
+        app.update();
+        assert_eq!(
+            managed_request(&mut commands)?.action,
+            QuickLootAction::ReviewDestinations
+        );
+        outbox.bevy_quick_loot_destinations_response(&oteryn_session::GatedCommandResult {
+            payload: encode_quick_loot_destinations(&QuickLootDestinations {
+                loot: vec![],
+                obtain: vec![],
+                fallback_to_main: true,
+            })
+            .map_err(|error| format!("{error:?}"))?,
+            ..selected.clone()
+        });
+        app.update();
+    }
+    Ok(())
+}
+
+fn managed_request(
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Result<oteryn_client_ui::quick_loot::QuickLootRequest, Box<dyn std::error::Error>> {
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected managed command".into());
+    };
+    assert_eq!((command.capability, command.kind), (607, 6376));
+    decode_quick_loot_request(&command.payload).map_err(|error| format!("{error:?}").into())
+}

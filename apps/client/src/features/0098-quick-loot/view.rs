@@ -11,7 +11,11 @@ impl PlayLink {
     pub fn discovery_open(&self, panel: u32) {
         let mut mailbox = lock(&self.mailbox);
         match panel {
-            98 => mailbox.discovery.loot.open = true,
+            98 => {
+                let panel = &mut mailbox.discovery.loot;
+                panel.destinations_refresh |= panel.destinations_selected && !panel.open;
+                panel.open = true;
+            }
             132 => mailbox.discovery.inspection.open = true,
             232 => mailbox.discovery.teams.open = true,
             285 => mailbox.discovery.history.open = true,
@@ -79,6 +83,9 @@ impl PlayLink {
                 }
                 return true;
             }
+            QuickLootControl::Request(Action::Managed(edit)) => {
+                return self.send_quick_loot_destination(panel, edit);
+            }
             QuickLootControl::Request(action) => action,
         };
         if !panel.selected || panel.pending.is_some() {
@@ -124,5 +131,74 @@ impl crate::play::Outbox {
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {
         self.discovery_result(98, response);
+    }
+}
+
+impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn quick_loot_refresh_destinations(&self) {
+        use oteryn_client_ui::quick_loot::DestinationEdit;
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.discovery.loot;
+        if panel.open && panel.destinations_refresh && panel.pending.is_none() {
+            panel.destinations_refresh = false;
+            self.send_quick_loot_destination(panel, DestinationEdit::Review);
+        }
+    }
+
+    #[cfg(bevy_shell)]
+    fn send_quick_loot_destination(
+        &self,
+        panel: &mut oteryn_client_ui::quick_loot::Panel,
+        edit: oteryn_client_ui::quick_loot::DestinationEdit,
+    ) -> bool {
+        let Some(command) = oteryn_client_ui::quick_loot::destination_request(panel, edit) else {
+            return false;
+        };
+        if self.commands.send(crate::combat_input::PlayCommand::Feature(command)).is_err() {
+            panel.pending = None;
+            panel.feedback = tr!("Session ended").into();
+            return false;
+        }
+        true
+    }
+}
+
+impl crate::play::Outbox {
+    pub(in crate::play) fn quick_loot_destination_result(
+        &self,
+        command: u32,
+        reply: &oteryn_session::GatedCommandResult,
+    ) {
+        oteryn_client_ui::quick_loot::apply_destination_result(
+            &mut lock(&self.0).discovery.loot,
+            command,
+            reply,
+        );
+    }
+
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn bevy_quick_loot_destinations_selected(&self) {
+        lock(&self.0).discovery.loot.destinations_selected = true;
+    }
+
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn bevy_quick_loot_destinations_response(
+        &self,
+        reply: &oteryn_session::GatedCommandResult,
+    ) {
+        self.bevy_quick_loot_managed_response(
+            oteryn_session::quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
+            reply,
+        );
+    }
+
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn bevy_quick_loot_managed_response(
+        &self,
+        command: u32,
+        reply: &oteryn_session::GatedCommandResult,
+    ) {
+        self.quick_loot_destination_result(command, reply);
     }
 }
