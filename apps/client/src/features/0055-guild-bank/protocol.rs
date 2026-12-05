@@ -102,8 +102,9 @@ pub(in crate::play) fn apply(
         reply.claim
     );
     for entry in reply.entries {
+        let actor: String = entry.actor.iter().map(|byte| format!("{byte:02x}")).collect();
         panel.summary.push_str(&format!(
-            "\r\n#{}: {} {} ({} → {})",
+            "\r\n#{}: {} {} ({} → {}) — Actor: {}",
             entry.ordinal,
             match entry.kind {
                 1 => tr!("Deposit"),
@@ -115,7 +116,8 @@ pub(in crate::play) fn apply(
             },
             entry.amount,
             entry.before,
-            entry.after
+            entry.after,
+            actor
         ));
     }
     for claim in reply.claims {

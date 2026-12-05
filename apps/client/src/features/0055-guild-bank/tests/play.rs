@@ -187,6 +187,9 @@ fn cp01_guild_bank_scenario() -> Result<(), Error> {
                     .checked()?;
                     assert_eq!(link.guild_bank_panel().next, Some(901));
                     assert!(link.guild_bank_panel().summary.contains("#1000"));
+                    assert!(link.guild_bank_panel().summary.lines().any(|line|
+                        line.starts_with("#1000:") && line.contains("Actor: 00000000000070008000000000000001")
+                    ));
                     send(
                         &link,
                         &exchanges,
