@@ -691,10 +691,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             fishing_skill = skill;
             attempt.fishing_try = Some(now);
             let consumable = if mechanical_sewer { nail } else { worm };
-            if consumable.is_none() {
-                return disposition(UseDisposition::RequirementNotMet);
-            }
-            if !oteryn_gameplay_items::fishing::catches(skill, roll) {
+            if !oteryn_gameplay_items::fishing::catches(skill, roll) || consumable.is_none() {
                 return disposition(UseDisposition::NothingToUse);
             }
             request.tool = Some(rod);

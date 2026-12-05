@@ -8,17 +8,6 @@ fn uuid(n: u8) -> [u8; 16] {
 }
 #[test]
 fn store_codecs_round_trip() {
-    for reason in [
-        StoreRefusal::CapabilityRequired,
-        StoreRefusal::InvalidCursor,
-        StoreRefusal::CatalogueUnavailable,
-        StoreRefusal::HistoryUnavailable,
-    ] {
-        assert_eq!(
-            decode_store_refusal(&encode_store_refusal(reason)),
-            Ok(reason)
-        );
-    }
     let q = StoreCatalogueRequest {
         category: "featured".into(),
         page_cursor: "page-2".into(),

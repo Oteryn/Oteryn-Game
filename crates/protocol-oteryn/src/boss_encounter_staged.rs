@@ -67,8 +67,6 @@ pub enum BossActivityRefusal {
     Position = 11,
     Level = 12,
     Cooldown = 13,
-    /// The activity owner is processing another transition; retry is safe.
-    Busy = 14,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,7 +143,6 @@ pub fn decode_boss_activity_reply(body: &[u8]) -> Result<BossActivityReply, Erro
             11 => BossActivityRefusal::Position,
             12 => BossActivityRefusal::Level,
             13 => BossActivityRefusal::Cooldown,
-            14 => BossActivityRefusal::Busy,
             _ => return Err(Error::Malformed),
         }),
         _ => return Err(Error::Malformed),
@@ -176,15 +173,6 @@ mod activity_tests {
             encode_boss_activity_reply(&BossActivityReply::Refused(
                 BossActivityRefusal::NoCapacity
             ))
-        );
-        Ok(())
-    }
-    #[test]
-    fn busy_is_a_distinct_typed_outcome() -> Result<(), Error> {
-        let value = BossActivityReply::Refused(BossActivityRefusal::Busy);
-        assert_eq!(
-            decode_boss_activity_reply(&encode_boss_activity_reply(&value)?),
-            Ok(value)
         );
         Ok(())
     }

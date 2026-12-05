@@ -39,21 +39,8 @@ pub struct DailyRewardResult {
     pub transaction_id: Option<[u8; 16]>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum DailyRewardRefusal {
-    PendingSpellCommit = 1,
-    AuthorityRejected = 2,
-    RemoteControlRequired = 3,
-    RemoteControlUnavailable = 4,
-}
-
 impl DailyRewardResult {
     pub fn encode(self) -> WireResult<Vec<u8>> {
-        self.encode_with_refusal(None)
-    }
-
-    pub fn encode_with_refusal(self, refusal: Option<DailyRewardRefusal>) -> WireResult<Vec<u8>> {
         if !(1..=7).contains(&self.disposition)
             || (self.disposition == 1) != self.transaction_id.is_some()
             || self
@@ -66,12 +53,6 @@ impl DailyRewardResult {
         push_varint_field(&mut bytes, 1, u64::from(self.disposition));
         if let Some(id) = self.transaction_id {
             push_message_field(&mut bytes, 2, &id);
-        }
-        if let Some(reason) = refusal {
-            if self.disposition != 7 {
-                return Err(CyclopediaWireError::Malformed);
-            }
-            push_varint_field(&mut bytes, 3, reason as u64);
         }
         Ok(bytes)
     }

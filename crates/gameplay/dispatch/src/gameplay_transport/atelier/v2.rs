@@ -315,11 +315,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }))
                 .collect()
         };
-        let refusal = match (reply.refused, replace_refused) {
-            (_, true) => Some(wire::AtelierRefusal::VesselRejected),
-            (true, false) => Some(wire::AtelierRefusal::AtelierRejected),
-            (false, false) => None,
-        };
         let reply = wire::AtelierReply {
             refused: reply.refused || replace_refused,
             revision: reply.revision,
@@ -364,11 +359,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             vessel_node_bonus: vessels::GEM_VESSEL_FLAT_DAMAGE_HEALING,
             resistance_capped: resistance_capped(rules, &read),
         };
-        if offer.is_some() {
-            wire::encode_choice_reply(&reply, offer).ok()
-        } else {
-            wire::encode_reply_with_refusal(&reply, refusal).ok()
-        }
+        wire::encode_choice_reply(&reply, offer).ok()
     }
 }
 

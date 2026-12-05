@@ -570,7 +570,8 @@ fn boss_room_read_error(kind: u32, error: DurabilityError) -> BossActivityResult
 fn refusal(reason: ActivityRefusal) -> BossActivityResult {
     use wire::BossActivityRefusal as Refusal;
     let reason = match reason {
-        ActivityRefusal::Busy => Refusal::Busy,
+        // Capability 117 clients already decode this retryable activity refusal.
+        ActivityRefusal::Busy => Refusal::ContentUnavailable,
         ActivityRefusal::InvalidInput => Refusal::InvalidInput,
         ActivityRefusal::AuthorityRejected => Refusal::AuthorityRejected,
         ActivityRefusal::NoCapacity => Refusal::NoCapacity,
