@@ -62,6 +62,8 @@ pub(crate) struct DeathState {
     selected: bool,
     report_selected: bool,
     report_finished: bool,
+    report_retried: bool,
+    pub(super) report_failure: Option<ReplyFailure>,
     retained_report_queried: bool,
     outcome_selected: bool,
     loss_notice: Option<Arc<str>>,
@@ -203,6 +205,8 @@ impl Mailbox {
                 self.death.details_death = None;
                 self.death.protection_refused = false;
                 self.death.report_finished = false;
+                self.death.report_retried = false;
+                self.death.report_failure = None;
                 self.death.occurrence_query = None;
                 self.death.occurrence_failure = None;
                 self.death_reset_commands = true;
@@ -291,6 +295,8 @@ impl Outbox {
     pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool, outcome: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.death.report_selected = report;
+        mailbox.death.report_retried = false;
+        mailbox.death.report_failure = None;
         mailbox.death.outcome_selected = report && outcome;
         mailbox.death.loss_notice = None;
         mailbox.death.retained_report_queried = false;
@@ -308,23 +314,28 @@ impl Outbox {
             return;
         }
         mailbox.death.report_finished = true;
-        if accepted(result)
-            && let Some((reply, outcome)) = oteryn_client_ui::death_outcome::decode(
-                &result.payload,
-                mailbox.death.outcome_selected,
-            )
-        {
-            mailbox.death.loss_notice = outcome.as_ref().map(|outcome| {
-                super::view::loss_notice(outcome, &mailbox.cyclopedia_character.items).into()
-            });
-            if let Some(report) = reply.0 {
-                mailbox.death.accept_protection(
-                    Some(report.protection),
-                    Some((report.death_type, report.experience_lost)),
-                );
-            } else {
-                mailbox.death.accept_protection(None, None);
+        let decoded = ReplyFailure::decode(result, |payload| {
+            oteryn_client_ui::death_outcome::decode(payload, mailbox.death.outcome_selected)
+        });
+        let (reply, outcome) = match decoded {
+            Ok(decoded) => decoded,
+            Err(failure) => {
+                mailbox.death.report_failure = Some(failure);
+                mailbox.death.refresh = false;
+                return;
             }
+        };
+        mailbox.death.report_failure = None;
+        mailbox.death.loss_notice = outcome.as_ref().map(|outcome| {
+            super::view::loss_notice(outcome, &mailbox.cyclopedia_character.items).into()
+        });
+        if let Some(report) = reply.0 {
+            mailbox.death.accept_protection(
+                Some(report.protection),
+                Some((report.death_type, report.experience_lost)),
+            );
+        } else {
+            mailbox.death.accept_protection(None, None);
         }
     }
 
@@ -413,10 +424,18 @@ pub(in crate::play) fn receive_command(
     }
     if death.selected && !death.dead && !death.pending {
         // Enrich the retained receipt before polling ordinary commands.
-        // For observed deaths, wait for authoritative respawn and query once per death.
+        // For observed deaths, wait for authoritative respawn. A failed report can
+        // retry once after a refresh while the player is still viewing that death.
         let retained_report_due =
             death.deaths == 0 && !death.retained_report_queried && death.protection.is_some();
-        if death.report_selected && (retained_report_due || death.query_death != death.deaths) {
+        let report_retry_due = death.refresh
+            && death.awaiting_acknowledgement()
+            && death.report_failure.is_some()
+            && !death.report_retried;
+        if death.report_selected
+            && (retained_report_due || death.query_death != death.deaths || report_retry_due)
+        {
+            death.report_retried |= report_retry_due;
             death.retained_report_queried |= retained_report_due;
             death.refresh = false;
             death.pending = true;

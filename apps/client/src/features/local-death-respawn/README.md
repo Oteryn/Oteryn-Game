@@ -5,13 +5,15 @@ respawn vitals arrive before the next frame. After the server restores health,
 Continue or Enter acknowledges the death locally. Leave uses the normal logout
 path.
 
-With capability 584 selected, the client sends command 6331 once for each
-observed death after the server confirms the temple respawn. The death screen
+With capability 584 selected, the client sends command 6331 for each observed
+death after the server confirms the temple respawn. The death screen
 shows the server's experience lost, the names of blessings consumed, and the
 reported death type (PvE, PvP, or Unknown). The occurrence key in the reply
-keeps the previous death's receipt out of the current notice. An empty or
-refused report leaves the screen's Continue and Leave controls available,
-with the loss details omitted. At admission, command 664 supplies the baseline.
+keeps the previous death's receipt out of the current notice. An empty report
+omits loss details. If the report fails, the screen shows what happened and
+keeps Continue and Leave available. The client can retry once on a later vitals
+update while the death screen is open. At admission, command 664 supplies the
+baseline.
 With capability 584 selected, a retained receipt from 664 is followed by 6331.
 With capability 382 alone, the death screen shows protection details and
 explains that exact experience, skill and item losses are unavailable.

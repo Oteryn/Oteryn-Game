@@ -124,3 +124,65 @@ fn death_protection_refusal_replaces_previous_receipt_until_refresh() -> Result<
     assert!(view.hud_status().contains("Twist Of Fate"));
     Ok(())
 }
+
+#[test]
+fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
+    use oteryn_session::death_protection::{COMMAND_TYPE_DEATH_REPORT_QUERY, DeathReportReply};
+
+    for (status, feedback) in [
+        (CommandStatus::Rejected, "The server refused the death report query."),
+        (CommandStatus::Accepted, "The server sent an invalid death report reply."),
+        (CommandStatus::DuplicateOutcomeExpired, "The death report reply has expired."),
+    ] {
+        let (link, mut commands, outbox) = play_channel();
+        let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+        outbox.death_protection_initialize(true);
+        outbox.death_report_extensions(true, false, false);
+        respawn(&outbox);
+        assert!(matches!(
+            outbox.death_command(&mut commands),
+            Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+        ));
+        outbox.death_report_result(&result(status, vec![]));
+        assert!(outbox.death_command(&mut commands).is_err());
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let notice = view.death_modal_notice().ok_or("death notice")?;
+        assert!(notice.contains(feedback), "{notice}");
+        assert!(notice.contains("Press Enter"));
+        let refresh = |sequence| {
+            outbox.push(vec![SessionEvent::ActorVitals(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: ActorVitals {
+                    health: 149,
+                    max_health: 150,
+                    ..Default::default()
+                },
+            })]);
+        };
+        refresh(2);
+        assert!(matches!(
+            outbox.death_command(&mut commands),
+            Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+        ));
+        outbox.death_report_result(&result(status, vec![]));
+        refresh(3);
+        assert!(outbox.death_command(&mut commands).is_err(), "retry is bounded");
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        assert!(view.acknowledge_death(&link));
+
+        respawn(&outbox);
+        assert!(matches!(
+            outbox.death_command(&mut commands),
+            Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+        ));
+        let payload = DeathReportReply(None).encode().ok_or("encode empty report")?;
+        outbox.death_report_result(&result(CommandStatus::Accepted, payload));
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let notice = view.death_modal_notice().ok_or("new death notice")?;
+        assert!(!notice.contains(feedback), "{notice}");
+        assert!(view.acknowledge_death(&link));
+    }
+    Ok(())
+}
