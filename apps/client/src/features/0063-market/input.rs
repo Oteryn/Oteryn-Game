@@ -177,7 +177,7 @@ pub(in crate::play) fn open_from_depot(
     show_market(&mut m);
 }
 
-fn show_market(mailbox: &mut Mailbox) {
+pub(super) fn show_market(mailbox: &mut Mailbox) {
     // An explicit Market open takes precedence over a pending Task Board shortcut.
     mailbox.market_shortcut.cancel();
     if mailbox.stash.open {

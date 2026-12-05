@@ -753,6 +753,77 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
 mod report_cases;
 
 #[test]
+fn offence_spell_modifiers_requests_and_displays_spell_sources() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::{
+        combat::CombatStats,
+        offence::{Augment, Effect, PAGE_SIZE, Page, Query, Snapshot, Source, SourceKind},
+    };
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    command(&mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(&mut app, Kind::Tab(Tab::Character(CharacterTab::Offence)))?;
+    command(&mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+
+    let button =
+        parent_of_caption(&mut app, "Spell modifiers").ok_or("spell modifiers control absent")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    let request = command(&mut commands)?;
+    assert_eq!(request.kind, 388);
+    let query = Query::decode(&request.payload).map_err(|_| "spell augment selector absent")?;
+    assert_eq!(query, Query::default());
+
+    let stats = CombatStats::new(CharacterTab::Offence, 123, 4, 5).map_err(|_| "stats")?;
+    let facts = Snapshot {
+        known_sources: SourceKind::Wheel.bit(),
+        sources: vec![Source {
+            kind: SourceKind::Wheel,
+            slot: 0,
+            key: "Current Wheel".into(),
+        }],
+        rows: std::iter::once("Energy Wave".to_owned())
+            .chain((1..=PAGE_SIZE).map(|i| format!("Spell {i:03}")))
+            .map(|spell| Augment {
+                source: 0,
+                spell,
+                effect: Effect::Cooldown,
+                value: 4000,
+            })
+            .collect(),
+    };
+    let reply = |query| {
+        Page::from_snapshot([2; 16], query, stats.clone(), Some(facts.clone()))
+            .and_then(|page| page.encode())
+            .map_err(|_| "augment reply")
+    };
+
+    response(&outbox, reply(query)?);
+    app.update();
+    let rendered = texts(&mut app).join("\n");
+    assert!(rendered.contains("Energy Wave"), "{rendered}");
+    assert!(rendered.contains("4000 ms reduction"), "{rendered}");
+    assert!(rendered.contains("Current Wheel"), "{rendered}");
+
+    click(&mut app, Kind::Next)?;
+    let next = command(&mut commands)?;
+    let next_query = Query::decode(&next.payload).map_err(|_| "expected augment next page")?;
+    assert_eq!(next_query, Query { page: 1, ..query });
+    response(&outbox, reply(next_query)?);
+    app.update();
+    let rendered = texts(&mut app).join("\n");
+    assert!(
+        rendered.contains(&format!("Spell {PAGE_SIZE:03}")),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("Energy Wave"), "{rendered}");
+    Ok(())
+}
+
+#[test]
 fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> TestResult {
     // audit row L12-222
     use oteryn_client_runtime::{

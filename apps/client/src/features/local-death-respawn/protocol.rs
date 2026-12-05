@@ -32,6 +32,7 @@ pub(crate) struct DeathState {
     details_death: Option<u64>,
     selected: bool,
     report_selected: bool,
+    report_finished: bool,
     retained_report_queried: bool,
     outcome_selected: bool,
     loss_notice: Option<Arc<str>>,
@@ -85,6 +86,9 @@ impl DeathState {
     pub(in crate::play) fn respawned(&self) -> bool {
         self.respawned
     }
+    pub(super) fn waiting_for_report(&self) -> bool {
+        self.report_selected && !self.report_finished
+    }
     pub(in crate::play) fn legacy_protection_selected(&self) -> bool {
         self.selected && !self.report_selected
     }
@@ -136,6 +140,15 @@ impl Mailbox {
         self.world_context.pending = false;
         self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;
+        #[cfg(bevy_shell)]
+        {
+            self.item_rotate.pending = false;
+            self.managed_move.active = None;
+        }
+        use oteryn_client_ui::quick_loot::{Action, DestinationEdit};
+        if matches!(self.discovery.loot.pending, Some(Action::Managed(DestinationEdit::Distribute(_)))) {
+            self.discovery.loot.pending = None;
+        }
     }
 
     pub(in crate::play) fn apply_death_vitals(&mut self, vitals: ActorVitals) {
@@ -148,6 +161,7 @@ impl Mailbox {
                 self.death.receipt_before =
                     self.death.protection.as_ref().map(|value| value.occurrence);
                 self.death.details_death = None;
+                self.death.report_finished = false;
                 self.death.occurrence_due = false;
                 self.death_reset_commands = true;
                 self.cancel_death_gameplay_requests();
@@ -184,11 +198,13 @@ impl PlayView {
         self.death.deaths
     }
 
-    /// Acknowledge only the displayed death, after the server restored health.
+    /// Acknowledge only the displayed death, after respawn and the negotiated report.
     /// This is local presentation state, never a synthetic respawn request.
     pub fn acknowledge_death(&mut self, link: &PlayLink) -> bool {
         let mut mailbox = lock(&link.mailbox);
         if mailbox.death.dead
+            || mailbox.death.waiting_for_report()
+            || self.death.waiting_for_report()
             || !self.death.awaiting_acknowledgement()
             || self.death.deaths != mailbox.death.deaths
         {
@@ -244,6 +260,10 @@ impl Outbox {
     pub(in crate::play) fn death_report_result(&self, result: &GatedCommandResult) {
         let mut mailbox = lock(&self.0);
         mailbox.death.pending = false;
+        if mailbox.death.query_death != mailbox.death.deaths || mailbox.death.dead {
+            return;
+        }
+        mailbox.death.report_finished = true;
         if accepted(result)
             && let Some((reply, outcome)) = oteryn_client_ui::death_outcome::decode(
                 &result.payload,
@@ -385,8 +405,13 @@ pub(in crate::play) fn receive_command(
                 | PlayCommand::WorldContext(_)
                 | PlayCommand::MovementSpeech(_)
         );
+        use oteryn_session::{container_batch, item_rotate, quick_loot};
+        let feature_input = matches!(&command, PlayCommand::Feature(request) if matches!((request.capability, request.kind),
+            (item_rotate::CAPABILITY_ITEM_ROTATE_V1, item_rotate::COMMAND_TYPE_ITEM_ROTATE)
+            | (container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1, container_batch::COMMAND_TYPE_MANAGED_CONTAINER_MOVE)
+            | (quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1, quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE)));
         let movement_control = matches!(&command, PlayCommand::ServerMechanic(request) if matches!(request.capability, 64 | 82));
-        if !blocked || !(world_input || movement_control) {
+        if !blocked || !(world_input || movement_control || feature_input) {
             return Ok(command);
         }
         if matches!(command, PlayCommand::MovementSpeech(_)) {

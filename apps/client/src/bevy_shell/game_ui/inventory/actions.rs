@@ -93,6 +93,12 @@ pub(super) fn click(
                 slot.offers_quick_loot(play),
             )
         });
+        use crate::bevy_shell::gameplay_dialogs::popup::{ENTRY_HEIGHT, ENTRY_SPACING};
+        let rotate_height = if can_rotate(*slot, &owner) {
+            ENTRY_HEIGHT + ENTRY_SPACING
+        } else {
+            0.
+        };
         if let Ok(window) = windows.single() {
             position.x = position
                 .x
@@ -100,14 +106,15 @@ pub(super) fn click(
             position.y = position.y.clamp(
                 0.,
                 (window.height()
-                    - super::dialogs::menu_height(
-                        *slot,
-                        extra,
-                        owner
-                            .play
-                            .as_ref()
-                            .and_then(|play| slot.parent_container(&play.link.container_panel())),
-                    ) * scale.0)
+                    - (rotate_height
+                        + super::dialogs::menu_height(
+                            *slot,
+                            extra,
+                            owner.play.as_ref().and_then(|play| {
+                                slot.parent_container(&play.link.container_panel())
+                            }),
+                        ))
+                        * scale.0)
                     .max(0.),
             );
         }
@@ -206,6 +213,23 @@ pub(super) fn drag_drop(
     }
 }
 
+pub(super) fn can_rotate(slot: Slot, owner: &HostOwner) -> bool {
+    let Location::Container { view, handle } = slot.location else {
+        return false;
+    };
+    let Some((play, item)) = owner.play.as_ref().zip(slot.current_item(owner)) else {
+        return false;
+    };
+    play.link.item_rotate_available()
+        && !play.view.gameplay_input_blocked(&play.link)
+        && play.view.scene().item_rotatable(item.appearance_id)
+        && play.link.container_panel().views.is_some_and(|views| {
+            views.views.iter().any(|entry| {
+                entry.view_id == view && entry.container_handle == handle && entry.browse.is_none()
+            })
+        })
+}
+
 pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) {
     if owner
         .play
@@ -249,6 +273,16 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             {
                 play.link
                     .quick_loot_action(oteryn_client_ui::quick_loot::Action::Item(item.handle));
+            }
+            ui.menu = None;
+        }
+        Control::Rotate(slot) => {
+            if can_rotate(slot, owner)
+                && let Some((play, item)) = owner.play.as_ref().zip(slot.current_item(owner))
+            {
+                play.link.item_rotate(
+                    &oteryn_session::world_context::world_object::UseTarget::Item(item.handle),
+                );
             }
             ui.menu = None;
         }
@@ -462,5 +496,94 @@ fn inventory_right_click_places_popup_at_scaled_cursor() -> Result<(), Box<dyn s
         .query_filtered::<&Node, With<popup::PopupMenu>>()
         .single(app.world())?;
     assert_eq!((node.left, node.top), (px(200.), px(100.)));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn carried_container_rotate_sends_current_item_handle() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use bevy::picking::{backend::HitData, pointer::PointerButton};
+    use oteryn_protocol_oteryn::{item_rotate as wire, world_object::UseTarget};
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let item = ItemEntry {
+        appearance_id: 2025,
+        ..super::tests::entry(7, 1)?
+    };
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(Default::default()),
+        Some(ContainerViews {
+            views: vec![ContainerView {
+                view_id: 0,
+                container_handle: 10.try_into()?,
+                parent_handle: None,
+                capacity: 20,
+                entries: vec![item],
+                browse: None,
+            }],
+        }),
+        true,
+        true,
+    );
+    outbox.bevy_item_rotate_selected();
+    let mut owner = super::tests::host(link)?;
+    owner.settings.preferences.controls.scheme = crate::play::MouseScheme::LeftSmart;
+    owner
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .prime_icon_assets(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<UiScale>()
+        .init_resource::<InventoryUi>()
+        .insert_non_send(owner)
+        .add_systems(
+            Startup,
+            (crate::bevy_shell::ui::setup, super::super::setup).chain(),
+        )
+        .add_systems(
+            Update,
+            (super::super::project, super::view::project).chain(),
+        );
+    app.update();
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &Slot)>()
+        .iter(app.world())
+        .find_map(|(entity, slot)| (slot.item == Some(item)).then_some(entity))
+        .ok_or("occupied container slot")?;
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: super::tests::pointer(),
+        button: PointerButton::Secondary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    app.update();
+    let rotate = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| matches!(control, Control::Rotate(_)).then_some(entity))
+        .ok_or("Rotate menu choice")?;
+    app.world_mut().trigger(Activate { entity: rotate });
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("Rotate command".into());
+    };
+    assert_eq!(command.capability, wire::CAPABILITY_ITEM_ROTATE_V1);
+    assert_eq!(command.kind, wire::COMMAND_TYPE_ITEM_ROTATE);
+    assert_eq!(
+        wire::decode(&command.payload),
+        Ok(UseTarget::Item(item.handle))
+    );
+    assert!(commands.try_recv().is_err());
     Ok(())
 }

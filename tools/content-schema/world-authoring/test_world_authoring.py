@@ -6,7 +6,10 @@ import gzip
 import hashlib
 import json
 import shutil
+import signal
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +17,7 @@ from unittest import mock
 
 import convert_hunting_places as hunting
 import convert_world_metadata as convert
+import drift_watch_quarry as quarry
 import fandom_hunting_snapshot as snapshot_tool
 import otbm_reader
 import validate_world_metadata as validate
@@ -622,6 +626,36 @@ class ConvertAndValidateTest(unittest.TestCase):
         self.assertTrue(any("schema" in e for e in errors))
         self.assertTrue(any("not canonical" in e for e in errors))
 
+    def test_rejects_authored_teleport_binding_outside_source_bindings(self):
+        for family in ("Area.HuntingPlace", "Transition.Teleport"):
+            with self.subTest(family=family):
+                directory, _, _ = validate.FAMILIES[family]
+                index = json.loads((self.root / directory / "index.json").read_bytes())
+                path = self.root / index["shards"][0]
+                original = path.read_bytes()
+                shard = json.loads(original)
+                record = shard["records"][0]
+                record["authored_teleport_binding"] = {
+                    "disposition": "EXACT",
+                    "external_id": "1001,1001,7:1949",
+                    "identity_namespace": "oteryn-authored/teleport-position",
+                    "source_key": "oteryn:source.oteryn_authored",
+                    "source_revision": "fixture-r1",
+                    "target": record["source_bindings"][0]["target"],
+                }
+                path.write_text(validate.canonical(shard), encoding="utf-8")
+                try:
+                    errors = validate.validate(self.root)
+                finally:
+                    path.write_bytes(original)
+                self.assertTrue(
+                    any(
+                        ": schema:" in error and "authored_teleport_binding" in error
+                        for error in errors
+                    ),
+                    errors,
+                )
+
     def test_rejects_binding_that_targets_another_record(self):
         shard = self.shard("Transition.Teleport")
         shard["records"][0]["source_bindings"][0]["target"]["key"] = (
@@ -1014,6 +1048,129 @@ class HuntingPlaceEndToEndTest(unittest.TestCase):
 
         self.rewrite(mutate)
         self.assertTrue(any("schema" in e for e in self.errors()))
+
+
+class QuarryProducerTest(unittest.TestCase):
+    def test_metadata_rejects_moved_quarry_portal(self):
+        source = (quarry.ROOT / quarry.DESCRIPTOR).read_bytes()
+        extent = {"width": 65536, "height": 65536}
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            descriptor = root / quarry.DESCRIPTOR
+            descriptor.parent.mkdir(parents=True)
+            for edge in ("from", "to"):
+                with self.subTest(edge=edge):
+                    variant = json.loads(source)
+                    variant["portals"][0][edge][0] += 1
+                    descriptor.write_bytes(quarry.canonical(variant))
+                    with self.assertRaisesRegex(convert.ConvertError, "return portal"):
+                        convert.authored_portal_sources(root, extent)
+
+    def test_publication_recovers_after_each_partial_replacement(self):
+        replace = quarry.replace_bytes
+        initial = {path: b"previous" for path in quarry.OUTPUTS}
+        source_inputs = dict.fromkeys(quarry.RECOVERY_INPUTS, b"source")
+        generated = {path: path.encode() for path in quarry.OUTPUTS}
+        for interrupted in quarry.OUTPUTS[:-1]:
+            with (
+                self.subTest(interrupted=interrupted),
+                tempfile.TemporaryDirectory() as work,
+            ):
+                root = Path(work)
+                for path, data in {**initial, **source_inputs}.items():
+                    target = root / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+
+                def stop_after_replace(path, data, stage, stop_path=root / interrupted):
+                    replace(path, data, stage)
+                    if path == stop_path:
+                        raise OSError("publication interrupted")
+
+                with (
+                    mock.patch.object(
+                        quarry, "overlay_outputs", lambda out, _: out.update(generated)
+                    ),
+                    mock.patch.object(quarry, "replace_bytes", stop_after_replace),
+                    self.assertRaisesRegex(OSError, "publication interrupted"),
+                ):
+                    quarry.publish(root, check=False, recover_only=False)
+
+                with self.assertRaisesRegex(ValueError, "publication is pending"):
+                    quarry.publish(root, check=True, recover_only=False)
+                quarry.publish(root, check=False, recover_only=True)
+                actual = {path: (root / path).read_bytes() for path in generated}
+                self.assertEqual(actual, generated)
+                self.assertFalse((root / quarry.RECOVERY).exists())
+
+    def test_interrupted_staging_leaves_no_unindexed_files(self):
+        interrupt = """
+import os
+from pathlib import Path
+import signal
+import sys
+
+import drift_watch_quarry as quarry
+
+root, interrupted = Path(sys.argv[1]), Path(sys.argv[2])
+replace = os.replace
+
+def stop_before_replace(src, dst):
+    if dst == interrupted:
+        os.kill(os.getpid(), signal.SIGKILL)
+    replace(src, dst)
+
+os.replace = stop_before_replace
+quarry.overlay_outputs = lambda out, _: out.update(
+    {path: path.encode() for path in quarry.OUTPUTS}
+)
+quarry.publish(root, check=False, recover_only=False)
+"""
+        initial = dict.fromkeys(quarry.OUTPUTS, b"previous")
+        generated = {path: path.encode() for path in quarry.OUTPUTS}
+        inputs = dict.fromkeys(quarry.RECOVERY_INPUTS, b"source")
+        for interrupted in (quarry.RECOVERY, *quarry.OUTPUTS):
+            with (
+                self.subTest(interrupted=interrupted),
+                tempfile.TemporaryDirectory() as work,
+            ):
+                root = Path(work)
+                for path, data in {**initial, **inputs}.items():
+                    target = root / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+                child = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        interrupt,
+                        str(root),
+                        str(root / interrupted),
+                    ],
+                    cwd=Path(quarry.__file__).parent,
+                    capture_output=True,
+                    check=False,
+                    text=True,
+                )
+                self.assertEqual(child.returncode, -signal.SIGKILL, child.stderr)
+                quarry.publish(root, check=False, recover_only=True)
+                if interrupted == quarry.RECOVERY:
+                    self.assertEqual(
+                        list((root / quarry.RECOVERY).parent.iterdir()), []
+                    )
+                    self.assertEqual(
+                        {path: (root / path).read_bytes() for path in initial}, initial
+                    )
+                    with mock.patch.object(
+                        quarry, "overlay_outputs", lambda out, _: out.update(generated)
+                    ):
+                        quarry.publish(root, check=False, recover_only=False)
+                actual = {
+                    path.relative_to(root).as_posix(): path.read_bytes()
+                    for path in root.rglob("*")
+                    if path.is_file()
+                }
+                self.assertEqual(actual, {**generated, **inputs})
 
 
 class CommittedContentTest(unittest.TestCase):

@@ -382,3 +382,109 @@ fn confirm_elite_knight(
     ));
     Ok(())
 }
+
+#[test]
+fn detailed_spellbook_learned_only_filters_rows_and_selection() -> Result {
+    let (mut owner, mut commands, outbox) = host()?;
+    outbox.bevy_journal_spellbook_select();
+    open_spells(&mut owner);
+    commands.try_recv()?;
+    let unlearned = oteryn_session::spell_catalog::SpellCatalogEntry {
+        cast_index: 19,
+        name: "Flame".into(),
+        words: "flame".into(),
+        level: 20,
+        mana: 15,
+        mana_percent: false,
+        soul: 0,
+        learned: false,
+        available: true,
+        cooldown_groups: vec![1],
+        rune_item: None,
+        needs_direction: None,
+    };
+    let learned = oteryn_session::spell_catalog::SpellCatalogEntry {
+        cast_index: 20,
+        name: "Mending".into(),
+        words: "mend".into(),
+        learned: true,
+        available: false,
+        ..unlearned.clone()
+    };
+    let detail = |spell| DetailedSpell {
+        spell,
+        vocations: 1,
+        premium: false,
+        magic_level: 0,
+    };
+    let first = Page {
+        page: 0,
+        total: 33,
+        entries: [unlearned.clone(), learned]
+            .into_iter()
+            .chain((21..51).map(
+                |cast_index| oteryn_session::spell_catalog::SpellCatalogEntry {
+                    cast_index,
+                    ..unlearned.clone()
+                },
+            ))
+            .map(detail)
+            .collect(),
+    };
+    outbox.bevy_journal_spellbook_result(&result(first.encode().ok_or("first page")?));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    assert_eq!(app.world().resource::<State>().selected_spell, Some(19));
+    let button = app
+        .world_mut()
+        .query::<(&ChildOf, &Text)>()
+        .iter(app.world())
+        .find_map(|(parent, text)| (text.0 == "Learned only: off").then_some(parent.parent()))
+        .ok_or("Learned only control missing from detailed Spellbook")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    let state = app.world().resource::<State>();
+    assert_eq!(state.rows.len(), 1);
+    assert_eq!(state.rows[0].id, model::RowId::Spell(20));
+    assert_eq!(state.selected_spell, Some(20));
+    assert!(commands.try_recv().is_err());
+    let next = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| matches!(action.kind, Kind::Next).then_some(entity))
+        .ok_or("next page")?;
+    app.world_mut().trigger(Activate { entity: next });
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("next page query".into());
+    };
+    assert_eq!(SpellQuery::decode(&command.payload).ok_or("query")?.page, 1);
+    outbox.bevy_journal_spellbook_result(&result(
+        Page {
+            page: 1,
+            total: first.total,
+            entries: vec![detail(oteryn_session::spell_catalog::SpellCatalogEntry {
+                cast_index: 51,
+                ..unlearned
+            })],
+        }
+        .encode()
+        .ok_or("second page")?,
+    ));
+    app.update();
+    assert!(app.world().resource::<State>().rows.is_empty());
+    assert_eq!(app.world().resource::<State>().selected_spell, None);
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    assert_eq!(app.world().resource::<State>().rows.len(), 1);
+    assert_eq!(app.world().resource::<State>().selected_spell, Some(51));
+    Ok(())
+}

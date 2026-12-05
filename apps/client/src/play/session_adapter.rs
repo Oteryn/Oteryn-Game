@@ -59,6 +59,12 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<Option<oteryn_client_runtime::depot::ContainerViewOutcome>, SessionError> {
         oteryn_client_runtime::depot::open_container(self, handle).await
     }
+    async fn depot_cross_town(
+        &mut self,
+        request: oteryn_session::DepotRequest,
+    ) -> Result<Option<oteryn_session::DepotReply>, SessionError> {
+        self.depot_request(request).await
+    }
     fn depot_items(&self) -> oteryn_client_runtime::depot::Items {
         oteryn_client_runtime::depot::items(self)
     }

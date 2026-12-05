@@ -230,7 +230,18 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 let item_scope = outbox.bar_action_scope();
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
-                let (command, result) = super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await;
+                #[cfg(bevy_shell)]
+                let preflight = if command.capability == oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1
+                    && command.kind == oteryn_session::stash::COMMAND_TYPE_STASH_ROW_ACTION {
+                    outbox.stash_row_preflight(&mut session, &command).await
+                } else { Ok(true) };
+                #[cfg(not(bevy_shell))]
+                let preflight = Ok(true);
+                let (command, result) = match preflight {
+                    Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
+                    Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }
+                    Err(error) => (command, Err(error)),
+                };
                 match result {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());

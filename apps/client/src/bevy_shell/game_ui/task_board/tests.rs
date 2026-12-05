@@ -892,3 +892,85 @@ fn task_board_markers_are_rendered_on_their_own_rows() -> Result<(), &'static st
     );
     Ok(())
 }
+
+#[test]
+fn weekly_results_dialog_opens_once_without_opening_the_board()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_task_board_fixture(TaskBoardPanel {
+        selected: true,
+        weekly_results_selected: true,
+        ..default()
+    });
+    let mut app = task_board_app(link)?;
+    let mut reply = panel().weekly.ok_or("weekly reply")?;
+    reply.weekly.started = false;
+    reply.weekly.kills.clear();
+    reply.bounty.state = 0;
+    reply.bounty.selected = 0;
+    reply.bounty.current = 0;
+    reply.bounty.offers.clear();
+    let result = oteryn_client_runtime::raw_feature::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_reply(&reply).map_err(|e| format!("{e:?}"))?,
+    };
+    let tick = |app: &mut App| -> Result<(), &'static str> {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("active session")?;
+        play.view.tick(&play.link).map_err(|_| "play ended")
+    };
+    let visible = |app: &mut App, label: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == label)
+    };
+
+    tick(&mut app)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Feature(command)
+            if decode_request(&command.payload) == Ok(Request::query())
+    ));
+    assert!(!visible(&mut app, "Weekly Results"));
+    outbox.bevy_task_board_full_result(&result);
+    tick(&mut app)?;
+    app.update();
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("active session")?;
+    let board = play.link.task_board_panel();
+    assert!(board.weekly_results_open);
+    assert!(!board.open);
+    assert!(visible(&mut app, "Weekly Results"));
+    assert!(visible(
+        &mut app,
+        "Week 41 rewards already paid: 8 points, 2 soulseals"
+    ));
+    assert!(
+        app.world_mut()
+            .query_filtered::<Entity, With<Root>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+    );
+
+    let close = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Close").then_some(parent.parent()))
+        .ok_or("results close button")?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(!visible(&mut app, "Weekly Results"));
+
+    outbox.bevy_task_board_full_result(&result);
+    tick(&mut app)?;
+    app.update();
+    assert!(!visible(&mut app, "Weekly Results"));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

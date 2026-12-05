@@ -159,6 +159,20 @@ pub fn request(panel: &mut VipPanel, intent: Intent) -> Option<VipCommand> {
 
 pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
     panel.pending = false;
+    if response.result.code == 0 {
+        panel.feedback = Some(tr!("VIP request rejected").into());
+        return;
+    }
+    if let Some(wait) = response.rate_limit_wait() {
+        let limited = tr!("VIP request rate limited");
+        panel.feedback = Some(if wait == 0 {
+            limited.to_owned()
+        } else {
+            let delay = lfmt!("Wait {time}", time = format!("{wait} s"));
+            format!("{limited}. {delay}")
+        });
+        return;
+    }
     panel.revision = response.result.revision;
     if !response.result.view.is_empty() {
         let view = serde_json::from_str::<serde_json::Value>(&response.result.view).ok();
@@ -186,7 +200,6 @@ pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
             5 => tr!("VIP group limit reached"),
             6 => tr!("That group name is taken"),
             7 => tr!("VIP entry was not found"),
-            8 => tr!("VIP request rate limited"),
             9 => tr!("VIP service unavailable"),
             _ => tr!("VIP request rejected"),
         }

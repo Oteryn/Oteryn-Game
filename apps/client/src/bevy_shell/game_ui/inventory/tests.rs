@@ -450,6 +450,7 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 Vec2::ZERO,
                 (false, false, false),
                 None,
+                false,
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;

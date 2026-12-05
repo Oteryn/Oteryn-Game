@@ -1,7 +1,7 @@
 //! Resolve the displayed stash row before reading NPC and market prices for its active definition.
 use super::*;
 use crate::{combat_input::PlayCommand, play::PlayLink};
-use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_runtime::{raw_feature::FeatureCommand, stash::StashCommand};
 use oteryn_client_ui::stash::StashPanel;
 use oteryn_session::{
     CommandStatus, SessionError, analyser_catalogue as npc, market, market_details, stash,
@@ -76,13 +76,18 @@ impl Outbox {
         handle: [u8; 16],
         serial: u64,
     ) -> Result<(), SessionError> {
-        {
+        let browse = {
             let mailbox = lock(&self.0);
             if mailbox.stash_price_serial != serial || mailbox.stash_price != Some((handle, None)) {
                 return Ok(());
             }
-        }
-        let result = prices(session, handle).await?;
+            preflight::browse(&mailbox.stash).ok_or(SessionError::SessionUnusable)?
+        };
+        let result = prices(session, &browse, handle, || {
+            let mailbox = lock(&self.0);
+            mailbox.stash_price_serial == serial && mailbox.stash_price == Some((handle, None))
+        })
+        .await?;
         let mut mailbox = lock(&self.0);
         if mailbox.stash.open
             && mailbox.stash_price_serial == serial
@@ -105,9 +110,18 @@ impl Outbox {
     }
 }
 
-async fn prices(session: &mut impl Stepper, row: [u8; 16]) -> Result<String, SessionError> {
+async fn prices(
+    session: &mut impl Stepper,
+    browse: &StashCommand,
+    row: [u8; 16],
+    current: impl FnOnce() -> bool,
+) -> Result<String, SessionError> {
     if !session.feature_selected(stash::CAPABILITY_STASH_ACTIONS_V1) {
         return Ok("Stash price lookup is unavailable in this session".into());
+    }
+    let (_, _, valid) = preflight::reopen(session, browse, row).await?;
+    if !valid || !current() {
+        return Ok("Refresh the stash and select the item again".into());
     }
     let inspect = FeatureCommand {
         capability: stash::CAPABILITY_STASH_ACTIONS_V1,

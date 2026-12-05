@@ -4,7 +4,7 @@ use oteryn_client_runtime::stash::{
     StashCommand,
     stash::{self, StashAction, StashIntent},
 };
-use oteryn_session::SessionError;
+use oteryn_session::{CommandStatus, SessionError};
 
 impl Outbox {
     pub(in crate::play) async fn stash_execute(
@@ -12,13 +12,14 @@ impl Outbox {
         session: &mut impl Stepper,
         command: &StashCommand,
     ) -> Result<StashResponse, SessionError> {
-        let (reverse, last) = {
-            let mailbox = lock(&self.0);
-            (mailbox.stash.reverse, mailbox.stash.last_server_page)
+        let (reverse, last, source) = {
+            let mut mailbox = lock(&self.0);
+            (
+                mailbox.stash.reverse,
+                mailbox.stash.last_server_page,
+                mailbox.stash_stow_source.take(),
+            )
         };
-        if !reverse {
-            return session.stash(command).await;
-        }
         let (_, filter) = stash::decode_stash_query(&command.payload)
             .map_err(|_| SessionError::SessionUnusable)?;
         let page_command = |page, action| {
@@ -27,10 +28,55 @@ impl Outbox {
         };
         let logical = command.intent.page;
         let mut last = last.unwrap_or(0);
-        let mut physical = last.saturating_sub(logical);
+        let mut physical = if reverse {
+            last.saturating_sub(logical)
+        } else {
+            logical
+        };
+        if command.intent.action != StashAction::Browse {
+            let mut page = session
+                .stash(&page_command(physical, StashAction::Browse)?)
+                .await?;
+            let opened = matches!(
+                page.status,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay
+            ) && page.reply.outcome == stash::StashOutcome::Opened
+                && page.reply.page == physical;
+            let current = match command.intent.action {
+                StashAction::Withdraw { row, .. } => page
+                    .reply
+                    .rows
+                    .iter()
+                    .any(|entry| entry.handle == row && !entry.migration_required),
+                _ => source.is_some_and(|item| {
+                    command.intent.action.stow_handle() == Some(item.handle)
+                        && oteryn_client_ui::depot::deposit_items(
+                            &oteryn_client_ui::depot::DepotPanel {
+                                items: session.depot_items(),
+                                ..Default::default()
+                            },
+                        )
+                        .contains(&item)
+                }),
+            };
+            if !opened || !current {
+                if opened {
+                    page.reply.outcome = stash::StashOutcome::Stale;
+                }
+                if reverse {
+                    page.reply.rows.reverse();
+                    page.reply.has_more = physical > 0;
+                }
+                page.reply.page = logical;
+                return Ok(page);
+            }
+        }
         let mut response = session
             .stash(&page_command(physical, command.intent.action)?)
             .await?;
+        if !reverse {
+            return Ok(response);
+        }
         // The mutation may have created a new final page, or removed the last row.
         // Keep its receipt while read-only probes locate the new end.
         let initial_physical = physical;

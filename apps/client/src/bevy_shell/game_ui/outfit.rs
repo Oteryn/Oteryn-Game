@@ -8,6 +8,7 @@ use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::appearance::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
 mod animation;
+mod familiar;
 mod gallery;
 mod presets;
 mod search;
@@ -21,6 +22,7 @@ struct Action {
 }
 #[derive(Clone)]
 enum Kind {
+    Familiar(familiar::Control),
     Gallery(gallery::Action),
     Preset(presets::Control),
     Preview(animation::Control),
@@ -36,6 +38,7 @@ enum Kind {
 struct State {
     rendered: Option<(u64, Panel)>,
     gallery: gallery::Gallery,
+    familiar: familiar::Editor,
     riding: Option<bool>,
     preset: Option<String>,
     preset_riding: Option<bool>,
@@ -113,7 +116,8 @@ fn edit(panel: &mut Panel, kind: &Kind) -> bool {
             panel.fields[3] = colours.join(",");
             true
         }
-        Kind::Gallery(_)
+        Kind::Familiar(_)
+        | Kind::Gallery(_)
         | Kind::Preset(_)
         | Kind::Preview(_)
         | Kind::Ok
@@ -143,6 +147,11 @@ fn activate(
     };
     if matches!(action.kind, Kind::Close) {
         cancel(&play.link);
+        state.reset_gallery();
+        return;
+    }
+    if let Kind::Familiar(control) = &action.kind {
+        familiar::activate(control, &play.link, &mut state);
         return;
     }
     if let Kind::Gallery(action) = &action.kind {
@@ -303,6 +312,7 @@ fn project(
         state.reset_gallery();
         return;
     }
+    state.refresh_familiar(&play.link);
     state.dirty |= state.gallery.refresh(&play.link);
     let riding = play.link.riding();
     state.dirty |= state.riding != riding;
@@ -483,6 +493,14 @@ fn project(
     if let Some(art) = &state.artwork {
         state.metadata = art.mounts.clone();
     }
+    familiar::build(
+        &mut commands,
+        &skin,
+        root,
+        generation,
+        &state.familiar,
+        &state.search,
+    );
     gallery::build(&mut commands, &skin, root, generation, &state, &panel);
     if panel.preview().is_some() {
         let handle = state

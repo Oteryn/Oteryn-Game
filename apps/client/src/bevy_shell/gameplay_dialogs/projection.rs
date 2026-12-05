@@ -62,6 +62,25 @@ pub(super) fn project(
         background.0 = Color::NONE;
         let (rotate, wrap) = owner.furniture(menu.as_deref());
         let entries = context_items(&request.content, rotate, wrap);
+        let entries = if request.rotation.is_some() {
+            let mut entries = entries;
+            let index = entries
+                .iter()
+                .position(|(_, choice)| {
+                    matches!(choice, Choice::Rotate | Choice::Wrap | Choice::Browse)
+                })
+                .unwrap_or(entries.len());
+            if let Some((item, Choice::Rotate)) = entries.get_mut(index) {
+                *item = super::popup::Item::entry("Rotate house furniture");
+            }
+            entries.insert(
+                index,
+                (super::popup::Item::entry("Rotate"), Choice::RotateItem),
+            );
+            entries
+        } else {
+            entries
+        };
         let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
         let look = super::popup::Look {
             font: skin.font.clone(),

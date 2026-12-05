@@ -112,7 +112,7 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
                 commands,
                 skin,
                 content,
-                "Enter one @Guild or Rank@Guild selector per line. Saving replaces all guild selectors for the chosen list. An empty field clears them.",
+                "Enter one @Guild or Rank@Guild selector per line. Save door guilds replaces both the door members and the guild selectors. An empty guild list clears its selectors.",
             );
         }
         if let Some(field) = retained[index] {
@@ -184,13 +184,14 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
         (Some(13), "Load door"),
         (Some(3), "Save guests"),
         (Some(4), "Save subowners"),
-        (Some(5), "Save door"),
+        (Some(5), "Save door members"),
+        (Some(19), "Save door guilds"),
         (Some(16), "Save guild guests"),
         (Some(17), "Save guild subowners"),
         (None, "Close"),
     ] {
         if matches!(selection, Some(15 | 18)) && !model.auction_order_selected
-            || matches!(selection, Some(16 | 17)) && !model.guild_acl_selected
+            || matches!(selection, Some(16 | 17 | 19)) && !model.guild_acl_selected
         {
             continue;
         }

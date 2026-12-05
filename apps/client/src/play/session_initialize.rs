@@ -45,6 +45,9 @@ pub(super) fn initialize<T: Stepper>(
         mailbox.party.typed_feedback = session.feature_selected(617);
     }
     outbox.properties_initialize(session);
+    outbox.cyclopedia_raid_warnings_initialize(session.feature_selected(
+        oteryn_client_runtime::cyclopedia_map::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
+    ));
     outbox.analyser_initialize_for_session(session);
     outbox.spell_catalog_initialize_for_session(
         session.feature_selected(287),
@@ -57,6 +60,8 @@ pub(super) fn initialize<T: Stepper>(
     outbox.live_status_initialize(session);
     outbox.bar_item_cooldowns_initialize(session.feature_selected(463));
     outbox.appearance_initialize(session);
+    mailbox::lock(&outbox.0).familiar_appearance.selected =
+        session.feature_selected(super::feature_0579_familiar_appearance::protocol::CAPABILITY);
     outbox.actor_motion_initialize(session.feature_selected(502));
     outbox.equipment_initialize(session.equipment_selected());
     outbox.world_context_initialize(session.feature_selected(28), session.feature_selected(11));
@@ -64,6 +69,16 @@ pub(super) fn initialize<T: Stepper>(
     outbox.diagonal_movement_initialize(session.feature_selected(371));
     // Publish sources only after their equipment, movement and targeting routes are ready.
     outbox.inventory_initialize(session.inventory(), session.item_count_selected());
+    #[cfg(bevy_shell)]
+    outbox.managed_move_initialize(
+        session.feature_selected(
+            oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+        ),
+    );
+    #[cfg(bevy_shell)]
+    outbox.item_rotate_initialize(
+        session.feature_selected(oteryn_session::item_rotate::CAPABILITY_ITEM_ROTATE_V1),
+    );
     outbox.container_manual_sort_initialize(session.feature_selected(510));
     outbox.container_initialize_with_house_capacity(
         session.container_views(),

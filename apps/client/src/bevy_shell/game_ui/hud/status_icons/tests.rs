@@ -488,3 +488,25 @@ fn review_hud_conditions_follow_independent_visibility() -> TestResult {
     assert_eq!(hud.1.len(), 1);
     Ok(())
 }
+
+#[test]
+fn server_in_fight_flag_projects_and_clears_crossed_swords() -> TestResult {
+    use oteryn_session::{ActorCombatState, FightModes};
+
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    assert!(art_keys(&mut app)?.is_empty());
+    for (in_fight, expected) in [(true, &["player-state-flags-7"][..]), (false, &[][..])] {
+        outbox.battle_publish(
+            Some(ActorCombatState {
+                target: None,
+                modes: FightModes::DEFAULT,
+                in_fight,
+            }),
+            Some(7),
+            &[],
+        );
+        app.update();
+        assert_eq!(art_keys(&mut app)?, expected);
+    }
+    Ok(())
+}
