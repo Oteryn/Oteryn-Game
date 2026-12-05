@@ -207,17 +207,18 @@ async fn exchange(
             Some(current_atelier.as_slice())
         );
         if selected && !reject_resources && !interrupt_resources {
+            let payload = response
+                .resources
+                .ok_or("missing resource result")?
+                .map_err(|status| format!("balance query: {status:?}"))?;
+            assert_eq!(payload, current_resources);
             assert_eq!(
-                response.resources.as_deref(),
-                Some(current_resources.as_slice())
-            );
-            assert_eq!(
-                atelier::resources::decode_reply(
-                    response.resources.as_deref().ok_or("missing resources")?
-                )
-                .map_err(|error| format!("live balances: {error:?}"))?,
+                atelier::resources::decode_reply(&payload)
+                    .map_err(|error| format!("live balances: {error:?}"))?,
                 balances,
             );
+        } else if reject_resources {
+            assert_eq!(response.resources, Some(Err(CommandStatus::Rejected)));
         } else {
             assert_eq!(response.resources, None);
         }

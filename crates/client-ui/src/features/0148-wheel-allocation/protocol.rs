@@ -256,6 +256,7 @@ pub fn gift_status_query(panel: &mut WheelPanel) -> Option<WheelCommand> {
         Vec::new(),
     )?;
     panel.gift_status = None;
+    panel.gift_status_refresh_at = None;
     panel.gift_activation = None;
     Some(command)
 }
@@ -294,8 +295,15 @@ fn apply_presentation(panel: &mut WheelPanel, pending: &WheelCommand, response: 
             && stage <= 3
         {
             // The server sends the remaining cooldown in milliseconds (wheel_presentation.rs).
-            let seconds = u64::from_le_bytes(millis).div_ceil(1000);
-            panel.gift_status = Some((stage, seconds));
+            let millis = u64::from_le_bytes(millis);
+            panel.gift_status = Some((stage, millis.div_ceil(1000)));
+            if stage > 0 {
+                // A ready status can change on a hit. Read it again while the UI is open.
+                // During a cooldown the next status is needed when it expires.
+                let delay = if millis == 0 { 5_000 } else { millis };
+                panel.gift_status_refresh_at =
+                    std::time::Instant::now().checked_add(std::time::Duration::from_millis(delay));
+            }
         } else {
             panel.feedback = Some("Gift of Life status is unavailable");
         }
@@ -319,6 +327,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     // An absent or malformed optional query must never leave old balances
     // looking like the current result, or turn an unavailable value into zero.
     panel.confirmed_resources = None;
+    panel.resources_rejected = false;
     if pending.kind != response.kind {
         if pending.mutation {
             panel.retry = Some(pending);
@@ -328,6 +337,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         ));
         return false;
     }
+    panel.resources_rejected = matches!(response.resources, Some(Err(CommandStatus::Rejected)));
     let outcome = match response.status {
         CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
             operation_refused(response, panel.reshape_choice_selected)
@@ -348,7 +358,9 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     if resolves_reshape && outcome == Some(false) {
         panel.reshape_offer = None;
     }
+    let rejected = response.status == CommandStatus::Rejected;
     panel.feedback = match outcome {
+        Some(true) if rejected && !resolves_reshape => Some(tr!("The server refused the request")),
         Some(true) if resolves_reshape => {
             Some("The reshape choice was refused. You can still Keep a pending offer.")
         }
@@ -409,15 +421,19 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
         .zip(atelier)
     else {
-        panel.feedback = Some(tr!(
-            "The current view is unavailable; refresh before editing"
-        ));
+        if !rejected {
+            panel.feedback = Some(tr!(
+                "The current view is unavailable; refresh before editing"
+            ));
+        }
         return false;
     };
     if wheel.refused || atelier.refused {
-        panel.feedback = Some(tr!(
-            "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"
-        ));
+        if !rejected {
+            panel.feedback = Some(tr!(
+                "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"
+            ));
+        }
         return false;
     }
     if panel
@@ -460,14 +476,16 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     panel.confirmed_wheel = Some(wheel);
     panel.confirmed_atelier = Some(atelier);
     if let Some(board) = board {
+        panel.reshape_context_observed_at = Some(std::time::Instant::now());
         panel.in_temple = Some(board.in_temple);
         panel.premium = Some(board.premium);
         panel.vessel_board = Some(board);
     }
     panel.confirmed_resources = response
         .resources
-        .as_deref()
-        .and_then(resource_projection::decode_reply);
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .and_then(|bytes| resource_projection::decode_reply(bytes));
     panel.synchronized = true;
     if panel.selected_gem().is_none() {
         panel.gem = panel

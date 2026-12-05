@@ -10,7 +10,7 @@ use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
-    /// Select only a handle in the session's current carried inventory projection.
+    /// Select an unequipped handle in the session's current carried inventory projection.
     pub fn imbue_carried_item(&self, item: ItemHandle) -> bool {
         select_carried(&mut lock(&self.mailbox), &self.commands, item)
     }
@@ -83,7 +83,7 @@ pub(in crate::play) fn enqueue_details(
     }
 }
 
-/// Includes equipment and only container views proven connected to carried inventory.
+/// Only unequipped items and container views proven connected to carried inventory.
 pub(in crate::play) fn carried_items(
     mailbox: &Mailbox,
 ) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
@@ -93,9 +93,15 @@ pub(in crate::play) fn carried_items(
         .main_backpack
         .iter()
         .chain(&items.inventory.entries)
-        .chain(items.inventory.equipment.iter().map(|entry| &entry.item))
         .chain(&items.views)
-        .cloned()
+        .filter(|entry| {
+            !items
+                .inventory
+                .equipment
+                .iter()
+                .any(|equipped| equipped.item.handle == entry.handle)
+        })
+        .copied()
         .collect();
     carried.sort_by_key(|entry| entry.handle);
     carried.dedup_by_key(|entry| entry.handle);
