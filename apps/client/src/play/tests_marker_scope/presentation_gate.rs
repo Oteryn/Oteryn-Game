@@ -204,3 +204,64 @@ async fn modal_and_marks_wait_for_presentation_then_keep_fetched_marks() -> Resu
     task.await?;
     Ok(())
 }
+
+#[test]
+fn ambient_stop_before_activity_scope_reaches_shell() -> Result<(), Error> {
+    use oteryn_session::{PresentationEvent, PresentationEventKind, PresentationSource};
+
+    let mut id = [1; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    let mut session = id;
+    session[15] = 2;
+    let scope = ActivityScopeSnapshot {
+        handoff: id,
+        source_session: id,
+        session,
+        scope: ActivityScope::Instance {
+            world: id,
+            instance: id,
+        },
+        scope_generation: 2,
+        connection_generation: 1,
+        lease_generation: 2,
+        selection: vec![288],
+        requires_ack: false,
+    };
+    let ambient = |cue_id, server_sequence| {
+        SessionEvent::Presentation(AppliedDelta {
+            server_sequence,
+            base_revision: server_sequence - 1,
+            new_revision: server_sequence,
+            value: vec![PresentationEvent {
+                decision_ordinal: 1,
+                emission_ordinal: 1,
+                kind: PresentationEventKind::AmbientSound { cue_id },
+            }],
+        })
+    };
+    let (link, _commands, outbox) = play_channel();
+    outbox.push(vec![
+        ambient(7, 1),
+        ambient(0, 2),
+        SessionEvent::ActivityScope(AppliedDelta {
+            server_sequence: 3,
+            base_revision: 0,
+            new_revision: 1,
+            value: scope,
+        }),
+    ]);
+    let Some(PlayEvent::Pushed(pushed)) = link.poll() else {
+        return Err("missing scope handoff".into());
+    };
+    assert!(pushed.scope_changed);
+    assert_eq!(
+        pushed.sounds,
+        vec![crate::play::SoundCue {
+            id: 0,
+            source: PresentationSource::Global,
+            ambient: true,
+        }]
+    );
+    Ok(())
+}
