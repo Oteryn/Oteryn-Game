@@ -290,12 +290,16 @@ pub(super) fn render(
             );
         }
     }
+    if model.selected && model.allow_inspection {
+        text(
+            commands,
+            skin,
+            scroll,
+            "Disable Allow Everyone to Inspect My Character in Options to make individual revocations take effect.",
+        );
+    }
     if model.selected && !model.pending {
-        for target in
-            model.confirmed_grants.iter().copied().chain(
-                revoke_target(model).filter(|target| !model.confirmed_grants.contains(target)),
-            )
-        {
+        for &target in &model.confirmed_grants {
             let name = peer_name(view, target);
             let row = commands
                 .spawn(Node {
@@ -460,13 +464,6 @@ fn peer_name(view: &crate::play::PlayView, target: EntityRef) -> String {
         || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
         str::to_owned,
     )
-}
-
-fn revoke_target(model: &Panel) -> Option<EntityRef> {
-    match (model.last_request?, model.reply.as_ref()?.status) {
-        (Request::Player(target), 1 | 6) => Some(target),
-        _ => None,
-    }
 }
 
 fn button(

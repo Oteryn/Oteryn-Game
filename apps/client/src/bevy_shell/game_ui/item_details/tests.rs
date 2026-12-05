@@ -905,6 +905,9 @@ fn refused_inspection_revocation_can_be_retried_until_acknowledged() -> TestResu
     Ok(())
 }
 
+#[path = "tests/global_access.rs"]
+mod global_access;
+
 #[test]
 fn granted_inspection_permission_can_be_revoked_after_pending_request_disappears() -> TestResult {
     for revisit in [false, true] {
