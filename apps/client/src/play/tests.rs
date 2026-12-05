@@ -654,6 +654,12 @@ fn staff_audit_link_is_visible_in_the_signed_action_form() -> Result<(), Box<dyn
     check_staff_audit_link(false)
 }
 
+#[test]
+fn staff_audit_link_is_visible_with_staff_tools_inspection()
+-> Result<(), Box<dyn std::error::Error>> {
+    check_staff_audit_link(true)
+}
+
 fn check_staff_audit_link(tools: bool) -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::feature_0115_mail::view::form::FeatureForm;
     use oteryn_protocol_oteryn::{staff, staff_tools};
