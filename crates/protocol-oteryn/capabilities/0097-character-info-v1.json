@@ -4,7 +4,7 @@
   "constant": "character_info::CAPABILITY_CHARACTER_INFO_V1",
   "requires": [],
   "acceptance_requires": false,
-  "commands": [113, 6473],
+  "commands": [113],
   "domains": [],
   "supersedes": [],
   "offers": {

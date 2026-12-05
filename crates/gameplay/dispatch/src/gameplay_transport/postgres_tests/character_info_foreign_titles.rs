@@ -1,13 +1,10 @@
 use super::fixture::{Harness, debug, id, run};
-use super::cyclopedia_fixtures::support::exchange;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::character_info::{CharacterInfoReply, offered};
 use oteryn_protocol_oteryn::character_info::{
-    CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO_PLACEMENT, CharacterInfoOperation,
-    CharacterTitle, PageRequest, encode_placement_look,
+    CAPABILITY_CHARACTER_INFO_V1, CharacterInfoOperation, CharacterTitle, PageRequest,
 };
-use oteryn_protocol_oteryn::CommandStatus;
 
 #[test]
 fn character_info_foreign_titles_are_read_only_postgres() -> TestResult {
@@ -40,69 +37,6 @@ fn character_info_foreign_titles_are_read_only_postgres() -> TestResult {
         })?
         .join()
         .map_err(|_| "foreign title worker panicked")??;
-    Ok(())
-}
-
-#[test]
-fn character_info_world_placement_resolves_character_postgres_real_handler() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    std::thread::Builder::new()
-        .stack_size(128 << 20)
-        .spawn(|| {
-            run(async |admin| {
-                let h = Harness::create_with_admission_seed(
-                    admin,
-                    "character_info_placement",
-                    true,
-                    false,
-                )
-                .await?;
-                prepare_current_session(&h).await?;
-                let seal = h.recovery.seal_current().map_err(debug)?;
-                let authority = h
-                    .root
-                    .open_character_authority(&seal)
-                    .await
-                    .map_err(debug)?;
-                let deps = Dependencies::new()?;
-                let owner = deps.owner(&h, &authority);
-                deps.initialize(&owner).await;
-                let mut admitted = deps.admitted;
-                admitted.item_fence = Some(
-                    owner
-                        .current_quest_fence(admitted.game_session_id)
-                        .await
-                        .map_err(debug)?
-                        .ok_or("viewer session fence")?
-                        .item_fence(),
-                );
-                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                    &offered(&[], true),
-                    &[CAPABILITY_CHARACTER_INFO_V1],
-                )
-                .ok_or("Character Info capability")?;
-                let actor = admitted.runtime_actor.ok_or("runtime actor")?;
-                let payload = encode_placement_look(actor.placement_identity());
-                let (status, reply) = exchange(
-                    &owner,
-                    &mut admitted,
-                    1,
-                    COMMAND_TYPE_CHARACTER_INFO_PLACEMENT,
-                    &payload,
-                )
-                .await?;
-                assert_eq!(status, CommandStatus::Accepted);
-                assert!(!reply.is_empty());
-                h.cleanup().await?;
-                eprintln!("POSTGRES_COMPLETED Character Info placement resolution");
-                Ok(())
-            })
-            .map_err(|error| error.to_string())
-        })?
-        .join()
-        .map_err(|_| "Character Info placement worker panicked")??;
     Ok(())
 }
 
