@@ -20,6 +20,8 @@ pub(super) struct MegalomaniaCallbacks {
     boss: ExactActorRef,
     source: Arc<SoulWarSpawnSource>,
     white: WhiteClock,
+    #[cfg(test)]
+    white_intervals: u64,
     last: Option<ThinkOccurrence>,
     revert_ms: Option<u64>,
     flood: Option<Flood>,
@@ -59,15 +61,11 @@ impl MegalomaniaCallbacks {
     }
 
     #[cfg(test)]
-    pub(super) fn flood_progress_for_test(
-        &self,
-    ) -> (
-        Option<ThinkOccurrence>,
-        Option<(ThinkOccurrence, &'static str)>,
-    ) {
-        (
-            self.last,
-            self.flood.as_ref().map(|flood| {
+    pub(super) fn flood_progress_for_test(&self) -> FloodProgress {
+        FloodProgress {
+            intervals: self.white_intervals,
+            last: self.last,
+            pending: self.flood.as_ref().map(|flood| {
                 (
                     flood.occurrence,
                     match flood.stage {
@@ -77,7 +75,8 @@ impl MegalomaniaCallbacks {
                     },
                 )
             }),
-        )
+            revert_ms: self.revert_ms,
+        }
     }
 
     pub(super) fn take_flood_wake(&mut self) -> bool {
@@ -143,6 +142,8 @@ impl MegalomaniaCallbacks {
                     .map_err(|_| ())?,
             ),
             white: WhiteClock::default(),
+            #[cfg(test)]
+            white_intervals: 0,
             last: None,
             revert_ms: None,
             flood: None,
@@ -322,6 +323,10 @@ pub(super) async fn drive(
 
             owner.white = next;
             owner.last = Some(occurrence);
+            #[cfg(test)]
+            {
+                owner.white_intervals += 1;
+            }
             if pulse.create {
                 owner.flood = None;
             }

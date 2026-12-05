@@ -215,15 +215,18 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                 .items()
                 .iter()
                 .filter(|item| item.definition.production_key == "oteryn:item.tibia.i33984");
-            let removed = remains
-                .next()
-                .ok_or("top original remains")?
-                .item_instance_id;
-            let other = remains
-                .next()
-                .ok_or("next original remains")?
-                .item_instance_id;
+            let mut remains_by_ordinal = [
+                remains.next().ok_or("first original remains")?,
+                remains.next().ok_or("second original remains")?,
+            ];
             assert!(remains.next().is_none());
+            // Use the physical stack ordinal read from Ground custody, regardless
+            // of how the Player tile view happens to order its display items.
+            remains_by_ordinal.sort_by_key(|item| item.top_down_ordinal);
+            let [lower, higher] = remains_by_ordinal;
+            assert!(higher.top_down_ordinal > lower.top_down_ordinal);
+            let removed = higher.item_instance_id;
+            let other = lower.item_instance_id;
             let weeping = initial
                 .items()
                 .iter()
@@ -295,15 +298,32 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                 "actual native Think cadence committed the first Flood within its first window: {}",
                 flood_diagnostics(&view, player, admitted.game_session_id).await
             );
-            let (_, pending) = view
-                .states
-                .spell_states
-                .lock()
-                .await
-                .soul_war_callbacks
-                .flood_progress_for_test()
-                .ok_or("actual Megalomania callback owner")?;
-            assert_eq!(pending.map(|(occurrence, _)| occurrence.sequence), Some(40));
+            let occurrence = {
+                let states = view.states.spell_states.lock().await;
+                let progress = states
+                    .soul_war_callbacks
+                    .flood_progress_for_test()
+                    .ok_or("actual Megalomania callback owner")?;
+                assert_eq!(
+                    progress.intervals, 39,
+                    "the Flood interval waits for publication"
+                );
+                assert_eq!(progress.revert_ms, None);
+                let last = progress.last.ok_or("last published native callback")?;
+                let (occurrence, stage) = progress.pending.ok_or("retained Flood occurrence")?;
+                assert_eq!(stage, "awaiting_commit");
+                assert_eq!(occurrence.actor, last.actor);
+                assert!(occurrence.sequence > last.sequence);
+                let profile = states
+                    .native_profile_pass
+                    .snapshot_for_test()
+                    .ok_or("original reserved native profile")?;
+                assert_eq!(
+                    profile.observed_at_us, now,
+                    "Flood retained its original deadline"
+                );
+                occurrence
+            };
             {
                 let runtime = view.runtime.lock().await;
                 let states = view.states.spell_states.lock().await;
@@ -370,6 +390,18 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                 has_white_floor(&view),
                 "the acknowledged occurrence must publish white ground in the same scheduler wake"
             );
+            let progress = view
+                .states
+                .spell_states
+                .lock()
+                .await
+                .soul_war_callbacks
+                .flood_progress_for_test()
+                .ok_or("published Flood")?;
+            assert_eq!(progress.intervals, 40);
+            assert_eq!(progress.last, Some(occurrence));
+            assert!(progress.pending.is_none());
+            assert_eq!(progress.revert_ms, Some(now / 1_000 + 8_000));
             let after = original_tile(&view, &admitted, target).await?;
             assert!(
                 !after

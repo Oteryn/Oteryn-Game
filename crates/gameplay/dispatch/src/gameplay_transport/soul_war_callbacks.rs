@@ -59,6 +59,15 @@ struct Observed {
     last_think: Option<ThinkOccurrence>,
 }
 
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) struct FloodProgress {
+    pub(super) intervals: u64,
+    pub(super) last: Option<ThinkOccurrence>,
+    pub(super) pending: Option<(ThinkOccurrence, &'static str)>,
+    pub(super) revert_ms: Option<u64>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct SoulWarCallbacks {
     pub(super) malice: Option<super::soul_war_malice::MaliceCallbacks>,
@@ -135,12 +144,7 @@ impl SoulWarCallbacks {
     }
 
     #[cfg(test)]
-    pub(super) fn flood_progress_for_test(
-        &self,
-    ) -> Option<(
-        Option<ThinkOccurrence>,
-        Option<(ThinkOccurrence, &'static str)>,
-    )> {
+    pub(super) fn flood_progress_for_test(&self) -> Option<FloodProgress> {
         self.megalomania
             .as_ref()
             .map(megalomania::MegalomaniaCallbacks::flood_progress_for_test)
