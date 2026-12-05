@@ -27,9 +27,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
         buttons,
         snapshot: |mailbox| {
             let panel = &mailbox.hireling;
-            // The crosshair pick hides the window so the map takes the next click; the pick,
-            // Escape or a secondary click shows it again.
-            let open = panel.open && !mailbox.hireling_shutdown && !mailbox.hireling_picking;
+            let open = panel.open && !mailbox.hireling_shutdown;
             if let Some(identity) = panel.managed_identity {
                 let management = &mailbox.hireling_management;
                 let mut text = management

@@ -29,6 +29,7 @@ type Tick = fn(&mut Mailbox, &UnboundedSender<PlayCommand>);
 pub struct FeatureForm {
     build: fn(&PlayLink) -> Form,
     tick: Option<Tick>,
+    suspend: Option<fn(&Mailbox) -> bool>,
 }
 
 /// What a form window shows on this frame.
@@ -38,6 +39,8 @@ pub struct FormView {
     pub labels: &'static [&'static str],
     pub buttons: &'static [&'static str],
     pub open: bool,
+    /// Temporarily hidden while retaining the form's position in the window stack.
+    pub suspended: bool,
     pub pending: bool,
     pub fields: Vec<String>,
     pub text: String,
@@ -49,7 +52,11 @@ pub(in crate::play) fn field(values: &[String], index: usize) -> &str {
 }
 
 const fn entry(build: fn(&PlayLink) -> Form, tick: Option<Tick>) -> FeatureForm {
-    FeatureForm { build, tick }
+    FeatureForm {
+        build,
+        tick,
+        suspend: None,
+    }
 }
 
 /// The forms the shared frontend presents with its generic form window, in feature order.
@@ -101,7 +108,8 @@ const FORMS: &[FeatureForm] = &[
         crate::play::feature_0154_store::view::premium_game::premium_form,
         None,
     ),
-    entry(crate::play::feature_0165_hireling::view::form, None),
+    entry(crate::play::feature_0165_hireling::view::form, None)
+        .suspend_while(|mailbox| mailbox.hireling_picking),
     entry(crate::play::feature_0168_animus_mastery::view::form, None),
     entry(crate::play::feature_0170_arena::view::form, None),
     entry(crate::play::feature_0179_hotkey_equip::view::form, None),
@@ -127,7 +135,8 @@ const FORMS: &[FeatureForm] = &[
     entry(
         crate::play::feature_0250_hireling_management::view::form,
         None,
-    ),
+    )
+    .suspend_while(|mailbox| mailbox.hireling_picking),
     entry(
         crate::play::feature_0259_chat_public_channels::view::form,
         None,
@@ -166,6 +175,15 @@ const FORMS: &[FeatureForm] = &[
 ];
 
 impl FeatureForm {
+    const fn suspend_while(mut self, predicate: fn(&Mailbox) -> bool) -> Self {
+        self.suspend = Some(predicate);
+        self
+    }
+
+    fn is_suspended(self, mailbox: &Mailbox) -> bool {
+        self.suspend.is_some_and(|predicate| predicate(mailbox))
+    }
+
     pub(crate) const CHARACTER_TITLES: Self =
         entry(crate::play::feature_0097_character_info::view::titles_form, None);
 
@@ -186,12 +204,15 @@ impl PlayLink {
     #[must_use]
     pub fn feature_form_view(&self, form: FeatureForm) -> FormView {
         let built = (form.build)(self);
-        let (open, pending, fields, text) = (built.snapshot)(&lock(&self.mailbox));
+        let mailbox = lock(&self.mailbox);
+        let (open, pending, fields, text) = (built.snapshot)(&mailbox);
+        let suspended = open && form.is_suspended(&mailbox);
         FormView {
             title: built.title,
             labels: built.labels,
             buttons: built.buttons,
-            open,
+            open: open && !suspended,
+            suspended,
             pending,
             fields,
             text,
@@ -205,7 +226,7 @@ impl PlayLink {
         };
         let built = (form.build)(self);
         let mut mailbox = lock(&self.mailbox);
-        if (built.snapshot)(&mailbox).0 {
+        if !form.is_suspended(&mailbox) && (built.snapshot)(&mailbox).0 {
             tick(&mut mailbox, &self.commands);
         }
     }
@@ -227,7 +248,7 @@ impl PlayLink {
         }
         let mut mailbox = lock(&self.mailbox);
         let (open, pending, _, _) = (built.snapshot)(&mailbox);
-        if pending || (!open && !embedded) {
+        if pending || form.is_suspended(&mailbox) || (!open && !embedded) {
             return;
         }
         (built.submit)(&mut mailbox, &self.commands, action, values);
