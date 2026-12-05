@@ -28,9 +28,11 @@ while the character has a pending paid offer on any gem.
 
 Applying 3606 alone makes the pre-3606 build's exact migration-count check
 refuse startup. Recover by rolling forward with a repair, or by restoring the
-pre-3606 database snapshot and starting the pre-3606 staging build `5551f5bc`.
-The #3765 squash `d93d6bf2` already embeds 3606. Restoring the snapshot discards
-all writes made after it, including any paid offers.
+pre-3606 database snapshot and starting the build the snapshot was taken on,
+whose embedded migration ledger matches it. For a snapshot taken before #3765,
+that is staging `4bd0325fe`. The #3765 squash `d93d6bf2` already embeds 3606.
+Restoring the snapshot discards all writes made after it, including any paid
+offers.
 
 [Schema compatibility check](../../../../crates/gameplay/durability/src/durability/schema.rs#L105) ·
 [DUR-02 migration recovery rules](../../../architecture/DUR-02_PERSISTENCE_V1_OWNER_BASELINE.md#L196-L197)
