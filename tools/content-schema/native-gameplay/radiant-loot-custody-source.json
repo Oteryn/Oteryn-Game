@@ -1,0 +1,13 @@
+{
+  "schema": "OTERYN_RADIANT_LOOT_CUSTODY_SOURCE/v1",
+  "crystal": {
+    "path": "data/items/items.xml",
+    "revision": "00ce02a57ca5a12e48f32a3476e37471167e4c3f",
+    "sha256": "13a8773e34085daad1a716465c0510060d1f2255c4bc69995fd160c8b4afcece"
+  },
+  "appearances_sha256": "2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2",
+  "items": [
+    {"id": 54359, "name": "golden belt", "primarytype": "creature products", "weight": 140},
+    {"id": 54362, "name": "gilded bell", "primarytype": "creature products", "weight": 80}
+  ]
+}

@@ -6,8 +6,9 @@ from pathlib import Path
 
 import dispenser_item_profiles as dispenser
 import house_decoration_actions as house
+import radiant_loot_custody_profiles as radiant
 from native_profile_composition import require_item_record_bound
-from srx1_profile_updates import coalesce_dispenser_top_order
+from srx1_profile_updates import PATH, coalesce_dispenser_top_order
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,6 +25,38 @@ class ComposedItemProviderBoundary(unittest.TestCase):
         starter['records'].append(record(12_639))
         with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12640 > 12639'):
             require_item_record_bound(base, updates, starter)
+
+
+class RadiantLootCustody(unittest.TestCase):
+    def test_exact_profiles_are_shipped_as_portable_creature_products(self):
+        updates = json.loads((ROOT / PATH).read_bytes())["records"]
+        for record, weight in zip(radiant.records(ROOT), (140, 80), strict=True):
+            with self.subTest(item=record["production_definition"]["production_key"]):
+                self.assertIn(record, updates)
+                self.assertEqual(
+                    record["authoring"]["taxonomy"], {"primary": "Creature Products"}
+                )
+                self.assertEqual(
+                    record["admission"],
+                    {
+                        "materializable": True,
+                        "stack_class": "StackCapable",
+                        "legal_destinations": ["CharacterInventory", "Ground"],
+                    },
+                )
+                semantics = record["semantics"]
+                self.assertEqual(
+                    semantics["physical"]["value"],
+                    {
+                        "weight": {"state": "KNOWN", "value": weight},
+                        "movable": {"state": "KNOWN", "value": True},
+                        "pickupable": {"state": "KNOWN", "value": True},
+                    },
+                )
+                self.assertEqual(
+                    semantics["stack"]["value"]["stack_max"], {"state": "KNOWN", "value": 100}
+                )
+                self.assertEqual(semantics["use_transform"], {"state": "UNKNOWN"})
 
 
 class SourceOwnerCoalescing(unittest.TestCase):
