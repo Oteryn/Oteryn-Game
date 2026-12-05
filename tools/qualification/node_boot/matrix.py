@@ -145,6 +145,7 @@ def plan(
     basic: bool = False,
     spells: bool = False,
     game_platform: bool = False,
+    repeat: str = "1",
     root: Path = ROOT,
 ) -> list[dict]:
     if set_name not in SETS:
@@ -154,6 +155,8 @@ def plan(
     if not re.fullmatch(r"[0-9]{1,3}", batch or ""):
         raise PlanError("batch must be a positive integer")
     size = int(batch)
+    if not re.fullmatch(r"[1-5]", repeat or ""):
+        raise PlanError("repeat must be 1 to 5")
     registry = journey_groups(root)
     indices = row_indices(root)
     platform = pinned_sha(root, NODE_BOOT_RUN, "PLATFORM_SHA")
@@ -211,6 +214,9 @@ def plan(
             shards.append(spells_shard)
         if game_platform:
             shards.append(portal_shard)
+    # A timing failure shows on some runs only: each copy runs the same shard on its own machine.
+    shards += [{**item, "name": f"{item['name']}-r{copy}"}
+               for copy in range(2, int(repeat) + 1) for item in list(shards)]
     for item in shards:
         validate_shard(item, registry)
     if not shards:
@@ -369,6 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--basic", default="")
     p.add_argument("--spells", default="")
     p.add_argument("--game-platform", default="")
+    p.add_argument("--repeat", default="1")
     e = sub.add_parser("export-env")
     e.add_argument("shard_json")
     x = sub.add_parser("extract")
@@ -392,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan":
             shards = plan(args.set, groups=args.groups, rows=args.rows, batch=args.batch,
                           basic=truthy(args.basic), spells=truthy(args.spells),
-                          game_platform=truthy(args.game_platform))
+                          game_platform=truthy(args.game_platform), repeat=args.repeat)
             print(json.dumps(shards, separators=(",", ":")))
         elif args.command == "export-env":
             sys.stdout.write(export_env(json.loads(args.shard_json)))

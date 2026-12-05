@@ -1721,6 +1721,92 @@ fn authenticated_sanguine_legs_augment_fierce_berserk_critical_damage() {
     }
 }
 
+#[test]
+fn sanguine_legs_add_eight_percent_critical_damage_to_fierce_berserk() {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            use crate::content::native_gameplay::test_support::activated_with_loot_tables;
+            let mut f = fixture();
+            let (controller, _) =
+                activated_with_loot_tables(f.runtime.content_pin().world_id(), None);
+            let active = controller.active().expect("active content");
+            let legs = active
+                .native_gameplay()
+                .expect("native gameplay")
+                .item_policy("oteryn:item.tibia.i43876", "definition-r1")
+                .expect("qualified sanguine legs");
+            f.state = PlayerSpellState::new(FACTS, 0, 0).expect("player");
+            f.attributes.binding.player_revision = f.state.revision();
+            f.attributes.item_augments = legs.record().attributes.spell_augments.clone();
+            f.attributes.base_critical_chance_permyriad = Some(10_000);
+            f.attributes.equipment_critical_chance_permyriad = Some(0);
+            f.attributes.fatal_chance_permyriad = Some(ExactRatio {
+                numerator: 0,
+                denominator: 1,
+            });
+
+            let catalog: serde_json::Value = serde_json::from_slice(include_bytes!(
+                "../../../../../tools/content-schema/spell-authoring/samples/executable-spell-catalog.json"
+            ))
+            .expect("catalog");
+            let mut p = plan();
+            let NativeCombatPlan::Combat(combat) = &mut p else {
+                panic!("combat");
+            };
+            combat.element = Element::Physical;
+            combat.block_armor = false;
+            combat.hits.truncate(1);
+            combat.hits[0].bonus_percent = 0;
+            combat.hits[0].side_percent = None;
+            let hit = combat.hits[0].clone();
+            for (key, extra_permyriad) in [("berserk", 0), ("fierce_berserk", 800)] {
+                let row = catalog["bundles"]
+                    .as_array()
+                    .expect("bundles")
+                    .iter()
+                    .find(|row| {
+                        row["bundle"]["spell"]["identity"]["key"]
+                            == format!("candidate:spell/{key}")
+                    })
+                    .expect("source spell");
+                let spell = oteryn_gameplay_content::content::spell_data::authoring::spell_from_bundle(
+                    &row["bundle"],
+                    &row["dependencies"],
+                )
+                .expect("spell");
+                let mut owner = qualify(&f, &p).expect("current owner");
+                owner.select_item_spell(&spell).expect("selected spell");
+                owner
+                    .validate_current(&f.runtime, &f.state, &f.attributes, &[])
+                    .expect("unchanged item facts");
+                let mut stale = f.attributes.clone();
+                stale.item_augments.clear();
+                assert!(
+                    owner.validate_current(&f.runtime, &f.state, &stale, &[]).is_err(),
+                    "stale item facts for {key}"
+                );
+
+                // Physical damage truncates the critical stage first, then the
+                // fixture's 5% mitigation, then adds Wheel's flat damage.
+                let critical_permyriad =
+                    i64::from(f.attributes.base_critical_extra_permyriad.expect("base critical"))
+                    + extra_permyriad;
+                let critical = hit.magnitude * (10_000 + critical_permyriad) / 10_000;
+                let expected = critical * 95 / 100
+                    + i64::from(f.attributes.wheel_flat_damage.expect("Wheel flat damage"));
+                assert_eq!(
+                    owner.finish(&p, &hit, &f.bindings[1], &mut |min, _| min),
+                    Ok(expected),
+                    "{key}"
+                );
+            }
+        })
+        .expect("magnitude harness thread")
+        .join()
+        .expect("magnitude harness");
+}
+
 fn wheel_healing_spell() -> crate::spell::SpellDefinition {
     let catalog: serde_json::Value = serde_json::from_slice(include_bytes!(
         "../../../../../tools/content-schema/spell-authoring/samples/executable-spell-catalog.json"

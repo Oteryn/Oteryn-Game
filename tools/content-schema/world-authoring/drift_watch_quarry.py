@@ -249,7 +249,8 @@ def publish(root, check, recover_only):
             if check:
                 raise ValueError("Drift Watch quarry terrain publication is pending")
             recover_publication(root, receipt, stage)
-        elif not recover_only:
+        # A recovered Quarry-only receipt can still need the Cistern overlay.
+        if not recover_only:
             before = {path: (root / path).read_bytes() for path in OUTPUTS}
             inputs = {path: (root / path).read_bytes() for path in RECOVERY_INPUTS}
             outputs = {**before, **inputs}

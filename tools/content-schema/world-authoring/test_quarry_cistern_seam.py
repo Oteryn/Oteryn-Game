@@ -3,6 +3,8 @@
 import base64
 import io
 import json
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
@@ -636,9 +638,17 @@ class QuarryCisternSeam(unittest.TestCase):
         }
         quarry_only = original.copy()
         quarry.quarry_outputs(quarry_only, quarry.ROOT)
-        for resident, mismatch in ((False, False), (True, False), (True, True)):
+        cases = (
+            (False, False, True),
+            (True, False, True),
+            (True, True, True),
+            (False, False, False),
+        )
+        for resident, mismatch, recover_only in cases:
             with (
-                self.subTest(resident=resident, mismatch=mismatch),
+                self.subTest(
+                    resident=resident, mismatch=mismatch, recover_only=recover_only
+                ),
                 TemporaryDirectory() as work,
             ):
                 root = Path(work)
@@ -678,10 +688,29 @@ class QuarryCisternSeam(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "predecessor differs"):
                         quarry.publish(root, check=False, recover_only=True)
                     self.assertEqual(receipt.read_bytes(), recorded)
-                else:
+                elif recover_only:
                     quarry.publish(root, check=False, recover_only=True)
                     self.assertFalse(receipt.exists())
-                expected = resident_outputs if resident else quarry_only
+                else:
+                    cli = [sys.executable, quarry.__file__, "--root", str(root)]
+                    pending = subprocess.run(
+                        [*cli, "--check"], check=False, capture_output=True
+                    )
+                    self.assertEqual(pending.returncode, 1)
+                    self.assertIn(b"publication is pending", pending.stderr)
+                    self.assertEqual(receipt.read_bytes(), recorded)
+                    self.assertEqual(
+                        {path: (root / path).read_bytes() for path in quarry.OUTPUTS},
+                        {path: files[path] for path in quarry.OUTPUTS},
+                    )
+                    subprocess.run(cli, check=True, capture_output=True)
+                    self.assertFalse(receipt.exists())
+                    capture = cistern.read_json(root / quarry.SUMMARY)
+                    self.assertIn(cistern.SOURCE, capture["source"])
+                    subprocess.run([*cli, "--check"], check=True, capture_output=True)
+                expected = (
+                    resident_outputs if resident or not recover_only else quarry_only
+                )
                 self.assertEqual(
                     {path: (root / path).read_bytes() for path in quarry.OUTPUTS},
                     {path: expected[path] for path in quarry.OUTPUTS},

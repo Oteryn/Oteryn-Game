@@ -809,6 +809,8 @@ pub const fn carried_in_domain_1(kind: EntityKind, map_view: bool) -> bool {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_map_tests.rs"]
 mod tests;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) use tests::external_container_map;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_map_real_tests.rs"]

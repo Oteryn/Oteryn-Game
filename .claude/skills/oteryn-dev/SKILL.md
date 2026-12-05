@@ -54,6 +54,14 @@ The references point here instead of repeating these.
   pre-push checks stay with the lane's owning session: for a game-server change
   into `staging`, its PostgreSQL partitions on the PC's staging checkout
   (`references/ci-merge.md`, *The staging integration branch*).
+- Claude sessions run no heavy work in their own container (owner
+  2026-12-05). Codex Cloud runs only the light checks of its own task (the
+  rule above). Everything heavier, such as builds, cargo, generator runs and
+  the required pre-push PostgreSQL partitions, runs on the PC with Codex CLI or
+  the PC scripts. That includes regeneration after a conflict. A session's own
+  container runs only git plumbing for a push, small reads, the text edits of a
+  conflict resolution or a one-line mechanical edit. A heavy command found
+  running in a session is stopped and moved.
 - Review first, CI last (owner 2026-12-02). The `-rv` branch is the same
   candidate, not a second authoring branch: the lane's one authoring branch
   freezes its head by pushing it to `<branch>-rv` (no PR, so no CI) and sends

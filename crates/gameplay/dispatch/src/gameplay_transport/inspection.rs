@@ -11,6 +11,7 @@ use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfileReco
 use crate::durability::{inspection::ItemMetadata, item_mint::TypedDefinitionRef};
 use crate::durability::spell_owner_commit::{SpellLaneObservation, SpellLaneReadFence};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_items::imbuement::imbuement_scroll;
 use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, Request};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::{collections::HashMap, sync::Mutex};
@@ -950,12 +951,7 @@ fn details(
                         _ => return None,
                     };
                     let minutes = i.remaining_ms / 60_000;
-                    let (_, _, name, description) =
-                        imbuement_text::DESCRIPTIONS
-                            .iter()
-                            .find(|(family, tier, _, _)| {
-                                *family == i.category + 1 && *tier == i.tier
-                            })?;
+                    let (name, description) = imbuement_description(i.category + 1, i.tier)?;
                     format!(
                         "{tier} {name} ({description}), lasts {:02}:{:02}h while fighting.",
                         minutes / 60,
@@ -969,6 +965,16 @@ fn details(
         } else if slots != 0 {
             add("Imbuement Slots", slots.to_string());
         }
+    }
+    if let Some(scroll) = record
+        .production_definition
+        .production_key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse().ok())
+        .and_then(imbuement_scroll)
+        && let Some((_, description)) = imbuement_description(scroll.family, scroll.tier)
+    {
+        add("Imbuement Effect", description.to_owned());
     }
     if let Known(physical) = &s.physical
         && let Known(weight) = physical.weight
@@ -1192,6 +1198,14 @@ pub(super) fn tier_description(record: &ItemProfileRecord, tier: u8) -> String {
     }
 }
 
+fn imbuement_description(family: u8, tier: u8) -> Option<(&'static str, &'static str)> {
+    let index = imbuement_text::DESCRIPTIONS
+        .binary_search_by_key(&(family, tier), |&(family, tier, _, _)| (family, tier))
+        .ok()?;
+    let (_, _, name, description) = imbuement_text::DESCRIPTIONS[index];
+    Some((name, description))
+}
+
 fn ratio(n: i64, d: u64) -> String {
     if d == 1 {
         n.to_string()
@@ -1256,6 +1270,32 @@ mod tests {
             inspection_profile_attributes(source_ids, "Weight")?,
             expected.map(|value| Some(value.to_owned())),
             "in source ID order {source_ids:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn inspection_shows_filled_scroll_effects_for_all_three_tiers()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            inspection_profile_attributes([53_754, 51_727, 51_447], "Imbuement Effect")?,
+            vec![
+                Some("Reduces energy damage by 3%.".into()),
+                Some("Reduces energy damage by 8%.".into()),
+                Some("Reduces energy damage by 15%.".into()),
+            ]
+        );
+        assert_eq!(
+            inspection_profile_attributes([53_769, 51_742, 51_462], "Imbuement Effect")?,
+            [
+                "+5% critical extra damage, +5% critical hit chance",
+                "+15% critical extra damage, +5% critical hit chance",
+                "+40% critical extra damage, +5% critical hit chance",
+            ].map(|value| Some(value.to_owned()))
+        );
+        assert_eq!(
+            inspection_profile_attributes([53_759, 51_732, 51_452], "Imbuement Effect")?,
+            ["+3% capacity", "+8% capacity", "+15% capacity"].map(|value| Some(value.to_owned()))
         );
         Ok(())
     }
