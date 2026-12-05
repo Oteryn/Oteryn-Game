@@ -1571,17 +1571,6 @@ fn scenario_with_creature_observed(
                     .fetch_one(&harness.pool)
                     .await?;
             assert!(facts.iter().any(|fact| matches!(fact, AnalyserFact::Experience { raw: reported, .. } if *reported == u64::try_from(raw).unwrap_or(0))));
-            let (raw_share, prey_percent): (i64, i16) = sqlx::query_as(
-                "SELECT raw_share,prey_percent FROM game_party_kill_xp_members LIMIT 1",
-            )
-            .fetch_one(&harness.pool)
-            .await?;
-            let expected_event_world = raw_share.saturating_sub(raw).max(0);
-            assert!(facts.iter().any(|fact| matches!(fact,
-                AnalyserFact::Experience { event_world_bonus, prey_bonus_percent, .. }
-                    if *event_world_bonus == u64::try_from(expected_event_world).unwrap_or(0)
-                        && *prey_bonus_percent == u32::try_from(prey_percent).unwrap_or(0)
-            )));
             assert!(
                 facts
                     .iter()

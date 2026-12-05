@@ -19,12 +19,7 @@ fn confirmed_state_is_visible() -> Result<(), &'static str> {
                 corpse_items: vec![],
                 gold: 3,
             },
-            AnalyserFact::Experience {
-                raw: 8,
-                gained: 0,
-                event_world_bonus: 0,
-                prey_bonus_percent: 0,
-            },
+            AnalyserFact::Experience { raw: 8, gained: 0 },
             AnalyserFact::Dropped(std::num::NonZeroU32::new(2).ok_or("count")?),
         ],
     );
@@ -62,8 +57,6 @@ fn selector_keeps_confirmed_totals_and_shows_only_the_selected_tool() {
             AnalyserFact::Experience {
                 raw: 25,
                 gained: 30,
-                event_world_bonus: 0,
-                prey_bonus_percent: 0,
             },
         ],
     );
@@ -184,8 +177,6 @@ fn hunting_session_reports_signed_balance_rates_and_credited_kills() -> Result<(
             AnalyserFact::Experience {
                 raw: 50,
                 gained: 60,
-                event_world_bonus: 0,
-                prey_bonus_percent: 0,
             },
             AnalyserFact::SupplyUsed(AnalyserItemCount {
                 item_type: std::num::NonZeroU32::new(6).ok_or("item")?,
@@ -394,8 +385,6 @@ fn t107_session_shows_clock_xp_per_hour_and_profit_balance() {
             AnalyserFact::Experience {
                 raw: 500,
                 gained: 750,
-                event_world_bonus: 0,
-                prey_bonus_percent: 0,
             },
             AnalyserFact::KillLoot {
                 race: None,

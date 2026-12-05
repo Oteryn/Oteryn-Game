@@ -52,10 +52,6 @@ pub struct PartyKillXpAward {
     /// Existing committed base XP (before party sharing) and final awarded XP.
     pub raw: i64,
     pub gained: i64,
-    /// Scheduled-event and World XP added before character modifiers.
-    pub event_world_bonus: i64,
-    /// Authoritative Prey XP modifier used for this award.
-    pub prey_bonus_percent: i16,
     pub character: CharacterId,
     /// Zero stamina can remove an award without redistributing it.
     pub xp: Option<ExperienceCommitOutcome>,
@@ -173,7 +169,7 @@ pub async fn reconcile_in_transaction(
     {
         return Err(CharacterProgressionError::ConflictingOccurrence);
     }
-    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,prey_percent,bounty_dust_key FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY character_id LIMIT 51")
+    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,bounty_dust_key FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY character_id LIMIT 51")
         .bind(death).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
     if rows.is_empty()
         || rows.len() > 50
@@ -234,9 +230,6 @@ pub async fn reconcile_in_transaction(
         result.push(PartyKillXpAward {
             raw: base_xp,
             gained: row.try_get("xp_awarded").map_err(DurabilityError::from)?,
-            // Older receipts do not persist this derived contribution separately.
-            event_world_bonus: 0,
-            prey_bonus_percent: row.try_get("prey_percent").map_err(DurabilityError::from)?,
             character,
             xp,
             forge_dust,
@@ -461,8 +454,6 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         awards.push(PartyKillXpAward {
             raw: input.base_xp,
             gained: amount,
-            event_world_bonus: raw.saturating_sub(neutral).saturating_add(world_bonus),
-            prey_bonus_percent: modifiers.prey_percent,
             character: member.fence.character_id,
             xp,
             forge_dust,
