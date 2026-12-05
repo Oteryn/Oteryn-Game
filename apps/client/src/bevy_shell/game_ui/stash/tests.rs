@@ -643,3 +643,230 @@ fn reverse_button_requests_opposite_name_and_quantity_orders() -> TestResult {
     }
     Ok(())
 }
+
+fn click_label(app: &mut App, caption: &str) -> TestResult {
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| {
+            let entity = parent.parent();
+            (text.0 == caption && app.world().get::<Control>(entity).is_some()).then_some(entity)
+        })
+        .ok_or_else(|| format!("missing button {caption}"))?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
+    use bevy::picking::{
+        events::{Pointer, PointerClick},
+        pointer::{Location, PointerButton, PointerId},
+    };
+    for (caption, action) in [
+        ("Market", stash::StashRowAction::Market),
+        ("Loot add", stash::StashRowAction::LootAdd),
+        ("Loot remove", stash::StashRowAction::LootRemove),
+    ] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        outbox.bevy_stash_actions_selected();
+        outbox.bevy_market_initialize(true);
+        outbox.bevy_quick_loot_selected(true);
+        app.update();
+        while commands.try_recv().is_ok() {}
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &Row)>()
+            .iter(app.world())
+            .find_map(|(entity, row)| (row.0 == [7; 16]).then_some(entity))
+            .ok_or("apple row missing")?;
+        app.world_mut().trigger(PointerClick {
+            entity,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 620,
+                        height: 400,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            button: PointerButton::Secondary,
+            hit: bevy::picking::backend::HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<State>().row_menu, Some([7; 16]));
+        click_label(&mut app, caption)?;
+        let PlayCommand::Feature(command) = commands
+            .try_recv()
+            .map_err(|error| format!("{caption} row action: {error}"))?
+        else {
+            return Err("expected a stash row command".into());
+        };
+        assert_eq!(command.capability, stash::CAPABILITY_STASH_ACTIONS_V1);
+        assert_eq!(command.kind, stash::COMMAND_TYPE_STASH_ROW_ACTION);
+        assert_eq!(
+            stash::decode_stash_row_intent(&command.payload)
+                .map_err(|error| format!("{error:?}"))?,
+            stash::StashRowIntent {
+                row: [7; 16],
+                action
+            },
+        );
+        let definition = std::num::NonZeroU32::new(42).ok_or("definition")?;
+        outbox.bevy_stash_row_reply(
+            &command,
+            &oteryn_session::GatedCommandResult {
+                command_id: 40,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: stash::encode_stash_row_result(definition),
+            },
+        );
+        app.update();
+        if action == stash::StashRowAction::Market {
+            let PlayCommand::Feature(book) = commands
+                .try_recv()
+                .map_err(|error| format!("item Market query: {error}"))?
+            else {
+                return Err("expected an item-specific Market query".into());
+            };
+            use oteryn_session::market_details::{self, Query};
+            assert_eq!(book.kind, market_details::COMMAND_TYPE_MARKET_DETAILS);
+            assert_eq!(
+                market_details::decode_query(&book.payload)
+                    .map_err(|error| format!("{error:?}"))?,
+                Query::Book {
+                    definition: definition.get(),
+                    page: 0
+                },
+            );
+            let owner = app.world().non_send::<HostOwner>();
+            let play = owner.play.as_ref().ok_or("play")?;
+            assert!(play.link.market_panel().open);
+        }
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
+    let source = std::num::NonZeroU64::MIN;
+    for (button, backpack, expected) in [
+        (
+            "Stow quantity",
+            false,
+            stash::StashAction::StowQuantity {
+                handle: source,
+                amount: 2,
+            },
+        ),
+        (
+            "Stow all matching",
+            false,
+            stash::StashAction::StowMatching(source),
+        ),
+        (
+            "Stow contents",
+            true,
+            stash::StashAction::StowContents(source),
+        ),
+    ] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        outbox.bevy_stash_actions_selected();
+        outbox.bevy_stash_carried(source, backpack);
+        app.update();
+        while commands.try_recv().is_ok() {}
+        click(&mut app, Kind::Stow(0))?;
+        assert!(commands.try_recv().is_err());
+        click_label(&mut app, button)?;
+        if !backpack && button == "Stow quantity" {
+            press(&mut app, KeyCode::ArrowRight);
+            click(&mut app, Kind::Confirm)?;
+        }
+        let PlayCommand::Stash(command) = commands.try_recv()? else {
+            return Err("expected a command 79 stash request".into());
+        };
+        assert_eq!(command.intent.action, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn stash_previews_whole_container_and_confirms_the_displayed_quote() -> TestResult {
+    use oteryn_protocol_oteryn::container_batch::{self, Reply, Request};
+
+    let source = std::num::NonZeroU64::MIN;
+    let preview = std::num::NonZeroU64::new(97).ok_or("preview id")?;
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_stash_container_selected();
+    outbox.bevy_stash_carried(source, true);
+    app.update();
+    while commands.try_recv().is_ok() {}
+
+    click(&mut app, Kind::Stow(0))?;
+    click_label(&mut app, "Preview whole container")?;
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected a container preview request".into());
+    };
+    assert_eq!(
+        command.capability,
+        container_batch::CAPABILITY_STASH_CONTAINER_V1
+    );
+    assert_eq!(command.kind, container_batch::COMMAND_TYPE_STASH_CONTAINER);
+    assert_eq!(
+        Request::decode(&command.payload),
+        Some(Request::Preview {
+            source,
+            recursive: true
+        })
+    );
+    assert!(commands.try_recv().is_err());
+    outbox.bevy_stash_container_reply(
+        &command,
+        &oteryn_session::GatedCommandResult {
+            command_id: preview.get(),
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: Reply::Preview(23).encode().to_vec(),
+        },
+    );
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Stow 23 objects from this container?")
+    );
+    assert!(commands.try_recv().is_err());
+    click_label(&mut app, "Confirm stow")?;
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected a container confirmation request".into());
+    };
+    assert_eq!(
+        Request::decode(&command.payload),
+        Some(Request::Confirm { preview })
+    );
+    outbox.bevy_stash_container_reply(
+        &command,
+        &oteryn_session::GatedCommandResult {
+            command_id: preview.get() + 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 2,
+            payload: Reply::Committed(23).encode().to_vec(),
+        },
+    );
+    app.update();
+    let PlayCommand::Stash(command) = commands.try_recv()? else {
+        return Err("expected to refresh the stash after commit".into());
+    };
+    assert_eq!(command.intent.action, stash::StashAction::Browse);
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

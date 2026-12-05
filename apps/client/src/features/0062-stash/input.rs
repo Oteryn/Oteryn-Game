@@ -140,6 +140,8 @@ impl PlayLink {
     pub fn stash_close(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.stash.open = false;
+        mailbox.stash.market_definition = None;
+        mailbox.stash.container_stow.discard_quote();
         #[cfg(any(test, bevy_shell))]
         mailbox.invalidate_stash_prices();
     }
@@ -157,7 +159,7 @@ impl PlayLink {
         Self::stash_enqueue_request(&mut mailbox, &self.commands, intent)
     }
 
-    fn stash_enqueue_request(
+    pub(in crate::play) fn stash_enqueue_request(
         mailbox: &mut Mailbox,
         commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
         intent: Intent,
@@ -197,6 +199,7 @@ impl PlayLink {
             return;
         }
         mailbox.market_shortcut.cancel();
+        mailbox.stash.container_stow.discard_quote();
         Self::stash_enqueue_request(mailbox, commands, Intent::Refresh);
         mailbox.stash.open = true;
     }

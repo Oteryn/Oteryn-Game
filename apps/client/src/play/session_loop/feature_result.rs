@@ -79,10 +79,18 @@ pub(super) fn apply_feature_result(
             outbox.death_report_result(result)
         }
         584 => outbox.blessing_holdings_result(result),
+        #[cfg(bevy_shell)]
+        oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1 => {
+            outbox.stash_row_result(command, result)
+        }
         595 if command.kind == oteryn_session::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE => {
             outbox.death_occurrence_result(result)
         }
         595 => outbox.cyclopedia_character_result(result),
+        #[cfg(bevy_shell)]
+        oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1 => {
+            outbox.stash_container_result(command, result)
+        }
         _ => {}
     }
 }
