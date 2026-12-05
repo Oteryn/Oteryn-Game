@@ -70,8 +70,9 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     // Includes Crystal 201189f8 Shard of Corruption from world-monster.xml:190614–190616.
     // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
-    assert_eq!((report.sources, report.points), (55_130, 88_885));
-    assert_eq!(report.realized_points, 86_806);
+    // Both authored Drift Watch Warrens Rat spawns are realized.
+    assert_eq!((report.sources, report.points), (55_132, 88_887));
+    assert_eq!(report.realized_points, 86_808);
     assert_eq!(report.dropped.len(), 2_079);
     let mut ungrounded_weighted_cells = BTreeMap::new();
     for point in &report.dropped {
