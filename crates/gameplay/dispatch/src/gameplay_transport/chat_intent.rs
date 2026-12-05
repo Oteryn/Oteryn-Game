@@ -1249,9 +1249,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .observe_current_gameplay_fence(self.character, session, true)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady) => {
-                            AdmissionRefusal::Unavailable
-                        }
+                        CharacterAuthorityError::Unavailable(
+                            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_),
+                        ) => AdmissionRefusal::Unavailable,
                         _ => AdmissionRefusal::Rejected,
                     })
             })
@@ -1265,9 +1265,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_character_chat_name(self.character, character_id)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady) => {
-                            AdmissionRefusal::Unavailable
-                        }
+                        CharacterAuthorityError::Unavailable(
+                            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_),
+                        ) => AdmissionRefusal::Unavailable,
                         _ => AdmissionRefusal::Rejected,
                     })
             })
@@ -1279,9 +1279,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_character_progression(self.character, character_id)
                     .await
                     .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(DurabilityError::RootNotReady) => {
-                            AdmissionRefusal::Unavailable
-                        }
+                        CharacterProgressionError::Unavailable(
+                            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_),
+                        ) => AdmissionRefusal::Unavailable,
                         _ => AdmissionRefusal::Rejected,
                     })
             })

@@ -550,7 +550,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Err(CharacterProgressionError::Unavailable(error))
                             if matches!(
                                 error,
-                                crate::durability::DurabilityError::RootNotReady
+                                crate::durability::DurabilityError::RootNotReady | crate::durability::DurabilityError::HolderBusy(_)
                                     | crate::durability::DurabilityError::Database(
                                         crate::durability::SqlxFailureClass::RetryableStatement
                                     )

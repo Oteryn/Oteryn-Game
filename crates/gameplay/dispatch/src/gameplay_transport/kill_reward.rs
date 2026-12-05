@@ -3037,6 +3037,9 @@ pub enum SettleVerdict {
     Final,
     /// The outcome is unknown: the entry is requeued and the pass stops.
     Retry,
+    /// A holder checkout was refused before the settle wrote anything: the entry is
+    /// requeued and the drain parks on the busy holder (#3760 2c).
+    Busy(crate::durability::HolderBusy),
 }
 
 /// One settle's result as the drain needs it.
@@ -3089,6 +3092,11 @@ pub async fn drain_session_kills(
             SettleVerdict::Final => taken.finish(),
             SettleVerdict::Retry => {
                 taken.requeue();
+                return DrainOutcome::Deferred;
+            }
+            SettleVerdict::Busy(busy) => {
+                taken.requeue();
+                super::flag_busy(busy);
                 return DrainOutcome::Deferred;
             }
         }
@@ -3410,34 +3418,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         DrainOutcome::Deferred
     }
 
+    /// Drain for a cadence or background caller that has no park of its own. A busy holder
+    /// is not erased: it is re-flagged on the enclosing holder attempt, so a command that
+    /// reaches this drain still parks. Command paths use [`Self::drain_kill_rewards_typed`].
+    pub(super) async fn drain_kill_rewards(&self, session: GameSessionId) -> DrainOutcome {
+        match self.drain_kill_rewards_typed(session).await {
+            Ok(outcome) => outcome,
+            Err(busy) => {
+                super::flag_busy(busy);
+                self.kill_reward_deferred("holder_busy", None)
+            }
+        }
+    }
+
     /// Drain in death-admission order, including other principals: a shared member's
     /// bounty may be changed by any earlier kill. Each entry gets its own current
     /// fence, and no later entry passes an in-flight, parked or retrying predecessor.
-    pub(super) async fn drain_kill_rewards(&self, _session: GameSessionId) -> DrainOutcome {
-        match self.drain_native_quest_hits_typed().await {
-            Ok(true) => {}
-            Ok(false) => return self.kill_reward_deferred("native_quest_hits", None),
-            Err(busy) => {
-                super::flag_busy(busy);
-                return self.kill_reward_deferred("native_quest_hits", None);
-            }
+    /// A refused holder checkout at any stage is `Err(HolderBusy)`, with the entry
+    /// requeued, never a deferral (#3760 2c).
+    pub(super) async fn drain_kill_rewards_typed(
+        &self,
+        session: GameSessionId,
+    ) -> Result<DrainOutcome, crate::durability::HolderBusy> {
+        // A helper below that only flags the busy holder still reaches this result.
+        super::holder_attempt(false, self.drain_kill_rewards_inner(session)).await?
+    }
+
+    async fn drain_kill_rewards_inner(
+        &self,
+        _session: GameSessionId,
+    ) -> Result<DrainOutcome, crate::durability::HolderBusy> {
+        if !self.drain_native_quest_hits_typed().await? {
+            return Ok(self.kill_reward_deferred("native_quest_hits", None));
         }
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
             let principal = self.states.attack.lock().await.kills().ordered_principal();
             let principal = match principal {
                 Ok(Some(principal)) => principal,
-                Ok(None) => {
-                    return match self.reconcile_boss_achievement_queue_typed().await {
-                        Ok(outcome) => outcome,
-                        Err(busy) => {
-                            super::flag_busy(busy);
-                            DrainOutcome::Deferred
-                        }
-                    };
-                }
-                Err(()) => return self.kill_reward_deferred("ordered_principal", None),
+                Ok(None) => return self.reconcile_boss_achievement_queue_typed().await,
+                Err(()) => return Ok(self.kill_reward_deferred("ordered_principal", None)),
             };
-            let fence = match self.current_quest_fence(principal.0).await {
+            let fence = match self.current_quest_fence_durable(principal.0).await {
                 Ok(Some(fence)) => fence,
                 Ok(None) => {
                     self.states
@@ -3448,12 +3469,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .discard_gone(principal.0, None);
                     continue;
                 }
-                Err(()) => return self.kill_reward_deferred("quest_fence", None),
+                Err(error) => {
+                    return match super::checkout_outcome(&error) {
+                        Some(busy) => Err(busy),
+                        None => Ok(self.kill_reward_deferred("quest_fence", None)),
+                    };
+                }
             };
             let core_head = match self.states.attack.lock().await.kills().core_head() {
                 Ok(Some(head)) => head,
                 Ok(None) => continue,
-                Err(()) => return self.kill_reward_deferred("core_head", None),
+                Err(()) => return Ok(self.kill_reward_deferred("core_head", None)),
             };
             // The actual queued lethal owner clock bounds retained callbacks;
             // an unavailable clock never authorizes skipping a Primal prefix.
@@ -3464,14 +3490,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
             }) {
                 let Some(cutoff) = core_head.2 else {
-                    return self.kill_reward_deferred("primal_cutoff", Some(core_head.0));
+                    return Ok(self.kill_reward_deferred("primal_cutoff", Some(core_head.0)));
                 };
                 if self
                     .drain_primal_core_prefix(core_head.0, cutoff.get())
-                    .await
+                    .await?
                     .is_err()
                 {
-                    return self.kill_reward_deferred("primal_callbacks", Some(core_head.0));
+                    return Ok(self.kill_reward_deferred("primal_callbacks", Some(core_head.0)));
                 }
             }
             let taken = {
@@ -3500,17 +3526,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if Box::pin(self.drive_head_source_death()).await {
                             continue;
                         }
-                        return self.kill_reward_deferred(
+                        return Ok(self.kill_reward_deferred(
                             "source_callback_unacknowledged",
                             Some(core_head.0),
-                        );
+                        ));
                     }
-                    return self.kill_reward_deferred("capacity_wait", Some(core_head.0));
+                    return Ok(self.kill_reward_deferred("capacity_wait", Some(core_head.0)));
                 }
                 TakeOutcome::Taken(taken) => taken,
             };
             let Some(entry) = taken.entry() else {
-                return self.kill_reward_deferred("missing_taken_entry", Some(core_head.0));
+                return Ok(self.kill_reward_deferred("missing_taken_entry", Some(core_head.0)));
             };
             let report = DurableKillSettle {
                 admission: self,
@@ -3530,25 +3556,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 SettleVerdict::Final => taken.finish(),
                 SettleVerdict::Retry => {
                     taken.requeue();
-                    return self.kill_reward_deferred("settlement_retry", Some(core_head.0));
+                    return Ok(self.kill_reward_deferred("settlement_retry", Some(core_head.0)));
+                }
+                SettleVerdict::Busy(busy) => {
+                    taken.requeue();
+                    return Err(busy);
                 }
             }
         }
         if self.states.attack.lock().await.kills().has_pending() {
-            self.kill_reward_deferred("drain_limit", None)
+            Ok(self.kill_reward_deferred("drain_limit", None))
         } else {
-            DrainOutcome::Drained
+            Ok(DrainOutcome::Drained)
         }
-    }
-
-    pub(super) async fn drain_kill_rewards_typed(
-        &self,
-        session: GameSessionId,
-    ) -> Result<DrainOutcome, crate::durability::HolderBusy> {
-        if !self.drain_native_quest_hits_typed().await? {
-            return Ok(self.kill_reward_deferred("native_quest_hits", None));
-        }
-        super::holder_attempt(false, self.drain_kill_rewards(session)).await
     }
 
     pub(super) async fn reconcile_boss_achievement_queue_typed(
@@ -3830,9 +3850,8 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(permit) => permit,
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                super::flag_busy(busy);
                 return SettleReport {
-                    verdict: SettleVerdict::Retry,
+                    verdict: SettleVerdict::Busy(busy),
                     no_progression: false,
                 };
             }
@@ -3868,9 +3887,15 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             {
                 Ok(masteries) => masteries,
                 Err(error) => {
-                    super::flag_checkout_ref(&error);
+                    // A refused Animus checkout wrote nothing: park, do not defer.
                     return SettleReport {
-                        verdict: SettleVerdict::Retry,
+                        verdict: match &error {
+                            CharacterProgressionError::Unavailable(error) => {
+                                super::checkout_outcome(error)
+                                    .map_or(SettleVerdict::Retry, SettleVerdict::Busy)
+                            }
+                            _ => SettleVerdict::Retry,
+                        },
                         no_progression: false,
                     };
                 }

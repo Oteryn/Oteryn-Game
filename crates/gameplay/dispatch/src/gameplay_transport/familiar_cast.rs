@@ -492,7 +492,10 @@ async fn familiar_login_checkout<T, E: From<DurabilityError>>(
 }
 
 fn familiar_checkout_unavailable(error: &DurabilityError) -> bool {
-    matches!(error, DurabilityError::RootNotReady)
+    matches!(
+        error,
+        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
+    )
 }
 
 fn familiar_progression_checkout_unavailable(error: &CharacterProgressionError) -> bool {
@@ -1071,7 +1074,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return FamiliarLogoutSave::FencedOut;
             }
             Err(CharacterProgressionError::Unavailable(
-                crate::durability::DurabilityError::RootNotReady,
+                crate::durability::DurabilityError::RootNotReady
+                | crate::durability::DurabilityError::HolderBusy(_),
             )) => return FamiliarLogoutSave::CheckoutBusy,
             Err(_) => return FamiliarLogoutSave::Unknown,
         };
@@ -2314,7 +2318,9 @@ impl FamiliarLoginError {
             self,
             Self::Preparation(
                 _,
-                DurabilityError::RootNotReady | DurabilityError::Unavailable
+                DurabilityError::RootNotReady
+                    | DurabilityError::HolderBusy(_)
+                    | DurabilityError::Unavailable
             )
         )
     }
@@ -2323,7 +2329,11 @@ impl FamiliarLoginError {
         matches!(
             self,
             Self::WriteCheckoutUnavailable
-                | Self::FinalFence(DurabilityError::RootNotReady | DurabilityError::Unavailable)
+                | Self::FinalFence(
+                    DurabilityError::RootNotReady
+                        | DurabilityError::HolderBusy(_)
+                        | DurabilityError::Unavailable
+                )
         )
     }
 
@@ -2994,7 +3004,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(value) => value,
                 // The Familiar writer emits RootNotReady only for checkout, before BEGIN.
                 // Preserve the original reservation while the admission budget waits.
-                Err(CharacterProgressionError::Unavailable(DurabilityError::RootNotReady)) => {
+                Err(CharacterProgressionError::Unavailable(
+                    DurabilityError::RootNotReady | DurabilityError::HolderBusy(_),
+                )) => {
                     return Err(WriteCheckoutUnavailable);
                 }
                 Err(error) => {

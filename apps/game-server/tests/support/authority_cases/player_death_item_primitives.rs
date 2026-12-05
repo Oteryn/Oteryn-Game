@@ -2300,7 +2300,7 @@ async fn run_maximum_nested_death_reset(admin: String) -> TestResult {
         let retryable = matches!(
             &retired,
             Err(DecayRetireError::Unavailable(
-                DurabilityError::RootNotReady
+                DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
                     | DurabilityError::RootPassDeadlineExceeded
                     | DurabilityError::CommitTransactionTimeout
                     | DurabilityError::CommitOutcomeUnknown

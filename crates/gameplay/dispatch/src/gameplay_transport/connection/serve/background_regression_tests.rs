@@ -11,7 +11,7 @@ use std::num::NonZeroU32;
 
 #[test]
 fn expired_parked_hotkey_without_write_is_refused_in_sequence() -> TestResult {
-    parked_hotkey_scenario(None)
+    parked_hotkey_scenario(None, false)
 }
 
 // Routed PostgreSQL: only a live holder connection can return (see `parked_hotkey_scenario`).
@@ -20,7 +20,19 @@ fn holder_return_wakes_parked_command_before_deadline() -> TestResult {
     let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
         return Ok(());
     };
-    parked_hotkey_scenario(Some(admin))
+    parked_hotkey_scenario(Some(admin), false)
+}
+
+// #3760 r1 item 5 (T5). Routed PostgreSQL: a Turn wake needs a returned live holder (see
+// `parked_hotkey_scenario`). The Turn is selected before the cutoff, but entering input
+// (callback reconciliation) runs past the absolute deadline: the hotkey is not dispatched
+// and is refused in sequence.
+#[test]
+fn parked_hotkey_whose_input_entry_ends_past_its_deadline_is_refused_in_sequence() -> TestResult {
+    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+        return Ok(());
+    };
+    parked_hotkey_scenario(Some(admin), true)
 }
 
 #[test]
@@ -65,6 +77,7 @@ struct MoveOwner {
     refused: Cell<bool>,
     reads: Cell<usize>,
     background_operations: Cell<usize>,
+    input_delay: Cell<Option<std::time::Duration>>,
 }
 
 fn item(tag: u8) -> ViewItem {
@@ -92,6 +105,16 @@ fn corpse_observation(moved: bool) -> ItemTargetObservation {
 }
 
 impl FreshAdmissionAuthority for MoveOwner {
+    async fn enter_input(
+        &self,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::input_gate::InputPermit<'_>> {
+        if let Some(delay) = self.input_delay.take() {
+            tokio::time::sleep(delay).await;
+        }
+        Some(crate::gameplay_transport::input_gate::InputPermit::ungated())
+    }
+
     async fn begin_actor_step(
         &self,
         actor: ExactActorRef,
@@ -661,7 +684,7 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
 // `Turn` at the retry floor whether or not anything returned, so that variant needs routed
 // PostgreSQL. The expired variant never connects: its root is the never-connected fixture
 // and the hotkey still takes its FIFO ticket on it.
-fn parked_hotkey_scenario(admin: Option<String>) -> TestResult {
+fn parked_hotkey_scenario(admin: Option<String>, late_input: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -695,7 +718,7 @@ fn parked_hotkey_scenario(admin: Option<String>) -> TestResult {
                         ),
                     };
                     tokio::time::pause();
-                    let result = parked_hotkey_turn(root, holder).await;
+                    let result = parked_hotkey_turn(root, holder, late_input).await;
                     tokio::time::resume();
                     let cleanup = match harness {
                         Some(harness) => harness.cleanup().await.map_err(|error| error.to_string()),
@@ -714,6 +737,7 @@ fn parked_hotkey_scenario(admin: Option<String>) -> TestResult {
 async fn parked_hotkey_turn(
     root: crate::durability::DurabilityRoot,
     mut holder: Option<crate::durability::IssuedSemanticPass>,
+    late_input: bool,
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
 
@@ -833,9 +857,14 @@ async fn parked_hotkey_turn(
         .map_err(|_| "receive parked hotkey")?
         .ok_or("parked hotkey input")?;
     assert_eq!(input.deadline, deadline);
+    if late_input {
+        authority.input_delay.set(Some(
+            deadline - tokio::time::Instant::now() + std::time::Duration::from_millis(1),
+        ));
+    }
     let sequence = session.sequence;
     let result = command::execute(&mut stream, &authority, &mut session, input).await;
-    if holder_returns {
+    if holder_returns && !late_input {
         result.map_err(|_| "redispatch returned hotkey")?;
         assert_eq!(authority.hotkey_calls.get(), 2);
         assert!(session.buffered.is_none());

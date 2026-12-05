@@ -179,8 +179,8 @@ pub use db::{with_commit_transport_loss, with_stalled_commit_response};
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderWaiter,
     IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, holder_deadline,
-    holder_wait_forbidden, observe_checkout_refusal, outside_holder_deadline,
-    with_holder_contention, with_holder_deadline, with_holder_trace,
+    holder_wait_forbidden, issue_cutoff, observe_checkout_refusal, outside_holder_deadline,
+    with_holder_contention, with_holder_deadline, with_holder_trace, with_issue_cutoff,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 

@@ -425,7 +425,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 if matches!(
                     attempt,
-                    Err(crate::durability::DurabilityError::RootNotReady)
+                    Err(crate::durability::DurabilityError::RootNotReady
+                        | crate::durability::DurabilityError::HolderBusy(_))
                 ) && let Some(barrier) = &barrier
                 {
                     barrier.busy.notify_one();
@@ -1273,7 +1274,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 busy |= installed.is_none()
                     && matches!(
                         result,
-                        Err(crate::durability::DurabilityError::RootNotReady)
+                        Err(crate::durability::DurabilityError::RootNotReady
+                            | crate::durability::DurabilityError::HolderBusy(_))
                     );
                 // SQL cleanup cannot undo a placement already published by the callback.
                 installed.unwrap_or(match result {
@@ -1296,7 +1298,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(installed) = installed {
                     installed
                 } else {
-                    busy = matches!(read, Err(crate::durability::DurabilityError::RootNotReady));
+                    busy = matches!(
+                        read,
+                        Err(crate::durability::DurabilityError::RootNotReady
+                            | crate::durability::DurabilityError::HolderBusy(_))
+                    );
                     match read {
                         Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
                         _ => Err(Unavailable),

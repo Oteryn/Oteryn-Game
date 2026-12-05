@@ -25,7 +25,9 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 // including lost current authority and unknown commits, retain their fail-closed path.
 fn classify_read(error: DurabilityError) -> AdmissionRefusal {
     match error {
-        DurabilityError::RootNotReady => AdmissionRefusal::Unavailable,
+        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => {
+            AdmissionRefusal::Unavailable
+        }
         _ => AdmissionRefusal::Rejected,
     }
 }
@@ -169,7 +171,10 @@ impl SoulpitOwnerPassFailure {
     }
 
     pub(super) fn holder_busy(&self) -> bool {
-        matches!(self.durability_error(), Some(DurabilityError::RootNotReady))
+        matches!(
+            self.durability_error(),
+            Some(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_))
+        )
     }
 
     pub(in crate::gameplay_transport) fn transient(&self) -> bool {
@@ -184,6 +189,7 @@ impl SoulpitOwnerPassFailure {
             self.durability_error(),
             Some(
                 DurabilityError::RootNotReady
+                    | DurabilityError::HolderBusy(_)
                     | DurabilityError::RootPassDeadlineExceeded
                     | DurabilityError::Unavailable
                     | DurabilityError::CommitTransactionTimeout

@@ -103,12 +103,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .house_bid(self.character, self.holder, gate, fence, request.clone())
                         .await
                 },
-                |error| matches!(error, HouseOwnershipError::Unavailable(DurabilityError::RootNotReady)),
+                |error| matches!(error, HouseOwnershipError::Unavailable(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_))),
             )
             .await
             {
                 Ok(_) => Some(wire::encode_house_result(D::Ok, 0)),
-                Err(HouseOwnershipError::Unavailable(DurabilityError::RootNotReady)) => refuse(),
+                Err(HouseOwnershipError::Unavailable(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_))) => refuse(),
                 Err(HouseOwnershipError::Unavailable(error)) => {
                     #[cfg(test)]
                     eprintln!("House bid unavailable: {error:?}");
@@ -244,7 +244,7 @@ pub(super) async fn retry_management<T>(
     step: impl AsyncFnMut() -> Result<T, HouseManagementError>,
 ) -> Result<T, HouseManagementError> {
     retry_house_holder(root, step, |error| {
-        matches!(error, HouseManagementError::Unavailable(DurabilityError::RootNotReady))
+        matches!(error, HouseManagementError::Unavailable(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)))
     }).await
 }
 
@@ -269,7 +269,7 @@ async fn retry_house_holder<T, E>(
 pub(super) fn reply(result: Result<u64, HouseManagementError>) -> Option<Vec<u8>> {
     match result {
         Ok(revision) => Some(wire::encode_house_result(D::Ok, revision)),
-        Err(HouseManagementError::Rejected | HouseManagementError::Unavailable(DurabilityError::RootNotReady)) => {
+        Err(HouseManagementError::Rejected | HouseManagementError::Unavailable(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_))) => {
             Some(wire::encode_house_result(D::Rejected, 0))
         }
         Err(HouseManagementError::Conflict) => Some(wire::encode_house_result(D::Conflict, 0)),

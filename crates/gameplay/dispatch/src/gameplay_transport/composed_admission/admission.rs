@@ -861,7 +861,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // outlasts the old five-read/800 ms window cannot turn a committed
                 // winner into Unknown (and a silent admission refusal). Wait for the
                 // holder within the same bounded recovery window as fresh entry.
-                Err(crate::durability::DurabilityError::RootNotReady) => {
+                Err(
+                    crate::durability::DurabilityError::RootNotReady
+                    | crate::durability::DurabilityError::HolderBusy(_),
+                ) => {
                     if !budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await

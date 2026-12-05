@@ -54,7 +54,9 @@ pub(super) fn classify(
             Probe::Current
         }
         Ok(_) => Probe::Lost,
-        Err(AssignmentError::Unavailable(DurabilityError::RootNotReady)) => Probe::Busy,
+        Err(AssignmentError::Unavailable(
+            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_),
+        )) => Probe::Busy,
         Err(_) => Probe::NotReady,
     }
 }

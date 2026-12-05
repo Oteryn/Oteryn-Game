@@ -24,6 +24,56 @@ mod tests {
     use super::*;
     use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
 
+    /// #3760 r1 item 3: a paced STEP buffered inside the pacing window wakes at `due` with an
+    /// execution deadline one holder window after `due`, so a session read that yields when
+    /// the STEP runs is not already past its deadline.
+    #[test]
+    fn buffered_paced_step_wakes_at_due_with_a_deadline_after_it()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .start_paused(true)
+                    .build()?
+                    .block_on(async {
+                        let idle = std::time::Duration::from_secs(60);
+                        let started = tokio::time::Instant::now();
+                        let (mut server, _client) = tokio::io::duplex(4096);
+                        let mut queue = Queue::default();
+                        let mut cadence = tokio::time::interval_at(started + idle, idle);
+                        let mut services = tokio::time::interval_at(started + idle, idle);
+                        let due = started + std::time::Duration::from_millis(400);
+                        // The frame's own deadline (arrival plus one window) is earlier than
+                        // a full window after `due`.
+                        let arrival_deadline =
+                            started + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+                        queue.buffer_paced(vec![1, 2, 3], due, started, arrival_deadline);
+                        let Event::Input(input) = queue
+                            .next(&mut server, 1, &mut cadence, &mut services, None, None)
+                            .await
+                            .map_err(|_| "buffered STEP event")?
+                        else {
+                            return Err("the buffered STEP did not wake as input".into());
+                        };
+                        let woke = tokio::time::Instant::now();
+                        assert_eq!(woke, due);
+                        assert_eq!(input.park, Some(ParkWake::Paced));
+                        assert!(input.buffered_original);
+                        assert_eq!(input.received_at, started);
+                        assert_eq!(
+                            input.deadline,
+                            due + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                        );
+                        assert!(input.deadline > woke);
+                        Ok(())
+                    })
+            })?
+            .join()
+            .map_err(|_| "buffered STEP test thread panicked")?
+    }
+
     #[test]
     fn house_busy_service_turns_dispatch_ready_acks_before_another_service_pass()
     -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -226,6 +276,20 @@ impl Queue {
             paced,
             eof_recovery: paced,
         });
+    }
+
+    /// Buffers a paced STEP for `due`. Its execution deadline counts from `due`, not from the
+    /// frame's arrival, and keeps a later deadline the frame already carried, so the wake
+    /// time is never an already-elapsed execution deadline (#3760 r1 item 3).
+    pub(in crate::gameplay_transport::connection::serve) fn buffer_paced(
+        &mut self,
+        frame: Vec<u8>,
+        due: tokio::time::Instant,
+        received_at: tokio::time::Instant,
+        deadline: tokio::time::Instant,
+    ) {
+        let deadline = (due + crate::gameplay_transport::COMMAND_HOLDER_WINDOW).max(deadline);
+        self.buffer(frame, due, received_at, deadline, true);
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn park(&mut self, step: BufferedStep) {

@@ -1871,6 +1871,10 @@ impl<'r> AdmissionRetryBudget<'r> {
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
         if refusal == AdmissionRefusal::Unavailable {
             if holder_wait_guarded() {
+                // A guarded phase holds the Channel lane and must not wait for the holder.
+                // Mark the attempt busy so its owner releases the lane and queues outside it;
+                // an unmarked refusal would read as a final miss.
+                flag_busy(HolderBusy::deadline());
                 return false;
             }
             if crate::durability::holder_wait_forbidden() {

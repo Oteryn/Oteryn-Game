@@ -380,7 +380,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(error)
                     if check.contended
-                        || matches!(error, crate::durability::DurabilityError::RootNotReady) =>
+                        || matches!(
+                            error,
+                            crate::durability::DurabilityError::RootNotReady
+                                | crate::durability::DurabilityError::HolderBusy(_)
+                        ) =>
                 {
                     retain_house_stage(HouseJoinStage::Prepared);
                     if !retry.retries_unavailable(Unavailable).await {

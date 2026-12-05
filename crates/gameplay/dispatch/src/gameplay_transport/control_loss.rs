@@ -468,7 +468,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)]
             if matches!(
                 reconciliation,
-                Err(crate::durability::DurabilityError::RootNotReady)
+                Err(crate::durability::DurabilityError::RootNotReady
+                    | crate::durability::DurabilityError::HolderBusy(_))
             ) && let Ok(probe) = LOSS_RECONCILIATION_PROBE.try_with(std::sync::Arc::clone)
             {
                 probe

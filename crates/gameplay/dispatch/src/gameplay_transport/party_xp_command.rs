@@ -66,7 +66,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = match self.current_quest_fence_durable(session).await {
             Ok(Some(fence)) => fence,
             Err(
-                error @ (DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded),
+                error @ (DurabilityError::RootNotReady
+                | DurabilityError::HolderBusy(_)
+                | DurabilityError::RootPassDeadlineExceeded),
             ) => return Err(error),
             _ => return Ok(result(ChatDisposition::Rejected)),
         };

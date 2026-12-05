@@ -38,7 +38,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
 }
 
 fn refused(error: DurabilityError) -> Dispatch {
-    if matches!(error, DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded) {
+    if matches!(error, DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) | DurabilityError::RootPassDeadlineExceeded) {
         Dispatch::Reply(
             crate::foundation::CommandStatus::Rejected,
             oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),

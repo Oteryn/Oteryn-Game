@@ -489,7 +489,7 @@ async fn value(
     let read = async || owner.root.read_character_quest_state(authority, character).await;
     let copy = match read().await {
         Err(CharacterProgressionError::Unavailable(
-            DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded,
+            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) | DurabilityError::RootPassDeadlineExceeded,
         )) => {
             owner.root.await_ready().await?;
             read().await

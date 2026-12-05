@@ -2551,7 +2551,7 @@ async fn step_creature_on_field(
         loop {
             match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
-                Err(crate::durability::DurabilityError::RootNotReady) => {
+                Err(crate::durability::DurabilityError::RootNotReady | crate::durability::DurabilityError::HolderBusy(_)) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
                 }
                 Err(error) => break Err(debug(error)),
@@ -3516,7 +3516,7 @@ async fn qualify_barrier_consumers(
         loop {
             match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
-                Err(crate::durability::DurabilityError::RootNotReady) => {
+                Err(crate::durability::DurabilityError::RootNotReady | crate::durability::DurabilityError::HolderBusy(_)) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
                 }
                 Err(error) => break Err(debug(error)),

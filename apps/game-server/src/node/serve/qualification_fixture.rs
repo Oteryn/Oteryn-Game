@@ -813,7 +813,12 @@ async fn prepare_build(
     let current = qualification_build::retry_holder(
         Some(root),
         deadline,
-        |error| matches!(error, DurabilityError::RootNotReady),
+        |error| {
+            matches!(
+                error,
+                DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
+            )
+        },
         async || store.current_session(session).await,
     )
     .await
@@ -1008,7 +1013,7 @@ async fn prepare_items(
                 matches!(
                     error,
                     crate::durability::item_use::ItemUseError::Unavailable(
-                        DurabilityError::RootNotReady
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
                     )
                 )
             },
@@ -1027,7 +1032,12 @@ async fn prepare_items(
         let outcome = qualification_build::retry_holder(
             Some(root),
             deadline,
-            |error| matches!(error, DurabilityError::RootNotReady),
+            |error| {
+                matches!(
+                    error,
+                    DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
+                )
+            },
             async || {
                 root.grant_starter_items(
                     authority,
@@ -1114,7 +1124,7 @@ async fn prepare_items(
                 matches!(
                     error,
                     crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        DurabilityError::RootNotReady
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
                     )
                 )
             },

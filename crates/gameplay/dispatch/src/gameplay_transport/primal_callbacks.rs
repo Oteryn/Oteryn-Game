@@ -940,25 +940,24 @@ fn emit_pod_damage_effects(room: &QualifiedNativeEntryRoom, position: MovementLo
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
-    /// One retained original source deadline, before this exact core prefix.
+    /// One retained original source deadline, before this exact core prefix. A refused
+    /// lane checkout is `Err(HolderBusy)`, so the kill drain parks instead of deferring.
     pub(super) async fn drain_primal_core_prefix(
         &self,
         target: ExactActorRef,
         cutoff: u64,
-    ) -> Result<(), ()> {
+    ) -> Result<Result<(), ()>, crate::durability::HolderBusy> {
         let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(permit) => permit,
-            crate::durability::CheckoutOutcome::Busy(busy) => {
-                super::flag_busy(busy);
-                return Err(());
-            }
+            crate::durability::CheckoutOutcome::Busy(busy) => return Err(busy),
             crate::durability::CheckoutOutcome::Failed(error) => {
                 super::report_checkout_failure(&error);
-                return Err(());
+                return Ok(Err(()));
             }
         };
-        self.drain_primal_core_prefix_with_permit(&permit, target, cutoff)
-            .await
+        Ok(self
+            .drain_primal_core_prefix_with_permit(&permit, target, cutoff)
+            .await)
     }
     pub(in crate::gameplay_transport) async fn drain_primal_core_prefix_with_permit(
         &self,

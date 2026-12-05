@@ -108,6 +108,7 @@ tokio::task_local! {
     static HOLDER_DEADLINE: Option<TokioInstant>;
     static HOLDER_CONTENTION: Option<Arc<AtomicBool>>;
     static CHECKOUT_REFUSED: Option<Arc<AtomicBool>>;
+    static ISSUE_CUTOFF: TokioInstant;
 }
 
 pub(super) use holder_queue::NoHolderWait;
@@ -169,6 +170,26 @@ pub async fn outside_holder_deadline<F: Future>(future: F) -> F::Output {
 
 pub fn holder_deadline() -> Option<TokioInstant> {
     HOLDER_DEADLINE.try_with(|deadline| *deadline).ok().flatten()
+}
+
+/// Runs a parked or buffered command's pre-publication path under its absolute deadline
+/// (#3760). No holder is checked out at or after `cutoff`, and a semantic pass issued before
+/// it ends by it, so nothing issues a step read or write after the command expired. Only the
+/// path up to the command's own publication runs in this scope; published work completes
+/// under its ordinary pass bound. A nested scope keeps the earlier cutoff.
+pub async fn with_issue_cutoff<F: Future>(cutoff: TokioInstant, future: F) -> F::Output {
+    let cutoff = issue_cutoff().map_or(cutoff, |outer| outer.min(cutoff));
+    ISSUE_CUTOFF.scope(cutoff, future).await
+}
+
+/// The issuance cutoff of the current command, if one is in scope.
+pub fn issue_cutoff() -> Option<TokioInstant> {
+    ISSUE_CUTOFF.try_with(|cutoff| *cutoff).ok()
+}
+
+/// True when the current command's issuance cutoff has passed.
+fn issue_cutoff_passed(now: TokioInstant) -> bool {
+    issue_cutoff().is_some_and(|cutoff| now >= cutoff)
 }
 
 /// Selects the SQL leaf deadline without allowing an expired join to shorten
@@ -1759,7 +1780,13 @@ impl DurabilityRoot {
         }
         if holder_wait_forbidden() {
             note_checkout_refusal();
-            return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
+            // Only a live holder that another owner keeps is contention; a root that has no
+            // connection is not ready, and the caller's ready retry owns that case.
+            return Err(if self.pool.size() > 0 && !self.pool.is_closed() {
+                DurabilityError::HolderBusy(super::HolderBusy(()))
+            } else {
+                DurabilityError::RootNotReady
+            });
         }
         self.request_ready();
         let maintenance = self.maintain_ready_once();
@@ -1798,7 +1825,10 @@ impl DurabilityRoot {
     fn legacy_checkout<T>(checkout: super::CheckoutResult<T>) -> Result<T, DurabilityError> {
         match checkout.checkout_outcome() {
             super::CheckoutOutcome::Acquired(value) => Ok(value),
-            super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+            // The legacy adapters keep their ready contract: a refused checkout is a ready
+            // miss that the caller's RootNotReady retry owns. Typed callers that park on
+            // contention use the CheckoutResult methods, which keep `Busy`.
+            super::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootNotReady),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
     }
@@ -1809,6 +1839,11 @@ impl DurabilityRoot {
         semantic: bool,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
+        if issue_cutoff_passed(TokioInstant::now()) {
+            note_checkout_refusal();
+            record_refused_checkout(&self.holder_owner, site);
+            return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy(())));
+        }
         if holder_queue::is_background() {
             return self.checkout_background_ready(site, semantic);
         }
@@ -2348,6 +2383,11 @@ impl DurabilityRoot {
         semantic: bool,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
+        if issue_cutoff_passed(TokioInstant::now()) {
+            note_checkout_refusal();
+            record_refused_checkout(&self.holder_owner, caller);
+            return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy(())));
+        }
         note_holder_contention(false);
         let outcome = self.holder_priority
             .background(Instant::now(), ROOT_RECOVERY_WINDOW, || {
@@ -2440,6 +2480,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
         let holder = Self::legacy_checkout(self.checkout_ready_at(caller, true))?;
+        let deadline = issue_cutoff().map_or(deadline, |cutoff| cutoff.min(deadline));
         Ok(IssuedSemanticPass {
             runtime: self.runtime.clone(),
             holder,
@@ -2448,11 +2489,12 @@ impl DurabilityRoot {
         })
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
+        // A command's issuance cutoff, not the generic holder deadline, bounds the pass: an
+        // expired join deadline must not shorten its database pass (join_leaf_deadline_from).
         let now = TokioInstant::now();
-        Ok(super::holder_deadline()
-            .map_or(now + self.pass_deadline(), |deadline| {
-                bounded_pass_deadline(now, self.pass_deadline(), deadline)
-            }))
+        Ok(issue_cutoff().map_or(now + self.pass_deadline(), |cutoff| {
+            bounded_pass_deadline(now, self.pass_deadline(), cutoff)
+        }))
     }
 
 }

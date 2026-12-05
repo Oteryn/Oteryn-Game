@@ -362,7 +362,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) => {
                 let deferred = defer_exercise_commit(&error);
                 let kind = match error {
-                    crate::durability::DurabilityError::RootNotReady => "holder_busy",
+                    crate::durability::DurabilityError::RootNotReady
+                    | crate::durability::DurabilityError::HolderBusy(_) => "holder_busy",
                     crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
                     crate::durability::DurabilityError::CommitOutcomeUnknown => "commit_unknown",
                     crate::durability::DurabilityError::RootTaskFailed => "root_task_failed",
@@ -683,6 +684,7 @@ fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
     matches!(
         error,
         crate::durability::DurabilityError::RootNotReady
+            | crate::durability::DurabilityError::HolderBusy(_)
             | crate::durability::DurabilityError::RootPassDeadlineExceeded
     )
 }

@@ -68,6 +68,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(prefix) => prefix,
             Err(
                 crate::durability::DurabilityError::RootNotReady
+                | crate::durability::DurabilityError::HolderBusy(_)
                 | crate::durability::DurabilityError::RootPassDeadlineExceeded,
             ) => {
                 return Ok(Err(ActivityRefusal::Busy));

@@ -318,7 +318,7 @@ pub(super) enum ItemObservationError {
 impl ItemObservationError {
     pub(super) fn carried_read(error: DurabilityError) -> Self {
         match error {
-            DurabilityError::RootNotReady => Self::HolderBusy,
+            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => Self::HolderBusy,
             _ => Self::Refused(ItemLookRefusal::NotAvailable),
         }
     }

@@ -232,7 +232,7 @@ fn foreground_admission_is_bounded_and_preserves_recovery_demand() -> TestResult
             root.issue_ready_semantic_pass(),
         ).await?;
         let error = result.err().ok_or("busy root was admitted past its budget")?;
-        assert!(matches!(error, crate::durability::DurabilityError::HolderBusy(_)), "{error:?}");
+        assert!(matches!(error, crate::durability::DurabilityError::RootNotReady), "{error:?}");
         assert!(started.elapsed() >= super::ROOT_RECOVERY_WINDOW);
         assert!(root.has_ready_demand());
         drop(holder);
@@ -570,5 +570,68 @@ fn highscores_catalogue_reads_during_admission_write() -> TestResult {
         database.cleanup().await?;
         assert!(result?.is_empty());
         Ok(())
+    })
+}
+
+/// #3760 r1 item 7 (T7): the bank confirmation's foreground admission
+/// (`issue_ready_semantic_pass`) meets a holder held by another pass at its first checkout
+/// (`Busy`) and is admitted once that holder returns within the admission budget.
+#[test]
+fn bank_admission_retries_a_busy_first_checkout_until_the_holder_returns() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_bank_busy_first").await?;
+        let root = ready_root(&url).await?;
+        let pass = tokio::spawn({
+            let root = root.clone();
+            async move { hold_holder(&root, std::time::Duration::from_millis(200)).await }
+        });
+        tokio::task::yield_now().await;
+        assert!(matches!(
+            root.checkout_semantic_pass().checkout_outcome(),
+            crate::durability::CheckoutOutcome::Busy(_)
+        ));
+        let started = std::time::Instant::now();
+        let value: i32 = root.issue_ready_semantic_pass().await?.run(|holder, _| {
+            Box::pin(async move { Ok(sqlx::query_scalar("SELECT 1").fetch_one(&mut **holder).await?) })
+        }).await?;
+        assert_eq!(value, 1);
+        assert!(started.elapsed() < super::ROOT_RECOVERY_WINDOW);
+        pass.await??;
+        database.cleanup().await
+    })
+}
+
+/// #3760 r1 item 2 (T2, durability half): at or after a command's issuance cutoff a holder
+/// checkout of an idle, ready holder is refused as `Busy`, so no pass (and no House step
+/// read) is issued past the cutoff; nested cutoffs keep the earliest one, and the same
+/// checkout outside the cutoff is issued.
+#[test]
+fn an_issue_cutoff_refuses_checkout_of_an_idle_holder() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_issue_cutoff").await?;
+        let root = ready_root(&url).await?;
+        assert_eq!(crate::durability::issue_cutoff(), None);
+        let cutoff = tokio::time::Instant::now();
+        let refused = crate::durability::with_issue_cutoff(cutoff, async {
+            root.checkout_semantic_pass().checkout_outcome()
+        })
+        .await;
+        assert!(matches!(refused, crate::durability::CheckoutOutcome::Busy(_)));
+        let later = cutoff + std::time::Duration::from_secs(5);
+        let nested = crate::durability::with_issue_cutoff(later, async {
+            crate::durability::with_issue_cutoff(
+                later + std::time::Duration::from_secs(1),
+                async { crate::durability::issue_cutoff() },
+            )
+            .await
+        })
+        .await;
+        assert_eq!(nested, Some(later));
+        assert_eq!(crate::durability::issue_cutoff(), None);
+        let value: i32 = root.issue_ready_semantic_pass().await?.run(|holder, _| {
+            Box::pin(async move { Ok(sqlx::query_scalar("SELECT 1").fetch_one(&mut **holder).await?) })
+        }).await?;
+        assert_eq!(value, 1);
+        database.cleanup().await
     })
 }

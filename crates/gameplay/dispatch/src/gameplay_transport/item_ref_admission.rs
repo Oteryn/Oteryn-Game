@@ -530,7 +530,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootNotReady => Unavailable,
+                    DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -561,7 +561,9 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        DurabilityError::RootNotReady => Unavailable,
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => {
+                            Unavailable
+                        }
                         _ => Rejected,
                     })
             } else {
@@ -573,7 +575,9 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(DurabilityError::RootNotReady) => Unavailable,
+                        ItemUseError::Unavailable(
+                            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_),
+                        ) => Unavailable,
                         _ => Rejected,
                     })
             }

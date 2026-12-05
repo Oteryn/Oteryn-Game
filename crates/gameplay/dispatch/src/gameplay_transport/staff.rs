@@ -181,7 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .platform_mute_for_session(self.character, session)
                             .await
                             .map_err(|error| match error {
-                                DurabilityError::RootNotReady
+                                DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
                                 | DurabilityError::Unavailable
                                 | DurabilityError::Database(_)
                                 | DurabilityError::RootPassDeadlineExceeded => {

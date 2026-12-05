@@ -737,7 +737,7 @@ async fn read_activity_equipment(
             {
                 Err(EquipmentError::Durability(
                     DurabilityError::Unavailable
-                    | DurabilityError::RootNotReady
+                    | DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
                     | DurabilityError::RootPassDeadlineExceeded,
                 )) => Err(AdmissionRefusal::Unavailable),
                 result => Ok(result),

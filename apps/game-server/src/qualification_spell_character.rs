@@ -62,6 +62,7 @@ pub(super) fn progression_busy(
         error,
         crate::durability::character_progression::CharacterProgressionError::Unavailable(
             crate::durability::DurabilityError::RootNotReady
+                | crate::durability::DurabilityError::HolderBusy(_)
         )
     )
 }
@@ -73,6 +74,7 @@ pub(super) fn authority_busy(
         error,
         crate::durability::character_authority::CharacterAuthorityError::Unavailable(
             crate::durability::DurabilityError::RootNotReady
+                | crate::durability::DurabilityError::HolderBusy(_)
         )
     )
 }

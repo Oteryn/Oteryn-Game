@@ -219,7 +219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .map_err(|error| match error {
                             crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                                crate::durability::DurabilityError::RootNotReady,
+                                crate::durability::DurabilityError::RootNotReady | crate::durability::DurabilityError::HolderBusy(_),
                             ) => connection::AdmissionRefusal::Unavailable,
                             _ => connection::AdmissionRefusal::Rejected,
                         })

@@ -35,7 +35,7 @@ pub struct MarketPage {
 pub fn market_retryable(error: &DurabilityError) -> bool {
     matches!(
         error,
-        DurabilityError::RootNotReady
+        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
             | DurabilityError::RootPassDeadlineExceeded
             | DurabilityError::CommitTransactionTimeout
             | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)

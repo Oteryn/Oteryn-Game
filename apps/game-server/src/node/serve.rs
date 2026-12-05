@@ -3053,7 +3053,9 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 const fn holder_busy(error: &CharacterAuthorityError) -> bool {
     matches!(
         error,
-        CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady)
+        CharacterAuthorityError::Unavailable(
+            DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
+        )
     )
 }
 

@@ -201,6 +201,7 @@ fn setup_transient(error: &DurabilityError) -> bool {
     matches!(
         error,
         DurabilityError::RootNotReady
+            | DurabilityError::HolderBusy(_)
             | DurabilityError::RootPassDeadlineExceeded
             | DurabilityError::CommitOutcomeUnknown
             | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)

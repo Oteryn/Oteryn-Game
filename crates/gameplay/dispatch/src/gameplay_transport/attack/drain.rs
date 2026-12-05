@@ -207,7 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .map_err(|error| match error {
                             CharacterProgressionError::Unavailable(
-                                DurabilityError::RootNotReady,
+                                DurabilityError::RootNotReady | DurabilityError::HolderBusy(_),
                             ) => AdmissionRefusal::Unavailable,
                             _ => AdmissionRefusal::Rejected,
                         })

@@ -551,6 +551,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if matches!(
                     receipt,
                     Err(DurabilityError::RootNotReady
+                        | DurabilityError::HolderBusy(_)
                         | DurabilityError::RootPassDeadlineExceeded
                         | DurabilityError::CommitOutcomeUnknown
                         | DurabilityError::Database(

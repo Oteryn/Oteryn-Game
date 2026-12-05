@@ -191,7 +191,7 @@ impl ProducerStore<'_, '_, '_> {
                     .await
                 {
                     Ok(_) => break,
-                    Err(DurabilityError::RootNotReady)
+                    Err(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_))
                         if Instant::now() < until + Duration::from_secs(3) =>
                     {
                         tokio::time::sleep(Duration::from_millis(5)).await
@@ -206,7 +206,9 @@ impl ProducerStore<'_, '_, '_> {
     async fn release_retry(&self, claim: &DeliveryClaim, until: Instant) -> Result<()> {
         loop {
             match self.release_claim(claim).await {
-                Err(DurabilityError::RootNotReady) if Instant::now() < until => {
+                Err(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_))
+                    if Instant::now() < until =>
+                {
                     tokio::time::sleep(Duration::from_millis(5)).await
                 }
                 other => return other,

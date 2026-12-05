@@ -616,7 +616,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due, received_at, deadline, true);
+                            // Its execution deadline is fixed here and counts from `due`, so
+                            // the wake time never doubles as an already-elapsed deadline.
+                            queue.buffer_paced(frame, due, received_at, deadline);
                             continue;
                         }
                         route::StepAction::HolderBusy(busy) => {
@@ -661,7 +663,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 item,
                                 steps: steps.into(),
                                 waiter: None,
-                                busy_deadline: Some(deadline),
+                                // Each step attempt takes its absolute deadline when it is
+                                // first attempted (`PodiumWalk::advance`), not from this query.
+                                busy_deadline: None,
                             });
                             queue.set_podium_due(Some(services.step_due()));
                             continue;
@@ -886,23 +890,25 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
-        let limit = self.busy_deadline.map(|deadline| deadline - PARK_RESERVE);
-        let permit = match limit {
-            Some(limit) => match crate::gameplay_transport::within_operation(
-                limit,
-                Box::pin(authority.enter_input(admitted.game_session_id)),
-            )
-            .await
-            {
-                Ok(permit) => permit,
-                Err(_) => return Ok(PodiumTurn::Finish(refused())),
-            },
-            None => authority.enter_input(admitted.game_session_id).await,
+        // One absolute deadline per step, taken at its first attempt (#3760 3d) and kept
+        // across its Busy retries; the first attempt is bounded like every retry.
+        let deadline = *self
+            .busy_deadline
+            .get_or_insert(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
+        let limit = deadline - PARK_RESERVE;
+        let permit = match crate::gameplay_transport::within_operation(
+            limit,
+            Box::pin(authority.enter_input(admitted.game_session_id)),
+        )
+        .await
+        {
+            Ok(permit) => permit,
+            Err(_) => return Ok(PodiumTurn::Finish(refused())),
         };
         let Some(permit) = permit else {
             return Ok(PodiumTurn::Finish(refused()));
         };
-        if limit.is_some_and(|limit| tokio::time::Instant::now() >= limit) {
+        if tokio::time::Instant::now() >= limit {
             drop(permit);
             return Ok(PodiumTurn::Finish(refused()));
         }
@@ -930,17 +936,19 @@ impl PodiumWalk {
             command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
             payload: &payload,
         };
-        // Semantic passes issued by this STEP are clamped to HOLDER_DEADLINE; pre-issue
-        // waits end at the podium limit, while a published move completes normally.
+        // Holder waits end at the podium limit, and the issuance cutoff refuses every holder
+        // checkout at or after it: a STEP that met a lock after taking the lane issues no house
+        // step read past the limit, and a step read issued before it ends by it (#3760 3d).
         let step = services.step(authority, admitted, command, false);
-        let outcome = match limit {
-            Some(limit) => {
-                crate::gameplay_transport::SQL_RETRY_UNTIL
-                    .scope(limit, crate::durability::with_holder_deadline(limit, step))
-                    .await
-            }
-            None => step.await,
-        };
+        let outcome = crate::gameplay_transport::SQL_RETRY_UNTIL
+            .scope(
+                limit,
+                crate::durability::with_holder_deadline(
+                    limit,
+                    crate::durability::with_issue_cutoff(limit, step),
+                ),
+            )
+            .await;
         drop(permit);
         match outcome {
             route::StepAction::Wait(due) => {
@@ -950,9 +958,6 @@ impl PodiumWalk {
             }
             route::StepAction::HolderBusy(_) => {
                 let now = tokio::time::Instant::now();
-                let deadline = *self
-                    .busy_deadline
-                    .get_or_insert(now + crate::durability::ROOT_RECOVERY_WINDOW);
                 if self.waiter.is_none() {
                     self.waiter = authority
                         .item_move_holder_root()

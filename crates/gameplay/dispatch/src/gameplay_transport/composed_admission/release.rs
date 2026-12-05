@@ -377,7 +377,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // The release never obtained a holder. Keep the same transition
             // owner and retry from the existing fenced release path.
-            Err(crate::durability::DurabilityError::RootNotReady) => {
+            Err(
+                crate::durability::DurabilityError::RootNotReady
+                | crate::durability::DurabilityError::HolderBusy(_),
+            ) => {
                 kill_acknowledgement
                     .settle(self, ReleaseEnd::Retryable)
                     .await;

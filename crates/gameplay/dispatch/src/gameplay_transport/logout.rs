@@ -229,7 +229,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match self.refresh_pvp_locks_result(actor, session, None).await {
             Ok(()) => {}
-            Err(crate::durability::DurabilityError::RootNotReady) => {
+            Err(
+                crate::durability::DurabilityError::RootNotReady
+                | crate::durability::DurabilityError::HolderBusy(_),
+            ) => {
                 // This preflight only reads. A missed checkout cannot have
                 // released the Character or changed the combat lock.
                 operator_event("event=logout_busy stage=pvp_refresh");
@@ -670,15 +673,17 @@ impl AdmissionRetryBudget<'_> {
                 Ok(value) => return Ok(value),
                 Err(error) => {
                     #[cfg(test)]
-                    if matches!(error, DurabilityError::RootNotReady)
-                        && let Ok(Some(barrier)) =
-                            DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
-                                if *target == stage {
-                                    barrier.take()
-                                } else {
-                                    None
-                                }
-                            })
+                    if matches!(
+                        error,
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)
+                    ) && let Ok(Some(barrier)) =
+                        DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
+                            if *target == stage {
+                                barrier.take()
+                            } else {
+                                None
+                            }
+                        })
                     {
                         barrier.0.notify_one();
                         barrier.1.notified().await;

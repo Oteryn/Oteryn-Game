@@ -707,6 +707,32 @@ fn a_deferred_drain_marks_nothing() {
     });
 }
 
+/// #3760 r1 item 1 (T1): a settle whose holder checkout was refused (Soulpit Animus
+/// mastery, Primal lane) requeues its entry and parks the command on the busy holder; it
+/// is never reported as an unknown outcome that the lane caller turns into a rejection.
+#[test]
+fn a_busy_settle_requeues_and_parks_the_drain() {
+    run(async {
+        let attack = AsyncMutex::new(ChannelAttackStates::default());
+        attack.lock().await.kills().append(pending(2, 50, 3, 1));
+        let busy = crate::durability::HolderBusy::for_test();
+        let settler = ScriptedSettle {
+            attack: &attack,
+            reports: RefCell::new(VecDeque::from([report(SettleVerdict::Busy(busy), false)])),
+            calls: Cell::new(0),
+        };
+        let parked = crate::gameplay_transport::holder_attempt(
+            false,
+            drain_session_kills(&attack, session(50), 3, &settler),
+        )
+        .await;
+        assert_eq!(parked, Err(busy));
+        assert_eq!(settler.calls.get(), 1);
+        // The entry is back in the queue for the parked retry.
+        assert_eq!(attack.lock().await.kills().counts(), (1, 0, 0));
+    });
+}
+
 /// Another drain owns the principal's only entry: the release defers once instead of
 /// spinning on the queue until that settle ends.
 #[test]

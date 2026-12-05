@@ -68,10 +68,23 @@ where
 {
     let write = input.write;
     let sql_retry_until = input.deadline;
-    let deadline = input.deadline;
-    let sequence_expired_refusal = input.park == Some(ParkWake::Expired)
-        && input.write == crate::gameplay_transport::WriteState::Absent;
-
+    // The operation budget of a whole command stays per type; a parked command's absolute
+    // deadline bounds its pre-dispatch input wait in `execute_inner` instead, so a published
+    // write is never cancelled by it (#3760 3d).
+    let budget = decode_wire_envelope(&input.frame)
+        .ok()
+        .and_then(|envelope| envelope.client_command(session.generation).ok())
+        .and_then(|command| match command.command_type {
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                Some(crate::durability::ROOT_RECOVERY_WINDOW)
+            }
+            oteryn_protocol_oteryn::inspection::COMMAND_TYPE_INSPECTION => {
+                Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
+            }
+            _ => None,
+        });
+    let deadline = budget.map(|budget| input.received_at + budget);
     let execute = async {
         crate::gameplay_transport::with_command_write(
             write,
@@ -83,12 +96,55 @@ where
         .await
         .0
     };
-    if sequence_expired_refusal {
-        return execute.await;
+    if let Some(deadline) = deadline {
+        return crate::gameplay_transport::within_operation(deadline, execute)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
     }
-    crate::gameplay_transport::within_operation(deadline, execute)
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?
+    execute.await
+}
+
+/// The sequenced refusal of a throttled or expired command that dispatched nothing.
+async fn refuse_in_sequence<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    command: ClientCommandView<'_>,
+    selected_hotkey: bool,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    if selected_hotkey {
+        RejectionStage::Throttled.log(command.command_id);
+    }
+    let mut dispatch = if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
+        routing::forge_world_open::refusal(session.admitted, command.payload)
+    } else {
+        integrity::refusal(session, command.command_type)
+    };
+    session.sequence = session
+        .sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    session.admitted.continuity.server_sequence = session.sequence;
+    let result = result::encode(session, command, &mut dispatch)?;
+    outbound::finish(
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        (Vec::new(), result),
+        CommandOutcome {
+            second_logout: false,
+            lost_while_logging_out: false,
+            npc_relocation: None,
+            training_logged_out: false,
+        },
+    )
+    .await
 }
 
 // Construct the generated route off the command poll frame and pass only
@@ -238,35 +294,7 @@ where
     // A retained unknown Bank operation must reconcile its original outcome. Rejecting it
     // here could hide committed money work. A replay above always keeps its retained result.
     if limited && !session.reconcile_original_bank {
-        if selected_hotkey {
-            RejectionStage::Throttled.log(command.command_id);
-        }
-        let mut dispatch = if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
-            routing::forge_world_open::refusal(session.admitted, command.payload)
-        } else {
-            integrity::refusal(session, command.command_type)
-        };
-        session.sequence = session
-            .sequence
-            .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
-        session.admitted.continuity.server_sequence = session.sequence;
-        let result = result::encode(session, command, &mut dispatch)?;
-        return outbound::finish(
-            stream,
-            authority,
-            session,
-            command,
-            dispatch,
-            (Vec::new(), result),
-            CommandOutcome {
-                second_logout: false,
-                lost_while_logging_out: false,
-                npc_relocation: None,
-                training_logged_out: false,
-            },
-        )
-        .await;
+        return refuse_in_sequence(stream, authority, session, command, selected_hotkey).await;
     }
     let replay_item = buffered_original
         && session
@@ -287,9 +315,31 @@ where
         )
         .await?
     };
-    let mut input_permit = authority
-        .enter_input(session.admitted.game_session_id)
-        .await;
+    // A parked command's input wait (callback reconciliation included) ends at its absolute
+    // deadline. Past it, a command that wrote nothing is refused in sequence and never
+    // dispatched; one that may have written replays its receipt (#3760 3d).
+    let parked_turn = park == Some(ParkWake::Turn);
+    let mut input_permit = if parked_turn {
+        crate::gameplay_transport::within_operation(
+            deadline,
+            Box::pin(authority.enter_input(session.admitted.game_session_id)),
+        )
+        .await
+        .ok()
+        .flatten()
+    } else {
+        authority
+            .enter_input(session.admitted.game_session_id)
+            .await
+    };
+    if parked_turn
+        && write == crate::gameplay_transport::WriteState::Absent
+        && !session.reconcile_original_bank
+        && tokio::time::Instant::now() >= deadline
+    {
+        drop(input_permit.take());
+        return refuse_in_sequence(stream, authority, session, command, selected_hotkey).await;
+    }
     let replay = if replay_item {
         if input_permit.is_none() {
             return Err(ServeEnd::Disconnected);
@@ -925,7 +975,11 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             crate::gameplay_transport::park_command(busy);
         }
         "holder_busy"
-    } else if matches!(error, crate::durability::DurabilityError::RootNotReady) {
+    } else if matches!(
+        error,
+        crate::durability::DurabilityError::RootNotReady
+            | crate::durability::DurabilityError::HolderBusy(_)
+    ) {
         "holder_busy"
     } else if matches!(
         error,

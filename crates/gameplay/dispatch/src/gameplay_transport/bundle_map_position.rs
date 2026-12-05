@@ -156,6 +156,11 @@ async fn observe_in_lane(
     // A busy holder also marks the enclosing attempt, which `observe` retries.
     let ground = loop_move::loop_ground_in_lane(admission, &permit, at.map.overlay.base(), index)
         .await
+        .map_err(|error| {
+            if let loop_move::LaneGroundError::HolderBusy(busy) = error {
+                super::flag_busy(busy);
+            }
+        })
         .ok()?;
     let training_statues = if view.training_statues_enabled() {
         admission

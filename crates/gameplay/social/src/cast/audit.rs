@@ -118,9 +118,10 @@ impl CastOwner {
                 .await
             {
                 Ok(receipt) => self.audit.ack(receipt),
-                Err(oteryn_gameplay_durability::durability::DurabilityError::RootNotReady)
-                    if Instant::now() < retry_deadline =>
-                {
+                Err(
+                    oteryn_gameplay_durability::durability::DurabilityError::RootNotReady
+                    | oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(_),
+                ) if Instant::now() < retry_deadline => {
                     let now = Instant::now();
                     root.wait_holder_retry(
                         now + Duration::from_millis(2),
