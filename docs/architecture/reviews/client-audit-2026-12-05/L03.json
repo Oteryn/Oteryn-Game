@@ -1,0 +1,497 @@
+[
+  {
+    "lane": "L03",
+    "capability_id": "0010",
+    "capability": "ANALYSER_V1",
+    "command_ids": [
+      734,
+      735
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Item identity lookup uses the same message for a server refusal and a malformed or mismatched reply. Legacy Party Analyser accounting also reports every nonaccepted status through one refusal message.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/analyser_catalogue.rs:32",
+    "client_ref": "crates/client-ui/src/features/0010-analyser/protocol.rs:321",
+    "trace": "Bevy analyser.rs:88 and :423 call analyser_resolve_items or analyser_party_refresh. apps/client/src/features/0010-analyser/input.rs:202 and :300 enqueue the requests. crates/client-ui/src/features/0010-analyser/state/party.rs:95 builds 735 as the fallback without shared intervals, then :162 flattens its status. Server route connection/routing/analyser_party.rs:37 returns the accounting result.",
+    "tibia_behaviour": "Loot and Party Analyser display the observed hunt and item accounting."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0017",
+    "capability": "ATTACK_V1",
+    "command_ids": [
+      11,
+      12,
+      740
+    ],
+    "class": "UNHANDLED",
+    "severity": "S1",
+    "summary": "The server publishes whether the character is in fight. Bevy uses that flag for screenshot bookkeeping but never turns it into the character’s combat status icon.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/attack.rs:812",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/status_icons.rs:134",
+    "trace": "rg -n 'in_fight|combat_state' apps/client/src crates/client-ui/src crates/client-runtime/src crates/renderer/src -g '*.rs'; rg -n 'ActorCombatState|CAPABILITY_ATTACK_V1|ATTACK_TARGET_INTENT|FIGHT_MODES_INTENT|In Fight|Logout Block' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src -g '*.rs'. Followed connection/serve/refresh.rs:471 through apps/client/src/play/session_stepper.rs:49 to features/0017-attack/protocol.rs:79 and :96, then HUD battle.rs and hud/status_icons.rs. The latter uses condition, rest, instinct and mechanics snapshots. The server condition catalogue at condition_status.rs:37 has no in-fight variant. The logout refusal presenter only reacts after a logout attempt.",
+    "tibia_behaviour": "The Global client shows the swords condition while the character is in fight."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0017",
+    "capability": "ATTACK_V1",
+    "command_ids": [
+      11,
+      12,
+      740
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Attack and fight-mode rate-limit refusals are presented as the same generic refusal as other rejected intents.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/combat_intent.rs:53",
+    "client_ref": "crates/session/src/session_commands.rs:265",
+    "trace": "Bevy battle rows and map targeting use features/0017-attack/input.rs:22 and :51. Fight buttons use battle_request at :127. Session exchange maps empty Rejected to Rejected; client-runtime/src/features/0017-attack/protocol.rs:13 maps typed reasons individually, with one generic message for Rejected. Bevy hud/battle.rs:274 renders that feedback. The server uses an empty payload for rate-limit and malformed intent refusals.",
+    "tibia_behaviour": "Attack feedback should communicate a refusal the player can act on."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0017",
+    "capability": "ATTACK_V1",
+    "command_ids": [
+      11,
+      12,
+      740
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Battle List’s metadata query reports a refused request, a malformed reply and a reply for unexpected actors as the same unavailable state.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/battle_metadata.rs:15",
+    "client_ref": "crates/client-ui/src/features/0017-attack/state/metadata.rs:73",
+    "trace": "Bevy battle filter changes reach PlayLink::filtered_battle_rows, apps/client/src/features/0017-attack/metadata.rs:69. Query 740 uses ServerMechanic and the play loop calls battle_metadata_result at apps/client/src/play/session_loop.rs:299. The decoded metadata drives vocation and guild filters.",
+    "tibia_behaviour": "Battle filters use current visible player metadata."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0087",
+    "capability": "PVP_EXPERT_V1",
+    "command_ids": [
+      103
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Expert PvP mode changes collapse typed rejected outcomes into one generic refusal. The empty rate-limit rejection and the typed authority-unavailable reply both show the same refusal text.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/combat_intent.rs:16",
+    "client_ref": "apps/client/src/features/0087-pvp-expert/protocol.rs:47",
+    "trace": "Bevy hud/battle.rs:520-541 edits and applies the Expert PvP controls. The route returns a typed Rejected for unavailable authority and Unregistered for a rate limit. The client applies expert snapshots and deltas at protocol.rs:90 and :108 and Bevy hud/battle.rs:274 displays the result message.",
+    "tibia_behaviour": "Expert PvP controls show the server-confirmed mode and feedback when the request fails."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0134",
+    "capability": "PARTY_SKULL_V1",
+    "command_ids": [
+      155
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The server sends a distinct busy refusal for party icons and PvP observations. The icon and Unjustified Points reducers flatten it to a generic refusal, and the Party leader’s invitation refresh silently retains the old invitations.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/party_skull.rs:40",
+    "client_ref": "apps/client/src/features/0134-party-skull/protocol.rs:45",
+    "trace": "Tick sends the empty icon query at apps/client/src/play/tick.rs:76. The Unjustified Points window sends the PvP form at bevy_shell/game_ui/unjustified_points.rs:65. Result paths are features/0134-party-skull/pvp_status.rs:12 and features/0042-party/protocol.rs:124. Pushes are reduced in features/0134-party-skull/protocol.rs:109, used in Battle marks and sent to the world renderer via features/0023-presentation/view/methods.rs:121.",
+    "tibia_behaviour": "Party shields and skulls update with the visible creatures. A failed observation should be distinguishable from an empty one."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0276",
+    "capability": "CONDITION_STATUS_V1",
+    "command_ids": [
+      492
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The condition query reaches Bevy through both HUD polling and the keyboard-opened status form. The HUD projects the server catalogue and the form exposes the snapshot and query error.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/condition_status.rs:9",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/status_icons.rs:147",
+    "trace": "controls.rs:200 calls condition_status_input. features/0276-condition-status/protocol.rs:39 sends 492. features/0115-mail/form.rs:135 registers the form and game_ui/feature_forms.rs:147 renders it. Logout resets the panel at play/mailbox/logout.rs:84.",
+    "tibia_behaviour": "Active conditions appear in the player status strip."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0277",
+    "capability": "REST_STATUS_V1",
+    "command_ids": [
+      493
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The rest query is reachable from the generic Bevy status form as well as HUD polling. The form exposes the resting-area, regeneration and food state, and a refused response is visible there.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/rest_status.rs:90",
+    "client_ref": "apps/client/src/features/0277-rest-status/protocol.rs:18",
+    "trace": "bevy_shell/controls.rs:201 routes the shortcut. features/0115-mail/form.rs:139 registers the form and game_ui/feature_forms.rs:147 projects it. HUD status_icons.rs:198 renders Rest and Hungry. The panel is reset on logout.",
+    "tibia_behaviour": "The player can observe resting and food status."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0278",
+    "capability": "BATTLE_INSTINCT_STATUS_V1",
+    "command_ids": [
+      494
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Battle Instinct query reaches the Bevy status form. The form shows the bonus fields and query feedback, and the HUD renders the active icon.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/battle_instinct_status.rs:34",
+    "client_ref": "apps/client/src/features/0278-battle-instinct-status/protocol.rs:18",
+    "trace": "bevy_shell/controls.rs:202 routes the shortcut to enqueue 494. features/0115-mail/form.rs:140 registers the status form. Bevy hud/status_icons.rs:225 projects active status; play/mailbox/logout.rs:87 clears it.",
+    "tibia_behaviour": "The player can inspect Battle Instinct and its effect on melee and shielding."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0279",
+    "capability": "SKILL_PROGRESS_V1",
+    "command_ids": [
+      495
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Skills panel continues displaying the last training snapshot after a refusal. The error is appended to the header used by the general XP tooltip, leaving the visible skill rows and their own tooltips indistinguishable from fresh data.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/skill_progress.rs:12",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/skills.rs:191",
+    "trace": "The Bevy shortcut reaches skill_progress_input and the Bevy Skills widget uses poll_skill_progress. apps/client/src/features/0279-skill-progress/protocol.rs:20 sends 495 when 640 is unavailable, and :94 accepts replay. crates/client-ui/src/features/0279-skill-progress/state.rs:70 retains the snapshot. apps/client/src/features/0274-loyalty-skills/layout.rs:76 appends the error to the header used in Bevy hud/skills_interaction.rs:384.",
+    "tibia_behaviour": "The displayed skill progress should reflect the current observation or show when it could not be refreshed."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0287",
+    "capability": "ACTOR_SPELL_CATALOG_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The initial actor spell catalogue and live replacements feed the Bevy spell chooser and action slots. This capability has no client commands.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/spell_catalog.rs:24",
+    "client_ref": "apps/client/src/features/0287-actor-spell-catalog/protocol.rs:13",
+    "trace": "The server sends whole-domain replacements at connection/serve/spell_catalog.rs:41. The client restores selections during initialization and :40 reduces replacements. Bevy game_ui/actions/editor/catalog.rs:223 checks the current catalogue before assignment.",
+    "tibia_behaviour": "The castable spell list reflects the character’s live spell catalogue."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0370",
+    "capability": "SKILL_DISPLAY_V1",
+    "command_ids": [
+      640
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A rejected complete-skill read retains level, XP and skill values in the widget. Its refresh error appears in the general XP tooltip while stale values remain in the main panel and skill-specific tooltips.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/skill_display.rs:12",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/skills.rs:191",
+    "trace": "Bevy hud/skills_interaction.rs:346 polls. apps/client/src/features/0279-skill-progress/protocol.rs:20 selects 640 when negotiated and :94 handles Accepted and DuplicateReplay. crates/client-ui/src/features/0279-skill-progress/state.rs:60 sets an error without clearing complete. Bevy hud/skills_interaction.rs:362 separates individual skill tooltips from the widget header.",
+    "tibia_behaviour": "The Skills widget displays level, experience and training information."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0381",
+    "capability": "POTION_DURATIONS_V1",
+    "command_ids": [
+      662
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The XP tooltip labels its estimate “XP gain rate” even during a scheduled XP event. It hard-codes a 100% base, while the server adds the event award and world bonus on the event-neutral share before applying stamina.",
+    "server_ref": "crates/gameplay/characters/src/hunting_experience.rs:93",
+    "client_ref": "apps/client/src/play/skills_stats.rs:94",
+    "trace": "Bevy hud/skills_interaction.rs:351 sends 662 and :390 shows XP details. play/skills_stats.rs:101 takes timed percentages from the potion durations and :135 computes the displayed rate. The potion durations form itself is registered in features/0115-mail/form.rs:150.",
+    "tibia_behaviour": "The XP tooltip displays the current XP rate and its active modifiers."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0383",
+    "capability": "PARTY_MEMBER_EFFECTS_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The party reply delivers per-member party spell durations, and the client stores them in the party model. The shipping Party list renders combat and channel data without those durations.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:413",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/party/widgets.rs:146",
+    "trace": "rg -n 'PartyMemberEffect|member_effect|spell_remaining|PartyEffects|CAPABILITY_PARTY_MEMBER_EFFECTS_V1' apps/client/src crates/client-ui/src crates/client-runtime/src crates/renderer/src -g '*.rs'. Followed the Party panel projection: apps/client/src/bevy_shell/game_ui/party.rs:135 refreshes the PartyPanel then :186 calls widgets::build. widgets.rs:146-176 ends the visible member row. crates/client-ui/src/features/0042-party/view.rs:39 formats the effects in a text helper; 0461-party-list/view.rs:4 delegates to it. The separate Mechanics Status form also supports member observations.",
+    "tibia_behaviour": "The Global party display exposes party spell effects for individual members."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0384",
+    "capability": "MECHANICS_STATUS_V1",
+    "command_ids": [
+      669
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The mechanics observation is requested by the Bevy status form and HUD. The form renders the complete observations, and the HUD uses active own timers.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/mechanics_status.rs:27",
+    "client_ref": "apps/client/src/features/0384-mechanics-status/protocol.rs:36",
+    "trace": "bevy_shell/controls.rs:204 routes the shortcut. features/0115-mail/form.rs:154 mounts the form. crates/client-ui/src/features/0384-mechanics-status/view.rs formats timers, member observations and progression. Bevy hud/status_icons.rs:237 uses the timers and play/mailbox/logout.rs:85 resets the state.",
+    "tibia_behaviour": "Active mechanical conditions and timers remain observable to the player."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0463",
+    "capability": "ACTION_BAR_COOLDOWNS_V1",
+    "command_ids": [
+      6147
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "A single non-rune item assigned to an action slot is blocked when the optional cooldown query was not negotiated. The base item-use command still exists in that session, so the same item can be used through inventory.",
+    "server_ref": "docs/contracts/protocol-oteryn/v1/action-bar-cooldowns-v1.md:3",
+    "client_ref": "apps/client/src/features/local-spell-action-bar/item_cooldowns.rs:58",
+    "trace": "Bevy actions.rs:468 sends a slot activation to PlayLink::cast_spell_slot. assignments.rs:352 calls begin for both single and multi actions. begin returns true on missing 463 before assignments.rs:358 can call the ordinary item action. Server connection/routing/action_bar_cooldowns.rs:8 only routes the advisory query, while normal item-use emits its own outcome at connection/serve/result.rs:135.",
+    "tibia_behaviour": "A hotkey or action button can use the same potion or food as an inventory action."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0463",
+    "capability": "ACTION_BAR_COOLDOWNS_V1",
+    "command_ids": [
+      6147
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused cooldown read and an invalid reply both become an internal spell-bar feedback string. The slot action is discarded without that feedback being projected in the Bevy action bar.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/action_bar_cooldowns.rs:13",
+    "client_ref": "apps/client/src/features/local-spell-action-bar/protocol.rs:113",
+    "trace": "rg -n 'spell_bar\\.feedback|bar_feedback|spell_action_bar_status|spell_parameter_feedback' apps/client/src crates/client-ui/src crates/client-runtime/src -g '*.rs'. Followed PlayCommand::Feature at play/session_loop.rs:228 to bar_item_cooldowns_result at :251. Bevy actions.rs:112 installs projection::project, parameter_feedback and slot_timers. projection.rs:357 reads only parameter_feedback, and direct combat completions use play/mailbox.rs:320 and the separate combat report queue.",
+    "tibia_behaviour": "The action button should identify why a use did not go through."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0480",
+    "capability": "SPELL_AIM_MODE_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A rejected cursor-aimed cast triggers a second cast using facing, which hides the original refusal and can send the cast in another direction. The same fallback also supports sessions without cursor aiming.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/spell.rs:18",
+    "client_ref": "crates/client-runtime/src/combat.rs:91",
+    "trace": "Bevy action assignment uses actions/editor/assign.rs:147 and slot activation at actions.rs:505. assignments.rs:390 constructs the cursor action, then run_combat replaces a returned Rejected with cast_facing. The server route returns Rejected for invalid/unsupported intent and possibly for the underlying cast.",
+    "tibia_behaviour": "The chosen aim option determines where an action-button spell is directed."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0486",
+    "capability": "ANALYSER_HIT_ATTRIBUTION_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Attributed hits are decoded and drive the player hit flash and screenshot inputs. The additional field rides the existing analyser fact stream.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/analyser/production.rs:38",
+    "client_ref": "apps/client/src/features/0010-analyser/protocol.rs:111",
+    "trace": "Session analyser_transport.rs:56 selects extended decoding. Analyser reduction feeds the observed attacker into combat capture, and features/local-world-view/view.rs:335 consumes own_hit_flash. The analyser also receives the underlying numeric fact.",
+    "tibia_behaviour": "Hit visuals and analyser measurements react to received damage."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0593",
+    "capability": "POTION_UTTERANCE_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Potion utterances are decoded on item use and published as system notices. They bypass the in-world speech presentation.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:135",
+    "client_ref": "apps/client/src/features/0011-world-interaction/protocol.rs:55",
+    "trace": "Normal item use and action-slot item use both use the world interaction runtime. Response::PotionUtterance applies the text via 0593 and publish_use_feedback at :109 consumes it as NoticeKind::System.",
+    "tibia_behaviour": "Potion drinking can produce the character’s in-world exclamation, such as “Aaaah...”."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0595",
+    "capability": "COMBAT_OCCURRENCES_V1",
+    "command_ids": [
+      6352,
+      6354
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Death occurrence refusals and invalid replies clear the pending flag silently. The one-shot post-respawn read has already cleared its due flag, so an unconfirmed final blow has no request-specific feedback or retry.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/combat_occurrences.rs:23",
+    "client_ref": "apps/client/src/features/local-death-respawn/protocol.rs:267",
+    "trace": "The live death/respawn flow enqueues 6352 from receive_command at :327. Bevy Cyclopedia exposes the kill credits tab and sends 6354 via the character view model, which validates response size and renders rows. crates/client-ui/src/features/0595-combat-occurrences/protocol.rs:87 handles kill-credit errors separately.",
+    "tibia_behaviour": "Character combat history shows supported death and kill details."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0597",
+    "capability": "ANALYSER_PARTY_INTERVAL_V1",
+    "command_ids": [
+      6357,
+      6358
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Reset and interval reads return a generic accounting refusal for every nonaccepted status. A nonleader who tries Reset gets advice to refresh after reconnecting or changing party, without the leader restriction.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/analyser_party_shared.rs:80",
+    "client_ref": "crates/client-ui/src/features/0010-analyser/state/party.rs:153",
+    "trace": "crates/gameplay/durability/src/durability/world_party/ingress.rs:160 proves the leader check. Bevy analyser.rs:326 calls analyser_reset, which uses Action::Reset at apps/client/src/features/0010-analyser/input.rs:93. Bevy analyser.rs:55 and :423 request refresh; state/party.rs:91 chooses interval. Server shared settings are applied at analyser_party_shared.rs:101 and failures return through connection/routing/analyser_party.rs:42. Shared replay is accepted.",
+    "tibia_behaviour": "Party Analyser reset is controlled by the leader; members can read the current interval."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0598",
+    "capability": "ANALYSER_PARTY_VALUATION_V1",
+    "command_ids": [
+      6359
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Party valuation failures are shown as the generic accounting refusal. The player cannot tell a leader-only rejection from a failed price observation.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/analyser_party_shared.rs:83",
+    "client_ref": "crates/client-ui/src/features/0010-analyser/state/party.rs:153",
+    "trace": "crates/gameplay/durability/src/durability/world_party/ingress.rs:165 gates valuation by leader. Bevy analyser.rs:252 invokes analyser_party_valuation; the view model sends empty prices for Market and local overrides for Leader at state/party.rs:100. Server resolves item identities and applies the leader-gated settings at analyser_party_shared.rs:84-103. Accepted and replayed selections update the interval source.",
+    "tibia_behaviour": "Party Analyser lets its leader choose the common pricing basis."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0599",
+    "capability": "ANALYSER_NPC_PRICES_V1",
+    "command_ids": [
+      6360
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused NPC price request, an invalid price reply and a reply with the wrong item IDs all show the same unavailable message.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/analyser_catalogue.rs:32",
+    "client_ref": "crates/client-ui/src/features/0010-analyser/protocol.rs:400",
+    "trace": "The Loot panel’s NPC price button in Bevy analyser/widgets.rs:220 reaches analyser.rs:253, then features/0010-analyser/input.rs:348 and UI protocol.rs:360. The bounded request uses the shared MAX_ITEMS. Accepted replies preserve numeric and no-quote rows individually.",
+    "tibia_behaviour": "Loot Analyser uses NPC quotes for its loot valuation."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0600",
+    "capability": "PLAYER_STATUS_V1",
+    "command_ids": [
+      6363
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused other-player status query clears the caption without an error. The same blank result represents an invalid reply or a visible actor with no current reading.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_status.rs:21",
+    "client_ref": "apps/client/src/features/0605-actor-live-state/protocol.rs:126",
+    "trace": "Bevy hud/battle/live_status.rs:53 builds the Status button, :101 requests the observation, and :112 projects only an optional caption. The state binds visibility and clears on scope changes. Server player_status.rs:35 recomputes presence and No Logout when queried.",
+    "tibia_behaviour": "If a player status observation cannot be made, its presentation should distinguish that from the returned Online, Away and No Logout values."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0600",
+    "capability": "PLAYER_STATUS_V1",
+    "command_ids": [
+      6363
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Battle List keeps showing a successful Online, Away or No Logout reading indefinitely while the actor stays visible. The caption has no age marker, so a status change can appear to be current until another manual read.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/player_status.rs:64",
+    "client_ref": "crates/client-ui/src/features/0600-player-status/state.rs:24",
+    "trace": "Bevy hud/battle/live_status.rs:86 requests only on Status activation, then :105 projects the cached caption. The model stores no receipt time and retain_visible only removes actors outside visibility. The server computes both idle and zone status from current data.",
+    "tibia_behaviour": "Current actor status should update or indicate that it is a previous observation."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0608",
+    "capability": "ACTOR_SPELL_PARAMETERS_V2",
+    "command_ids": [
+      6380
+    ],
+    "class": "UNHANDLED",
+    "severity": "S1",
+    "summary": "House access spells return an editor ID, list contents and revision data. The client reduces the result to a five-second text hint, so casting the spell cannot open the editable list.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:646",
+    "client_ref": "crates/client-ui/src/features/local-spell-action-bar/state.rs:21",
+    "trace": "rg -n 'editor_id|submit_editor_in_transaction|COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2|ParameterSpellCastResult' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; rg -n -i 'aleta|editor_id|spell.house|house.acl.edit' crates/gameplay/dispatch/src/gameplay_transport/{parameter_cast.rs,connection} crates/session/src apps/client/src crates/client-* -g '*.rs' -g '!**/*test*' -g '!**/tests/**'. Followed Bevy actions.rs:505 to assignments.rs:383, local-spell-action-bar/protocol.rs:142, crates/session/src/gated_command.rs:64 and the reducer at local-spell-action-bar/protocol.rs:19. Bevy actions/projection.rs:357 writes Text, not an editable form. Separate Houses controls use the house panel and its ACL revision, not the spell editor result.",
+    "tibia_behaviour": "Casting Aleta Grav, Aleta Sio or Aleta Som opens an editable access list."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0616",
+    "capability": "PVP_SITUATION_ID_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Incoming situation identities are decoded and used to deduplicate automatic PvP screenshots across polls. The Unjustified Points window shows the direction and duration of the same situations.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_skull/status.rs:82",
+    "client_ref": "apps/client/src/features/local-reference-preferences/screenshot_pvp.rs:86",
+    "trace": "Bevy Unjustified Points sends the 155 status query; features/0134-party-skull/pvp_status.rs:25 retains the IDs. The screenshot backlog uses the IDs via the legacy correlation path or placed report IDs when 674 is selected.",
+    "tibia_behaviour": "PvP screenshot triggers should fire once per new situation."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0618",
+    "capability": "ACTOR_COOLDOWN_DELTAS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Sparse cooldowns and combined cooldown/vitals events update the Bevy cooldown indicators and slot fills. Initial or replacement snapshots restore server-observed readiness.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/cooldowns.rs:53",
+    "client_ref": "apps/client/src/features/local-spell-action-bar/protocol.rs:29",
+    "trace": "crates/session/src/presentation.rs:190 accepts sparse deltas and :12 decodes the combined form. crates/session/src/replacement_snapshot.rs:133 emits replacement cooldown state. Bevy actions/cooldown.rs:44 and actions/projection.rs:382 read the reduced state.",
+    "tibia_behaviour": "Action buttons and the cooldown strip follow the character’s current cooldowns."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0674",
+    "capability": "PVP_SITUATION_ATTACKER_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The PvP status reducer stores incoming attacker placements but the extended screenshot and Unjustified Points paths use only situation IDs, direction and time. The attacker placement does not affect either presentation.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_skull/status.rs:90",
+    "client_ref": "apps/client/src/features/0134-party-skull/pvp_status.rs:33",
+    "trace": "rg -n 'situation_attacker|incoming_attackers|incoming_ids|outgoing_ids|PvpStatus|CAPABILITY_PVP_SITUATION_ATTACKER_V1' apps/client/src crates/client-ui/src crates/client-runtime/src -g '*.rs'. Followed the reply from party_skull/protocol.rs:24 to screenshot_backlog.rs:304 and Bevy unjustified_points.rs:240. The former drains IDs and the latter renders the summary built at pvp_status.rs:60; neither reads incoming_attackers.",
+    "tibia_behaviour": "The player can see incoming and outgoing PvP observations. Exact Global presentation of this protocol-only placement identity could not be established from the repository."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0724",
+    "capability": "SPELL_SELF_ORIGIN_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy target menu offers Center on my tile, and supported spells send SelfOrigin. The five ordinary position spells in the client allow-list correspond to the server’s five authored self-origin spells.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat.rs:62",
+    "client_ref": "apps/client/src/features/local-spell-action-bar/assignments.rs:253",
+    "trace": "Bevy actions/editor/assign.rs:147 sets SelfOrigin. assignments.rs:378 validates saved slots and dispatches through spell_aim_mode; client-runtime/src/combat.rs:74 sends the negotiated intent. The spell result uses the normal cast feedback path. Projectile and rune targeting remain on their separate routes.",
+    "tibia_behaviour": "A supported position spell can be centered on the character’s tile."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "0731",
+    "capability": "ACTOR_SPELL_CATALOG_DIRECTION_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The server’s known directional flag defaults a new standalone spell assignment to Facing. The same spell inside a multi-action is initialized to Target even when the server explicitly marks it directional.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/spell_catalog.rs:99",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/actions/editor/catalog.rs:242",
+    "trace": "The server negotiates the extension at spell_catalog.rs:208 and sends it in domain 100. features/0287-actor-spell-catalog/protocol.rs:13 decodes the selected shape. In the editor the state.multi.is_none() check bypasses the directional default before the draft is saved.",
+    "tibia_behaviour": "New directional action assignments should preserve the spell’s default facing behavior."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "local-spell-action-bar",
+    "capability": "Local spell action bar",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "With Compact Status enabled, the Bevy status line shows vitals and skips the normal cast report. Spell refusals can therefore have no textual explanation even though the spell decoder provides specific messages.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/spell.rs:37",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud.rs:394",
+    "trace": "Bevy actions.rs:505 activates a spell slot, battle_run and battle_result at features/0017-attack/protocol.rs:14 and :66 queue the report, and play/tick.rs:51 calls apply_combat. features/local-spell-action-bar/view.rs:74 is read only on the noncompact branch of this presenter. The Battle widget filters Cast out at features/0017-attack/protocol.rs:141.",
+    "tibia_behaviour": "The player receives readable spell failure feedback regardless of the HUD layout."
+  },
+  {
+    "lane": "L03",
+    "capability_id": "local-spell-action-bar",
+    "capability": "Local spell action bar",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "Static tracing established that a lost command result ends the play session, but could not establish player-visible reconciliation of a spell or item action that committed immediately before the connection was lost.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/spell.rs:37",
+    "client_ref": "apps/client/src/play/session_loop.rs:575",
+    "trace": "Server route leaves a nonterminal outcome to continuity. Followed crates/session/src/gated_command.rs:38, apps/client/src/play/session_stepper.rs:57 and the play loop termination. First-entry catalogue and cooldown snapshots restore observations; no end-to-end Bevy verification of the commit-before-timeout sequence was performed.",
+    "tibia_behaviour": "After reconnect, the player should see consistent resources, cooldowns and item counts for any action the server committed."
+  }
+]
