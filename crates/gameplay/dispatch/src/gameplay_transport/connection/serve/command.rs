@@ -17,6 +17,10 @@ pub(super) struct CommandOutcome {
     pub(super) training_logged_out: bool,
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the parked step carries the frame, its timing, the holder ticket and the busy proof"
+)]
 pub(super) fn park_retry(
     commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
     frame: Vec<u8>,
