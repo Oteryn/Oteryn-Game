@@ -243,9 +243,9 @@ fn named_rule_violation_preserves_advisory_choices_and_rejects_invalid_evidence(
 }
 
 #[test]
-fn rule_violation_conversation_accepts_only_well_formed_refusal_intents() {
+fn rule_violation_conversation_request_and_reply_round_trip() {
     for intent in [b"\x01message".as_slice(), b"\x02"] {
-        assert_eq!(validate_report_conversation(intent), Ok(()));
+        assert!(decode_report_conversation(intent).is_ok());
     }
     for intent in [
         b"\x01".as_slice(),
@@ -254,6 +254,23 @@ fn rule_violation_conversation_accepts_only_well_formed_refusal_intents() {
         b"\x01\xff",
         b"\x01\0",
     ] {
-        assert!(validate_report_conversation(intent).is_err());
+        assert!(decode_report_conversation(intent).is_err());
+    }
+    for reply in [
+        ReportConversationReply {
+            report: 42,
+            target: "Alice Bob".into(),
+            comment: "reported statement".into(),
+            closed: false,
+        },
+        ReportConversationReply {
+            report: 0,
+            target: String::new(),
+            comment: String::new(),
+            closed: true,
+        },
+    ] {
+        let bytes = encode_report_conversation_reply(&reply).expect("conversation reply");
+        assert_eq!(decode_report_conversation_reply(&bytes), Ok(reply));
     }
 }

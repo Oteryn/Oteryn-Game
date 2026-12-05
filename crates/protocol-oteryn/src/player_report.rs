@@ -10,7 +10,7 @@ pub const COMMAND_TYPE_PLAYER_REPORT: u32 = 93;
 pub const CAPABILITY_RULE_VIOLATION_V1: u32 = 585;
 pub const COMMAND_TYPE_NAMED_RULE_VIOLATION: u32 = 6333;
 pub const COMMAND_TYPE_RULE_VIOLATION_CONVERSATION: u32 = 6334;
-pub const CONVERSATION_UNAVAILABLE: &str = "Sorry, not possible.";
+pub const MAX_CONVERSATION_REPLY_BYTES: usize = 1088;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -57,8 +57,15 @@ pub fn decode_named_rule_violation(
     Ok((request, suggestion))
 }
 
-/// Crystal provides no conversation handler. Validate the legacy intent before refusing it.
-pub fn validate_report_conversation(bytes: &[u8]) -> Result<(), Error> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportConversationRequest {
+    Continue(String),
+    Close,
+}
+
+/// A legacy conversation intent. The message is advisory; report evidence remains the stored
+/// report and the server selects it from the admitted reporter identity.
+pub fn decode_report_conversation(bytes: &[u8]) -> Result<ReportConversationRequest, Error> {
     let Some((&operation, message)) = bytes.split_first() else {
         return Err(Error::Malformed);
     };
@@ -68,11 +75,66 @@ pub fn validate_report_conversation(bytes: &[u8]) -> Result<(), Error> {
             if message.contains('\0') {
                 return Err(Error::Malformed);
             }
-            Ok(())
+            Ok(ReportConversationRequest::Continue(message.to_owned()))
         }
-        2 if message.is_empty() => Ok(()),
+        2 if message.is_empty() => Ok(ReportConversationRequest::Close),
         _ => Err(Error::Malformed),
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportConversationReply {
+    /// The latest rule-violation report owned by this reporter, or zero when none exists.
+    pub report: u64,
+    pub target: String,
+    pub comment: String,
+    pub closed: bool,
+}
+
+pub fn encode_report_conversation_reply(r: &ReportConversationReply) -> Result<Vec<u8>, Error> {
+    if r.report > i64::MAX as u64
+        || r.target.len() > MAX_TARGET_BYTES
+        || r.comment.len() > MAX_COMMENT_BYTES
+        || (r.report == 0) != (r.target.is_empty() && r.comment.is_empty())
+        || (r.closed && r.report != 0)
+    {
+        return Err(Error::Malformed);
+    }
+    let mut out = Vec::new();
+    push_varint_field(&mut out, 1, r.report);
+    push_message_field(&mut out, 2, r.target.as_bytes());
+    push_message_field(&mut out, 3, r.comment.as_bytes());
+    push_varint_field(&mut out, 4, u64::from(r.closed));
+    Ok(out)
+}
+
+pub fn decode_report_conversation_reply(bytes: &[u8]) -> Result<ReportConversationReply, Error> {
+    if bytes.len() > MAX_CONVERSATION_REPLY_BYTES {
+        return Err(Error::LimitExceeded);
+    }
+    let (mut report, mut target, mut comment, mut closed) = (None, None, None, None);
+    let mut at = 0;
+    while at < bytes.len() {
+        match read_varint(bytes, &mut at)? {
+            8 => set_once(&mut report, read_varint(bytes, &mut at)?)?,
+            18 => set_once(&mut target, text(bytes, &mut at, MAX_TARGET_BYTES)?)?,
+            26 => set_once(&mut comment, text(bytes, &mut at, MAX_COMMENT_BYTES)?)?,
+            32 => set_once(&mut closed, read_varint(bytes, &mut at)?)?,
+            _ => return Err(Error::Malformed),
+        }
+    }
+    let r = ReportConversationReply {
+        report: report.ok_or(Error::Malformed)?,
+        target: target.ok_or(Error::Malformed)?,
+        comment: comment.ok_or(Error::Malformed)?,
+        closed: match closed {
+            Some(0) => false,
+            Some(1) => true,
+            _ => return Err(Error::Malformed),
+        },
+    };
+    encode_report_conversation_reply(&r)?;
+    Ok(r)
 }
 
 /// REPORT1-RL-01: UTF-8 comment bytes.

@@ -10,8 +10,8 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use oteryn_protocol_oteryn::player_report::{
-    PlayerReportCode, PlayerReportReply, PlayerReportRequest, SanctionSuggestion,
-    validate_player_report,
+    PlayerReportCode, PlayerReportReply, PlayerReportRequest, ReportConversationReply,
+    SanctionSuggestion, validate_player_report,
 };
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
@@ -78,6 +78,59 @@ async fn replay(
 }
 
 impl DurabilityRoot {
+    /// Read the admitted reporter's latest rule-violation report as conversation evidence.
+    pub async fn player_report_conversation(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        closed: bool,
+    ) -> Result<Option<ReportConversationReply>> {
+        let record = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                        return Ok(None);
+                    }
+                    let row: Option<(i64, String, String)> = if closed {
+                        None
+                    } else {
+                        sqlx::query_as(
+                            "SELECT r.report_no,COALESCE(c.name,r.reported_name),r.comment FROM game_player_reports r LEFT JOIN game_character_roots c ON c.character_id=r.reported_character_id WHERE r.reporter_character_id=encode($1,'hex')::uuid AND r.kind=2 ORDER BY r.report_no DESC LIMIT 1",
+                        )
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .fetch_optional(&mut *tx)
+                        .await?
+                    };
+                    commit_semantic_transaction(tx, deadline).await?;
+                    let reply = match row {
+                        None => ReportConversationReply {
+                            report: 0,
+                            target: String::new(),
+                            comment: String::new(),
+                            closed,
+                        },
+                        Some((report, target, comment)) => ReportConversationReply {
+                            report: u64::try_from(report)
+                                .map_err(|_| DurabilityError::Unavailable)?,
+                            target,
+                            comment,
+                            closed: false,
+                        },
+                    };
+                    Ok(Some(reply))
+                })
+            })
+            .await
+    }
+
     /// Append one report in one fenced transaction with its CommandRef receipt. `None` is a
     /// stale session/lease/scope/node fence: nothing is written and the command is refused.
     pub async fn submit_player_report(
