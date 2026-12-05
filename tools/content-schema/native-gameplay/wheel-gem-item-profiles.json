@@ -2,6 +2,14 @@
   "schema": "OTERYN_NATIVE_WHEEL_GEM_ITEM_PROFILES/v1",
   "producer": "tools/content-migration/wheel_gem_item_profiles.py",
   "weight_unit": "CENTI_OUNCE",
+  "client_weight_override": {
+    "item_id": 46626,
+    "primary_source": "data/items/items.xml",
+    "primary_weight": 500,
+    "client_weight": 10,
+    "client_read": "0.10 oz (native Tibia client)",
+    "decision": "Owner decision 2026-12-04 (Oteryn #3165 and #3164)"
+  },
   "sources": [
     {
       "reference": "crystal",
