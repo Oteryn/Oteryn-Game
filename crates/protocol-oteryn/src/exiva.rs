@@ -82,20 +82,18 @@ pub fn valid_name(name: &str) -> bool {
         && !name.contains("  ")
 }
 
-/// Full authoritative allow lists; UUIDs keep removal stable across renames.
+/// Full authoritative player list; the UUID keeps removal stable across renames.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlayerList {
     pub modes: u8,
     pub players: Vec<([u8; 16], String)>,
-    pub guilds: Vec<([u8; 16], String)>,
 }
 impl PlayerList {
     pub fn encode(&self) -> Option<Vec<u8>> {
-        if self.modes & !31 != 0 || self.players.len() > 100 || self.guilds.len() > 100 {
+        if self.modes & !31 != 0 || self.players.len() > 100 {
             return None;
         }
-        let tag = if self.guilds.is_empty() { 2 } else { 3 };
-        let mut bytes = vec![tag, self.modes, u8::try_from(self.players.len()).ok()?];
+        let mut bytes = vec![2, self.modes, u8::try_from(self.players.len()).ok()?];
         for (id, name) in &self.players {
             if !valid_name(name) {
                 return None;
@@ -104,21 +102,10 @@ impl PlayerList {
             bytes.push(u8::try_from(name.len()).ok()?);
             bytes.extend(name.as_bytes());
         }
-        if tag == 3 {
-            bytes.push(u8::try_from(self.guilds.len()).ok()?);
-            for (id, name) in &self.guilds {
-                if name.is_empty() {
-                    return None;
-                }
-                bytes.extend(id);
-                bytes.push(u8::try_from(name.len()).ok()?);
-                bytes.extend(name.as_bytes());
-            }
-        }
         Some(bytes)
     }
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let [tag @ (2 | 3), modes, count, rest @ ..] = bytes else {
+        let [2, modes, count, rest @ ..] = bytes else {
             return None;
         };
         let mut rest = rest;
@@ -136,28 +123,9 @@ impl PlayerList {
             players.push((id, name.to_owned()));
             rest = rest.get(17 + len..)?;
         }
-        let mut guilds = Vec::new();
-        if *tag == 3 {
-            let count = *rest.first()?;
-            if count > 100 {
-                return None;
-            }
-            rest = rest.get(1..)?;
-            for _ in 0..count {
-                let id = rest.get(..16)?.try_into().ok()?;
-                let len = usize::from(*rest.get(16)?);
-                let name = std::str::from_utf8(rest.get(17..17 + len)?).ok()?;
-                if name.is_empty() || guilds.iter().any(|(held, _)| *held == id) {
-                    return None;
-                }
-                guilds.push((id, name.to_owned()));
-                rest = rest.get(17 + len..)?;
-            }
-        }
         rest.is_empty().then_some(Self {
             modes: *modes,
             players,
-            guilds,
         })
     }
 }
@@ -222,7 +190,6 @@ mod list_boundary_tests {
         let list = PlayerList {
             modes: 31,
             players: vec![([7; 16], "Fixture Caster".into())],
-            guilds: Vec::new(),
         };
         let encoded = list.encode().ok_or("encode")?;
         assert_eq!(PlayerList::decode(&encoded), Some(list.clone()));
@@ -256,28 +223,6 @@ mod list_boundary_tests {
             .is_none()
         );
         assert!(PlayerList::decode(&[2, 0, 101]).is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn exiva_settings_list_round_trips_guild_entries_and_decodes_legacy_player_lists()
-    -> Result<(), &'static str> {
-        let list = PlayerList {
-            modes: 6,
-            players: vec![([7; 16], "Fixture Caster".into())],
-            guilds: vec![([8; 16], "Fixture Guild".into())],
-        };
-        let encoded = list.encode().ok_or("encode")?;
-        assert_eq!(encoded.first(), Some(&3));
-        assert_eq!(PlayerList::decode(&encoded), Some(list));
-        assert_eq!(
-            PlayerList::decode(&[2, 0, 0]),
-            Some(PlayerList {
-                modes: 0,
-                players: Vec::new(),
-                guilds: Vec::new(),
-            })
-        );
         Ok(())
     }
 }

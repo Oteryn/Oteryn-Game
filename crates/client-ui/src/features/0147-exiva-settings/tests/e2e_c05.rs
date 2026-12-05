@@ -41,12 +41,10 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
             let modes_only = PlayerList {
                 modes: 21,
                 players: Vec::new(),
-                guilds: Vec::new(),
             };
             let with_player = PlayerList {
                 modes: 21,
                 players: vec![([7; 16], "Vaelor Quin".into())],
-                guilds: Vec::new(),
             };
             (
                 modes_only
@@ -69,8 +67,7 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
         panel.list,
         Some(PlayerList {
             modes,
-            players: Vec::new(),
-            guilds: Vec::new()
+            players: Vec::new()
         })
     );
     assert_eq!(panel_text(&panel), "Exiva allow list (0/100)\r\n");
@@ -81,8 +78,7 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
         panel.list,
         Some(PlayerList {
             modes,
-            players: vec![(id, name.clone())],
-            guilds: Vec::new()
+            players: vec![(id, name.clone())]
         })
     );
     assert_eq!(

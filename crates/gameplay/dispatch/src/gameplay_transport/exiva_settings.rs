@@ -95,14 +95,10 @@ pub(super) async fn execute(
             let rows: Vec<(Vec<u8>, String)> = sqlx::query_as("SELECT uuid_send(target.character_id),target.name FROM game_character_roots source JOIN game_character_roots target USING(world_id) WHERE source.character_id=encode($1,'hex')::uuid AND target.character_id IN (SELECT encode(value,'hex')::uuid FROM unnest($2::bytea[]) value) ORDER BY target.name LIMIT 100")
                 .bind(authority.character_id_bytes().as_slice()).bind(ids).fetch_all(&mut *tx).await?;
             let players = rows.into_iter().map(|(id, name)| Ok((id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, name))).collect::<Result<Vec<_>, DurabilityError>>()?;
-            let ids: Vec<Vec<u8>> = preferences.guild_whitelist.iter().map(|id| id.to_vec()).collect();
-            let rows: Vec<(Vec<u8>, String)> = sqlx::query_as("SELECT uuid_send(guild.guild_id),guild.name FROM game_character_roots source JOIN game_guilds guild USING(world_id) WHERE source.character_id=encode($1,'hex')::uuid AND guild.guild_id IN (SELECT encode(value,'hex')::uuid FROM unnest($2::bytea[]) value) AND guild.state<>4 ORDER BY guild.name LIMIT 100")
-                .bind(authority.character_id_bytes().as_slice()).bind(ids).fetch_all(&mut *tx).await?;
-            let guilds = rows.into_iter().map(|(id, name)| Ok((id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, name))).collect::<Result<Vec<_>, DurabilityError>>()?;
             let modes = u8::from(preferences.allow_all) | (u8::from(preferences.allow_player_whitelist) << 1)
                 | (u8::from(preferences.allow_own_guild) << 2) | (u8::from(preferences.allow_own_party) << 3)
                 | (u8::from(preferences.allow_vip_list) << 4);
-            return PlayerList { modes, players, guilds }.encode().ok_or(DurabilityError::InvalidStoredState);
+            return PlayerList { modes, players }.encode().ok_or(DurabilityError::InvalidStoredState);
         }
         if replay { return Ok(vec![1]); }
         let mut request = request;
