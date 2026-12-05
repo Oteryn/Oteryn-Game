@@ -214,31 +214,41 @@ async fn staging_immediate_reshape(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
-    offer: v2::ReshapeOffer,
+    target: [u8; 16],
     replay_seed: u8,
 ) -> TestResult {
     use crate::durability::item_loop_move::ItemLoopContent;
     use crate::durability::item_mint_audit::Type2Transaction;
     use crate::gameplay_transport::{charm_progression, item_ref_admission::NativeItemWeights};
+    use oteryn_gameplay_progression::{atelier::reshape, wheel::base_vocation};
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
     use sha2::{Digest, Sha256};
 
     let character = id(41);
     let occurrence = id(replay_seed);
     let mut outcome = stored(h).await?;
     let before = outcome.revision;
+    let position = 1;
+    let data = WheelGemData::embedded().map_err(debug)?;
+    let vocation = base_vocation(&outcome.vocation).ok_or("reshape vocation")?;
     let gem = outcome
         .gems
-        .get_mut(&u128::from_be_bytes(offer.gem))
-        .ok_or("pending gem")?;
-    let position = usize::from(offer.position - 1);
-    assert_eq!(gem.mods[position], offer.current);
-    gem.mods[position] = offer.draw;
-    outcome.revision += 1;
+        .get_mut(&u128::from_be_bytes(target))
+        .ok_or("staging reshape target")?;
+    assert!(!gem.locked);
+    let choices = reshape::choices(&data.gems()["vocations"][vocation], &gem.mods, position)
+        .ok_or("staging reshape choices")?;
+    assert!(!choices.is_empty());
     let mut hash = Sha256::new();
     hash.update(b"oteryn:atelier:request:v1");
     hash.update(character);
     hash.update(before.to_be_bytes());
-    let mutation = AtelierMutation::Reshape { gem: offer.gem, position: offer.position };
+    let mutation = AtelierMutation::Reshape {
+        gem: target,
+        position,
+    };
     hash.update(serde_json::to_vec(&mutation)?);
 
     let fence = owner.current_quest_fence_durable(admitted.game_session_id).await?
@@ -268,6 +278,26 @@ async fn staging_immediate_reshape(
     .fetch_one(&mut **tx)
     .await?;
     assert_eq!(original, fence.expected_character_revision.get().to_string());
+    // Reproduce the fresh staging draw for the target and its new occurrence.
+    let secret: Vec<u8> =
+        sqlx::query_scalar("SELECT secret FROM game_atelier_decision_root WHERE singleton=true")
+            .fetch_one(&mut **tx)
+            .await?;
+    assert_eq!(secret.len(), 32);
+    let mut draw_root = Sha256::new();
+    draw_root.update(secret);
+    draw_root.update(b"gem_reshape");
+    draw_root.update(character);
+    draw_root.update(data.revision().as_bytes());
+    let draw = deterministic_decision_u64(
+        &GameplayDecisionRoot::from_bytes(draw_root.finalize().into()),
+        DecisionOccurrenceId::from_bytes(occurrence),
+        "gem_reshape",
+        u64::from(position),
+    )
+    .map_err(debug)?;
+    gem.mods[usize::from(position - 1)] = choices[usize::try_from(draw % choices.len() as u64)?];
+    outcome.revision += 1;
     let committed = (original.parse::<u64>()? + 1).to_string();
     staging_reshape_payment(&mut tx, &fence, &mutation, occurrence, coins, content.loop_content_digest()).await?;
     let json = serde_json::to_value(&outcome)?;
@@ -297,7 +327,19 @@ async fn staging_immediate_reshape(
         .expect_err("the parent transaction must be refused at commit");
     let database = error.as_database_error().ok_or("expected a database refusal")?;
     assert_eq!(database.code().as_deref(), Some("23514"));
-    assert_eq!(database.message(), "Atelier gem has a pending reshape offer");
+    assert_eq!(
+        database.message(),
+        "Atelier character has a pending reshape offer"
+    );
+    let receipt_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_atelier_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND occurrence=encode($2,'hex')::uuid)",
+    )
+    .bind(character.as_slice())
+    .bind(occurrence.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!receipt_exists);
     Ok(())
 }
 
@@ -415,6 +457,12 @@ pub(super) async fn exercise(
         .find(|gem| gem.quality == 1)
         .ok_or("Regular gem")?
         .id;
+    let other_gem = initial
+        .gems
+        .iter()
+        .find(|candidate| candidate.id != gem && candidate.quality == 1 && !candidate.locked)
+        .ok_or("second unlocked Regular gem")?
+        .id;
     let data = WheelGemData::embedded().map_err(debug)?;
     let mut points = [0; 36];
     for (i, slot) in data.wheel()["topology"]
@@ -515,10 +563,16 @@ pub(super) async fn exercise(
         assert_eq!(offer.id, reshape.occurrence);
         if matches!(case, Case::StagingTake | Case::StagingKeepAfterRelog) {
             let paid_state = stored(h).await?;
-            let replay_seed = if matches!(case, Case::StagingTake) { 183 } else { 188 };
-            staging_immediate_reshape(h, owner, admitted, offer, replay_seed).await?;
-            assert_eq!(balances(h).await?, charged);
-            assert_eq!(stored(h).await?, paid_state);
+            let replay_seeds = if matches!(case, Case::StagingTake) {
+                [191, 183]
+            } else {
+                [194, 188]
+            };
+            for (target, replay_seed) in [other_gem, offer.gem].into_iter().zip(replay_seeds) {
+                staging_immediate_reshape(h, owner, admitted, target, replay_seed).await?;
+                assert_eq!(balances(h).await?, charged);
+                assert_eq!(stored(h).await?, paid_state);
+            }
         }
         if matches!(case, Case::SharedOccurrenceRace) {
             assert_eq!(pending_characters(h, offer.id).await?, [id(41), id(OTHER_CHARACTER)]);

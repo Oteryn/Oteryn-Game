@@ -23,13 +23,14 @@ to match the offer. Keep is available even if the gem is gone.
 
 Take a database snapshot before applying migrations 3606 and 3607. Apply both
 migrations before replacing nodes. During the mixed-version window, the 3607
-guard rolls back a fresh reshape from a still-running parent node if the gem
-has a pending paid offer, preventing a second debit.
+guard rolls back a fresh immediate reshape from a still-running pre-3606 node
+while the character has a pending paid offer on any gem.
 
-Once 3606 and 3607 are applied, binary rollback to a build without them is
-unsupported. The parent's exact migration-count check refuses startup against
-the migrated database. Recover by rolling forward with a repair, or by
-restoring the pre-3606 database snapshot and starting the parent binary.
+Applying 3606 alone makes the pre-3606 build's exact migration-count check
+refuse startup. Recover by rolling forward with a repair, or by restoring the
+pre-3606 database snapshot and starting the pre-3606 staging build `5551f5bc`.
+The #3765 squash `d93d6bf2` already embeds 3606. Restoring the snapshot discards
+all writes made after it, including any paid offers.
 
 [Schema compatibility check](../../../../crates/gameplay/durability/src/durability/schema.rs#L105) ·
 [DUR-02 migration recovery rules](../../../architecture/DUR-02_PERSISTENCE_V1_OWNER_BASELINE.md#L196-L197)
