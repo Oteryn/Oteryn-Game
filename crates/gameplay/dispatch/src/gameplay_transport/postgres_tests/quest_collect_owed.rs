@@ -39,6 +39,13 @@ enum Case {
     Pickup,
     NoProgression,
     DropReceiptIgnored,
+    RecoveredDrop,
+    RecoveredModernPickup,
+    RecoveredInbox,
+    ReplayedInbox,
+    ContainerPickup,
+    AdditionalMintOutput,
+
     Successor,
     UnknownKey,
     LiveTail,
@@ -55,6 +62,12 @@ impl Case {
             Self::Pickup => "qco_pickup",
             Self::NoProgression => "qco_no_progression",
             Self::DropReceiptIgnored => "qco_drop_ignored",
+            Self::RecoveredDrop => "qco_recovered_drop",
+            Self::RecoveredModernPickup => "qco_recovered_modern",
+            Self::RecoveredInbox => "qco_recovered_inbox",
+            Self::ReplayedInbox => "qco_replayed_inbox",
+            Self::ContainerPickup => "qco_container",
+            Self::AdditionalMintOutput => "qco_extra_mint",
             Self::Successor => "qco_successor",
             Self::UnknownKey => "qco_unknown_key",
             Self::LiveTail => "qco_live_tail",
@@ -93,6 +106,36 @@ fn character_without_progression_or_applicable_collect_takes_no_failing_probe_po
 #[test]
 fn drop_receipt_does_not_count_an_already_carried_collect_postgres() -> TestResult {
     scenario(Case::DropReceiptIgnored)
+}
+
+#[test]
+fn recovery_excludes_pre_3598_drop_receipts_postgres() -> TestResult {
+    scenario(Case::RecoveredDrop)
+}
+
+#[test]
+fn recovery_excludes_post_3598_pickup_receipts_postgres() -> TestResult {
+    scenario(Case::RecoveredModernPickup)
+}
+
+#[test]
+fn recovery_collects_pre_3598_inbox_withdrawal_postgres() -> TestResult {
+    scenario(Case::RecoveredInbox)
+}
+
+#[test]
+fn replay_without_inbox_handle_collects_pre_3598_withdrawal_postgres() -> TestResult {
+    scenario(Case::ReplayedInbox)
+}
+
+#[test]
+fn container_pickup_collect_counts_carried_descendants_postgres() -> TestResult {
+    scenario(Case::ContainerPickup)
+}
+
+#[test]
+fn reward_mint_collect_counts_additional_backpack_outputs_postgres() -> TestResult {
+    scenario(Case::AdditionalMintOutput)
 }
 
 #[test]
@@ -263,6 +306,8 @@ async fn execute(admin: String, case: Case) -> TestResult {
                 .catalogue()
                 .clone(),
         )
+    } else if matches!(case, Case::AdditionalMintOutput) {
+        owed::extra_output_catalogue()?
     } else {
         owed::m01c_catalogue(None)?
     });
@@ -306,6 +351,15 @@ async fn execute(admin: String, case: Case) -> TestResult {
         }
         Case::DropReceiptIgnored => {
             Box::pin(drop_receipt_ignored(&owner, &admitted, &h, &world)).await?;
+        }
+        Case::RecoveredDrop | Case::RecoveredModernPickup => {
+            Box::pin(ineligible_recovery(&mut owner, admitted, &h, &world, case)).await?;
+        }
+        Case::RecoveredInbox | Case::ReplayedInbox => {
+            Box::pin(inbox_recovery(&owner, admitted, &h, case)).await?;
+        }
+        Case::ContainerPickup | Case::AdditionalMintOutput => {
+            Box::pin(multi_item_collect(&owner, &admitted, &h, &world, case)).await?;
         }
         Case::Successor => Box::pin(successor(&owner, &admitted, &h)).await?,
         Case::UnknownKey => Box::pin(unknown_key(&owner, &admitted, &h)).await?,
@@ -485,22 +539,37 @@ async fn no_progression(
     world: &World,
 ) -> TestResult {
     let fence = admitted.item_fence.ok_or("item fence")?;
-    let item = mint_key(owner, fence, 91050, 5011).await?;
-    sqlx::query("DELETE FROM game_character_progression_state")
-        .execute(&h.pool)
+    let item = mint_key(owner, fence, 91050, 5010).await?;
+    let request = owed::reward_request(
+        owner, fence, 91049, oteryn_gameplay_items::mail::STAMPED_PARCEL_KEY,
+    )?;
+    let parcel = owed::mint_bundle(owner, fence, request).await?;
+    // Seed a legacy character without progression. Production progression rows
+    // are immutable outside their own typed writers.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
         .await?;
+    let deleted = sqlx::query(
+        "DELETE FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(deleted.rows_affected(), 1);
+    tx.commit().await?;
     assert_eq!(
         move_item(
-            owner,
-            world.actor,
-            fence,
-            91051,
-            item,
-            LoopTarget::Ground(own_tile(world.start)),
-        )
-        .await,
+            owner, world.actor, fence, 91051, item,
+            LoopTarget::Container(crate::gameplay_transport::item_view::ItemKey::Instance(parcel)),
+        ).await,
         LoopMoveResult::Committed,
-        "an inapplicable item move does not depend on a progression row"
+        "an eligible move within carried inventory reaches Collect without a progression row",
+    );
+    assert_eq!(
+        move_item(owner, world.actor, fence, 91052, item, LoopTarget::Ground(own_tile(world.start))).await,
+        LoopMoveResult::Committed,
+        "an inapplicable item move does not depend on a progression row",
     );
     assert_eq!(outcome_count(h).await?, 0);
     Ok(())
@@ -994,5 +1063,209 @@ async fn definition_changed(
     );
     assert_eq!(receipts(h, KEY, None).await?, 0);
     assert_eq!(track(h, TRACK).await?, 0);
+    Ok(())
+}
+
+fn reserve_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    destination: oteryn_protocol_oteryn::item_view::ItemMoveDestination,
+) -> TestResult<(
+    crate::gameplay_transport::session_ingress::SessionCommandStream,
+    CommandRef,
+)> {
+    use oteryn_protocol_oteryn::item_view as items;
+    let wire = items::encode_item_move_intent_with_equip_drop(&items::ItemMoveIntent {
+        source: std::num::NonZeroU64::MIN,
+        destination,
+    }, true)
+    .map_err(debug)?;
+    super::item_mutation_receipt::reserve(owner, admitted, &wire)
+}
+
+async fn assert_recovered_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    reference: CommandRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, decode_item_move_result};
+    let (_, payload) = super::item_mutation_receipt::recover(owner, admitted, reference).await?;
+    assert_eq!(decode_item_move_result(&payload).map_err(debug)?, ItemMoveOutcome::Moved);
+    Ok(())
+}
+
+async fn ineligible_recovery(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    h: &Harness,
+    world: &World,
+    case: Case,
+) -> TestResult {
+    use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
+    use oteryn_protocol_oteryn::item_view::ItemMoveDestination;
+
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    mint_key(owner, fence, 98100, 5010).await?;
+    let unrelated = mint_key(owner, fence, 98101, 5011).await?;
+    let ground = own_tile(world.start);
+    let drop = matches!(case, Case::RecoveredDrop);
+    if drop {
+        owed::remove_collect_schema(h).await?;
+    } else {
+        assert_eq!(
+            move_item(owner, world.actor, fence, 98102, unrelated, LoopTarget::Ground(ground)).await,
+            LoopMoveResult::Committed
+        );
+    }
+    let (stream, reference) = reserve_move(owner, &admitted, if drop {
+        ItemMoveDestination::Ground(WorldTilePosition { floor: -ground.floor, ..ground })
+    } else {
+        ItemMoveDestination::MainBackpack
+    })?;
+    owner.mark_item_mutation(reference, ItemMutationReceipt::Move);
+    let catalogue = owner.quest_catalogue.take();
+    let target = if drop { LoopTarget::Ground(ground) } else { LoopTarget::MainBackpack };
+    let id = reference.command_id().get();
+    assert_eq!(move_item(owner, world.actor, fence, id, unrelated, target).await,
+        LoopMoveResult::Committed);
+    owner.quest_catalogue = catalogue;
+    if drop {
+        owed::install_collect_schema(h).await?;
+    }
+    assert_eq!(outcome_count(h).await?, 0);
+    std::mem::drop(stream);
+
+    assert_recovered_move(owner, admitted, reference).await?;
+    assert_eq!(outcome(h, id, KEY).await?, None, "the receipt cannot reconstruct Collect");
+    assert_eq!(track(h, TRACK).await?, 0);
+    Ok(())
+}
+
+fn bundle_request(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    command: u64,
+    extra: bool,
+) -> TestResult<crate::durability::reward_claim_mint::RewardClaimMintRequest> {
+    use crate::durability::reward_claim_mint::RewardClaimMintContent;
+    let mut request = owed::reward_request(
+        owner, fence, command, oteryn_gameplay_items::mail::STAMPED_PARCEL_KEY,
+    )?;
+    let output_key = if extra { owed::EXTRA_OUTPUT_ITEM } else { "oteryn:item.tibia.i2969" };
+    let item = owed::reward_request(owner, fence, command, output_key)?.item;
+    let output = RewardClaimMintContent {
+        item,
+        quantity: 1,
+        key_number: (!extra).then_some(5010),
+        text: None,
+        fluid_subtype: None,
+        charges_remaining: None,
+    };
+    if extra {
+        request.additional_items.push(output);
+    } else {
+        request.contents.push(output);
+    }
+    Ok(request)
+}
+
+async fn multi_item_collect(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    world: &World,
+    case: Case,
+) -> TestResult {
+    use crate::durability::quest_state::collect_outcome::with_collect_probe;
+    use crate::gameplay_transport::quest_collections::collect_probe;
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let mint_command = 98200;
+    let collect_command = 98202;
+    let extra = matches!(case, Case::AdditionalMintOutput);
+    let request = bundle_request(owner, fence, mint_command, extra)?;
+    if extra {
+        let command = UseCommand {
+            command_id: mint_command,
+            game_session_id: admitted.game_session_id,
+            item_fence: Some(fence),
+        };
+        let probe = collect_probe(owner, &command).ok_or("Collect probe")?;
+        with_collect_probe(Some(probe), owed::mint_bundle(owner, fence, request)).await?;
+        assert_eq!(outcome(h, mint_command, KEY).await?, Some((1, None, 3)));
+    } else {
+        let parcel = owed::mint_bundle(owner, fence, request).await?;
+        drop_and_pick_up(owner, world, fence, parcel, 98201, collect_command).await?;
+        assert_eq!(outcome(h, collect_command, KEY).await?, Some((2, None, 1)));
+        assert_eq!(receipts(h, KEY, Some(collect_command)).await?, 1);
+    }
+    assert_eq!(outcome_count(h).await?, 1);
+    Ok(())
+}
+
+async fn inbox_recovery(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    h: &Harness,
+    case: Case,
+) -> TestResult {
+    use crate::durability::item_loop_move::DepotSearchRetrieval;
+    use crate::gameplay_transport::{
+        item_ref_admission::NativeItemWeights, session_ingress::ItemMutationReceipt,
+    };
+    use oteryn_protocol_oteryn::item_view::ItemMoveDestination;
+
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let request = bundle_request(owner, fence, 98300, false)?;
+    let parcel = owed::mint_bundle(owner, fence, request).await?;
+    // Seed delivered mail custody, preserving the genuinely minted parcel tree.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    let seeded = sqlx::query(
+        "WITH carried AS (DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid RETURNING item_instance_id,world_id,character_id)
+         INSERT INTO game_item_character_inbox_locations(item_instance_id,world_id,character_id,ordinal)
+         SELECT item_instance_id,world_id,character_id,1 FROM carried",
+    ).bind(parcel.as_slice()).execute(&mut *tx).await?;
+    assert_eq!(seeded.rows_affected(), 1);
+    sqlx::query(
+        "INSERT INTO game_character_inbox_counters(character_id,next_ordinal,committed)
+         VALUES(encode($1,'hex')::uuid,2,1) ON CONFLICT(character_id)
+         DO UPDATE SET next_ordinal=2,committed=1",
+    ).bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    owed::remove_collect_schema(h).await?;
+    let (stream, reference) = reserve_move(owner, &admitted, ItemMoveDestination::MainBackpack)?;
+    owner.mark_item_mutation(reference, ItemMutationReceipt::InboxWithdrawal(parcel));
+    {
+        let permit = owner.spell_lane_permit().await.ok_or("Inbox permit")?;
+        let native = owner.active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or("native Inbox content")?;
+        let withdrawal = owner.root.withdraw_mail_root(
+            &permit, owner.character, owner.holder, fence, reference, &NativeItemWeights(native), parcel,
+        ).await?.map_err(debug)?;
+        assert_eq!(withdrawal, DepotSearchRetrieval::Retrieved(1));
+    }
+    owed::install_collect_schema(h).await?;
+    assert_eq!(outcome_count(h).await?, 0);
+    drop(stream);
+
+    if matches!(case, Case::ReplayedInbox) {
+        use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+        let replay = owner.committed_loop_move(
+            admitted.runtime_actor.ok_or("actor")?,
+            UseCommand {
+                game_session_id: reference.game_session_id(),
+                command_id: reference.command_id().get(),
+                item_fence: Some(fence),
+            },
+        ).await;
+        assert_eq!(replay, Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved));
+    } else {
+        assert_recovered_move(owner, admitted, reference).await?;
+    }
+    let command = reference.command_id().get();
+    assert_eq!(outcome(h, command, KEY).await?, Some((2, None, 1)));
+    assert_eq!(receipts(h, KEY, Some(command)).await?, 1);
     Ok(())
 }

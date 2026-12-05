@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::durability::quest_state::collect_outcome::{
-    CollectProbe, CollectProbeStage, CollectTrackGuard,
+    CollectProbe, CollectProbeStage, CollectTrackGuard, RecoverableCollectReceipt,
+    with_collect_probe,
 };
 
 pub(super) use after_inventory_change as after_reward;
@@ -58,6 +59,34 @@ pub(super) fn collect_probe(
         })
         .collect();
     (!stages.is_empty()).then(|| Arc::new(CollectProbe { stages }))
+}
+
+/// Reconstruct only from a proven legacy receipt, then settle the original command's rows.
+pub(super) async fn finish_replayed_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    receipt: RecoverableCollectReceipt,
+) -> bool {
+    if let Some(probe) = collect_probe(owner, &command)
+        && let Some(fence) = command.item_fence
+        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
+        && with_collect_probe(
+            Some(probe),
+            owner.root.probe_recovered_quest_collect(
+                owner.character,
+                owner.holder,
+                fence,
+                crate::foundation::CommandRef::new(command.game_session_id, id),
+                receipt,
+            ),
+        )
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    after_move(owner, actor, command).await
 }
 
 pub(super) async fn after_move(

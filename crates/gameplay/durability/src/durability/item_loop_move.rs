@@ -111,7 +111,7 @@ pub(super) use quick_loot::{pouch_weight, preferred_category};
 mod depot_move;
 pub use depot_move::DepotMove;
 #[path = "depot_search_retrieve.rs"]
-mod depot_search_retrieve;
+pub(super) mod depot_search_retrieve;
 pub use depot_search_retrieve::DepotSearchRetrieval;
 const KIND_UNCHANGED: i16 = 9;
 
@@ -123,7 +123,7 @@ tokio::task_local! {
     pub(crate) static BEFORE_SCULPTURE_LOCK: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-const OPERATION_DROP: i16 = 4;
+pub(super) const OPERATION_DROP: i16 = 4;
 const OPERATION_PICKUP: i16 = 5;
 
 /// A Ground cell of the fenced Channel, bound to the live map and Content pins of the caller.
@@ -2081,9 +2081,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         tx,
         fence,
         command,
-        super::quest_state::collect_outcome::CollectSource::LoopMove,
-        operation != OPERATION_DROP,
-        Some(&definition.production_key),
+        super::quest_state::collect_outcome::CollectReceipt::LoopMove(operation),
     )
     .await?;
     // Run the deferred proofs inside the attempt, so a violation is a refusal, not a commit error.

@@ -1047,9 +1047,7 @@ impl DurabilityRoot {
                         &mut tx,
                         &fence,
                         frozen.request.command,
-                        super::quest_state::collect_outcome::CollectSource::RewardMint,
-                        true,
-                        Some(&frozen.request.item.definition.production_key),
+                        super::quest_state::collect_outcome::CollectReceipt::RewardMint,
                     )
                     .await?;
                     tx.commit(deadline).await?;

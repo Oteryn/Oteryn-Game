@@ -1068,7 +1068,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<item_move::LoopMoveReplay> {
         let replay = loop_move::committed_loop_move(self, command).await;
         if replay == Some(item_move::LoopMoveReplay::Moved)
-            && !quest_collections::after_move(self, actor, command).await
+            && !quest_collections::finish_replayed_move(
+                self, actor, command,
+                crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::LoopMove,
+            ).await
         {
             return None;
         }
@@ -2459,7 +2462,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::item_transfer::ItemTransferError,
     > {
         let replay = self.read_committed_item_move(actor, command).await?;
-        if replay.is_some() && !quest_collections::after_move(self, actor, command).await {
+        if replay.is_some() && !quest_collections::finish_replayed_move(
+            self, actor, command,
+            crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::Transfer,
+        ).await {
             return Err(
                 crate::durability::item_transfer::ItemTransferError::Unavailable(
                     crate::durability::DurabilityError::CommitOutcomeUnknown,

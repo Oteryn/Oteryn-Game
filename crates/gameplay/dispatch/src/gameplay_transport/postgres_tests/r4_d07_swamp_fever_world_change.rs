@@ -185,6 +185,7 @@ fn receipt_committed_before_3598_recovers_swamp_fever_collect_postgres() -> Test
                 reference,
                 crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move,
             );
+            super::quest_collect_owed_fixtures::remove_collect_schema(&h).await?;
             let fifth = {
                 let fence = owner
                     .current_quest_fence(admitted.game_session_id)
@@ -210,6 +211,7 @@ fn receipt_committed_before_3598_recovers_swamp_fever_collect_postgres() -> Test
                 .await?;
                 command
             };
+            super::quest_collect_owed_fixtures::install_collect_schema(&h).await?;
             let owed: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_quest_collect_outcome
                  WHERE command_id=$1::text::numeric AND transition_key=$2",

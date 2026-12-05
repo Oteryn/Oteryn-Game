@@ -365,12 +365,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     quest_transition: quest_transition.clone(),
                     key_number: bound.placement.key_number,
                 };
-                // Arm recovery before the commit: the deadline may cancel an
-                // already committed mint before its acknowledgement reaches us.
                 let collect_probe = super::quest_collections::collect_probe(self, &command);
-                if quest_transition.is_some() || collect_probe.is_some() {
-                    self.schedule_quest_refresh(command.game_session_id);
-                }
+                let needs_quest_refresh = quest_transition.is_some() || collect_probe.is_some();
                 let result = crate::durability::quest_state::collect_outcome::with_collect_probe(
                     collect_probe,
                     async {
@@ -384,6 +380,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 &NativeItemWeights(native).with_suspended_imbuements(self, None),
                             )
                             .await?;
+                        // A freeze refusal leaves the claim untouched. Arm recovery only
+                        // once the mint can commit and its acknowledgement could be lost.
+                        if needs_quest_refresh {
+                            self.schedule_quest_refresh(command.game_session_id);
+                        }
                         self.root
                             .commit_reward_claim_mint_weighted_noticed(
                                 self.character,

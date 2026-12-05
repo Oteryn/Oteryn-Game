@@ -1,3 +1,14 @@
+-- Preserve which receipts existed at this schema boundary. PostgreSQL keeps
+-- the original fast default for existing rows after the insert default changes.
+ALTER TABLE game_item_transfer_receipts
+  ADD COLUMN pre_collect_outcome boolean NOT NULL DEFAULT true;
+ALTER TABLE game_item_transfer_receipts
+  ALTER COLUMN pre_collect_outcome SET DEFAULT false;
+ALTER TABLE game_item_loop_move_receipts
+  ADD COLUMN pre_collect_outcome boolean NOT NULL DEFAULT true;
+ALTER TABLE game_item_loop_move_receipts
+  ALTER COLUMN pre_collect_outcome SET DEFAULT false;
+
 CREATE TABLE game_quest_collect_outcome (
   character_id uuid NOT NULL,
   game_session_id uuid NOT NULL,

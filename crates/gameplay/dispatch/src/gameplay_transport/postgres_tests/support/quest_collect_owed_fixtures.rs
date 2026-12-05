@@ -21,6 +21,7 @@ use std::sync::Arc;
 /// The M01c Collect (`super::m01c_collection_fixtures::BINDING`): key 5010 sets the track to 1.
 pub(super) const KEY: &str = "oteryn:quest-collection/m01c/black-knight-key";
 pub(super) const TRACK: &str = "oteryn:quest-progress/m01c/collected";
+pub(super) const EXTRA_OUTPUT_ITEM: &str = "oteryn:item.tibia.i3031";
 const KEY_ITEM: &str = "oteryn:item.tibia.i2969";
 
 /// One outcome row: `(state, reason, source)`.
@@ -36,6 +37,18 @@ pub(super) fn m01c_catalogue(
     if let Some(admission) = admission {
         document["quests"][0]["admission"] = admission;
     }
+    attach_collection(document)
+}
+
+pub(super) fn extra_output_catalogue() -> TestResult<Arc<QuestStateCatalogue>> {
+    let mut document: serde_json::Value =
+        serde_json::from_str(super::m01c_collection_fixtures::BINDING)?;
+    document["quests"][0]["stages"][0]["trigger"]["collection"]["items"] =
+        serde_json::json!([{"item": EXTRA_OUTPUT_ITEM, "count": 1}]);
+    attach_collection(document)
+}
+
+fn attach_collection(document: serde_json::Value) -> TestResult<Arc<QuestStateCatalogue>> {
     let bindings = Bindings::parse(&serde_json::to_vec(&document)?).map_err(debug)?;
     let base = QuestStateCatalogue::empty("content-1").ok_or("fixture catalogue")?;
     Ok(Arc::new(bindings.attach(&base).map_err(debug)?))
@@ -180,9 +193,33 @@ pub(super) async fn mint_key(
     command: u64,
     number: u16,
 ) -> TestResult<[u8; 16]> {
+    use crate::durability::reward_claim_mint::RewardClaimMintOutcome;
+
+    let mut request = reward_request(owner, fence, command, KEY_ITEM)?;
+    request.key_number = Some(number);
+    let mut candidate = owner
+        .root
+        .freeze_reward_claim_mint(owner.character, owner.holder, fence, request)
+        .await
+        .map_err(debug)?;
+    let (RewardClaimMintOutcome::Committed(minted)
+    | RewardClaimMintOutcome::AlreadyCommitted(minted)) = owner
+        .root
+        .commit_reward_claim_mint(owner.character, owner.holder, fence, &mut candidate)
+        .await
+        .map_err(debug)?;
+    Ok(minted.item_instance_id)
+}
+
+pub(super) fn reward_request(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    command: u64,
+    root: &str,
+) -> TestResult<crate::durability::reward_claim_mint::RewardClaimMintRequest> {
     use crate::durability::{
         item_mint::TypedDefinitionRef,
-        reward_claim_mint::{RewardClaimMintOutcome, RewardClaimMintRequest},
+        reward_claim_mint::RewardClaimMintRequest,
     };
     use crate::gameplay_transport::item_ref_admission::generation_item_facts;
     let native = owner
@@ -194,7 +231,7 @@ pub(super) async fn mint_key(
         production_key: item.into(),
         revision_ref: "definition-r1".into(),
     };
-    let request = RewardClaimMintRequest {
+    Ok(RewardClaimMintRequest {
         additional_items: Vec::new(),
         backpack_outputs: false,
         command: CommandRef::new(
@@ -207,7 +244,7 @@ pub(super) async fn mint_key(
             revision_ref: "definition-r1".into(),
         },
         source_placement: "fixture:quest-collect-owed".into(),
-        item: generation_item_facts(native, &definition(KEY_ITEM)).map_err(debug)?,
+        item: generation_item_facts(native, &definition(root)).map_err(debug)?,
         quantity: 1,
         contents: Vec::new(),
         root_text: None,
@@ -220,19 +257,37 @@ pub(super) async fn mint_key(
         sim_revision: "sim-1".into(),
         achievement: None,
         quest_transition: None,
-        key_number: Some(number),
-    };
+        key_number: None,
+    })
+}
+
+pub(super) async fn mint_bundle(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    mut request: crate::durability::reward_claim_mint::RewardClaimMintRequest,
+) -> TestResult<[u8; 16]> {
+    use crate::durability::reward_claim_mint::RewardClaimMintOutcome;
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native rewards")?;
+    request.content_revision = format!(
+        "sha256:{}",
+        native.source_digest().iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+    );
+    let weights = NativeItemWeights(native);
     let mut candidate = owner
         .root
-        .freeze_reward_claim_mint(owner.character, owner.holder, fence, request)
+        .freeze_reward_claim_mint_weighted(owner.character, owner.holder, fence, request, &weights)
         .await
         .map_err(debug)?;
+    let (outcome, _) = owner.root.commit_reward_claim_mint_weighted_noticed(
+        owner.character, owner.holder, fence, &mut candidate, None, &weights,
+    ).await.map_err(debug)?;
     let (RewardClaimMintOutcome::Committed(minted)
-    | RewardClaimMintOutcome::AlreadyCommitted(minted)) = owner
-        .root
-        .commit_reward_claim_mint(owner.character, owner.holder, fence, &mut candidate)
-        .await
-        .map_err(debug)?;
+    | RewardClaimMintOutcome::AlreadyCommitted(minted)) = outcome;
     Ok(minted.item_instance_id)
 }
 
@@ -312,4 +367,27 @@ pub(super) async fn legacy_commit(
             catalogue,
         )
         .await)
+}
+
+
+// Start with the pre-3598 schema for receipt writes, then apply the actual migration
+// to this isolated fixture database before resuming the pending command.
+pub(super) async fn remove_collect_schema(h: &Harness) -> TestResult {
+    sqlx::raw_sql(
+        "DROP TABLE game_quest_collect_outcome;
+         ALTER TABLE game_item_loop_move_receipts DROP COLUMN IF EXISTS pre_collect_outcome;
+         ALTER TABLE game_item_transfer_receipts DROP COLUMN IF EXISTS pre_collect_outcome;",
+    )
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn install_collect_schema(h: &Harness) -> TestResult {
+    let migration = oteryn_gameplay_durability::GAME_MIGRATOR
+        .iter()
+        .find(|migration| migration.version == 3598)
+        .ok_or("Collect outcome migration")?;
+    sqlx::raw_sql(migration.sql.clone()).execute(&h.pool).await?;
+    Ok(())
 }

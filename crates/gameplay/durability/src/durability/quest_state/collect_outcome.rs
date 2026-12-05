@@ -6,7 +6,11 @@ use sqlx::Row;
 
 use super::{StoredResult, authored_admission, collection};
 use crate::{
-    durability::{DurabilityRoot, item_transfer::CurrentCharacterItemFence},
+    durability::{
+        DurabilityRoot,
+        item_loop_move::{OPERATION_DROP, depot_search_retrieve::mail_receipt_binding},
+        item_transfer::CurrentCharacterItemFence,
+    },
     domain::CharacterId,
     foundation::{CommandId, CommandRef, GameSessionId},
 };
@@ -27,8 +31,11 @@ impl DurabilityRoot {
         node: &super::NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         command: CommandRef,
-        source: CollectSource,
+        receipt: RecoverableCollectReceipt,
     ) -> super::Result<()> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(super::CharacterProgressionError::AuthorityRejected);
+        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| super::CharacterProgressionError::AuthorityRejected)?;
@@ -47,7 +54,7 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(super::CharacterProgressionError::AuthorityRejected));
                     }
-                    decide(&mut tx, &fence, command, source, true, None).await?;
+                    decide(&mut tx, &fence, command, CollectReceipt::Recovered(receipt)).await?;
                     super::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(()))
                 })
@@ -293,43 +300,108 @@ pub async fn with_collect_probe<F: Future>(probe: Option<Arc<CollectProbe>>, fut
 
 #[derive(Clone, Copy)]
 #[repr(i16)]
-pub enum CollectSource {
+enum CollectSource {
     LoopMove = 1,
     Transfer = 2,
     RewardMint = 3,
 }
 
-pub async fn decide(
+/// Receipt owners that can reconstruct a decision at the 3598 boundary.
+#[derive(Clone, Copy)]
+pub enum RecoverableCollectReceipt {
+    LoopMove,
+    Transfer,
+    InboxWithdrawal([u8; 16]),
+}
+
+pub(in crate::durability) enum CollectReceipt {
+    LoopMove(i16),
+    Transfer,
+    RewardMint,
+    Recovered(RecoverableCollectReceipt),
+}
+
+async fn eligible_source(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
-    source: CollectSource,
-    receipt_can_collect: bool,
-    receipt_item_key: Option<&str>,
+    receipt: CollectReceipt,
+) -> StoredResult<Option<CollectSource>> {
+    let operation = match receipt {
+        CollectReceipt::LoopMove(operation) => Some(operation),
+        CollectReceipt::Transfer => return Ok(Some(CollectSource::Transfer)),
+        CollectReceipt::RewardMint => return Ok(Some(CollectSource::RewardMint)),
+        CollectReceipt::Recovered(receipt) => {
+            let session = command.game_session_id();
+            let ordinal = command.command_id().get().to_string();
+            let character = fence.character_id.as_bytes().as_slice();
+            let mail = match receipt {
+                RecoverableCollectReceipt::LoopMove => None,
+                RecoverableCollectReceipt::InboxWithdrawal(item) => {
+                    let Some(binding) = mail_receipt_binding(item) else {
+                        return Ok(None);
+                    };
+                    Some(binding)
+                }
+                RecoverableCollectReceipt::Transfer => {
+                    let legacy: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_item_transfer_receipts
+                         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+                           AND character_id=encode($3,'hex')::uuid AND pre_collect_outcome)",
+                    )
+                    .bind(session.as_bytes().as_slice())
+                    .bind(ordinal)
+                    .bind(character)
+                    .fetch_one(&mut **tx)
+                    .await?;
+                    return Ok(legacy.then_some(CollectSource::Transfer));
+                }
+            };
+            // Ordinary MOVE replay can have lost its Inbox handle. Reuse the
+            // terminal owner's mail discriminator, and bind the exact item when
+            // pending receipt recovery retained it.
+            let row: Option<(i16, bool)> = sqlx::query_as(
+                "SELECT r.operation,r.pre_collect_outcome FROM game_item_loop_move_receipts r
+                 WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric
+                   AND r.character_id=encode($3,'hex')::uuid
+                   AND ((r.quick_loot_ordinal=0 AND $4::bytea IS NULL)
+                     OR (r.quick_loot_ordinal=1 AND EXISTS(
+                       SELECT 1 FROM game_depot_search_retrieve_receipts p
+                       WHERE p.game_session_id=r.game_session_id AND p.command_id=r.command_id
+                         AND p.character_id=r.character_id AND p.created_xact_id=r.created_xact_id
+                         AND p.found AND p.retrieved>0
+                         AND CASE WHEN octet_length(p.request)=16 THEN get_byte(p.request,6)<16 ELSE FALSE END
+                         AND ($4 IS NULL OR p.request=$4))))
+                 ORDER BY r.quick_loot_ordinal LIMIT 1",
+            )
+            .bind(session.as_bytes().as_slice())
+            .bind(ordinal)
+            .bind(character)
+            .bind(mail.as_ref().map(|binding| binding.as_slice()))
+            .fetch_optional(&mut **tx)
+            .await?;
+            row.and_then(|(operation, legacy)| legacy.then_some(operation))
+        }
+    };
+    Ok(operation.filter(|kind| *kind != OPERATION_DROP).map(|_| CollectSource::LoopMove))
+}
+
+pub(in crate::durability) async fn decide(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    receipt: CollectReceipt,
 ) -> StoredResult<()> {
-    if !receipt_can_collect {
-        return Ok(());
-    }
     let Ok(probe) = COLLECT_PROBE.try_with(Arc::clone) else {
         return Ok(());
     };
-    let character = fence.character_id.as_bytes().as_slice();
-    let stages: Vec<_> = probe
-        .stages
-        .iter()
-        .filter(|stage| {
-            receipt_item_key.is_none_or(|key| {
-                stage
-                    .collection
-                    .items
-                    .iter()
-                    .any(|required| required.item == key)
-            })
-        })
-        .collect();
-    if stages.is_empty() {
+    if probe.stages.is_empty() {
         return Ok(());
     }
+    let Some(source) = eligible_source(tx, fence, command, receipt).await? else {
+        return Ok(());
+    };
+    let character = fence.character_id.as_bytes().as_slice();
     let track_keys: Vec<_> = probe
         .stages
         .iter()
@@ -360,7 +432,7 @@ pub async fn decide(
     .bind(world.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
-    for stage in stages {
+    for stage in &probe.stages {
         let guards_hold = stage.guards.iter().all(|guard| {
             let value = track_rows
                 .iter()

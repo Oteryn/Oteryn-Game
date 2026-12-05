@@ -614,9 +614,7 @@ impl DurabilityRoot {
                         &mut tx,
                         &fence,
                         frozen.request.command,
-                        super::quest_state::collect_outcome::CollectSource::Transfer,
-                        true,
-                        Some(&admitted.source.item.definition.production_key),
+                        super::quest_state::collect_outcome::CollectReceipt::Transfer,
                     )
                     .await?;
                     tx.commit(deadline).await?;
