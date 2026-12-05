@@ -68,6 +68,7 @@ enum Choice {
     MarkTile,
     Talk,
     NpcTrade,
+    GenericRotate,
     Rotate,
     Wrap,
     Attack,
@@ -146,6 +147,13 @@ impl HostOwner {
             wrap.selected && !wrap.pending,
         )
     }
+    fn generic_rotate(&self, menu: Option<&Menu>) -> bool {
+        self.play.as_ref().is_some_and(|play| {
+            play.link.item_rotate_selected()
+                && menu.is_some_and(|menu| play.view.can_rotate_world_item(&play.link, menu))
+        })
+    }
+
     fn choose_dialog(&mut self, id: u64, choice: Choice) -> bool {
         if self
             .dialogs
@@ -334,6 +342,14 @@ impl HostOwner {
                 },
                 Choice::Report,
             ) => rule_violation::open(self, &target),
+            (Content::Context { menu: Some(menu), .. }, Choice::GenericRotate) => {
+                if self.modal_active() || !self.generic_rotate(Some(&menu)) {
+                    return false;
+                }
+                self.play
+                    .as_ref()
+                    .is_some_and(|play| play.link.item_rotate(&menu.target))
+            }
             (Content::Context { menu, .. }, Choice::Rotate | Choice::Wrap) => {
                 let (rotate, wrap) = self.furniture(menu.as_deref());
                 if self.modal_active() {

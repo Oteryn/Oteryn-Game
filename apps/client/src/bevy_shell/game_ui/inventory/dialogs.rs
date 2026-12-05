@@ -28,6 +28,7 @@ pub(super) fn menu_height(
     slot: Slot,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    rotate: bool,
 ) -> f32 {
     let rows = 5.
         + f32::from(u8::from(parent.is_some()))
@@ -36,6 +37,7 @@ pub(super) fn menu_height(
             Location::Container { .. }
         )))
         + f32::from(u8::from(extra.0) + u8::from(extra.1) + u8::from(extra.2));
+    let rows = rows + f32::from(u8::from(rotate));
     rows * popup::ENTRY_HEIGHT + (rows - 1.) * popup::ENTRY_SPACING + 8.
 }
 /// The item menu entries in Tibia order. `extra` admits writing, timed items and Quick Loot.
@@ -92,8 +94,13 @@ pub(super) fn context(
     position: Vec2,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    rotate: bool,
 ) {
     let entries = menu_entries(slot, extra, parent);
+    let mut entries = entries;
+    if rotate {
+        entries.insert(5, (popup::Item::entry("Rotate"), Control::Rotate(slot)));
+    }
     let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
     let look = popup::Look {
         font: skins.font.clone(),

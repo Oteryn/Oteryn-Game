@@ -59,6 +59,8 @@ pub(super) fn initialize<T: Stepper>(
     outbox.appearance_initialize(session);
     mailbox::lock(&outbox.0).familiar_appearance.selected =
         session.feature_selected(super::feature_0579_familiar_appearance::protocol::CAPABILITY);
+    mailbox::lock(&outbox.0).item_rotate_selected =
+        session.feature_selected(super::feature_0693_generic_item_rotate::protocol::CAPABILITY);
     outbox.actor_motion_initialize(session.feature_selected(502));
     outbox.equipment_initialize(session.equipment_selected());
     outbox.world_context_initialize(session.feature_selected(28), session.feature_selected(11));

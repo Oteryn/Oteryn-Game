@@ -130,6 +130,13 @@ impl Slot {
             .find(|entry| entry.view_id == view && entry.container_handle == handle)?
             .parent_handle
     }
+    fn offers_rotate(&self, play: &super::super::owner::ActivePlay) -> bool {
+        play.link.item_rotate_selected()
+            && self
+                .item
+                .is_some_and(|item| play.view.scene().item_rotatable(item.appearance_id))
+    }
+
     fn current_item(&self, owner: &HostOwner) -> Option<ItemEntry> {
         let current = self.current(owner)??;
         let old = self.item?;
@@ -185,6 +192,7 @@ enum Control {
     OpenSeparate(Slot),
     MoveUp(Slot, oteryn_session::ItemHandle),
     Context(Slot, oteryn_client_ui::world_interaction::menu::Action),
+    Rotate(Slot),
     QuickLoot(Slot),
     /// Edit the text of a writable item (letter, book, label) in the writing window.
     Write(Slot),

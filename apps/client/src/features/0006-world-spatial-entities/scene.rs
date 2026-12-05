@@ -2,6 +2,13 @@
 use super::*;
 use oteryn_session::{EntityDetail, VisibleAppearance};
 
+#[cfg(bevy_shell)]
+impl Scene {
+    pub(crate) fn item_rotatable(&self, appearance: u16) -> bool {
+        self.cache.item_rotatable(appearance)
+    }
+}
+
 impl Scene {
     #[cfg(bevy_shell)]
     pub(crate) fn container_flag(&self, appearance: u16) -> Option<bool> {

@@ -61,7 +61,28 @@ pub(super) fn project(
         // The popup takes the whole overlay so its scrim catches the click outside the menu.
         background.0 = Color::NONE;
         let (rotate, wrap) = owner.furniture(menu.as_deref());
+        let generic_rotate = owner.generic_rotate(menu.as_deref());
+        let rotate = if owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.item_rotate_selected())
+        {
+            generic_rotate
+        } else {
+            rotate
+        };
         let entries = context_items(&request.content, rotate, wrap);
+        let entries: Vec<_> = entries
+            .into_iter()
+            .map(|(item, choice)| {
+                let choice = if generic_rotate && matches!(choice, Choice::Rotate) {
+                    Choice::GenericRotate
+                } else {
+                    choice
+                };
+                (item, choice)
+            })
+            .collect();
         let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
         let look = super::popup::Look {
             font: skin.font.clone(),

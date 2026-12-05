@@ -23,6 +23,7 @@ struct Snapshot {
     /// The writing (115) and timed item (39) windows the item menu can open.
     write: bool,
     timed: bool,
+    rotate: bool,
     quick_loot: bool,
     /// Tibia Global's Manual Sort Mode: orange container titles, and drops name their slot.
     manual_sort: bool,
@@ -106,6 +107,7 @@ pub(super) fn project(
         widget: widget.as_deref().copied().unwrap_or_default(),
         write: play.link.mail_panel().selected,
         timed: play.link.timed_item_panel().selected,
+        rotate: ui.menu.is_some_and(|(slot, _)| slot.offers_rotate(play)),
         quick_loot: ui
             .menu
             .is_some_and(|(slot, _)| slot.offers_quick_loot(play)),
@@ -141,6 +143,7 @@ pub(super) fn project(
             && old.slots == snapshot.slots
             && old.movement == snapshot.movement
             && old.menu == snapshot.menu
+            && old.rotate == snapshot.rotate
             && old.world_feedback == snapshot.world_feedback
             && old.sort_available == snapshot.sort_available
             && old.windows == snapshot.windows
@@ -238,6 +241,7 @@ pub(super) fn project(
             position,
             (snapshot.write, snapshot.timed, snapshot.quick_loot),
             slot.parent_container(&snapshot.containers),
+            snapshot.rotate,
         );
     }
     previous.0 = Some(snapshot);

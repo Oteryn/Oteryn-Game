@@ -1,5 +1,17 @@
 // UI cells share the scene's verified assets and packed atlas.
 impl PresentationCache {
+    #[cfg(bevy_shell)]
+    pub(super) fn item_rotatable(&self, appearance: u16) -> bool {
+        let Some(assets) = &self.assets else {
+            return false;
+        };
+        let assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+        assets
+            .index
+            .get(u32::from(appearance))
+            .is_some_and(|item| item.rotatable)
+    }
+
     pub(super) fn container_flag(&self, appearance: u16) -> Option<bool> {
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
         assets.index.get(u32::from(appearance)).map(|item| item.container)

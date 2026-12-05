@@ -83,6 +83,9 @@ pub(super) fn apply_feature_result(
             outbox.death_occurrence_result(result)
         }
         595 => outbox.cyclopedia_character_result(result),
+        crate::play::feature_0693_generic_item_rotate::protocol::CAPABILITY => {
+            outbox.item_rotate_result(result)
+        }
         _ => {}
     }
 }

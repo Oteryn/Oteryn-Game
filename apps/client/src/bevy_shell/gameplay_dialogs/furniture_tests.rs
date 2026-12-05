@@ -221,3 +221,128 @@ fn wrap_on_clicked_item_lists_house_furniture_and_wraps_the_chosen_one() -> Resu
     assert!(text.contains("Furniture updated (revision 2)"), "{text}");
     Ok(())
 }
+
+#[test]
+fn rotate_context_submits_the_clicked_ground_handle() -> Result {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> std::result::Result<(), String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?
+                .block_on(async {
+                    tokio::time::timeout(std::time::Duration::from_secs(5), rotate_context())
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())
+                })
+        })?
+        .join()
+        .map_err(|_| "rotate test thread failed")??;
+    Ok(())
+}
+
+async fn rotate_context() -> Result {
+    use oteryn_protocol_oteryn::{item_rotate, world_object::UseTarget};
+
+    let (mut app, _, _) = app()?;
+    let (link, commands, outbox) = play_channel();
+    let (sent, mut replies) = tokio::sync::mpsc::unbounded_channel();
+    let mut item = furniture()?;
+    let handle = 7.try_into()?;
+    item.detail = EntityDetail::ObjectWithAppearance {
+        item_definition_ref: 42,
+        quantity: 1,
+        item_handle: Some(handle),
+        // The pinned appearance catalogue carries the Rotate flag for this object.
+        appearance_id: 2025.try_into()?,
+    };
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![item])?;
+    view.prime_icon_assets(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    app.world_mut().non_send_mut::<HostOwner>().play =
+        Some(super::super::owner::ActivePlay { view, link });
+    let task = tokio::spawn(crate::play::run_session(RotatePeer(sent), commands, outbox));
+    loop {
+        if app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.cyclopedia_character_panel().selected)
+        {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    open_context(&mut app);
+    choose(&mut app, "Rotate")?;
+    let command = replies.recv().await.ok_or("rotation session closed")?;
+    assert_eq!(command.capability, item_rotate::CAPABILITY_ITEM_ROTATE_V1);
+    assert_eq!(command.kind, item_rotate::COMMAND_TYPE_ITEM_ROTATE);
+    assert_eq!(
+        item_rotate::decode(&command.payload),
+        Ok(UseTarget::Item(handle))
+    );
+    task.abort();
+    Ok(())
+}
+
+struct RotatePeer(tokio::sync::mpsc::UnboundedSender<FeatureCommand>);
+
+impl crate::play::Stepper for RotatePeer {
+    fn feature_selected(&self, capability: u32) -> bool {
+        [
+            199,
+            oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+        ]
+        .contains(&capability)
+    }
+
+    async fn feature(
+        &mut self,
+        command: &FeatureCommand,
+    ) -> std::result::Result<GatedCommandResult, oteryn_session::SessionError> {
+        use oteryn_protocol_oteryn::item_rotate::{UseDisposition, encode_use_result};
+        self.0
+            .send(command.clone())
+            .map_err(|_| oteryn_session::SessionError::SessionUnusable)?;
+        Ok(accepted(
+            encode_use_result(UseDisposition::Committed)
+                .map_err(|_| oteryn_session::SessionError::SessionUnusable)?,
+        ))
+    }
+
+    async fn serve(
+        &mut self,
+        duration: std::time::Duration,
+    ) -> std::result::Result<(), oteryn_session::SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        Vec::new()
+    }
+
+    async fn step(
+        &mut self,
+        _: oteryn_session::StepDirection,
+    ) -> std::result::Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> std::result::Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn logout(
+        &mut self,
+    ) -> std::result::Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError>
+    {
+        Ok(None)
+    }
+}

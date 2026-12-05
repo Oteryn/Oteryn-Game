@@ -111,6 +111,8 @@ struct FlagsMsg {
     hang: Option<bool>,
     #[prost(message, optional, tag = "21")]
     hook: Option<HookMsg>,
+    #[prost(bool, optional, tag = "22")]
+    rotate: Option<bool>,
     #[prost(message, optional, tag = "23")]
     light: Option<LightMsg>,
     #[prost(message, optional, tag = "30")]
@@ -169,6 +171,7 @@ pub struct Appearance {
     pub multi_use: bool,
     pub usable: bool,
     pub container: bool,
+    pub rotatable: bool,
     pub unpassable: bool,
     pub pattern_width: u32,
     pub pattern_height: u32,
@@ -389,6 +392,7 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
             flags.multiuse,
         ]
         .contains(&Some(true)),
+        rotatable: flags.rotate.unwrap_or(false),
         unpassable: flags.unpass.unwrap_or(false),
         container: flags.container.unwrap_or(false),
         pattern_width: width,

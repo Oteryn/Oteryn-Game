@@ -107,6 +107,10 @@ pub(super) fn click(
                             .play
                             .as_ref()
                             .and_then(|play| slot.parent_container(&play.link.container_panel())),
+                        owner
+                            .play
+                            .as_ref()
+                            .is_some_and(|play| slot.offers_rotate(play)),
                     ) * scale.0)
                     .max(0.),
             );
@@ -239,6 +243,16 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             {
                 play.link
                     .container_move_to_parent(view, handle, item.handle, parent);
+            }
+            ui.menu = None;
+        }
+        Control::Rotate(slot) => {
+            if let Some(item) = slot.current_item(owner)
+                && let Some(play) = &owner.play
+                && play.view.scene().item_rotatable(item.appearance_id)
+            {
+                use oteryn_client_ui::world_interaction::menu::Target;
+                play.link.item_rotate(&Target::Item(item.handle));
             }
             ui.menu = None;
         }
