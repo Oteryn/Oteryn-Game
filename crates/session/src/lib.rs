@@ -60,6 +60,7 @@ mod depot_containers;
 mod domain_dispatch;
 mod entities;
 mod error;
+pub use error::AdmissionError;
 mod events;
 mod framing;
 mod pvp_expert;

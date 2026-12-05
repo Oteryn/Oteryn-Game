@@ -107,8 +107,9 @@ pub(super) async fn admission_negatives(
     let mut malformed_resume = resume_payload(&malformed_session, b"unissued-reconnect-proof");
     // All other fields are canonical; only this singular session identity repeats.
     bytes_field(&mut malformed_resume, 1, &malformed_session);
-    let reply =
-        exchange_must_close(address, exact, &framed(&envelope(3, 0, &malformed_resume))).await?;
+    let reply = exchange_must_close(address, exact, &framed(&envelope(3, 0, &malformed_resume)))
+        .await
+        .outcome?;
     if reply
         != Reply::Frames(vec![encode_protocol_error(
             FoundationProtocolError::MalformedEnvelope,
@@ -205,7 +206,7 @@ pub(super) async fn admission_negatives(
             FoundationProtocolError::AdmissionGrantAuthenticationFailed,
         ),
     ] {
-        let reply = exchange_must_close(address, exact, &raw).await?;
+        let reply = exchange_must_close(address, exact, &raw).await.outcome?;
         if reply != Reply::Frames(vec![encode_protocol_error(error, 0)?]) {
             return Err(format!("{label}: {reply:?}").into());
         }
@@ -230,7 +231,9 @@ pub(super) async fn admission_negatives(
         &sign_grant(&grant.borrowed(), now_seconds()?),
         &[],
     ));
-    let reply = exchange_must_close(address, exact, &unsupported).await?;
+    let reply = exchange_must_close(address, exact, &unsupported)
+        .await
+        .outcome?;
     if reply
         != Reply::Frames(vec![encode_protocol_error(
             FoundationProtocolError::AdmissionCapabilityRequired,
@@ -247,4 +250,13 @@ pub(super) async fn admission_negatives(
     );
 
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn negative_probe_requiring_server_close_rejects_close_timeout() {
+    assert_eq!(
+        server_close_timeout(&[]).to_string(),
+        "server did not close: Closed"
+    );
 }
