@@ -6,7 +6,6 @@ use crate::gameplay_transport::item_view::UseItemTarget;
 use oteryn_protocol_oteryn::item_view::{
     COMMAND_TYPE_ITEM_MOVE_INTENT, ItemMoveDestination, ItemMoveIntent, encode_item_move_intent,
 };
-use std::cell::RefCell;
 use std::num::NonZeroU32;
 
 #[test]
@@ -73,7 +72,7 @@ struct MoveOwner {
     holder_released: Cell<bool>,
     guard_busy: Cell<bool>,
     guard_reads: Cell<usize>,
-    pacing: RefCell<crate::gameplay_transport::attack::ChannelAttackStates>,
+    pacing: crate::gameplay_transport::connection::serve::step_pacing_fake::StepPacingFake,
     step_calls: Cell<usize>,
     step_busy: Cell<bool>,
     hotkey_calls: Cell<usize>,
@@ -132,9 +131,7 @@ impl FreshAdmissionAuthority for MoveOwner {
         actor: ExactActorRef,
         holder: &std::sync::Arc<()>,
     ) -> Option<tokio::time::Instant> {
-        self.pacing
-            .borrow_mut()
-            .begin_step(actor, holder, tokio::time::Instant::now())
+        self.pacing.begin_actor_step(actor, holder)
     }
 
     async fn record_actor_step_deadline(
@@ -143,12 +140,7 @@ impl FreshAdmissionAuthority for MoveOwner {
         holder: &std::sync::Arc<()>,
         due: Option<tokio::time::Instant>,
     ) {
-        self.pacing.borrow_mut().record_step_deadline(
-            actor,
-            holder,
-            tokio::time::Instant::now(),
-            due,
-        );
+        self.pacing.record_actor_step_deadline(actor, holder, due);
     }
 
     async fn paced_step(

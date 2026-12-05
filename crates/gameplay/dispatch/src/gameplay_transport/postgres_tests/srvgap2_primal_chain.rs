@@ -25,10 +25,27 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn srvgap2_primal_production_entry_cadence_death_settlement_and_return() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| scenario(admin).await)
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, false).await
+    })
 }
 
-async fn scenario(admin: String) -> TestResult {
+// #3760 r1 T1b. RED (by trace) on 161607925: `primal_callbacks.rs:944-952` took the lane with
+// `self.spell_lane_permit().await.ok_or(())?`, which retried the refused lane until its budget
+// ran out and then returned `Err(())`; the drain deferred (`kill_reward.rs:3456-3461`,
+// "primal_callbacks") and `task_board_lane_after_kills` returned `Failed(Unavailable)`, which
+// refuses the Task Board or EXTRA equipment command instead of parking it.
+#[test]
+fn srvgap2_primal_refused_lane_parks_the_kill_drain_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, true).await
+    })
+}
+
+/// How long the parked lane waits for the held spell lane before its holder deadline refuses it.
+const HELD_LANE_DEADLINE: Duration = Duration::from_millis(500);
+
+async fn scenario(admin: String, park_probe: bool) -> TestResult {
     let started = Instant::now();
     super::reset();
     // Qualify the real source scene before creating short-lived admission proofs.
@@ -492,7 +509,8 @@ async fn scenario(admin: String) -> TestResult {
         (wave_at, duplicate_cell, admitted_cells)
     };
     let expected_wave = expected_cells.len();
-    super::srx3_primal_fixtures::drain_actual_native_through(&destination, wave_at.get(), true).await?;
+    super::srx3_primal_fixtures::drain_actual_native_through(&destination, wave_at.get(), true)
+        .await?;
     assert_eq!(beasts(&destination).await?, 0, "source three-second warmup");
     let warmed_at = wave_at.get() + rules::SPAWN_WARMUP_MS * 1000;
     super::srx3_primal_fixtures::drain_actual_native_through(&destination, warmed_at, true).await?;
@@ -600,12 +618,57 @@ async fn scenario(admin: String) -> TestResult {
         );
         assert!(runtime.retains_corpse_projection(target));
     }
+    if park_probe {
+        // A command that holds the spell lane (another connection's spell commit) makes the
+        // Primal prefix of this pending kill wait for the lane until its holder deadline.
+        let held = match destination.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => permit,
+            _ => return Err("held spell lane".into()),
+        };
+        let lane = crate::durability::with_holder_deadline(
+            tokio::time::Instant::now() + HELD_LANE_DEADLINE,
+            destination.task_board_lane_after_kills(),
+        )
+        .await;
+        let parked = matches!(lane, crate::durability::CheckoutOutcome::Busy(_));
+        let failed = matches!(lane, crate::durability::CheckoutOutcome::Failed(_));
+        drop(lane);
+        drop(held);
+        let queued = destination
+            .states
+            .attack
+            .lock()
+            .await
+            .kills()
+            .has_session(admitted.game_session_id);
+        assert!(
+            !failed,
+            "a refused Primal lane checkout must not defer or refuse the command"
+        );
+        assert!(
+            parked,
+            "a refused Primal lane checkout parks the command as Busy"
+        );
+        assert!(queued, "the Primal kill stays queued for the parked retry");
+    }
     assert_eq!(
         destination
             .drain_kill_rewards(admitted.game_session_id)
             .await,
         DrainOutcome::Drained
     );
+    if park_probe {
+        // The parked kill settles on the retry exactly once.
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM game_character_primal_hazard_receipts"
+            )
+            .fetch_one(&h.pool)
+            .await?,
+            1
+        );
+        return Ok(());
+    }
     assert_eq!(sqlx::query_as::<_,(i16,i16)>("SELECT unlocked,selected FROM game_character_hazard WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?, (2,1));
     assert_eq!(

@@ -34,6 +34,8 @@ mod sidecar;
 mod snapshot;
 mod spell_catalog;
 mod spell_repair;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod step_pacing_fake;
 mod target_move;
 use command::CommandOutcome;
 mod cooldowns;
