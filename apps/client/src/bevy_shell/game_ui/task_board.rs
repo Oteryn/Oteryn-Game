@@ -3,6 +3,7 @@ mod delivery_market;
 mod extras;
 #[cfg(test)]
 mod tests;
+mod weekly_results;
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
@@ -169,7 +170,7 @@ struct State {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .init_resource::<super::market::shortcut::ShortcutFocus>()
-        .add_systems(Update, (keyboard, project).chain());
+        .add_systems(Update, (keyboard, project, weekly_results::project).chain());
 }
 fn project(
     mut commands: Commands,
@@ -575,6 +576,7 @@ fn activate(
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     roots: Query<Entity, With<Root>>,
+    results: Query<(Entity, &weekly_results::Dialog)>,
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
 ) {
@@ -583,10 +585,16 @@ fn keyboard(
             && !event.repeat
             && event.key_code == KeyCode::Escape
             && !owner.modal_active()
-            && roots.iter().any(|root| guard.allows(root))
-            && let Some(play) = &owner.play
         {
-            play.link.task_board_set_open(false);
+            if let Ok((root, dialog)) = results.single()
+                && guard.allows(root)
+            {
+                dialog.dismiss(&owner);
+            } else if roots.iter().any(|root| guard.allows(root))
+                && let Some(play) = &owner.play
+            {
+                play.link.task_board_set_open(false);
+            }
         }
     }
 }
