@@ -51,7 +51,7 @@ impl Totals {
     pub(super) fn observe(&mut self, fact: &AnalyserFact) {
         match fact {
             AnalyserFact::Kill { .. } => add(&mut self.kills, 1, &mut self.incomplete),
-            AnalyserFact::Experience { raw, gained } => {
+            AnalyserFact::Experience { raw, gained, .. } => {
                 add(&mut self.raw_xp, *raw, &mut self.incomplete);
                 add(&mut self.xp, *gained, &mut self.incomplete);
             }

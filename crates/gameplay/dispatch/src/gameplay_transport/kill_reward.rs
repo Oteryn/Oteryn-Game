@@ -4641,6 +4641,13 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         oteryn_protocol_oteryn::analyser::AnalyserFact::Experience {
                             raw: u64::try_from(row.xp_amount.get()).unwrap_or(0),
                             gained: u64::try_from(award.experience_awarded.get()).unwrap_or(0),
+                            event_world_bonus:
+                                oteryn_gameplay_foundation::scheduled_events::scale_gain(
+                                    u64::try_from(row.xp_amount.get()).unwrap_or(0),
+                                    entry.event_experience_rate(),
+                                )
+                                .saturating_sub(u64::try_from(row.xp_amount.get()).unwrap_or(0)),
+                            prey_bonus_percent: 0,
                         },
                     );
                 }

@@ -694,6 +694,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     oteryn_protocol_oteryn::analyser::AnalyserFact::Experience {
                         raw: u64::try_from(award.raw).unwrap_or(0),
                         gained: u64::try_from(award.gained).unwrap_or(0),
+                        event_world_bonus: u64::try_from(award.event_world_bonus).unwrap_or(0),
+                        prey_bonus_percent: u32::try_from(award.prey_bonus_percent).unwrap_or(0),
                     },
                 );
             }

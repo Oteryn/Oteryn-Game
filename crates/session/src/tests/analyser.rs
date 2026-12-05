@@ -25,7 +25,12 @@ fn analyser_selected_facts_are_typed_and_invalid_batches_preserve_revision() -> 
                 peer.await??;
                 let facts = vec![
                     AnalyserFact::Kill { race: None },
-                    AnalyserFact::Experience { raw: 20, gained: 0 },
+                    AnalyserFact::Experience {
+                        raw: 20,
+                        gained: 0,
+                        event_world_bonus: 0,
+                        prey_bonus_percent: 0,
+                    },
                 ];
                 let payload = encode_analyser_facts(&facts).map_err(|e| format!("{e:?}"))?;
                 let frame = encode_state_delta(1, 41, 15, 1, 2, 1, &payload)?;

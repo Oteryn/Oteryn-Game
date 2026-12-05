@@ -30,6 +30,8 @@ enum AnalyserDamageSource {
 message AnalyserExperienceV1 {
   uint64 raw = 1;    // >= 1
   uint64 gained = 2;
+  uint64 event_world_bonus = 3; // scheduled-event and World contribution before character modifiers
+  uint32 prey_bonus_percent = 4; // authoritative Prey XP modifier
 }
 
 message AnalyserItemCountV1 {

@@ -80,6 +80,10 @@ pub enum AnalyserFact {
     Experience {
         raw: u64,
         gained: u64,
+        /// Scheduled-event and World bonus XP added before character modifiers.
+        event_world_bonus: u64,
+        /// Authoritative Prey XP bonus percentage used for this award.
+        prey_bonus_percent: u32,
     },
     /// Committed loot only; any number of fragments may follow one Kill.
     KillLoot {
@@ -144,12 +148,19 @@ pub fn encode_analyser_fact(fact: &AnalyserFact) -> WireResult<Vec<u8>> {
             push_nonzero_varint_field(&mut inner, 1, race_to_wire(*race));
             7
         }
-        AnalyserFact::Experience { raw, gained } => {
+        AnalyserFact::Experience {
+            raw,
+            gained,
+            event_world_bonus,
+            prey_bonus_percent,
+        } => {
             if *raw == 0 {
                 return Err(AnalyserWireError::Malformed);
             }
             push_varint_field(&mut inner, 1, *raw);
             push_nonzero_varint_field(&mut inner, 2, *gained);
+            push_nonzero_varint_field(&mut inner, 3, *event_world_bonus);
+            push_nonzero_varint_field(&mut inner, 4, u64::from(*prey_bonus_percent));
             1
         }
         AnalyserFact::KillLoot {
@@ -232,14 +243,16 @@ pub fn decode_analyser_fact(payload: &[u8]) -> WireResult<AnalyserFact> {
 fn read_varints_and_items(
     inner: &[u8],
     loot: bool,
-) -> WireResult<([u64; 3], Vec<AnalyserItemCount>)> {
-    let (mut varints, mut items) = ([None; 3], Vec::new());
+) -> WireResult<([u64; 4], Vec<AnalyserItemCount>)> {
+    let (mut varints, mut items) = ([None; 4], Vec::new());
     let mut cursor = 0;
     while cursor < inner.len() {
         let slot = match (read_varint(inner, &mut cursor)?, loot) {
             (0x08, _) => 0,
             (0x10, false) => 1,
             (0x18, true) => 2,
+            (0x18, false) => 2,
+            (0x20, false) => 3,
             (0x12, true) if items.len() < MAX_ANALYSER_LOOT_ITEMS => {
                 items.push(decode_item(read_bytes(inner, &mut cursor)?)?);
                 continue;
@@ -261,14 +274,21 @@ fn decode_variant(field: u64, inner: &[u8]) -> WireResult<AnalyserFact> {
             }
         }
         1 => {
-            let ([raw, gained, _], _) = read_varints_and_items(inner, false)?;
+            let ([raw, gained, event_world_bonus, prey_bonus_percent], _) =
+                read_varints_and_items(inner, false)?;
             if raw == 0 {
                 return Err(AnalyserWireError::Malformed);
             }
-            AnalyserFact::Experience { raw, gained }
+            AnalyserFact::Experience {
+                raw,
+                gained,
+                event_world_bonus,
+                prey_bonus_percent: u32::try_from(prey_bonus_percent)
+                    .map_err(|_| AnalyserWireError::LimitExceeded)?,
+            }
         }
         2 => {
-            let ([race, _, gold], corpse_items) = read_varints_and_items(inner, true)?;
+            let ([race, _, gold, _], corpse_items) = read_varints_and_items(inner, true)?;
             AnalyserFact::KillLoot {
                 race: race_from_wire(race)?,
                 corpse_items,

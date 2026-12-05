@@ -62,7 +62,7 @@ fn apply_facts(
                     .or_default();
                 *count = count.saturating_add(1);
             }
-            AnalyserFact::Experience { raw, gained } => {
+            AnalyserFact::Experience { raw, gained, .. } => {
                 panel.xp_chart.add(seconds, *gained);
                 panel.raw_xp_chart.add(seconds, *raw);
                 panel.raw_xp = panel.raw_xp.saturating_add(*raw);

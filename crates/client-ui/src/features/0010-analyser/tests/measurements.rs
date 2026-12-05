@@ -11,6 +11,8 @@ fn xp_rates_goal_eta_and_minute_chart_follow_confirmed_experience() -> Result<()
         &[AnalyserFact::Experience {
             raw: 400,
             gained: 600,
+            event_world_bonus: 0,
+            prey_bonus_percent: 0,
         }],
         0,
     );
@@ -19,6 +21,8 @@ fn xp_rates_goal_eta_and_minute_chart_follow_confirmed_experience() -> Result<()
         &[AnalyserFact::Experience {
             raw: 100,
             gained: 200,
+            event_world_bonus: 0,
+            prey_bonus_percent: 0,
         }],
         120,
     );
@@ -248,6 +252,8 @@ fn xp_chart_keeps_partial_reset_minute() {
         &[AnalyserFact::Experience {
             raw: 11,
             gained: 15,
+            event_world_bonus: 0,
+            prey_bonus_percent: 0,
         }],
         59,
     );

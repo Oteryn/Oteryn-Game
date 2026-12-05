@@ -41,8 +41,15 @@ fn every_kind() -> Vec<AnalyserFact> {
         AnalyserFact::Experience {
             raw: 1_200,
             gained: 1_800,
+            event_world_bonus: 600,
+            prey_bonus_percent: 25,
         },
-        AnalyserFact::Experience { raw: 1, gained: 0 },
+        AnalyserFact::Experience {
+            raw: 1,
+            gained: 0,
+            event_world_bonus: 0,
+            prey_bonus_percent: 0,
+        },
         worst_kill_loot(),
         AnalyserFact::KillLoot {
             race: None,
@@ -88,6 +95,16 @@ fn every_fact_kind_round_trips_alone_and_in_a_batch() {
     }
     let batch = encode_analyser_facts(&facts).expect("batch");
     assert_eq!(decode_analyser_facts(&batch), Ok(facts));
+    assert_eq!(
+        decode_analyser_fact(&[0x0a, 0x04, 0x08, 0x05, 0x10, 0x07]),
+        Ok(AnalyserFact::Experience {
+            raw: 5,
+            gained: 7,
+            event_world_bonus: 0,
+            prey_bonus_percent: 0,
+        }),
+        "the pre-extension experience payload remains valid",
+    );
     assert_eq!(decode_analyser_snapshot(&[]), Ok(()));
     assert_eq!(
         decode_analyser_snapshot(&[0x08, 0x01]),
@@ -110,6 +127,8 @@ fn the_largest_fact_is_measured_and_batches_stay_within_four_kib() {
         AnalyserFact::Experience {
             raw: u64::MAX,
             gained: u64::MAX,
+            event_world_bonus: u64::MAX,
+            prey_bonus_percent: u32::MAX,
         },
         AnalyserFact::DamageInput {
             value: nz(u32::MAX),
@@ -252,6 +271,8 @@ fn pending_queue_drops_the_oldest_and_reports_the_count() {
     let fact = |n: u64| AnalyserFact::Experience {
         raw: n + 1,
         gained: n,
+        event_world_bonus: 0,
+        prey_bonus_percent: 0,
     };
     for raw in 0..MAX_ANALYSER_PENDING_FACTS as u64 {
         queue.push(&fact(raw)).expect("push");
@@ -269,7 +290,12 @@ fn pending_queue_drops_the_oldest_and_reports_the_count() {
     assert_eq!(second[0], fact(65), "dropped is reported once");
     assert!(queue.push(&worst_kill_loot()).is_ok());
     assert_eq!(
-        encode_analyser_fact(&AnalyserFact::Experience { raw: 0, gained: 5 }),
+        encode_analyser_fact(&AnalyserFact::Experience {
+            raw: 0,
+            gained: 5,
+            event_world_bonus: 0,
+            prey_bonus_percent: 0
+        }),
         Err(AnalyserWireError::Malformed)
     );
     let invalid = AnalyserFact::KillLoot {
