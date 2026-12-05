@@ -10,12 +10,14 @@ use super::{
 };
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::durability::character_progression::CharacterProgressionError;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::foundation::{
     ChannelContentPin, CommandId, CommandRef, ExactActorRef, GameSessionId, WorldId,
 };
 use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
+use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::item_move::{LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -196,14 +198,39 @@ async fn execute(admin: String, case: Case) -> TestResult {
     let mut owner = deps.owner(&h, &authority);
     owner.active_generation = controller.active();
     owner.movement_cells = (&cells).into();
-    owner
-        .runtime
-        .lock()
-        .await
-        .initialize_first_entry_position(deps.actor)
-        .map_err(debug)?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(owner.channel_id.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::numeric,NULL,$4,$5,$6)")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(owner.channel_id.as_bytes().as_slice())
+        .bind(i64::try_from(pin.activation_sequence())?)
+        .bind(pin.identity().server_artifact_digest().as_slice())
+        .bind(pin.identity().client_artifact_digest().as_slice())
+        .bind(pin.frame_binding().digest().as_slice())
+        .execute(&h.pool)
+        .await?;
     let mut admitted = deps.admitted;
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(admitted.game_session_id)
+        .await?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+    }
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(item_fence_of(current).ok_or("item fence")?);
     owner.quest_catalogue = Some(if case.swamp() {
         Arc::new(
             load_embedded_quest_state("content-1")
@@ -277,15 +304,6 @@ fn own_tile(start: Position) -> WorldTilePosition {
         y: i32::from(start.y),
         floor: i16::from(start.floor),
     }
-}
-
-async fn item_fence(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
-) -> TestResult<CurrentCharacterItemFence> {
-    Ok(gameplay_fence(owner, admitted.game_session_id)
-        .await?
-        .item_fence())
 }
 
 fn m01c_identity(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<[u8; 32]> {
@@ -368,10 +386,13 @@ async fn pickup(
     h: &Harness,
     world: &World,
 ) -> TestResult {
-    let fence = item_fence(owner, admitted).await?;
+    let fence = admitted.item_fence.ok_or("item fence")?;
     let key = mint_key(owner, fence, 90990, 5010).await?;
-    // The mint publishes under a successor character lease; later moves use the current fence.
-    let fence = item_fence(owner, admitted).await?;
+    assert_eq!(
+        gameplay_fence(owner, admitted.game_session_id).await?.item_fence(),
+        fence,
+        "reward mint preserves the admitted item fence"
+    );
     assert_eq!(
         owed::key_number(h, key).await?,
         Some(5010),
@@ -523,7 +544,7 @@ async fn live_tail(
     world: &World,
 ) -> TestResult {
     let session = admitted.game_session_id;
-    let fence = item_fence(owner, admitted).await?;
+    let fence = admitted.item_fence.ok_or("item fence")?;
     let key = mint_key(owner, fence, 93000, 5010).await?;
     assert_eq!(owed::key_number(h, key).await?, Some(5010));
     super::quest_world_callbacks_fixtures::input_item_with_transfer_ordinal(
@@ -582,10 +603,8 @@ async fn gates<'a>(
     premium: &'a SpellPremiumCoordinator,
 ) -> TestResult {
     let session = admitted.game_session_id;
-    let fence = item_fence(owner, admitted).await?;
+    let fence = admitted.item_fence.ok_or("item fence")?;
     let key = mint_key(owner, fence, 95000, 5010).await?;
-    // The mint publishes under a successor character lease; later moves use the current fence.
-    let fence = item_fence(owner, admitted).await?;
 
     owner.quest_catalogue = Some(owed::m01c_catalogue(Some(
         serde_json::json!({"minimum_level": 999}),
