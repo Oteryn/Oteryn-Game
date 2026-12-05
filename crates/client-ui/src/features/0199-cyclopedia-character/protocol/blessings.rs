@@ -168,6 +168,8 @@ pub fn apply_blessing_holdings(panel: &mut BlessingsPanel, result: &GatedCommand
     if !panel.pending || !panel.holdings_selected {
         return;
     }
+    // A failed refresh must leave ownership to the ordinary blessings reply.
+    panel.extended_holdings = None;
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

@@ -312,6 +312,9 @@ fn blessings_dialog_server_capture_reaches_ankh_bevy_text() -> TestResult {
         app.update();
         let text = app.world_mut().query_filtered::<&Text, With<super::Details>>().single(app.world()).map_err(|e| e.to_string())?;
         assert!(text.0.contains("Experience loss protection:"));
+        assert!(text.0.contains("Promotion:"));
+        assert!(text.0.contains("Creature death · XP"));
+        assert!(text.0.contains("Player death · XP"));
         assert!(text.0.contains("The Spiritual Shielding: owned"));
         assert!(text.0.contains("Heart of the Mountain: missing"));
         assert!(text.0.contains("Acquired:"));
@@ -598,5 +601,33 @@ fn xp_boost_store_button_still_browses_featured_products() -> TestResult {
     let query = browse::Query::decode(&request.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(query.category, "featured");
     assert!(query.cursor.is_empty());
+    Ok(())
+}
+
+#[test]
+fn ankh_shows_blessing_refusal_before_first_snapshot() -> TestResult {
+    let (mut app, _commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    outbox.bevy_cyclopedia_initialize(true, false, false);
+    outbox.bevy_blessings_details_initialize();
+    app.update();
+    let button = app
+        .world_mut()
+        .query_filtered::<Entity, With<super::ToggleDetails>>()
+        .single(app.world())?;
+    app.world_mut().trigger(Activate { entity: button });
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: Vec::new(),
+    });
+    app.update();
+    let (text, node) = app
+        .world_mut()
+        .query_filtered::<(&Text, &Node), With<super::Details>>()
+        .single(app.world())?;
+    assert_eq!(node.display, Display::Flex);
+    assert!(text.0.contains("The server refused the blessings query"));
     Ok(())
 }
