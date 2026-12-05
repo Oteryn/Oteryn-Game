@@ -67,6 +67,8 @@ pub(super) struct SoulWarCallbacks {
     pub(super) maw: cruelty::maw::MawState,
     pub(super) sanity: megalomania::sanity::SanityState,
     megalomania: Option<megalomania::MegalomaniaCallbacks>,
+    #[cfg(test)]
+    pub(super) interrupt_flood_ack: bool,
     pub(super) white: white::WhiteTileState,
     entry_state: entry_state::EntryState,
     attacks: attacks::SoulWarAttacks,
@@ -122,6 +124,16 @@ impl SoulWarCallbacks {
         }
         Ok(true)
     }
+    pub(super) fn pending_megalomania_flood(
+        &self,
+    ) -> Option<&crate::durability::creature_source_items::MegalomaniaFloodCleanup> {
+        self.megalomania.as_ref()?.pending_flood()
+    }
+
+    pub(super) fn acknowledge_megalomania_flood(&mut self) -> Result<(), ()> {
+        self.megalomania.as_mut().ok_or(())?.acknowledge_flood()
+    }
+
     /// Real source scheduler work; copied deaths belong to the canonical FIFO.
     pub(super) fn next_native_due(&self) -> Option<u64> {
         self.next_native_due_except(None)

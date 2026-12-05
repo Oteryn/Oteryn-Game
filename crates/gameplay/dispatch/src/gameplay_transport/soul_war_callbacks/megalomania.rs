@@ -1,6 +1,7 @@
 //! Source Megalomania native-think cadence; shared white-floor HP/Map owner.
 //! Crystal201189f soul_war.lua1193–1212, three native form onThink callbacks.
 use super::*;
+use crate::durability::creature_source_items::MegalomaniaFloodCleanup;
 use oteryn_gameplay_encounters::bosses::goshnars_megalomania::WhiteClock;
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource;
 use std::sync::Arc;
@@ -21,10 +22,35 @@ pub(super) struct MegalomaniaCallbacks {
     white: WhiteClock,
     last: Option<ThinkOccurrence>,
     revert_ms: Option<u64>,
+    flood: Option<Flood>,
     phases: phases::Phases,
     last_form: oteryn_gameplay_encounters::bosses::goshnars_megalomania::Form,
 }
+#[derive(Debug)]
+struct Flood {
+    occurrence: ThinkOccurrence,
+    cleanup: MegalomaniaFloodCleanup,
+    committed: bool,
+}
+
 impl MegalomaniaCallbacks {
+    pub(super) fn pending_flood(&self) -> Option<&MegalomaniaFloodCleanup> {
+        self.flood
+            .as_ref()
+            .filter(|flood| !flood.committed)
+            .map(|flood| &flood.cleanup)
+    }
+
+    pub(super) fn acknowledge_flood(&mut self) -> Result<(), ()> {
+        let flood = self
+            .flood
+            .as_mut()
+            .filter(|flood| !flood.committed)
+            .ok_or(())?;
+        flood.committed = true;
+        Ok(())
+    }
+
     pub(super) fn initialize(
         runtime: &mut ChannelRuntimeV1,
         native: &NativeGameplayState,
@@ -78,6 +104,7 @@ impl MegalomaniaCallbacks {
             white: WhiteClock::default(),
             last: None,
             revert_ms: None,
+            flood: None,
             phases: phases::Phases::at_birth(),
             last_form: oteryn_gameplay_encounters::bosses::goshnars_megalomania::Form::Purple,
         })
@@ -193,8 +220,44 @@ pub(super) async fn drive(
                         captured_name,
                     });
             }
-            if pulse.create {
-                let due = (execution_now / 1000).checked_add(8000).ok_or(())?;
+            let flood_due = if pulse.create {
+                let Some(flood) = &owner.flood else {
+                    let cells = white::grounded_arena_cells(room)?;
+                    owner.flood = Some(Flood {
+                        occurrence,
+                        cleanup: MegalomaniaFloodCleanup::prepare(
+                            runtime,
+                            room,
+                            native,
+                            &owner.source,
+                            occurrence,
+                            &cells,
+                        )
+                        .map_err(|_| ())?,
+                        committed: false,
+                    });
+                    return Ok(());
+                };
+                if flood.occurrence != occurrence {
+                    return Err(());
+                }
+                if !flood.committed {
+                    return Ok(());
+                }
+                Some((execution_now / 1000).checked_add(8000).ok_or(())?)
+            } else {
+                None
+            };
+            let mut defense_clock = states.soul_war_callbacks.sanity.clock.clone();
+            if defense_clock.increase_when_due(utc).is_some() {
+                let boss = runtime.companion_snapshot(owner.boss).map_err(|_| ())?;
+                let expected = runtime.soul_war_megalomania_drain(&boss).map_err(|_| ())?;
+                runtime
+                    .increase_soul_war_megalomania(&boss, expected)
+                    .map_err(|_| ())?;
+            }
+            states.soul_war_callbacks.sanity.clock = defense_clock;
+            if let Some(due) = flood_due {
                 white::create(
                     runtime,
                     states,
@@ -205,17 +268,12 @@ pub(super) async fn drive(
                 )?;
                 owner.revert_ms = Some(due);
             }
-            let mut defense_clock = states.soul_war_callbacks.sanity.clock.clone();
-            if defense_clock.increase_when_due(utc).is_some() {
-                let boss = runtime.companion_snapshot(owner.boss).map_err(|_| ())?;
-                let expected = runtime.soul_war_megalomania_drain(&boss).map_err(|_| ())?;
-                runtime
-                    .increase_soul_war_megalomania(&boss, expected)
-                    .map_err(|_| ())?;
-            }
-            states.soul_war_callbacks.sanity.clock = defense_clock;
+
             owner.white = next;
             owner.last = Some(occurrence);
+            if pulse.create {
+                owner.flood = None;
+            }
         }
         Ok(())
     })();

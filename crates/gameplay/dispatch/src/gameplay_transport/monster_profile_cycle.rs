@@ -624,6 +624,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::soul_war_callbacks::drive(
                     runtime, states, attack, room, native, &mut map, batch.occurrences(), now, execution_now, &owner.states.server_messages,
                 ).await.map_err(|()| crate::durability::DurabilityError::Unavailable)?;
+                if let Some(cleanup) = states.soul_war_callbacks.pending_megalomania_flood() {
+                    // This pass keeps its existing read-only contract. Flood owns
+                    // a separate commit and resumes the same reserved Think after ACK.
+                    drop(map);
+                    tx.rollback().await?;
+                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                    let authority = assert_spell_item_scope_in_transaction(
+                        &mut tx, permit, owner.root, owner.character, owner.holder,
+                        scope, binding.scope_generation().get(),
+                    ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    cleanup.execute_in_transaction(&mut tx, &authority, runtime).await
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    crate::durability::spell_item_transaction::commit_creature_item_owner_transaction(tx, deadline).await?;
+                    owner.states.loop_ground.invalidate();
+                    #[cfg(test)]
+                    if std::mem::take(&mut states.soul_war_callbacks.interrupt_flood_ack) {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                    states.soul_war_callbacks.acknowledge_megalomania_flood()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    return Ok(Some((Some(now), Vec::new(), Vec::new(), false)));
+                }
                 let primal_due = if room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
                     && matches!(runtime.binding().runtime_scope(),crate::foundation::RuntimeScopeRefV1::Instance{..}) {
                     if primal_pending.is_none() {
