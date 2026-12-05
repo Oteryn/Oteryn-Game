@@ -647,3 +647,91 @@ fn legacy_house_handoff_keeps_the_negotiated_spell_parameters_flag() {
             .parameters_selected
     );
 }
+
+#[test]
+fn player_status_refusal_and_malformed_reply_reach_battle_feedback()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::raw_feature::FeatureCommand;
+    use oteryn_session::{
+        EntityDetail, EntityKind, GatedCommandResult, WorldSpatialEntity, live_status::*,
+    };
+
+    let target = EntityRef {
+        identity: [9; 16],
+        generation: 1,
+    };
+    let command = FeatureCommand {
+        capability: CAPABILITY_PLAYER_STATUS_V1,
+        kind: COMMAND_TYPE_PLAYER_STATUS_QUERY,
+        payload: encode_player_status_query(target)
+            .ok_or("status query")?
+            .to_vec(),
+    };
+    for (status, expected) in [
+        (CommandStatus::Rejected, "Player status query was refused."),
+        (CommandStatus::Accepted, "Invalid player status reply."),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "Player status query result expired.",
+        ),
+    ] {
+        let (link, _, outbox) = play_channel();
+        {
+            let mut mailbox = super::mailbox::lock(&link.mailbox);
+            mailbox.entities_wire.push(WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                entity: target,
+                kind: EntityKind::Player,
+                position: ActorPosition {
+                    x: 101,
+                    y: 200,
+                    floor: 0,
+                },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            });
+            mailbox.player_status.selected = true;
+            assert!(mailbox.player_status.begin(target));
+        }
+        assert!(outbox.live_status_preflight(&command));
+        outbox.apply_live_status(
+            &command,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload: Vec::new(),
+            },
+        );
+        assert_eq!(link.battle_panel().feedback, Some(expected));
+
+        let value = PlayerStatus {
+            presence: PlayerPresence::Away,
+            no_logout: false,
+        };
+        assert!(
+            super::mailbox::lock(&link.mailbox)
+                .player_status
+                .begin(target)
+        );
+        outbox.apply_live_status(
+            &command,
+            &GatedCommandResult {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Accepted,
+                payload: value.encode().to_vec(),
+            },
+        );
+        assert_eq!(link.battle_panel().feedback, None);
+        assert_eq!(
+            super::mailbox::lock(&link.mailbox).player_status.value(),
+            Some((target, value))
+        );
+    }
+    Ok(())
+}
