@@ -175,3 +175,51 @@ fn overwrite_waits_for_queued_path_edits_and_paste() -> Result<(), Box<dyn std::
     }
     Ok(())
 }
+
+#[test]
+fn failed_path_paste_cancels_overwrite_and_keeps_save_as_open()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::super::*;
+    use bevy::clipboard::{ClipboardError, ClipboardRead};
+    use std::sync::{Arc, Mutex};
+
+    let mut app = message_menu_fixture()?;
+    let directory = tempfile::tempdir()?;
+    let previous = directory.path().join("previous.log");
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_save_log(&previous, true)?;
+    let original = b"previous private log";
+    std::fs::write(&previous, original)?;
+
+    let focused = open_save_as(&mut app)?;
+    let clipboard = Arc::new(Mutex::new(None));
+    {
+        let mut editor = app
+            .world_mut()
+            .get_mut::<EditableText>(focused)
+            .ok_or("editor")?;
+        set_text(&mut editor, previous.to_str().ok_or("UTF-8 path")?);
+        editor.pending_paste = Some(ClipboardRead::Pending(Arc::clone(&clipboard)));
+    }
+    activate_log_action(&mut app, "Overwrite")?;
+    assert!(app.world().get::<EditableText>(focused).is_some());
+
+    *clipboard.lock().map_err(|_| "clipboard lock")? =
+        Some(Err(ClipboardError::ContentNotAvailable));
+    app.update();
+    app.update();
+
+    let editor = app
+        .world()
+        .get::<EditableText>(focused)
+        .ok_or("Save As closed after failed paste")?;
+    assert!(editor.pending_paste.is_none());
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(focused));
+    assert_eq!(std::fs::read(&previous)?, original);
+    Ok(())
+}

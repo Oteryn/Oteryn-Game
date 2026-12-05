@@ -1,11 +1,15 @@
 //! Chat message rows and their context menu.
 use super::*;
 use bevy::{
+    clipboard::{Clipboard, ClipboardRead},
     picking::{
         events::{PointerDragStart, PointerPress},
         pointer::PointerButton,
     },
-    text::{ComputedTextBlock, LineHeight, TextLayoutInfo},
+    text::{
+        ComputedTextBlock, EditableTextSystems, FontCx, LayoutCx, LineHeight, TextEdit,
+        TextLayoutInfo,
+    },
     ui::{ComputedUiRenderTargetInfo, UiGlobalTransform},
 };
 
@@ -378,13 +382,86 @@ pub(super) fn message_menu(
 struct LogExport {
     task: Option<bevy_tasks::Task<()>>,
     pending: Option<(Entity, Entity)>,
+    deferred_paste: Option<DeferredPathPaste>,
+}
+
+struct DeferredPathPaste {
+    editor: Entity,
+    read: ClipboardRead,
+    edits: Vec<TextEdit>,
 }
 
 pub(in crate::bevy_shell::game_ui::chat) fn install(app: &mut App) {
     app.init_resource::<LogExport>().add_systems(
         PostUpdate,
-        finish_export.after(bevy::text::EditableTextSystems),
+        (
+            check_export_paste
+                .run_if(|export: Res<LogExport>| export.pending.is_some())
+                .before(EditableTextSystems),
+            finish_export.after(EditableTextSystems),
+        ),
     );
+}
+
+fn check_export_paste(
+    owner: NonSend<HostOwner>,
+    controls: Query<&MessageControl>,
+    mut editors: Query<&mut EditableText>,
+    mut export: ResMut<LogExport>,
+    mut clipboard: ResMut<Clipboard>,
+    (mut fonts, mut layout): (ResMut<FontCx>, ResMut<LayoutCx>),
+) {
+    let Some((_, button)) = export.pending else {
+        return;
+    };
+    let Ok(control) = controls.get(button) else {
+        return;
+    };
+    let MessageAction::SaveTo { editor, .. } = control.action else {
+        return;
+    };
+    let Ok(mut text) = editors.get_mut(editor) else {
+        return;
+    };
+    loop {
+        // Bevy clears a failed paste like a successful edit. Check the clipboard result
+        // before the normal edit system can consume it and leave the old path in place.
+        if let Some(mut read) = text.pending_paste.take() {
+            match read.poll_result() {
+                Some(Ok(value)) => text.pending_paste = Some(ClipboardRead::Ready(Ok(value))),
+                Some(Err(_)) => {
+                    export.pending = None;
+                    if let Some(play) = &owner.play {
+                        play.link
+                            .local_persistence_notice("Could not paste the log file path".into());
+                    }
+                    return;
+                }
+                None => {
+                    // Keep Bevy from racing this check if the read completes during PostUpdate.
+                    export.deferred_paste = Some(DeferredPathPaste {
+                        editor,
+                        read,
+                        edits: std::mem::take(&mut text.pending_edits),
+                    });
+                    return;
+                }
+            }
+        }
+        let Some(paste) = text
+            .pending_edits
+            .iter()
+            .position(|edit| matches!(edit, TextEdit::Paste))
+        else {
+            return;
+        };
+        // Apply the prefix first so selection changes and clipboard writes keep their order.
+        let remaining = text.pending_edits.split_off(paste + 1);
+        text.pending_edits.pop();
+        text.apply_pending_edits(&mut fonts, &mut layout.0, &mut clipboard, |_| true);
+        text.pending_paste = Some(clipboard.fetch_text());
+        text.pending_edits = remaining;
+    }
 }
 
 impl LogExport {
@@ -412,12 +489,18 @@ impl LogExport {
 fn finish_export(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
-    (controls, editors): (Query<&MessageControl>, Query<&EditableText>),
+    (controls, mut editors): (Query<&MessageControl>, Query<&mut EditableText>),
     mut state: ResMut<ChatState>,
     mut export: ResMut<LogExport>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
+    if let Some(deferred) = export.deferred_paste.take()
+        && let Ok(mut text) = editors.get_mut(deferred.editor)
+    {
+        text.pending_paste = Some(deferred.read);
+        text.pending_edits.splice(..0, deferred.edits);
+    }
     let Some((menu, button)) = export.pending.take() else {
         return;
     };
