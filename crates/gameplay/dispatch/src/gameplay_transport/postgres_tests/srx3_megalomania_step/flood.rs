@@ -1,11 +1,14 @@
 use super::super::kill_reward_e2e_fixtures::scenario_thread;
+use super::super::srx3_native_source_cast_fixtures::{
+    NativeOwnerClock, drain_ready_monster_melee_at, next_native_melee_deadline,
+    settle_monster_melee_at_until,
+};
 use super::*;
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use crate::gameplay_transport::soul_war_scene::current_ground;
 use oteryn_protocol_oteryn::boss_encounter as wire;
-use std::time::Duration;
 
 #[test]
 fn srx3_megalomania_flood_remains_postgres() -> TestResult {
@@ -94,7 +97,51 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                 .get(instance, fence.scope_ownership_generation.get())
                 .ok_or("actual Megalomania owner")?;
             let mut view = owner.runtime_view(&registered);
-            view.drain_monster_melee().await;
+            let player = admitted.runtime_actor.ok_or("actual Player")?;
+            let off_axis = MovementLocalPosition {
+                x: 33706,
+                y: 31640,
+                floor: 14,
+            };
+            let route = {
+                let runtime = view.runtime.lock().await;
+                let start = runtime
+                    .read_actor_position(player)
+                    .map_err(debug)?
+                    .position();
+                let occupied = runtime
+                    .visible_entities()
+                    .creatures
+                    .into_iter()
+                    .map(|creature| {
+                        runtime
+                            .read_actor_position(creature.actor)
+                            .map(|p| p.position())
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(debug)?;
+                super::super::srx3_primal_terminal::source_route(
+                    view.effective_movement_cells(),
+                    start,
+                    off_axis,
+                    &occupied,
+                    false,
+                )?
+            };
+            assert!(!route.is_empty(), "the native entry lands on the beam axis");
+            for direction in route {
+                paced(&mut view, &admitted, direction).await?;
+            }
+            assert_eq!(
+                view.runtime
+                    .lock()
+                    .await
+                    .read_actor_position(player)
+                    .map_err(debug)?
+                    .position(),
+                off_axis
+            );
+            super::super::srx3_activity_source_fixture::drive_native_cycle(&view).await?;
             let target = {
                 let runtime = view.runtime.lock().await;
                 let player = admitted.runtime_actor.ok_or("actual Player")?;
@@ -189,29 +236,52 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                 .await
                 .soul_war_callbacks
                 .interrupt_flood_ack = true;
-            let mut committed = false;
-            for _ in 0..55 {
-                view.clock_origin = view
-                    .clock_origin
-                    .checked_sub(Duration::from_secs(1))
-                    .ok_or("owner clock")?;
-                view.drain_monster_melee().await;
-                if !view
-                    .states
-                    .spell_states
-                    .lock()
-                    .await
-                    .soul_war_callbacks
-                    .interrupt_flood_ack
-                {
-                    committed = true;
-                    break;
+            let clock = NativeOwnerClock::new(&view);
+            let mut now = view.owner_now().get();
+            clock.set(now);
+            let end = now.checked_add(40_000_000).ok_or("first Flood window")?;
+            let committed = loop {
+                now = next_native_melee_deadline(&view).await?.max(now);
+                if now > end {
+                    break false;
                 }
-            }
+                clock.set(now);
+                match settle_monster_melee_at_until(&view, now, async || {
+                    !view
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .soul_war_callbacks
+                        .interrupt_flood_ack
+                })
+                .await
+                {
+                    Ok(true) => break true,
+                    Ok(false) => {}
+                    Err(error) => {
+                        return Err(format!(
+                            "native Flood work at {now}: {error}; {}",
+                            flood_diagnostics(&view, player, admitted.game_session_id).await
+                        )
+                        .into());
+                    }
+                }
+            };
             assert!(
                 committed,
-                "actual native Think cadence committed the first Flood"
+                "actual native Think cadence committed the first Flood within its first window: {}",
+                flood_diagnostics(&view, player, admitted.game_session_id).await
             );
+            let (_, pending) = view
+                .states
+                .spell_states
+                .lock()
+                .await
+                .soul_war_callbacks
+                .flood_progress_for_test()
+                .ok_or("actual Megalomania callback owner")?;
+            assert_eq!(pending.map(|(occurrence, _)| occurrence.sequence), Some(40));
             let has_white_floor =
                 |view: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>| {
                     let rooms = view.effective_rooms();
@@ -265,7 +335,7 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                 eprintln!("SRX3_MEGALOMANIA_FLOOD_VICTORY_POSTGRES_CASE_EXECUTED");
                 return Ok(());
             }
-            view.drain_monster_melee().await;
+            drain_ready_monster_melee_at(&view, now).await?;
             assert!(
                 has_white_floor(&view),
                 "the acknowledged occurrence must publish white ground in the same scheduler wake"
@@ -294,4 +364,28 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
             Ok(())
         })
     })
+}
+
+async fn flood_diagnostics(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    player: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> String {
+    let runtime = view.runtime.lock().await;
+    let states = view.states.spell_states.lock().await;
+    let player = states
+        .get(&runtime, player, session)
+        .map(|state| state.vitals());
+    let flood = states.soul_war_callbacks.flood_progress_for_test();
+    let profile = states
+        .native_profile_pass
+        .snapshot_for_test()
+        .map(|pending| {
+            (
+                pending.observed_at_us,
+                pending.completed_physical,
+                pending.proposals.len(),
+            )
+        });
+    format!("boss Flood={flood:?}, retained profile={profile:?}, Player vitals={player:?}")
 }

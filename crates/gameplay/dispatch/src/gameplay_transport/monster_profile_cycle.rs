@@ -635,8 +635,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         scope, binding.scope_generation().get(),
                     ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                     cleanup.execute_in_transaction(&mut tx, &authority, runtime).await
+                        .inspect_err(|_error| {
+                            #[cfg(test)]
+                            eprintln!("SRX3_MEGALOMANIA_FLOOD_PREPARE_REFUSED: {_error:?}");
+                        })
                         .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    crate::durability::spell_item_transaction::commit_creature_item_owner_transaction(tx, deadline).await?;
+                    crate::durability::spell_item_transaction::commit_creature_item_owner_transaction(tx, deadline).await
+                        .inspect_err(|_error| {
+                            #[cfg(test)]
+                            eprintln!("SRX3_MEGALOMANIA_FLOOD_COMMIT_REFUSED: {_error:?}");
+                        })?;
                     owner.states.loop_ground.invalidate();
                     #[cfg(test)]
                     if std::mem::take(&mut states.soul_war_callbacks.interrupt_flood_ack) {

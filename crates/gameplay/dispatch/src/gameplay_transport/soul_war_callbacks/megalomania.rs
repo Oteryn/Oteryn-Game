@@ -58,6 +58,28 @@ impl MegalomaniaCallbacks {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(super) fn flood_progress_for_test(
+        &self,
+    ) -> (
+        Option<ThinkOccurrence>,
+        Option<(ThinkOccurrence, &'static str)>,
+    ) {
+        (
+            self.last,
+            self.flood.as_ref().map(|flood| {
+                (
+                    flood.occurrence,
+                    match flood.stage {
+                        FloodStage::AwaitingCommit => "awaiting_commit",
+                        FloodStage::WakeRequested => "wake_requested",
+                        FloodStage::Ready => "ready",
+                    },
+                )
+            }),
+        )
+    }
+
     pub(super) fn take_flood_wake(&mut self) -> bool {
         let Some(flood) = self
             .flood
