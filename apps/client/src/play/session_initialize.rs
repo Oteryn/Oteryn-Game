@@ -57,6 +57,8 @@ pub(super) fn initialize<T: Stepper>(
     outbox.live_status_initialize(session);
     outbox.bar_item_cooldowns_initialize(session.feature_selected(463));
     outbox.appearance_initialize(session);
+    mailbox::lock(&outbox.0).familiar_appearance.selected =
+        session.feature_selected(super::feature_0579_familiar_appearance::protocol::CAPABILITY);
     outbox.actor_motion_initialize(session.feature_selected(502));
     outbox.equipment_initialize(session.equipment_selected());
     outbox.world_context_initialize(session.feature_selected(28), session.feature_selected(11));
