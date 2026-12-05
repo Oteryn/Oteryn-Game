@@ -1,6 +1,6 @@
 #[test]
 fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::{Badge, EquippedItem, profile};
+    use oteryn_client_runtime::cyclopedia_character::EquippedItem;
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     response(&outbox, vec![]);
@@ -38,7 +38,6 @@ fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -
 
 #[test]
 fn cyclopedia_badges_tab_queries_visibility_and_toggles_an_earned_badge() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::{Badge, badge_visibility};
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     response(&outbox, vec![]);
@@ -100,7 +99,6 @@ fn cyclopedia_badges_tab_queries_visibility_and_toggles_an_earned_badge() -> Tes
 
 #[test]
 fn cyclopedia_profile_refusal_removes_previously_confirmed_details() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::{Badge, profile};
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     response(&outbox, vec![]);
@@ -595,7 +593,6 @@ fn holdings_search_can_acquire_focus() -> TestResult {
 
 #[test]
 fn cyclopedia_badge_filters_follow_confirmed_earned_and_visibility() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::{Badge, badge_visibility};
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     response(&outbox, vec![]);

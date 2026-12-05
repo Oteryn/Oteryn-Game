@@ -29,21 +29,14 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (59, &[76, 77], &[]),
         (86, &[102], &[51]),
         (99, &[115], &[]),
-        // P-C01 already routes charm progression and expert fight modes on this base.
-        (67, &[84], &[]),
-        (87, &[103], &[52]),
         (60, &[78], &[26]),
         (62, &[79], &[27]),
         (63, &[80, 6126, 6128], &[28]),
         (64, &[81], &[]),
-        // P-C01 already enables charm progression and PvP expert; preserve that exact table.
-        (67, &[84], &[]),
-        (87, &[103], &[52]),
         (68, &[85], &[]),
         (72, &[89, 6120], &[]),
         (75, &[], &[40]),
         // B13: Player Report retains its legacy submission command.
-        (76, &[93], &[]),
         (76, &[93], &[]),
         (81, &[97], &[]),
         (82, &[98], &[]),
@@ -61,7 +54,6 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         // P-C05 exposes the existing 117 routes (133, 169, 178-180, 340, 491); no table change.
         // C49: the boss status panel uses the registry-owned capability 117 route.
         (117, &[133, 169, 178, 179, 180, 340, 491, 710], &[99]),
-        (140, &[160], &[]),
         (165, &[220], &[]),
         (16, &[22], &[16]),
         // B06: native quest mission tracking uses command 6318.
@@ -215,6 +207,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
     Ok(())
 }
 
+#[cfg(test)]
 #[test]
 fn native_session_negotiates_vip_unavailable_detail() -> Result<(), BoxError> {
     use vip::{CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1, CAPABILITY_VIP_V1, COMMAND_TYPE_VIP_QUERY};
@@ -265,6 +258,7 @@ fn native_session_negotiates_vip_unavailable_detail() -> Result<(), BoxError> {
         .map_err(|_| "VIP detail session test panicked")?
 }
 
+#[cfg(test)]
 #[test]
 fn native_session_negotiates_character_info_refusal() -> Result<(), BoxError> {
     use property_services::character_info::{
