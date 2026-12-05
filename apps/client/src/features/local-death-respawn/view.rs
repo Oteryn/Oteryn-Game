@@ -1,3 +1,4 @@
+use super::protocol::ReplyFailure;
 use crate::play::PlayView;
 use oteryn_client_ui::{
     cyclopedia_character::ItemSummary, localization, skill_progress::SKILL_LABELS,
@@ -14,9 +15,13 @@ impl PlayView {
     }
 
     pub(in crate::play) fn death_notice(&self) -> Option<String> {
-        if self.death.awaiting_acknowledgement() {
+        let protection_refusal = self
+            .death
+            .protection_refused
+            .then(|| localization::tr("The server refused the death protection query."));
+        let mut notice = if self.death.awaiting_acknowledgement() {
             let legacy = self.death.legacy_protection_selected();
-            let progress = if self.death.respawned() && self.death.waiting_for_report() {
+            let progress = if self.death.respawned() && self.death.waiting_for_details() {
                 tr!("Waiting for the server")
             } else if self.death.respawned() {
                 tr!("You have returned to your temple. Press Enter to acknowledge and continue.")
@@ -25,32 +30,63 @@ impl PlayView {
             } else {
                 tr!("You are dead. Waiting for automatic respawn at your temple.")
             };
-            let protection = self
-                .death
-                .current_protection()
-                .map(|receipt| self.death.receipt_notice(receipt));
+            let protection = protection_refusal.map(str::to_owned).or_else(|| {
+                self.death
+                    .current_protection()
+                    .map(|receipt| self.death.receipt_notice(receipt))
+            });
             if legacy {
                 let protection = protection
                     .unwrap_or_else(|| tr!("Protection details are unavailable for this death.").into());
-                return Some(lfmt!(
+                Some(lfmt!(
                     "You are dead.\n{}\n{}\nExact experience, skill and item losses are unavailable.",
                     progress,
                     protection
-                ));
+                ))
+            } else {
+                Some(match protection {
+                    Some(protection) => match self.death.loss_notice() {
+                        Some(losses) => format!("{progress}\n{protection}\n{losses}"),
+                        None => format!("{progress}\n{protection}"),
+                    },
+                    None => progress.into(),
+                })
             }
-            Some(match protection {
-                Some(protection) => match self.death.loss_notice() {
-                    Some(losses) => format!("{progress}\n{protection}\n{losses}"),
-                    None => format!("{progress}\n{protection}"),
-                },
-                None => progress.into(),
-            })
+        } else if let Some(refusal) = protection_refusal {
+            Some(refusal.into())
         } else {
             self.death
                 .protection
                 .as_ref()
                 .map(|receipt| self.death.receipt_notice(receipt))
+        };
+        let occurrence_feedback = self.death.occurrence_failure.map(|failure| match failure {
+            ReplyFailure::Refused => {
+                localization::tr("The server refused the death occurrence query.")
+            }
+            ReplyFailure::Invalid => {
+                localization::tr("The server sent an invalid death occurrence reply.")
+            }
+            ReplyFailure::Expired => localization::tr("The death occurrence reply has expired."),
+        });
+        let report_feedback = self.death.report_failure.map(|failure| match failure {
+            ReplyFailure::Refused => {
+                localization::tr("The server refused the death report query.")
+            }
+            ReplyFailure::Invalid => {
+                localization::tr("The server sent an invalid death report reply.")
+            }
+            ReplyFailure::Expired => localization::tr("The death report reply has expired."),
+        });
+        for feedback in [report_feedback, occurrence_feedback].into_iter().flatten() {
+            if let Some(notice) = &mut notice {
+                notice.push('\n');
+                notice.push_str(feedback);
+            } else {
+                notice = Some(feedback.into());
+            }
         }
+        notice
     }
 }
 
