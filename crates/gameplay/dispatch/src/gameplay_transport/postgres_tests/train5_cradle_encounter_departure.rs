@@ -86,11 +86,9 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
     let [stage] = encounter.players.as_slice() else {
         return Err("Cradle solo staging pad".into());
     };
-    let boss = encounter
-        .monsters
-        .iter()
-        .find(|monster| monster.creature == "oteryn:creature.the_monster")
-        .ok_or("Cradle boss")?;
+    let [boss] = encounter.monsters.as_slice() else {
+        return Err("Cradle boss".into());
+    };
     let trigger = battle.selector.position.ok_or("battle lever")?;
     let appearance = battle
         .selector

@@ -62,8 +62,6 @@ pub fn apply_result(panel: &mut NpcShopPanel, response: &NpcShopResponse) {
         NpcIntentDisposition::NoConversation => Some(tr!("NPC shop refused: no open conversation")),
         NpcIntentDisposition::RateLimited => Some(tr!("NPC shop refused: rate limited")),
         NpcIntentDisposition::Stale => Some(tr!("NPC shop refused: stale catalogue or price")),
-        NpcIntentDisposition::InsufficientFunds => Some(tr!("Insufficient funds")),
-        NpcIntentDisposition::InsufficientCapacity => Some(tr!("Capacity")),
         NpcIntentDisposition::Rejected => Some(tr!("NPC shop request rejected")),
     };
     panel.result = Some(result);

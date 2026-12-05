@@ -78,11 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         tokio::time::timeout(Duration::from_secs(2), wait)
             .await
-            .map_err(|_| {
-                AdmissionRefusal::PremiumRequired(
-                    oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
-                )
-            })?;
+            .map_err(|_| AdmissionRefusal::PremiumRequired)?;
         Ok(Some(entry))
     }
 

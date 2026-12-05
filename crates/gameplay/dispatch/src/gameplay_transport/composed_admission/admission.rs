@@ -207,9 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .require()
                     .is_err()
             {
-                return Err(AdmissionRefusal::PremiumRequired(
-                    oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
-                ));
+                return Err(AdmissionRefusal::PremiumRequired);
             }
             if budget
                 .retry_unavailable(async || {
@@ -354,9 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 self.rollback_runtime_player(reservation).await?;
                 connection::join_recovery::clear_join();
-                return Err(AdmissionRefusal::PremiumRequired(
-                    oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
-                ));
+                return Err(AdmissionRefusal::PremiumRequired);
             }
             match outcome {
                 Ok(

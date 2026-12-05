@@ -50,7 +50,6 @@ impl Display for GameplayEntryError {
             Self::Rejected(PublicClass::CharacterAlreadyActive) => {
                 "this character is already in game"
             }
-            Self::Rejected(PublicClass::PremiumRequired) => "Premium is required",
         })
     }
 }

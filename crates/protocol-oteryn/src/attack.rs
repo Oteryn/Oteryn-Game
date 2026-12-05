@@ -36,8 +36,6 @@ pub const STATE_DOMAIN_ACTOR_COMBAT_STATE: u32 = 10;
 pub const SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1: u32 = 1;
 /// Delta type 1: the whole [`ActorCombatState`], replaced.
 pub const DELTA_TYPE_ACTOR_COMBAT_STATE_V1: u32 = 1;
-/// Delta type 2: a timed coloured square around one creature.
-pub const DELTA_TYPE_CREATURE_MARK_V1: u32 = 2;
 
 /// `ATTACK0-RL-01`: target changes (command type 11) of one GameSession per second.
 pub const MAX_ATTACK_TARGET_CHANGES_PER_SECOND: u32 = 25;
@@ -54,16 +52,6 @@ pub const MAX_FIGHT_MODES_INTENT_BYTES: usize = 6;
 pub const MAX_ATTACK_INTENT_RESULT_BYTES: usize = 2;
 /// `ActorCombatStateV1`: the target 31 and four fields of 1 + 1.
 pub const MAX_ACTOR_COMBAT_STATE_BYTES: usize = 39;
-/// `CreatureMarkV1`: entity reference 31, color 3 and duration 6.
-pub const MAX_CREATURE_MARK_BYTES: usize = 40;
-
-/// A transient client-palette square drawn around a creature.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CreatureMark {
-    pub creature: EntityRef,
-    pub color: u8,
-    pub duration_ms: u32,
-}
 
 /// `FightMode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -343,45 +331,6 @@ pub fn decode_actor_combat_state(payload: &[u8]) -> WireResult<ActorCombatState>
         target,
         modes: modes.modes()?,
         in_fight: in_fight.unwrap_or(false),
-    })
-}
-
-/// Encodes delta type 2. Zero duration is not a visible mark and is refused.
-pub fn encode_creature_mark(mark: &CreatureMark) -> WireResult<Vec<u8>> {
-    if mark.duration_ms == 0 {
-        return Err(AttackWireError::Malformed);
-    }
-    let mut output = Vec::with_capacity(MAX_CREATURE_MARK_BYTES);
-    encode_target(&mut output, 1, &mark.creature)?;
-    push_varint_field(&mut output, 2, u64::from(mark.color));
-    push_varint_field(&mut output, 3, u64::from(mark.duration_ms));
-    Ok(output)
-}
-
-/// Decodes delta type 2, rejecting missing, repeated and unknown fields.
-pub fn decode_creature_mark(payload: &[u8]) -> WireResult<CreatureMark> {
-    check_size(payload, MAX_CREATURE_MARK_BYTES)?;
-    let (mut creature, mut color, mut duration_ms) = (None, None, None);
-    read_fields(payload, |number, wire, input, cursor| {
-        match (number, wire) {
-            (1, 2) => set_once(&mut creature, decode_target(read_bytes(input, cursor)?)?),
-            (2, 0) => {
-                let value = read_uint32(input, cursor)?;
-                set_once(
-                    &mut color,
-                    u8::try_from(value).map_err(|_| AttackWireError::Malformed)?,
-                )
-            }
-            (3, 0) => set_once(&mut duration_ms, read_uint32(input, cursor)?),
-            _ => Err(AttackWireError::Malformed),
-        }
-    })?;
-    Ok(CreatureMark {
-        creature: creature.ok_or(AttackWireError::Malformed)?,
-        color: color.ok_or(AttackWireError::Malformed)?,
-        duration_ms: duration_ms
-            .filter(|duration| *duration != 0)
-            .ok_or(AttackWireError::Malformed)?,
     })
 }
 

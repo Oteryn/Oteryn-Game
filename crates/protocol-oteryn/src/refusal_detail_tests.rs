@@ -24,7 +24,6 @@ fn refusal_detail_reference_messages_match_canary() {
         (6, "First go upstairs."),
         (7, "First go downstairs."),
         (8, "It is locked."),
-        (9, "You are not invited to move items in this house."),
     ];
     assert_eq!(RefusalDetail::ALL.len(), expected.len());
     for (detail, (wire, text)) in RefusalDetail::ALL.into_iter().zip(expected) {
@@ -33,7 +32,7 @@ fn refusal_detail_reference_messages_match_canary() {
         assert_eq!(detail.reference_message(), text);
     }
     assert_eq!(RefusalDetail::from_wire(0), None);
-    assert_eq!(RefusalDetail::from_wire(10), None);
+    assert_eq!(RefusalDetail::from_wire(9), None);
 }
 
 /// The golden bytes: without capability 66 every result is the exact pre-66 payload; with it
@@ -117,7 +116,7 @@ fn refusal_detail_strict_suffix() {
         &[0x08, 0x03, 0x78, 0x02, 0x78, 0x02][..],
         &[0x78, 0x02, 0x08, 0x03],
         &[0x08, 0x03, 0x78, 0x00],
-        &[0x08, 0x03, 0x78, 0x0a],
+        &[0x08, 0x03, 0x78, 0x09],
         &[0x08, 0x03, 0x7a, 0x01, 0x00],
         &[0x08, 0x03, 0x78],
         &[0x08, 0x03, 0x78, 0x82],
@@ -145,17 +144,6 @@ fn refusal_detail_maps_only_refusals() {
     assert_eq!(RefusalDetail::of_use(UseDisposition::Sealed), None);
     assert_eq!(RefusalDetail::of_step(StepDisposition::TooEarly), None);
     assert_eq!(RefusalDetail::of_step(StepDisposition::Rejected), None);
-}
-
-#[test]
-fn house_item_move_denied_detail_round_trips() -> WireResult<()> {
-    let mut bytes = vec![0x08, 0x09];
-    append_refusal_detail(&mut bytes, WITH, Some(RefusalDetail::HouseItemMoveDenied));
-    let (payload, detail) = split_refusal_detail(&bytes)?;
-    assert_eq!(payload, [0x08, 0x09]);
-    assert_eq!(detail, Some(RefusalDetail::HouseItemMoveDenied));
-    assert_eq!(RefusalDetail::from_wire(9), detail);
-    Ok(())
 }
 
 /// Canary `actions.cpp:183`: `playerPos.z > pos.z` (the target is above) is `FIRSTGOUPSTAIRS`.

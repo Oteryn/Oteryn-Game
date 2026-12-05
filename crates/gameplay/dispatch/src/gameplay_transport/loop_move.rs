@@ -70,22 +70,6 @@ impl ItemLoopContent for NativeItemWeights<'_> {
         oteryn_gameplay_items::item_ref_admission::generation_ground_item_facts(self.0, definition)
             .ok()
     }
-    fn trash_holder_consumes(&self, definition: &TypedDefinitionRef) -> bool {
-        use crate::content::{ReferenceItemField::Known, ReferenceItemType};
-        if definition.production_key == "oteryn:item.tibia.i23398" {
-            return false;
-        }
-        self.0
-            .item_policy(&definition.production_key, &definition.revision_ref)
-            .is_some_and(|policy| {
-                !matches!(
-                    &policy.record().semantics.classification,
-                    Known(classification)
-                        if matches!(classification.item_type,
-                            Known(ReferenceItemType::Carpet | ReferenceItemType::TrashHolder))
-                )
-            })
-    }
     fn loop_native_corpse_facts(
         &self,
         definition: &TypedDefinitionRef,
@@ -1289,33 +1273,6 @@ fn sha256_revision(digest: [u8; 32]) -> String {
     revision
 }
 
-fn trash_holder_at(
-    map: &crate::map::boot::BundleMap,
-    index: &ItemDefinitionIndex,
-    native: &crate::content::native_gameplay::NativeGameplayState,
-    pos: TilePos,
-) -> bool {
-    use crate::content::{ReferenceItemField::Known, ReferenceItemType};
-    view::compose_tile(&map.overlay, &map.facts, pos)
-        .ok()
-        .flatten()
-        .is_some_and(|tile| {
-            tile.entries.iter().any(|entry| {
-                let MapDefinition::Item(reference) = entry.facts.definition else {
-                    return false;
-                };
-                index
-                    .definition_at(reference)
-                    .and_then(|(key, revision)| native.item_policy(key, revision))
-                    .is_some_and(|policy| {
-                        matches!(&policy.record().semantics.classification,
-                            Known(classification)
-                                if classification.item_type == Known(ReferenceItemType::TrashHolder))
-                    })
-            })
-        })
-}
-
 /// One move of command 9 through the loop owner. A dead actor, a pending spell commit, another
 /// Channel generation, a fixture World for a Ground move, a session without an item fence or a
 /// unsupported source is refused before any durable write; a Ground cell out
@@ -1741,35 +1698,15 @@ async fn move_loop_item_attempt(
                 drop(permit);
                 return posted;
             }
-            let ground = LoopGround {
+            LoopDestination::Ground(LoopGround {
                 spatial_position: ground_cell(to.x, to.y, to.floor),
                 map_revision: map_revision(base),
                 content_revision: sha256_revision(*content_digest),
                 placement_context: frame_digest.to_vec(),
-            };
-            let trash = u16::try_from(to.x)
-                .ok()
-                .zip(u16::try_from(to.y).ok())
-                .zip(i8::try_from(to.floor).ok())
-                .is_some_and(|((x, y), floor)| {
-                    admission.bundle_map().is_some_and(|map| {
-                        index.is_some_and(|index| {
-                            trash_holder_at(map, index, native, TilePos { x, y, floor })
-                        })
-                    })
-                });
-            if trash {
-                LoopDestination::Trash(ground)
-            } else {
-                LoopDestination::Ground(ground)
-            }
+            })
         }
     };
-    let touches_ground = pickup_cell.is_some()
-        || matches!(
-            destination,
-            LoopDestination::Ground(_) | LoopDestination::Trash(_)
-        );
+    let touches_ground = pickup_cell.is_some() || matches!(destination, LoopDestination::Ground(_));
     // The current arrival owner observes native map coordinates. Preserve the
     // projected source's exact custody bytes, including an unmoved native corpse.
     let loop_request = LoopMoveRequest {

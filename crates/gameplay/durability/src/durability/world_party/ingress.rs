@@ -129,7 +129,7 @@ pub struct HuntPrice {
 }
 
 pub enum HuntChange {
-    Reset(Option<[u8; 16]>),
+    Reset,
     Market,
     Leader(Vec<HuntPrice>),
 }
@@ -157,35 +157,7 @@ pub async fn hunt_settings_in_transaction(
         // The SQL predicate independently proves current leadership. The caller obtained its
         // snapshot in this transaction under the World party owner lock.
         let (sql, prices) = match change {
-            HuntChange::Reset(Some(operation_id)) => {
-                let leader: Option<i32> = sqlx::query_scalar("SELECT 1 FROM game_parties WHERE party_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND leader_character_id=encode($3,'hex')::uuid FOR UPDATE")
-                    .bind(id.as_slice()).bind(world.as_slice()).bind(character.as_slice()).fetch_optional(&mut **tx).await?;
-                if leader.is_none() {
-                    return Err(reject("party hunt leadership"));
-                }
-                let replay = sqlx::query("SELECT hunt_interval,elapsed_seconds,leader_prices FROM game_party_hunt_reset_receipts WHERE party_id=encode($1,'hex')::uuid AND operation_id=encode($2,'hex')::uuid")
-                    .bind(id.as_slice()).bind(operation_id.as_slice()).fetch_optional(&mut **tx).await?;
-                if let Some(row) = replay {
-                    return Ok(HuntSettings {
-                        interval: u64::try_from(row.try_get::<i64,_>("hunt_interval")?).map_err(|_| reject("party hunt receipt interval"))?,
-                        elapsed_seconds: u64::try_from(row.try_get::<i64,_>("elapsed_seconds")?).map_err(|_| reject("party hunt receipt elapsed"))?,
-                        leader_prices: row.try_get::<Option<sqlx::types::Json<Vec<HuntPrice>>>,_>("leader_prices")?.map(|prices| prices.0),
-                    });
-                }
-                let updated = sqlx::query("UPDATE game_parties SET hunt_interval=hunt_interval+1,hunt_started_at=clock_timestamp() WHERE party_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND leader_character_id=encode($3,'hex')::uuid RETURNING hunt_interval, CASE WHEN hunt_uses_leader_prices THEN CASE WHEN hunt_price_owner=leader_character_id THEN hunt_leader_prices ELSE '[]'::jsonb END END AS prices")
-                    .bind(id.as_slice()).bind(world.as_slice()).bind(character.as_slice()).fetch_optional(&mut **tx).await?;
-                let row = updated.ok_or(reject("party hunt leadership"))?;
-                let interval = row.try_get::<i64,_>("hunt_interval")?;
-                let prices = row.try_get::<Option<sqlx::types::Json<Vec<HuntPrice>>>,_>("prices")?;
-                sqlx::query("INSERT INTO game_party_hunt_reset_receipts(party_id,operation_id,hunt_interval,elapsed_seconds,leader_prices) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,0,$4)")
-                    .bind(id.as_slice()).bind(operation_id.as_slice()).bind(interval).bind(&prices).execute(&mut **tx).await?;
-                return Ok(HuntSettings {
-                    interval: u64::try_from(interval).map_err(|_| reject("party hunt interval"))?,
-                    elapsed_seconds: 0,
-                    leader_prices: prices.map(|prices| prices.0),
-                });
-            }
-            HuntChange::Reset(None) => (
+            HuntChange::Reset => (
                 "UPDATE game_parties SET hunt_interval=hunt_interval+1,hunt_started_at=clock_timestamp() WHERE party_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND leader_character_id=encode($3,'hex')::uuid AND $4::jsonb IS NULL",
                 None,
             ),

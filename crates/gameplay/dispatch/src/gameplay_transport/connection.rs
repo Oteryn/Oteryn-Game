@@ -611,9 +611,9 @@ pub enum FirstEntryOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionRefusal {
     ChannelSwitch(oteryn_protocol_oteryn::channel_switch::SwitchStatus),
-    /// PREMCHAN: authenticated destination entry requires current Premium. The trigger kind is
-    /// sent in the terminal refusal so the client can name the gated feature.
-    PremiumRequired(oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind),
+    /// PREMCHAN: authenticated destination entry requires current Premium. Uses the existing
+    /// silent rejection path; no new public error code is allocated.
+    PremiumRequired,
     /// The material or current owner facts do not admit this attempt.
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
@@ -639,7 +639,7 @@ pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'sta
     match refusal {
         AdmissionRefusal::Unavailable => Some("event=admission_refused kind=unavailable"),
         // PREMCHAN: a Premium refusal takes the silent rejection path.
-        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired(_) => {
+        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired => {
             Some("event=admission_refused kind=rejected")
         }
         _ => None,
@@ -648,7 +648,7 @@ pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'sta
 
 pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
     let (kind, reason) = match refusal {
-        AdmissionRefusal::PremiumRequired(_) | AdmissionRefusal::Rejected => ("rejected", None),
+        AdmissionRefusal::PremiumRequired | AdmissionRefusal::Rejected => ("rejected", None),
         AdmissionRefusal::ChannelSwitch(status) => {
             use oteryn_protocol_oteryn::channel_switch::SwitchLock;
             (
@@ -1232,16 +1232,6 @@ where
                     None,
                     ADMISSION_REFUSAL_WRITE_BOUND,
                     send_error(stream, error, 0),
-                )
-                .await;
-            }
-            if let AdmissionRefusal::PremiumRequired(trigger) = refusal {
-                let frame =
-                    oteryn_protocol_oteryn::premium_refusal::encode_premium_refusal(trigger);
-                let _ = bounded_leaf_wait(
-                    None,
-                    ADMISSION_REFUSAL_WRITE_BOUND,
-                    write_frame(stream, &frame),
                 )
                 .await;
             }

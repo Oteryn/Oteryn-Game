@@ -566,7 +566,6 @@ pub(in crate::gameplay_transport) fn record_native_player_hit(
         return;
     }
     if let Some(source) = source {
-        attack.mark_creature_attack(runtime, target, session, source, 0, 1_000);
         attack.kills().boss_damage_received(
             runtime,
             source,

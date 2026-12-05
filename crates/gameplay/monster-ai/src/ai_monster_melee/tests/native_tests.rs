@@ -217,7 +217,6 @@ impl NativeFixture {
                     now_us,
                     root: &root,
                     revisions: &revisions,
-                    summon_master: None,
                 },
             )
             .ok_or("admitted creature")?

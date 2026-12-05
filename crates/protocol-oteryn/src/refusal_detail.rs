@@ -29,12 +29,10 @@ pub enum RefusalDetail {
     FirstGoUpstairs = 6,
     FirstGoDownstairs = 7,
     DoorLocked = 8,
-    /// The actor is not invited to move items owned by this House tile.
-    HouseItemMoveDenied = 9,
 }
 
 impl RefusalDetail {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::NotPossible,
         Self::TooFarAway,
         Self::NotEnoughRoom,
@@ -43,7 +41,6 @@ impl RefusalDetail {
         Self::FirstGoUpstairs,
         Self::FirstGoDownstairs,
         Self::DoorLocked,
-        Self::HouseItemMoveDenied,
     ];
 
     pub const fn from_wire(value: u64) -> Option<Self> {
@@ -56,7 +53,6 @@ impl RefusalDetail {
             6 => Self::FirstGoUpstairs,
             7 => Self::FirstGoDownstairs,
             8 => Self::DoorLocked,
-            9 => Self::HouseItemMoveDenied,
             _ => return None,
         })
     }
@@ -73,7 +69,6 @@ impl RefusalDetail {
             Self::FirstGoUpstairs => "First go upstairs.",
             Self::FirstGoDownstairs => "First go downstairs.",
             Self::DoorLocked => "It is locked.",
-            Self::HouseItemMoveDenied => "You are not invited to move items in this house.",
         }
     }
 

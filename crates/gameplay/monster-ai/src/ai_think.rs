@@ -85,15 +85,6 @@ pub struct CreatureThinkFacts<'a> {
     pub now_us: u64,
     pub root: &'a GameplayDecisionRoot,
     pub revisions: &'a RevisionSet,
-    /// Current intrinsic summon owner state, sampled by the Channel owner before this think.
-    pub summon_master: Option<SummonMasterFacts>,
-}
-
-#[derive(Clone, Copy)]
-pub struct SummonMasterFacts {
-    pub actor: ExactActorRef,
-    pub position: MovementLocalPosition,
-    pub target: Option<ExactActorRef>,
 }
 
 /// What one think decided.

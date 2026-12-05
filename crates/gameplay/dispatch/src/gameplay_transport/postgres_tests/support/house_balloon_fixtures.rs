@@ -196,7 +196,6 @@ pub(super) enum Case {
     BedKit(u32),
     NativeNoop(u32),
     Container,
-    ContainerAccess,
     ContainerMove(Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>),
     ContainerCapacity,
     CarpetTile {

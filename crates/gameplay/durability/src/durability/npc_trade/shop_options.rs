@@ -2,26 +2,9 @@
 use super::*;
 use std::collections::BTreeMap;
 
-pub const SHOPPING_BAG_KEY: &str = "oteryn:item.tibia.i2854";
-// Crystal 201189f8 game.cpp playerBuyItem charges 20 gold for each backpack.
+pub const SHOPPING_BAG_KEY: &str = "oteryn:item.tibia.i21411";
+// Crystal 201189f8 npc_functions.cpp:621–654 charges 20 gold for each bag.
 pub(in crate::durability) const BAG_PRICE: u64 = 20;
-const BACKPACK_SLOTS: usize = 20;
-
-pub(super) fn backpack_count(request: &NpcTradeRequest) -> Result<usize> {
-    if request.shopping_bag.is_none() {
-        return Ok(0);
-    }
-    let (maximum, stackable) =
-        stack_maximum(request.item.stack).map_err(|_| NpcTradeError::InvalidInput)?;
-    let units = rules::item_units_for(
-        request.quantity,
-        request.offer_count,
-        maximum,
-        stackable,
-    )?;
-    let stacks = usize::try_from(units.div_ceil(maximum)).map_err(|_| NpcTradeError::InvalidInput)?;
-    Ok(stacks.div_ceil(BACKPACK_SLOTS))
-}
 
 pub(super) fn validate(request: &NpcTradeRequest, sell_all: bool) -> Result<()> {
     if request.include_equipped && (!sell_all || request.cause.side != NpcTradeSide::Sell) {
@@ -43,19 +26,14 @@ pub(super) fn validate(request: &NpcTradeRequest, sell_all: bool) -> Result<()> 
 
 pub(super) fn total(request: &NpcTradeRequest, price: u64) -> Result<u64> {
     price
-        .checked_add(
-            u64::try_from(backpack_count(request)?)
-                .ok()
-                .and_then(|count| count.checked_mul(BAG_PRICE))
-                .ok_or(NpcTradeError::InvalidInput)?,
-        )
+        .checked_add(if request.shopping_bag.is_some() { BAG_PRICE } else { 0 })
         .filter(|total| *total <= rules::NPC_TRADE_BUY_GOLD_UNITS_MAX)
         .ok_or(NpcTradeError::InvalidInput)
 }
 
 #[derive(Default)]
 pub(super) struct Materialized {
-    pub(super) bag_ids: Vec<[u8; 16]>,
+    pub(super) bag_id: Option<[u8; 16]>,
     pub(super) equipment: BTreeMap<[u8; 16], i16>,
     pub(super) equipment_revision: Option<String>,
 }
@@ -68,17 +46,16 @@ impl Materialized {
         entries: &mut Vec<Entry>,
     ) -> std::result::Result<Self, DurabilityError> {
         let mut shop = Self::default();
-        for index in 0..backpack_count(request).map_err(|_| DurabilityError::InvalidStoredState)? {
+        if request.shopping_bag.is_some() {
             let hash = Sha256::new()
-                .chain_update(b"oteryn:npc-shopping-backpack:v2")
+                .chain_update(b"oteryn:npc-shopping-bag:v1")
                 .chain_update(request.transaction_id)
-                .chain_update(index.to_be_bytes())
                 .finalize();
             let mut id = [0; 16];
             id.copy_from_slice(&hash[..16]);
             id[6] = (id[6] & 15) | 112;
             id[8] = (id[8] & 63) | 128;
-            shop.bag_ids.push(id);
+            shop.bag_id = Some(id);
         }
         if !request.include_equipped {
             return Ok(shop);
@@ -153,15 +130,11 @@ impl Materialized {
         request: &NpcTradeRequest,
         plan: &Plan,
     ) -> std::result::Result<(), DurabilityError> {
-        let Some(bag) = &request.shopping_bag else {
+        let (Some(id), Some(bag)) = (self.bag_id, &request.shopping_bag) else {
             return Ok(());
         };
         let ordinal = first_item_mint(plan)?.placement_ordinal;
-        for (index, id) in self.bag_ids.iter().enumerate() {
-            let placement = ordinal
-                .checked_add(u64::try_from(index).map_err(|_| DurabilityError::InvalidStoredState)?)
-                .ok_or(DurabilityError::InvalidStoredState)?;
-            sqlx::query(
+        sqlx::query(
             "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
                 definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)",
@@ -183,11 +156,10 @@ impl Materialized {
         .bind(world.as_bytes().as_slice())
         .bind(character.as_bytes().as_slice())
         .bind(parent.as_slice())
-        .bind(placement.to_string())
+        .bind(ordinal.to_string())
         .bind(request.transaction_id.as_slice())
         .execute(&mut **tx)
         .await?;
-        }
         Ok(())
     }
 
@@ -248,16 +220,14 @@ fn first_item_mint(plan: &Plan) -> std::result::Result<&NpcTradeLine, Durability
 pub(super) async fn insert_nested(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     world: WorldId,
-    bags: &[[u8; 16]],
+    bag: &[u8; 16],
     request: &NpcTradeRequest,
     plan: &Plan,
     line: &NpcTradeLine,
 ) -> std::result::Result<(), DurabilityError> {
-    let offset = line.placement_ordinal.checked_sub(first_item_mint(plan)?.placement_ordinal)
+    let ordinal = line.placement_ordinal.checked_sub(first_item_mint(plan)?.placement_ordinal)
+        .and_then(|offset| offset.checked_add(1))
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let bag = bags.get(usize::try_from(offset / 20).map_err(|_| DurabilityError::InvalidStoredState)?)
-        .ok_or(DurabilityError::InvalidStoredState)?;
-    let ordinal = offset % 20 + 1;
     sqlx::query(
         "INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,
              placement_ordinal,placed_transaction_id)

@@ -22,7 +22,7 @@ use crate::foundation::{
 use crate::gameplay_transport::item_fence_of;
 
 #[test]
-fn activity_ground_loop_postgres_dustbin_retires_drop_and_normal_ground_keeps_it() -> TestResult {
+fn activity_ground_loop_postgres_real_drop_pickup_return_isolation_and_retirement() -> TestResult {
     let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
         eprintln!("ACTIVITY_GROUND_LOOP POSTGRES_CASE_SKIPPED: no configured admin");
         return Ok(());
@@ -75,11 +75,7 @@ async fn scenario(h: &Harness) -> TestResult {
     let activity = ActivityHandoffOwner::new(h.root.clone());
     // Only initial fixture inventory is seeded. Every drop, pickup, return and
     // retirement below executes the runtime owner with all SQL triggers enabled.
-    super::item_look_fixtures::seed_main_backpack(
-        h,
-        &[("oteryn:item.tibia.i3031", 5), ("oteryn:item.tibia.i3031", 1)],
-    )
-    .await?;
+    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3031", 5)]).await?;
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(current.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
     let content = Content(entered.request.destination_content.server_artifact_digest);
@@ -110,7 +106,7 @@ async fn scenario(h: &Harness) -> TestResult {
         item: id(71),
         count: None,
         pickup_cell: None,
-        destination: LoopDestination::Ground(ground.clone()),
+        destination: LoopDestination::Ground(ground),
     };
     let pickup_request = LoopMoveRequest {
         item: id(71),
@@ -257,32 +253,6 @@ async fn scenario(h: &Harness) -> TestResult {
         .await?
         .map_err(debug)?;
     assert_eq!(redropped.operation, 4);
-    let trashed = h
-        .root
-        .commit_item_loop_move(
-            &permit,
-            &authority,
-            &h.node,
-            &current,
-            command(14)?,
-            &content,
-            LoopMoveRequest {
-                item: id(72),
-                count: None,
-                pickup_cell: None,
-                destination: LoopDestination::Trash(ground),
-            },
-        )
-        .await?
-        .map_err(debug)?;
-    assert_eq!(trashed.operation, 1);
-    let trashed_state: (i16, i64) = sqlx::query_as(
-        "SELECT lifecycle,(SELECT count(*) FROM game_item_ground_locations WHERE item_instance_id=i.item_instance_id) FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(72).as_slice())
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(trashed_state, (2, 0), "trash retires the item without Ground custody");
     type GroundLoopReceiptRow = (i16, Option<Vec<u8>>, Vec<u8>, i16, i16, i16);
     let receipts: Vec<GroundLoopReceiptRow> = sqlx::query_as(
         "SELECT r.scope_kind,uuid_send(r.channel_id),uuid_send(r.instance_id),r.operation,l.from_kind,l.to_kind FROM game_item_loop_move_receipts r JOIN game_item_loop_move_lines l USING(transaction_id) WHERE r.game_session_id=encode($1,'hex')::uuid ORDER BY r.command_id,l.line_ordinal")
@@ -293,7 +263,6 @@ async fn scenario(h: &Harness) -> TestResult {
             (2, None, instance_id.to_vec(), 4, 1, 3),
             (2, None, instance_id.to_vec(), 5, 3, 1),
             (2, None, instance_id.to_vec(), 4, 1, 3),
-            (2, None, instance_id.to_vec(), 1, 1, 0),
         ],
         "each real transition has one scoped receipt/line; replays add none"
     );
@@ -301,7 +270,7 @@ async fn scenario(h: &Harness) -> TestResult {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_instances")
             .fetch_one(&h.pool)
             .await?,
-        3,
+        2,
         "drop/pickup moves the existing Item and never mints a substitute"
     );
     drop(permit);
@@ -392,7 +361,7 @@ async fn scenario(h: &Harness) -> TestResult {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_loop_move_receipts")
             .fetch_one(&h.pool)
             .await?,
-        4,
+        3,
         "refused foreign-scope pickup writes no receipt or custody change"
     );
     drop(channel_permit);
@@ -699,8 +668,5 @@ impl ItemLoopContent for Content {
             container_capacity,
             container_slot_equip_pattern,
         })
-    }
-    fn trash_holder_consumes(&self, definition: &TypedDefinitionRef) -> bool {
-        definition.production_key == "oteryn:item.tibia.i3031"
     }
 }

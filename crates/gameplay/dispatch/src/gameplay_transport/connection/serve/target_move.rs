@@ -1,10 +1,7 @@
 //! Explicit walks and FOLLOW share the existing actor step clock and ordinary step owner.
 use super::*;
 use crate::gameplay_transport::{AutoWalkRoute, AutoWalkTarget};
-use oteryn_protocol_oteryn::target_move::{
-    TargetMoveIntent, TargetMoveOutcomeReason, decode_target_move_intent,
-    encode_target_move_outcome,
-};
+use oteryn_protocol_oteryn::target_move::{TargetMoveIntent, decode_target_move_intent};
 use std::time::Duration;
 
 pub(super) struct PendingWalk {
@@ -176,11 +173,9 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     let actor = session.actor;
     let id = session.admitted.game_session_id;
     let mut stopped = false;
-    let mut terminal_reason = None;
     let result = tokio::time::timeout(Duration::from_secs(10), async {
         let route = walk.route.as_mut()?;
         if !authority.item_walk_valid(actor, id, route.expected).await {
-            terminal_reason = Some(TargetMoveOutcomeReason::Interrupted);
             return None;
         }
         if matches!(walk.target, AutoWalkTarget::Follow(_)) || route.deferred {
@@ -191,14 +186,6 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
                 Ok(Some(current)) => *route = current,
                 result => {
                     stopped = result.is_err() && matches!(walk.target, AutoWalkTarget::Cell(_));
-                    terminal_reason = Some(match result {
-                        Ok(None) if matches!(walk.target, AutoWalkTarget::Follow(_)) => {
-                            TargetMoveOutcomeReason::TargetGone
-                        }
-                        Ok(None) => TargetMoveOutcomeReason::Blocked,
-                        Err(()) => TargetMoveOutcomeReason::Unreachable,
-                        Ok(Some(_)) => return None,
-                    });
                     return None;
                 }
             }
@@ -250,7 +237,6 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         {
             if walk.retried {
                 stopped = true;
-                terminal_reason = Some(TargetMoveOutcomeReason::Blocked);
             } else {
                 walk.retried = true;
                 // The route owner reads the actor's current fenced position, rather than
@@ -265,14 +251,7 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
                         walk.schedule(session.pacer.wait_until(now).unwrap_or(now));
                         session.target_walk = Some(walk);
                     }
-                    result => {
-                        stopped = result.is_err();
-                        terminal_reason = Some(match result {
-                            Ok(None) => TargetMoveOutcomeReason::Blocked,
-                            Err(()) => TargetMoveOutcomeReason::Unreachable,
-                            Ok(Some(_)) => return None,
-                        });
-                    }
+                    result => stopped = result.is_err(),
                 }
             }
         }
@@ -284,39 +263,9 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     if let Some(outcome) = result {
         effects::step(stream, authority, session, outcome).await?;
     }
-    if let Some(reason) = terminal_reason {
-        emit_outcome(stream, session, reason).await?;
-    }
     if stopped {
         no_way(stream, session).await?;
     }
-    Ok(())
-}
-
-async fn emit_outcome<S: AsyncWrite + Unpin>(
-    stream: &mut S,
-    session: &mut ServeState,
-    reason: TargetMoveOutcomeReason,
-) -> Result<(), ServeEnd> {
-    let next_sequence = session
-        .sequence
-        .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
-    let frame = oteryn_protocol_oteryn::encode_state_delta(
-        session.admitted.continuity.connection_generation,
-        next_sequence,
-        oteryn_protocol_oteryn::target_move::STATE_DOMAIN_TARGET_MOVE,
-        0,
-        1,
-        oteryn_protocol_oteryn::target_move::TARGET_MOVE_OUTCOME_DELTA_TYPE,
-        &encode_target_move_outcome(reason),
-    )
-    .map_err(|_| ServeEnd::Disconnected)?;
-    write_frame(stream, &frame)
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?;
-    session.sequence = next_sequence;
-    session.admitted.continuity.server_sequence = next_sequence;
     Ok(())
 }
 
@@ -338,7 +287,3 @@ async fn no_way<S: AsyncWrite + Unpin>(
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;
-
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-#[path = "target_move/outcome_tests.rs"]
-mod outcome_tests;

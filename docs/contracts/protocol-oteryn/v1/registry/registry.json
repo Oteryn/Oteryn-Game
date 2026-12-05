@@ -95,8 +95,7 @@
     {"code": 1122, "name": "RECONNECT_NOT_ELIGIBLE", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
     {"code": 1123, "name": "RECONNECT_PREPARED_STALE", "category": "STALE_GENERATION", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
     {"code": 1124, "name": "RECONNECT_RECONCILIATION_UNAVAILABLE", "category": "INTERNAL_UNAVAILABLE", "default_disposition": "TRANSPORT_FATAL", "progression": "RETRYABLE", "public_class": "TEMPORARILY_UNAVAILABLE"},
-    {"code": 1125, "name": "RECONNECT_GRACE_EXPIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
-    {"code": 1126, "name": "ADMISSION_PREMIUM_REQUIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "PREMIUM_REQUIRED"}
+    {"code": 1125, "name": "RECONNECT_GRACE_EXPIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"}
   ],
   "allocation_ranges": {
     "message_type": {"invalid": 0, "foundation_reserved": [1, 255], "future_extension": [256, 2147483647]},

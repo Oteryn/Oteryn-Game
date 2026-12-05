@@ -318,7 +318,6 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
         key: "oteryn:blessing.twist_of_fate".into(),
         held: true,
         store_copies: 2,
-        eligibility: None,
     }])
     .ok_or("encode holdings")?;
     let details = include_bytes!(

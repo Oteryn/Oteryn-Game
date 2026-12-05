@@ -69,7 +69,6 @@ include!("tests/bank_resume.rs");
 include!("tests/liveness.rs");
 include!("tests/steps_pacing.rs");
 include!("tests/admission.rs");
-include!("tests/premium_trigger.rs");
 include!("tests/overlay.rs");
 include!("tests/use_commit.rs");
 include!("tests/spell_vitals.rs");

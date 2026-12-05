@@ -188,7 +188,7 @@ fn connection_end_kind(end: &connection::ConnectionEnd) -> &'static str {
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::ChannelSwitch(_)) => {
             "refused_channel_switch"
         }
-        ConnectionEnd::AdmissionRefused(AdmissionRefusal::PremiumRequired(_)) => "refused_premium",
+        ConnectionEnd::AdmissionRefused(AdmissionRefusal::PremiumRequired) => "refused_premium",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Rejected) => "refused_rejected",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Unavailable) => "refused_unavailable",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Classified(_)) => "refused_classified",

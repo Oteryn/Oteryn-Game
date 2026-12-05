@@ -32,9 +32,6 @@ const FEAR: [[u8; 5]; 5] = [
     [1, 1, 1, 1, 1],
     [0, 1, 1, 1, 0],
 ];
-// Soulpit admits at most five participants. Crystal's `(party members + 5) / 5`
-// rule therefore permits one feared player in this encounter party.
-const FEAR_TARGET_CAP: usize = 1;
 
 #[derive(Debug, Clone, Copy)]
 pub struct SoulpitOppressorCast {
@@ -187,20 +184,11 @@ impl ChannelActorCarrier {
         let decision_root = GameplayDecisionRoot::from_bytes(cast.decision_root);
         let mut changes = Vec::new();
         let mut outcomes = Vec::new();
-        let mut feared_targets = self
-            .slots
-            .iter()
-            .filter(|slot| {
-                matches!(slot, Slot::Occupied { committed: true, lifecycle, .. }
-                    if lifecycle.conditions.has_status_at(StatusKind::Feared, cast.now_micros))
-            })
-            .count();
         for (index, slot) in self.slots.iter().enumerate() {
             let Slot::Occupied {
                 generation,
                 committed: true,
                 game_session_id: Some(session),
-                lifecycle,
                 position: Some(position),
                 ..
             } = slot
@@ -234,17 +222,11 @@ impl ChannelActorCarrier {
                         duration_ms: 3000,
                     });
                 }
-                if feared_targets < FEAR_TARGET_CAP
-                    && area(&FEAR, source_position, target_position)
-                    && !lifecycle
-                        .conditions
-                        .has_status_at(StatusKind::Feared, cast.now_micros)
-                {
+                if area(&FEAR, source_position, target_position) {
                     values.push(ConditionValues::TimedStatus {
                         kind: StatusKind::Feared,
                         duration_ms: 3000,
                     });
-                    feared_targets += 1;
                 }
             }
             if cast.current_target == Some(actor) {

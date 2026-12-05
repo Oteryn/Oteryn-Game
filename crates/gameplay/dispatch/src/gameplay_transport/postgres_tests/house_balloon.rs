@@ -33,11 +33,6 @@ fn w18_house_container_opens_nested_moves_replay_and_fences_actual_owner() -> Te
 }
 
 #[test]
-fn uninvited_house_item_move_refuses_while_guest_and_owner_moves_commit_postgres() -> TestResult {
-    run_case(Case::ContainerAccess)
-}
-
-#[test]
 fn house_container_slotted_move_over_connection_postgres() -> TestResult {
     run_case(Case::ContainerMove(None))
 }

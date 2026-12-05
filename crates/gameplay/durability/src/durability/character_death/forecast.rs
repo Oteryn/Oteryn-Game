@@ -129,39 +129,20 @@ impl DurabilityRoot {
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
-        fence: CurrentCharacterGameplayFence,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     ) -> Result<Vec<oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::Holding>, CharacterProgressionError> {
         use oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue;
-        use oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::{
-            ADVENTURERS_BLESSING_KEY, Eligibility, Holding,
-        };
+        use oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::Holding;
         let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        let root = self.clone();
         let catalogue = BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_observation_transaction(holder, deadline).await?;
             observe_recovery_fence(&mut tx, &recovery).await?;
-            if observe_item_only_fence(&mut tx, &fence.item_fence(), &node).await?.is_err() {
+            if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterProgressionError::AuthorityRejected));
             }
-            let policy = read_world_field_policy_in_transaction(
-                &mut tx,
-                &root,
-                fence.runtime_scope,
-                fence.scope_ownership_generation.get(),
-            ).await?;
-            let mode = policy.map(|policy| policy.bind(&tx).mode());
-            let level = u32::try_from(sqlx::query_scalar::<_, i64>(
-                "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
-            ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
-            let adventurer = if mode == Some(FieldWorldType::Pvp) {
-                adventurer::applies(&mut tx, &root, fence, level, true).await?
-            } else {
-                false
-            };
-            let keys: Vec<_> = catalogue.blessings.iter().map(|blessing| blessing.storage_key.clone()).collect();
+            let keys: Vec<_> = catalogue.blessings.into_iter().map(|blessing| blessing.storage_key).collect();
             let rows: Vec<(String, bool, i16)> = sqlx::query_as(
                 "SELECT known.key, held.blessing_key IS NOT NULL, LEAST(COALESCE(store.copies, 0), 255)::smallint
                    FROM unnest($2::text[]) AS known(key)
@@ -171,25 +152,9 @@ impl DurabilityRoot {
                      ON store.character_id=encode($1,'hex')::uuid AND store.blessing_key=known.key
                ORDER BY known.key COLLATE \"C\""
             ).bind(fence.character_id.as_bytes().as_slice()).bind(&keys).fetch_all(&mut *tx).await?;
-            let mut holdings = rows.into_iter().map(|(key, held, copies)| {
-                let blessing = catalogue.blessings.iter().find(|blessing| blessing.storage_key == key)
-                    .ok_or(DurabilityError::InvalidStoredState)?;
-                let eligible = if blessing.storage_key == TWIST_OF_FATE_KEY {
-                    mode.is_none_or(|mode| !mode.combat_type().is_retro())
-                } else if blessing.premium {
-                    true
-                } else {
-                    mode.is_some_and(|mode| mode != FieldWorldType::PvpEnforced)
-                };
-                Ok(Holding { key, held, store_copies: u8::try_from(copies).map_err(|_| DurabilityError::InvalidStoredState)?, eligibility: Some(Eligibility { eligible, active: held }) })
+            let holdings = rows.into_iter().map(|(key, held, copies)| {
+                Ok(Holding { key, held, store_copies: u8::try_from(copies).map_err(|_| DurabilityError::InvalidStoredState)? })
             }).collect::<Result<Vec<_>, DurabilityError>>()?;
-            holdings.push(Holding {
-                key: ADVENTURERS_BLESSING_KEY.into(),
-                held: false,
-                store_copies: 0,
-                eligibility: Some(Eligibility { eligible: adventurer, active: adventurer }),
-            });
-            holdings.sort_by(|left, right| left.key.cmp(&right.key));
             tx.rollback().await?;
             Ok(Ok(holdings))
         })).await?

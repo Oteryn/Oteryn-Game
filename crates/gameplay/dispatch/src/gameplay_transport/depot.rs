@@ -262,8 +262,7 @@ pub(super) async fn execute(
                 Err(
                     LoopMoveRefusal::NotSupported
                     | LoopMoveRefusal::WeightUnknown
-                    | LoopMoveRefusal::NotPickupable
-                    | LoopMoveRefusal::HouseAccess,
+                    | LoopMoveRefusal::NotPickupable,
                 ) => DepotOutcome::Unsupported,
                 Err(LoopMoveRefusal::Rejected | LoopMoveRefusal::Blocked) => DepotOutcome::Rejected,
             }

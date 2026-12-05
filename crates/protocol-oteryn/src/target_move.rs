@@ -6,39 +6,6 @@ pub const CAPABILITY_TARGET_MOVE_V1: u32 = 64;
 pub const COMMAND_TYPE_TARGET_MOVE_INTENT: u32 = 81;
 pub const COMMAND_TYPE_FOLLOW_STATE: u32 = 6371;
 pub const MAX_TARGET_MOVE_BYTES: usize = 48;
-pub const STATE_DOMAIN_TARGET_MOVE: u32 = 105;
-pub const TARGET_MOVE_OUTCOME_DELTA_TYPE: u32 = 1;
-
-/// Why a server-owned target route ended before reaching its target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum TargetMoveOutcomeReason {
-    Blocked = 1,
-    Unreachable = 2,
-    TargetGone = 3,
-    Interrupted = 4,
-}
-
-/// Canonical additive target-route terminal outcome payload.
-#[must_use]
-pub fn encode_target_move_outcome(reason: TargetMoveOutcomeReason) -> Vec<u8> {
-    vec![0x08, reason as u8]
-}
-
-pub fn decode_target_move_outcome(
-    payload: &[u8],
-) -> Result<TargetMoveOutcomeReason, WorldSpatialError> {
-    if payload.len() != 2 || payload[0] != 0x08 {
-        return Err(WorldSpatialError::Malformed);
-    }
-    match payload[1] {
-        1 => Ok(TargetMoveOutcomeReason::Blocked),
-        2 => Ok(TargetMoveOutcomeReason::Unreachable),
-        3 => Ok(TargetMoveOutcomeReason::TargetGone),
-        4 => Ok(TargetMoveOutcomeReason::Interrupted),
-        _ => Err(WorldSpatialError::Malformed),
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetMoveIntent {
@@ -141,30 +108,6 @@ mod tests {
             vec![0; 49],
         ] {
             assert!(decode_target_move_intent(&bytes).is_err(), "{bytes:?}");
-        }
-    }
-
-    #[test]
-    fn terminal_outcome_reasons_round_trip() {
-        for reason in [
-            TargetMoveOutcomeReason::Blocked,
-            TargetMoveOutcomeReason::Unreachable,
-            TargetMoveOutcomeReason::TargetGone,
-            TargetMoveOutcomeReason::Interrupted,
-        ] {
-            assert_eq!(
-                decode_target_move_outcome(&encode_target_move_outcome(reason)),
-                Ok(reason)
-            );
-        }
-        for malformed in [
-            &[][..],
-            &[0x08][..],
-            &[0x08, 0][..],
-            &[0x08, 5][..],
-            &[0x10, 1][..],
-        ] {
-            assert!(decode_target_move_outcome(malformed).is_err());
         }
     }
 }

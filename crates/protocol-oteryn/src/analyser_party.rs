@@ -30,7 +30,6 @@ pub enum HuntRequest {
     Legacy(Vec<Price>),
     Interval,
     Reset,
-    ResetWithOperation([u8; 16]),
     Valuation(ValuationSource, Vec<Price>),
 }
 
@@ -40,9 +39,6 @@ impl HuntRequest {
             Self::Legacy(prices) => (COMMAND_TYPE_ANALYSER_PARTY_QUERY, encode_request(prices)?),
             Self::Interval => (COMMAND_TYPE_ANALYSER_PARTY_INTERVAL, Vec::new()),
             Self::Reset => (COMMAND_TYPE_ANALYSER_PARTY_RESET, Vec::new()),
-            Self::ResetWithOperation(operation_id) => {
-                (COMMAND_TYPE_ANALYSER_PARTY_RESET, operation_id.to_vec())
-            }
             Self::Valuation(ValuationSource::Leader, prices) => {
                 let mut payload = vec![ValuationSource::Leader as u8];
                 payload.extend(encode_request(prices)?);
@@ -63,9 +59,6 @@ impl HuntRequest {
             COMMAND_TYPE_ANALYSER_PARTY_QUERY => Ok(Self::Legacy(decode_request(payload)?)),
             COMMAND_TYPE_ANALYSER_PARTY_INTERVAL if payload.is_empty() => Ok(Self::Interval),
             COMMAND_TYPE_ANALYSER_PARTY_RESET if payload.is_empty() => Ok(Self::Reset),
-            COMMAND_TYPE_ANALYSER_PARTY_RESET if payload.len() == 16 => Ok(
-                Self::ResetWithOperation(payload.try_into().map_err(|_| "reset operation id")?),
-            ),
             COMMAND_TYPE_ANALYSER_PARTY_VALUATION => match payload.split_first() {
                 Some((&0, [])) => Ok(Self::Valuation(ValuationSource::Market, Vec::new())),
                 Some((&1, prices)) => Ok(Self::Valuation(
@@ -358,17 +351,6 @@ pub fn decode_reply(bytes: &[u8]) -> Result<Vec<Member>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn party_reset_operation_id_round_trips_and_legacy_reset_remains_valid()
-    -> Result<(), &'static str> {
-        let request = HuntRequest::ResetWithOperation([0x5a; 16]);
-        let (command, payload) = request.encode()?;
-        assert_eq!(command, COMMAND_TYPE_ANALYSER_PARTY_RESET);
-        assert_eq!(HuntRequest::decode(command, &payload)?, request);
-        assert_eq!(HuntRequest::decode(command, &[])?, HuntRequest::Reset);
-        assert!(HuntRequest::decode(command, &[0; 15]).is_err());
-        Ok(())
-    }
     #[test]
     fn party_accounting_declared_wire_bounds_include_needed_prices() -> Result<(), &'static str> {
         let prices: Vec<_> = (1..=MAX_PRICES as u32)

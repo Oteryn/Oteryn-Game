@@ -132,7 +132,7 @@ pub(super) async fn check(
     // Stale generation cannot change the party interval or the selected valuation.
     let mut stale = players[0];
     stale.continuity.connection_generation += 1;
-    let (command, payload): (_, &[u8]) = if matches!(case, HuntCase::Reset | HuntCase::ResetReceipt) {
+    let (command, payload): (_, &[u8]) = if matches!(case, HuntCase::Reset) {
         (wire::COMMAND_TYPE_ANALYSER_PARTY_RESET, &[])
     } else {
         (wire::COMMAND_TYPE_ANALYSER_PARTY_VALUATION, &[1, 0, 0])
@@ -156,7 +156,7 @@ pub(super) async fn check(
             .iter()
             .all(|row| row.available && row.kills == 1)
     );
-    if matches!(case, HuntCase::Reset | HuntCase::ResetReceipt) {
+    if matches!(case, HuntCase::Reset) {
         assert!(
             request(
                 owner,
@@ -167,17 +167,11 @@ pub(super) async fn check(
             .await
             .is_none()
         );
-        let first_operation = [0x31; 16];
-        let reset_payload: &[u8] = if matches!(case, HuntCase::ResetReceipt) {
-            &first_operation
-        } else {
-            &[]
-        };
         let reply = request(
             owner,
             &mut players[0],
             wire::COMMAND_TYPE_ANALYSER_PARTY_RESET,
-            reset_payload,
+            &[],
         )
         .await
         .ok_or("leader reset")?;
@@ -189,28 +183,6 @@ pub(super) async fn check(
                 && row.kills == 0
                 && row.loot_value == 0)
         );
-        if matches!(case, HuntCase::ResetReceipt) {
-            let retry = request(
-                owner,
-                &mut players[0],
-                wire::COMMAND_TYPE_ANALYSER_PARTY_RESET,
-                &first_operation,
-            )
-            .await
-            .ok_or("leader reset retry")?;
-            assert_eq!(wire::HuntInterval::decode(&retry)?.number, reset.number);
-            let next_operation = [0x32; 16];
-            let next = request(
-                owner,
-                &mut players[0],
-                wire::COMMAND_TYPE_ANALYSER_PARTY_RESET,
-                &next_operation,
-            )
-            .await
-            .ok_or("new leader reset operation")?;
-            assert_eq!(wire::HuntInterval::decode(&next)?.number, reset.number + 1);
-            return Ok(());
-        }
         let observer = players[1];
         owner.states.analyser.push(
             observer.runtime_actor.ok_or("observer")?,

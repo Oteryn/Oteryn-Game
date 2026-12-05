@@ -77,12 +77,9 @@ pub(in crate::gameplay_transport) async fn prepare(
             Some((*lease.character_id().as_bytes(), (actor, session)))
         })
         .collect();
-    let reset = matches!(context.request, HuntRequest::Reset | HuntRequest::ResetWithOperation(_));
+    let reset = matches!(context.request, HuntRequest::Reset);
     let change = match context.request {
-        HuntRequest::Reset => Some(HuntChange::Reset(None)),
-        HuntRequest::ResetWithOperation(operation_id) => {
-            Some(HuntChange::Reset(Some(*operation_id)))
-        }
+        HuntRequest::Reset => Some(HuntChange::Reset),
         HuntRequest::Valuation(ValuationSource::Market, _) => Some(HuntChange::Market),
         HuntRequest::Valuation(ValuationSource::Leader, prices) => Some(HuntChange::Leader(
             prices

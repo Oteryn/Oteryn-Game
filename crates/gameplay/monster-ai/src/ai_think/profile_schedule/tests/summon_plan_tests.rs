@@ -127,7 +127,6 @@ fn one_think_reports_abilities_and_summons_and_changed_path_conflicts_without_re
         now_us: 0,
         root: &root,
         revisions: &revisions,
-        summon_master: None,
     };
     let mut reader = Reader {
         facts: Some(summon_facts(&behavior, 0)),

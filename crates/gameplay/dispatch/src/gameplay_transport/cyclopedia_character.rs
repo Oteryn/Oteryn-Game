@@ -120,21 +120,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(());
                 }
-                let current = super::character_gameplay_fence::current(
-                    self,
-                    admitted.game_session_id,
-                    false,
-                )
-                .await
-                .ok_or(())?;
-                if current.connection_generation.get()
-                    != admitted.continuity.connection_generation
-                    || current.character_id != fence.character_id
-                {
-                    return Err(());
-                }
                 let holdings = self.root
-                    .read_blessings_holdings(self.character, self.holder, current)
+                    .read_blessings_holdings(self.character, self.holder, fence)
                     .await
                     .map_err(|_| ())?;
                 wire::blessings_dialog::encode_holdings(&holdings).ok_or(())

@@ -183,10 +183,6 @@ impl ActorConditionState {
             .any(|instance| instance.definition().condition_type() == kind)
     }
 
-    pub(super) fn has_status_at(&self, kind: StatusKind, now: u64) -> bool {
-        self.store.has_status(kind, now)
-    }
-
     pub(super) fn remove_type_at(
         &mut self,
         kind: ConditionType,

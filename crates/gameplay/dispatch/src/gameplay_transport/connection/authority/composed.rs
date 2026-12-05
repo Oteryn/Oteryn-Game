@@ -2248,14 +2248,6 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    async fn take_creature_mark(
-        &self,
-        actor: ExactActorRef,
-        game_session_id: GameSessionId,
-    ) -> Option<oteryn_protocol_oteryn::attack::CreatureMark> {
-        self.take_actor_creature_mark(actor, game_session_id).await
-    }
-
     /// ATTACK-1b: every 250 ms while a session has domain 10, so a 2000 ms swing is late by at
     /// most one refresh; the Serene cadence drains as well.
     async fn tick_combat(

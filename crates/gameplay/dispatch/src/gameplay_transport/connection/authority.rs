@@ -2044,14 +2044,6 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
-    fn take_creature_mark(
-        &self,
-        _actor: ExactActorRef,
-        _game_session_id: GameSessionId,
-    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::attack::CreatureMark>> {
-        async { None }
-    }
-
     /// MAP-WIRE-2: domain 17 for the admitted actor's current position, through `view` and the
     /// map handles of `items`: a snapshot when `view` has sent nothing, else a delta or nothing.
     /// `None` when this authority serves no world map: a session that selected capability 18

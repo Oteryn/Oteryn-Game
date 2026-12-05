@@ -109,22 +109,16 @@ pub enum NpcIntentDisposition {
     RateLimited = 4,
     Stale = 5,
     Rejected = 6,
-    /// The negotiated purchase price, including containers, is not covered.
-    InsufficientFunds = 7,
-    /// The negotiated purchase and its containers cannot fit or be carried.
-    InsufficientCapacity = 8,
 }
 
 impl NpcIntentDisposition {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 6] = [
         Self::Ok,
         Self::NotInRange,
         Self::NoConversation,
         Self::RateLimited,
         Self::Stale,
         Self::Rejected,
-        Self::InsufficientFunds,
-        Self::InsufficientCapacity,
     ];
 }
 

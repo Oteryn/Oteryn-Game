@@ -164,7 +164,6 @@ impl Facts {
             now_us,
             root: &self.root,
             revisions: &self.revisions,
-            summon_master: None,
         }
     }
 }

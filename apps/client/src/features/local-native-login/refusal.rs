@@ -61,7 +61,6 @@ pub fn error_text(error: GameplayEntryError) -> String {
                 "Character is already active. Log out its other session or wait for it to end, then sign in again."
             )
         }
-        GameplayEntryError::Rejected(PublicClass::PremiumRequired) => return error.to_string(),
     }.into()
 }
 

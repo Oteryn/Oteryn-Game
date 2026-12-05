@@ -214,55 +214,6 @@ fn native_summon_does_not_flee_or_run_wild_timed_target_changes() {
 }
 
 #[test]
-fn native_summon_follows_master_and_inherits_masters_target() {
-    let profile = CreatureBehaviourProfile::project_native(
-        Some(&behavior(
-            rat_targeting(),
-            vec![entry("bite", 2000, 8)],
-            vec![],
-            None,
-        )),
-        &abilities(),
-    )
-    .expect("native profile");
-    let mut state = CreatureAiState::new(rat(), profile, at(100, 100));
-    state.is_summon = true;
-    let facts = Facts::new();
-    let master = actor_n(2);
-    let mut idle = facts.at(at(100, 100), 100, &[], 0);
-    idle.summon_master = Some(SummonMasterFacts {
-        actor: master,
-        position: at(105, 100),
-        target: None,
-    });
-    let report = think(&mut state, 1, &idle);
-    assert!(matches!(
-        report.goal,
-        MovementGoal::KeepDistance {
-            actor,
-            at: position,
-            distance: 2
-        } if actor == master && position == at(105, 100)
-    ));
-    assert_eq!(
-        report.goal.local_step(at(100, 100), 1_000_000, 0, |_| true),
-        Some(CardinalStep::East)
-    );
-
-    let target = player(10, at(106, 100));
-    let players = [target];
-    let mut attacking = facts.at(at(101, 100), 100, &players, 1_000_000);
-    attacking.summon_master = Some(SummonMasterFacts {
-        actor: master,
-        position: at(105, 100),
-        target: Some(target.actor),
-    });
-    let report = think(&mut state, 2, &attacking);
-    assert_eq!(report.target, Some(target.actor));
-    assert!(matches!(report.goal, MovementGoal::Chase { actor, .. } if actor == target.actor));
-}
-
-#[test]
 fn native_fleeing_keeps_ranged_spells_and_returns_to_fighting_after_heal() {
     let source = behavior(rat_targeting(), vec![entry("bolt", 1000, 8)], vec![], None);
     let profile = CreatureBehaviourProfile::project_native(Some(&source), &abilities())

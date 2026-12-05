@@ -26,9 +26,7 @@ fn fresh_admission_retries_only_transient_noncommits() {
         );
         assert!(
             !budget
-                .retries_unavailable(AdmissionRefusal::PremiumRequired(
-                    oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
-                ))
+                .retries_unavailable(AdmissionRefusal::PremiumRequired)
                 .await
         );
         assert!(budget.retries_unavailable(AdmissionRefusal::Unavailable).await);
@@ -256,12 +254,7 @@ fn silent_admission_refusals_name_their_kind_alone() {
         admission_refused_event(AdmissionRefusal::Unavailable),
         Some("event=admission_refused kind=unavailable")
     );
-    for refusal in [
-        AdmissionRefusal::Rejected,
-        AdmissionRefusal::PremiumRequired(
-            oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
-        ),
-    ] {
+    for refusal in [AdmissionRefusal::Rejected, AdmissionRefusal::PremiumRequired] {
         assert_eq!(
             admission_refused_event(refusal),
             Some("event=admission_refused kind=rejected")

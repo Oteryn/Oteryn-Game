@@ -48,7 +48,6 @@ pub(super) fn run_notices(admin: String) -> TestResult {
 #[derive(Clone, Copy)]
 pub(super) enum HuntCase {
     Reset,
-    ResetReceipt,
     Valuation,
     NpcPrices,
 }
