@@ -38,6 +38,16 @@ pub(super) fn render(
     key: Key,
     panel: &Panel,
 ) {
+    let sources = column(commands, parent);
+    let choices = column(commands, parent);
+    choice_button(
+        commands,
+        skins,
+        sources,
+        key,
+        Choice::Open(Purpose::Distribute, choices),
+        "Distribute items",
+    );
     let Some(saved) = &panel.saved_destinations else {
         button(
             commands,
@@ -98,7 +108,7 @@ pub(super) fn render(
                 skins,
                 row,
                 key,
-                Choice::Open(kind, category, choices),
+                Choice::Open(Purpose::Destination(kind, category), choices),
                 "Choose container",
             );
         }
@@ -113,8 +123,14 @@ struct Picker {
 
 #[derive(Clone, Copy)]
 enum Choice {
-    Open(DestinationKind, Option<Category>, Entity),
-    Set(DestinationKind, Option<Category>, ItemHandle),
+    Open(Purpose, Entity),
+    Pick(Purpose, ItemHandle),
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    Destination(DestinationKind, Option<Category>),
+    Distribute,
 }
 
 fn choice_button(
@@ -193,13 +209,13 @@ fn choose(
         || play.view.gameplay_input_blocked(&play.link)
         || play.link.quick_loot_panel() != *panel
         || panel.pending.is_some()
-        || panel.saved_destinations.is_none()
+        || !panel.destinations_selected
     {
         return;
     }
     let containers = carried_containers(play);
     match picker.choice {
-        Choice::Open(kind, category, choices) => {
+        Choice::Open(purpose, choices) => {
             commands.entity(choices).despawn_children();
             if containers.is_empty() {
                 text(
@@ -215,21 +231,21 @@ fn choose(
                     &skins,
                     choices,
                     *key,
-                    Choice::Set(kind, category, item.handle),
+                    Choice::Pick(purpose, item.handle),
                     &format!("Container #{} ({})", item.item_definition_ref, item.handle),
                 );
             }
         }
-        Choice::Set(kind, category, handle) => {
+        Choice::Pick(purpose, handle) => {
             if containers.iter().any(|item| item.handle == handle) {
-                play.link.quick_loot_dispatch_bound(
-                    panel,
-                    Kind::Request(Action::Managed(DestinationEdit::Set(
-                        kind,
-                        category,
-                        Some(handle),
-                    ))),
-                );
+                let edit = match purpose {
+                    Purpose::Destination(kind, category) => {
+                        DestinationEdit::Set(kind, category, Some(handle))
+                    }
+                    Purpose::Distribute => DestinationEdit::Distribute(handle),
+                };
+                play.link
+                    .quick_loot_dispatch_bound(panel, Kind::Request(Action::Managed(edit)));
             }
         }
     }

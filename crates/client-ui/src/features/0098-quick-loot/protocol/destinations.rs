@@ -1,7 +1,8 @@
 use super::{Action, Panel};
 use oteryn_client_runtime::discovery::quick_loot::{
-    CAPABILITY_QUICK_LOOT_DESTINATIONS_V1, COMMAND_TYPE_QUICK_LOOT_DESTINATIONS, QuickLootAction,
-    QuickLootCategory, QuickLootRecipient, QuickLootRequest, decode_quick_loot_destinations,
+    CAPABILITY_QUICK_LOOT_DESTINATIONS_V1, COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
+    COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE, QuickLootAction, QuickLootCategory, QuickLootRecipient,
+    QuickLootRequest, decode_quick_loot_destinations, decode_quick_loot_result,
     encode_quick_loot_request, encode_quick_loot_view_request,
 };
 use oteryn_client_runtime::inventory::ItemHandle;
@@ -16,6 +17,7 @@ pub enum DestinationKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DestinationEdit {
     Review,
+    Distribute(ItemHandle),
     Set(
         DestinationKind,
         Option<QuickLootCategory>,
@@ -30,6 +32,9 @@ pub fn destination_request(panel: &mut Panel, edit: DestinationEdit) -> Option<F
     }
     let (action, category, recipient, handle) = match edit {
         DestinationEdit::Review => (QuickLootAction::ReviewDestinations, None, None, None),
+        DestinationEdit::Distribute(handle) => {
+            (QuickLootAction::Distribute, None, None, Some(handle))
+        }
         DestinationEdit::Set(kind, category, handle) => {
             let action = match kind {
                 DestinationKind::Loot => QuickLootAction::AssignLoot,
@@ -76,17 +81,31 @@ pub fn destination_request(panel: &mut Panel, edit: DestinationEdit) -> Option<F
 }
 
 pub fn apply_destination_result(panel: &mut Panel, command: u32, reply: &GatedCommandResult) {
-    if command != COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
-        || !matches!(panel.pending, Some(Action::Managed(_)))
-    {
+    let Some(Action::Managed(edit)) = panel.pending.as_ref() else {
+        return;
+    };
+    let distribute = matches!(edit, DestinationEdit::Distribute(_));
+    let expected = if distribute {
+        COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE
+    } else {
+        COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
+    };
+    if command != expected {
         return;
     }
-    let review = panel.pending.take() == Some(Action::Managed(DestinationEdit::Review));
+    let review = *edit == DestinationEdit::Review;
+    panel.pending = None;
     if matches!(
         reply.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        if review {
+        if distribute {
+            if let Ok(result) = decode_quick_loot_result(&reply.payload) {
+                let moved = result.items.iter().filter(|item| item.accepted).count();
+                panel.feedback = format!("Distributed {moved} of {} items", result.items.len());
+                return;
+            }
+        } else if review {
             if let Ok(saved) = decode_quick_loot_destinations(&reply.payload) {
                 panel.saved_destinations = Some(saved);
                 panel.feedback.clear();
