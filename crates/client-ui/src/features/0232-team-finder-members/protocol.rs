@@ -71,6 +71,10 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
     let Some(kind) = panel.pending.take() else {
         return false;
     };
+    if response.status == CommandStatus::Rejected {
+        panel.feedback = tr!("The server refused the request").into();
+        return false;
+    }
     if matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

@@ -102,3 +102,29 @@ fn t029_social_composition_assemble_tab_lists_advertisement_occupancy_and_applic
     };
     assert!(panel_text(&none).contains("No active advertisement."));
 }
+
+fn browse_reply_feedback(status: oteryn_client_runtime::CommandStatus, payload: Vec<u8>) -> String {
+    let mut panel = browse(None);
+    assert!(query(&mut panel, false, false).is_some());
+    assert!(!apply_result(
+        &mut panel,
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            status,
+            server_sequence: 1,
+            payload,
+        }
+    ));
+    assert!(panel.pending.is_none() && panel.result.is_none());
+    panel_text(&panel)
+}
+
+#[test]
+fn team_finder_members_refusal_is_visible() {
+    use oteryn_client_runtime::CommandStatus;
+
+    assert!(
+        browse_reply_feedback(CommandStatus::Rejected, vec![])
+            .contains("The server refused the request")
+    );
+}
