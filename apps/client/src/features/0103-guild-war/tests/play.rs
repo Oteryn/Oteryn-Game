@@ -190,9 +190,13 @@ fn pc02_guild_war_scenario() -> Result<(), Error> {
                         wire::decode_guild_war_intent(&declared).checked()?,
                         declaration
                     );
-                    let reply =
-                        wire::encode_guild_war_result(&wire::GuildWarResult { code: 1, war: id })
-                            .checked()?;
+                    let reply = wire::encode_guild_war_result(&wire::GuildWarResult {
+                        code: 1,
+                        war: id,
+                        score: None,
+                        outcome: None,
+                    })
+                    .checked()?;
                     send(
                         &link,
                         &exchanges,
@@ -258,9 +262,13 @@ fn pc02_guild_war_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    let refusal =
-                        wire::encode_guild_war_result(&wire::GuildWarResult { code: 2, war: id })
-                            .checked()?;
+                    let refusal = wire::encode_guild_war_result(&wire::GuildWarResult {
+                        code: 2,
+                        war: id,
+                        score: None,
+                        outcome: None,
+                    })
+                    .checked()?;
                     send(
                         &link,
                         &exchanges,

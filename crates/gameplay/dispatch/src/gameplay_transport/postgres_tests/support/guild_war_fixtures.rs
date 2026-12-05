@@ -238,6 +238,8 @@ fn scenario(warring_killer: bool, exercise_escrow: bool) -> TestResult {
             }
         };
         let declared = command(&owner, &mut leader, declaration).await?;
+        assert_eq!(declared.score, Some([0, 0]));
+        assert_eq!(declared.outcome, None);
         assert_eq!(score(&h, declared.war).await?, (1, 0, 0, None));
         assert_eq!(
             balances(&h, *declaring.as_bytes(), *opposing.as_bytes()).await?,
@@ -398,6 +400,20 @@ fn scenario(warring_killer: bool, exercise_escrow: bool) -> TestResult {
             score(&h, declared.war).await?,
             (3, 0, expected, Some(if warring_killer { 1 } else { 2 }))
         );
+        let crate::gameplay_transport::guild_intent::GuildReply::Payload(readback) = owner
+            .guild_command(
+                opponent,
+                accepted_id,
+                COMMAND_TYPE_GUILD_WAR_INTENT,
+                &encode_guild_war_intent(&accept).map_err(debug)?,
+            )
+            .await
+        else {
+            return Err("ended war readback failed".into());
+        };
+        let readback = decode_guild_war_result(&readback).map_err(debug)?;
+        assert_eq!(readback.score, Some([0, u16::try_from(expected)?]));
+        assert_eq!(readback.outcome, Some(if warring_killer { 1 } else { 2 }));
         assert_eq!(
             h.root
                 .finish_due_guild_wars(&authority, &h.node, leader.world_id)

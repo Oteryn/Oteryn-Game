@@ -42,6 +42,10 @@ impl GuildWarIntent {
 pub struct GuildWarResult {
     pub code: u8,
     pub war: [u8; 16],
+    /// Current declaring and opposing Guild frag totals, when supplied by the server.
+    pub score: Option<[u16; 2]>,
+    /// Current terminal reason (frag limit, duration, refusal, or cancellation), if ended.
+    pub outcome: Option<u8>,
 }
 
 fn uuid(bytes: &[u8]) -> WireResult<[u8; 16]> {
@@ -154,10 +158,18 @@ pub fn encode_guild_war_result(value: &GuildWarResult) -> WireResult<Vec<u8>> {
     let mut out = Vec::new();
     push_varint_field(&mut out, 1, u64::from(value.code));
     push_message_field(&mut out, 2, &value.war);
+    if let Some([declaring, opposing]) = value.score {
+        push_varint_field(&mut out, 3, u64::from(declaring));
+        push_varint_field(&mut out, 4, u64::from(opposing));
+    }
+    if let Some(outcome) = value.outcome {
+        push_varint_field(&mut out, 5, u64::from(outcome));
+    }
     Ok(out)
 }
 pub fn decode_guild_war_result(bytes: &[u8]) -> WireResult<GuildWarResult> {
-    let (mut c, mut code, mut war) = (0, None, None);
+    let (mut c, mut code, mut war, mut declaring, mut opposing, mut outcome) =
+        (0, None, None, None, None, None);
     while c < bytes.len() {
         match read_varint(bytes, &mut c)? {
             8 => set_once(
@@ -166,12 +178,34 @@ pub fn decode_guild_war_result(bytes: &[u8]) -> WireResult<GuildWarResult> {
                     .map_err(|_| CyclopediaWireError::Malformed)?,
             )?,
             18 => set_once(&mut war, uuid(read_bytes(bytes, &mut c)?)?)?,
+            24 => set_once(
+                &mut declaring,
+                u16::try_from(read_varint(bytes, &mut c)?)
+                    .map_err(|_| CyclopediaWireError::Malformed)?,
+            )?,
+            32 => set_once(
+                &mut opposing,
+                u16::try_from(read_varint(bytes, &mut c)?)
+                    .map_err(|_| CyclopediaWireError::Malformed)?,
+            )?,
+            40 => set_once(
+                &mut outcome,
+                u8::try_from(read_varint(bytes, &mut c)?)
+                    .map_err(|_| CyclopediaWireError::Malformed)?,
+            )?,
             _ => return Err(CyclopediaWireError::Malformed),
         }
     }
+    let score = match (declaring, opposing) {
+        (Some(declaring), Some(opposing)) => Some([declaring, opposing]),
+        (None, None) => None,
+        _ => return Err(CyclopediaWireError::Malformed),
+    };
     Ok(GuildWarResult {
         code: code.ok_or(CyclopediaWireError::Malformed)?,
         war: war.ok_or(CyclopediaWireError::Malformed)?,
+        score,
+        outcome,
     })
 }
 
@@ -219,6 +253,26 @@ mod tests {
             );
         }
         assert!(decode_guild_war_intent(&[0; 65]).is_err());
+        let result = GuildWarResult {
+            code: 1,
+            war: id,
+            score: Some([17, 9]),
+            outcome: Some(1),
+        };
+        assert_eq!(
+            decode_guild_war_result(&encode_guild_war_result(&result)?),
+            Ok(result)
+        );
+        let legacy = GuildWarResult {
+            code: 1,
+            war: id,
+            score: None,
+            outcome: None,
+        };
+        assert_eq!(
+            decode_guild_war_result(&encode_guild_war_result(&legacy)?),
+            Ok(legacy)
+        );
         Ok(())
     }
 }

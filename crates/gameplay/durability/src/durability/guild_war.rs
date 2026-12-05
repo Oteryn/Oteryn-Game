@@ -63,7 +63,9 @@ impl DurabilityRoot {
                 if let Some(row) = sqlx::query("SELECT war_id::text AS war,result,wire_sha256 FROM game_guild_war_commands WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2").bind(session).bind(cid).fetch_optional(&mut *tx).await? {
                     if row.try_get::<Vec<u8>, _>("wire_sha256")?.as_slice() != digest { return Err(GuildError::ConflictingOccurrence); }
                     let text: String = row.try_get("war")?;
-                    return Ok(GuildWarResult { code: u8::try_from(row.try_get::<i16, _>("result")?).map_err(|_| GuildError::InvalidInput)?, war: uuid_text(&text).map_err(|_| GuildError::InvalidInput)? });
+                    let code = u8::try_from(row.try_get::<i16, _>("result")?).map_err(|_| GuildError::InvalidInput)?;
+                    let war = uuid_text(&text).map_err(|_| GuildError::InvalidInput)?;
+                    return guild_war_result(&mut tx, code, war).await;
                 }
                 let actor = fence.character_id.as_bytes();
                 let world = world.as_bytes();
@@ -117,7 +119,7 @@ impl DurabilityRoot {
                     _ => return Err(GuildError::InvalidInput),
                 }
                 sqlx::query("INSERT INTO game_guild_war_commands VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,1)").bind(session).bind(cid).bind(digest.as_slice()).bind(war_id.as_slice()).execute(&mut *tx).await?;
-                Ok(GuildWarResult { code: 1, war: war_id })
+                guild_war_result(&mut tx, 1, war_id).await
             }.await;
             match result { Ok(value) => { commit_semantic_transaction(tx, deadline).await?; Ok(Ok(value)) }, Err(GuildError::Unavailable(error)) => Err(error), Err(error) => Ok(Err(error)) }
         })).await?
@@ -171,6 +173,34 @@ impl DurabilityRoot {
             Ok(ended)
         })).await.map_err(GuildError::from)
     }
+}
+
+async fn guild_war_result(
+    tx: &mut Transaction<'_, Postgres>,
+    code: u8,
+    war: [u8; 16],
+) -> Result<GuildWarResult, GuildError> {
+    let row = sqlx::query(
+        "SELECT declaring_frags,opposing_frags,ended_reason FROM game_guild_wars WHERE war_id=encode($1,'hex')::uuid",
+    )
+    .bind(war.as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    let declaring = u16::try_from(row.try_get::<i32, _>("declaring_frags")?)
+        .map_err(|_| GuildError::InvalidInput)?;
+    let opposing = u16::try_from(row.try_get::<i32, _>("opposing_frags")?)
+        .map_err(|_| GuildError::InvalidInput)?;
+    let outcome = row
+        .try_get::<Option<i16>, _>("ended_reason")?
+        .map(u8::try_from)
+        .transpose()
+        .map_err(|_| GuildError::InvalidInput)?;
+    Ok(GuildWarResult {
+        code,
+        war,
+        score: Some([declaring, opposing]),
+        outcome,
+    })
 }
 
 /// Attribute the last damaging player from the fenced PvP ledger to the one active war between
