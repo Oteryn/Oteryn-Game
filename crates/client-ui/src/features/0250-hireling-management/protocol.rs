@@ -41,6 +41,11 @@ pub fn request(p: &mut Panel, intent: Intent) -> Option<FeatureCommand> {
     }
     let action = match intent {
         Intent::List => wire::Request::List,
+        Intent::SelectNpc(entity) => {
+            p.identity = None;
+            p.projection_target = Some(entity);
+            wire::Request::Projection
+        }
         Intent::Return | Intent::ReturnToLamp { .. } | Intent::Outfit { .. } => {
             let identity = match intent {
                 Intent::ReturnToLamp { hireling } => Some(hireling),
@@ -65,7 +70,7 @@ pub fn request(p: &mut Panel, intent: Intent) -> Option<FeatureCommand> {
                         colors,
                     }
                 }
-                Intent::List => return None,
+                Intent::List | Intent::SelectNpc(_) => return None,
             }
         }
     };
@@ -82,6 +87,7 @@ pub fn apply_result(p: &mut Panel, r: &GatedCommandResult) -> bool {
     let Some(action) = p.pending.take() else {
         return false;
     };
+    let projection_target = p.projection_target.take();
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -90,6 +96,26 @@ pub fn apply_result(p: &mut Panel, r: &GatedCommandResult) -> bool {
         return false;
     }
     match (action, wire::Reply::decode_wire(&r.payload)) {
+        (wire::Request::Projection, Some(wire::Reply::Projection(bindings))) => {
+            let Some(binding) = bindings
+                .iter()
+                .find(|binding| Some(binding.entity) == projection_target)
+            else {
+                p.feedback = Some(tr!("You do not own this hireling"));
+                return false;
+            };
+            if !p
+                .entries
+                .iter()
+                .any(|entry| entry.hireling == binding.hireling)
+            {
+                p.feedback = Some(tr!("Select an owned hireling"));
+                return false;
+            }
+            p.identity = Some(binding.hireling);
+            p.feedback = None;
+            true
+        }
         (wire::Request::List, Some(wire::Reply::State(entries))) => {
             p.identity = p
                 .identity

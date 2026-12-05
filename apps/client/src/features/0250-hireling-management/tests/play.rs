@@ -376,3 +376,103 @@ fn management_banker_and_dismiss_target_selected_hireling()
         .join()
         .map_err(|_| "management banker test thread panicked")?
 }
+
+#[test]
+fn hireling_form_selects_the_npc_generation_from_server_projection()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use super::feature_0165_hireling::native_form;
+    use crate::{
+        combat_input::PlayCommand,
+        play::{mailbox::lock, play_channel},
+    };
+    use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+    use oteryn_client_ui::hireling_management::wire;
+
+    let (link, mut commands, outbox) = play_channel();
+    let npc = oteryn_session::EntityRef {
+        identity: [7; 16],
+        generation: 2,
+    };
+    let hireling_id = |tag| {
+        let mut id = [tag; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id
+    };
+    let alice = hireling_id(1);
+    let bella = hireling_id(2);
+    {
+        let mut mailbox = lock(&link.mailbox);
+        let panel = &mut mailbox.hireling_management;
+        panel.selected = true;
+        panel.open = true;
+        panel.entries = [(alice, "Alice"), (bella, "Bella")]
+            .into_iter()
+            .map(|(hireling, name)| wire::Entry {
+                hireling,
+                name: name.into(),
+                sex: 2,
+                look_type: 1107,
+                colors: [1, 2, 3, 4],
+                skills: 1,
+                outfits: 0,
+                position: Some((7, 9, 1)),
+            })
+            .collect();
+        mailbox.dialogue.open = true;
+        mailbox.dialogue.target = Some(npc);
+    }
+    let form = native_form(&link, "Hireling management")?;
+    let action = link
+        .feature_form_view(form)
+        .buttons
+        .iter()
+        .position(|label| *label == "Select talking hireling")
+        .ok_or("missing hireling NPC selection control")?;
+    link.feature_form_submit(form, action, Vec::new());
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("missing hireling projection command".into());
+    };
+    assert_eq!(
+        wire::Request::decode(&command.payload),
+        Some(wire::Request::Projection)
+    );
+    outbox.hireling_management_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: wire::Reply::Projection(vec![wire::HirelingActorBinding {
+            hireling: bella,
+            entity: npc,
+        }])
+        .encode_wire()
+        .ok_or("projection payload")?,
+    });
+    assert_eq!(link.hireling_management_panel().identity, Some(bella));
+    assert_eq!(link.feature_form_view(form).fields[0], "2");
+
+    let stale_npc = oteryn_session::EntityRef {
+        generation: 1,
+        ..npc
+    };
+    link.feature_form_submit(form, action, Vec::new());
+    let _ = commands.try_recv()?;
+    outbox.hireling_management_result(&GatedCommandResult {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: wire::Reply::Projection(vec![wire::HirelingActorBinding {
+            hireling: alice,
+            entity: stale_npc,
+        }])
+        .encode_wire()
+        .ok_or("stale projection payload")?,
+    });
+    assert_eq!(link.hireling_management_panel().identity, None);
+    assert!(
+        link.feature_form_view(form)
+            .text
+            .contains("You do not own this hireling")
+    );
+    Ok(())
+}
