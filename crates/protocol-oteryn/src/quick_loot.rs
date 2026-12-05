@@ -172,6 +172,15 @@ pub struct QuickLootDestinations {
     pub loot: Vec<QuickLootDestination>,
     pub obtain: Vec<QuickLootDestination>,
     pub fallback_to_main: bool,
+    /// Durable filter state; absent when decoding a legacy destinations projection.
+    pub filter: Option<QuickLootFilterProjection>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickLootFilterProjection {
+    pub mode: QuickLootFilterMode,
+    pub accepted_items: Vec<String>,
+    pub skipped_items: Vec<String>,
 }
 
 const MAX_DESTINATIONS_PER_KIND: usize = 1 + QuickLootCategory::ALL.len();
@@ -201,11 +210,28 @@ pub fn encode_quick_loot_destinations(value: &QuickLootDestinations) -> WireResu
             }
         }
     }
+    if let Some(filter) = &value.filter {
+        bytes.extend([255, filter.mode as u8]);
+        for items in [&filter.accepted_items, &filter.skipped_items] {
+            let count =
+                u16::try_from(items.len()).map_err(|_| QuickLootWireError::LimitExceeded)?;
+            bytes.extend(count.to_be_bytes());
+            for item in items {
+                let len =
+                    u16::try_from(item.len()).map_err(|_| QuickLootWireError::LimitExceeded)?;
+                bytes.extend(len.to_be_bytes());
+                bytes.extend(item.as_bytes());
+            }
+        }
+    }
+    if bytes.len() > MAX_QUICK_LOOT_RESULT_BYTES {
+        return Err(QuickLootWireError::LimitExceeded);
+    }
     Ok(bytes)
 }
 
 pub fn decode_quick_loot_destinations(mut bytes: &[u8]) -> WireResult<QuickLootDestinations> {
-    if bytes.len() > MAX_QUICK_LOOT_DESTINATIONS_BYTES {
+    if bytes.len() > MAX_QUICK_LOOT_RESULT_BYTES {
         return Err(QuickLootWireError::LimitExceeded);
     }
     let original = bytes;
@@ -259,10 +285,61 @@ pub fn decode_quick_loot_destinations(mut bytes: &[u8]) -> WireResult<QuickLootD
         }
     }
     let [loot, obtain] = by_kind;
+    let filter = if bytes.is_empty() {
+        None
+    } else {
+        let ([marker, mode], rest) = bytes
+            .split_first_chunk::<2>()
+            .ok_or(QuickLootWireError::Malformed)?;
+        if *marker != 255 {
+            return malformed();
+        }
+        bytes = rest;
+        let mode = match mode {
+            1 => QuickLootFilterMode::Skip,
+            2 => QuickLootFilterMode::Accept,
+            _ => return malformed(),
+        };
+        let mut lists = [Vec::new(), Vec::new()];
+        for list in &mut lists {
+            let (count, rest) = bytes
+                .split_first_chunk::<2>()
+                .ok_or(QuickLootWireError::Malformed)?;
+            bytes = rest;
+            for _ in 0..u16::from_be_bytes(*count) {
+                let (len, rest) = bytes
+                    .split_first_chunk::<2>()
+                    .ok_or(QuickLootWireError::Malformed)?;
+                let len = usize::from(u16::from_be_bytes(*len));
+                let (item, rest) = rest
+                    .split_at_checked(len)
+                    .ok_or(QuickLootWireError::Malformed)?;
+                bytes = rest;
+                list.push(
+                    std::str::from_utf8(item)
+                        .map_err(|_| QuickLootWireError::Malformed)?
+                        .to_owned(),
+                );
+            }
+            if list.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return malformed();
+            }
+        }
+        let [accepted_items, skipped_items] = lists;
+        Some(QuickLootFilterProjection {
+            mode,
+            accepted_items,
+            skipped_items,
+        })
+    };
+    if !bytes.is_empty() {
+        return malformed();
+    }
     let result = QuickLootDestinations {
         loot,
         obtain,
         fallback_to_main: *fallback == 1,
+        filter,
     };
     if encode_quick_loot_destinations(&result)? != original {
         return malformed();
@@ -755,6 +832,33 @@ mod tests {
                 .is_err()
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn destinations_round_trip_saved_filter_projection_and_accept_legacy() -> WireResult<()> {
+        let legacy = QuickLootDestinations {
+            loot: Vec::new(),
+            obtain: Vec::new(),
+            fallback_to_main: true,
+            filter: None,
+        };
+        assert_eq!(
+            decode_quick_loot_destinations(&encode_quick_loot_destinations(&legacy)?)?,
+            legacy
+        );
+        let projected = QuickLootDestinations {
+            filter: Some(QuickLootFilterProjection {
+                mode: QuickLootFilterMode::Accept,
+                accepted_items: vec!["oteryn:item.tibia.i3031".into()],
+                skipped_items: vec!["oteryn:item.tibia.i2854".into()],
+            }),
+            ..legacy
+        };
+        assert_eq!(
+            decode_quick_loot_destinations(&encode_quick_loot_destinations(&projected)?)?,
+            projected
+        );
         Ok(())
     }
 }

@@ -36,7 +36,7 @@ pub const COMMAND_TYPE_CHARM_PROGRESSION: u32 = 84;
 pub const MAX_REQUEST_BYTES: usize = 12;
 /// Action, disposition, a ten-byte fee and both views with their length prefixes.
 pub const MAX_REPLY_BYTES: usize =
-    2 + 2 + 11 + 4 + MAX_BESTIARY_VIEW_BYTES + 3 + MAX_CHARM_VIEW_BYTES;
+    2 + 2 + 11 + 22 + 4 + MAX_BESTIARY_VIEW_BYTES + 3 + MAX_CHARM_VIEW_BYTES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CharmProgressionAction {
@@ -86,6 +86,10 @@ pub struct CharmProgressionReply {
     pub outcome: CharmProgressionOutcome,
     /// The gold paid; non-zero only on `Remove(Removed)`.
     pub fee_gold: u64,
+    /// Current remove quote. Present on query replies; distinct from the amount already paid.
+    pub remove_fee_gold: Option<u64>,
+    /// Current reset-all quote. Zero represents the donor-compatible first free reset.
+    pub reset_all_fee_gold: Option<u64>,
     pub bestiary: Vec<BestiaryRaceProgress>,
     pub charms: CharmView,
 }
@@ -204,7 +208,19 @@ pub fn encode_charm_progression_reply(reply: &CharmProgressionReply) -> WireResu
         CharmProgressionOutcome::Remove(CharmRemoveDisposition::Removed)
             | CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
     );
-    if removed != (reply.fee_gold != 0) || reply.fee_gold > i64::MAX as u64 {
+    let quotes = (reply.remove_fee_gold, reply.reset_all_fee_gold);
+    let remove_completed = matches!(
+        reply.outcome,
+        CharmProgressionOutcome::Remove(CharmRemoveDisposition::Removed)
+    );
+    if (!removed && reply.fee_gold != 0)
+        || (remove_completed && reply.fee_gold == 0)
+        || reply.fee_gold > i64::MAX as u64
+        || matches!(quotes, (Some(_), None) | (None, Some(_)))
+        || (quotes.0.is_some() && !matches!(reply.outcome, CharmProgressionOutcome::Query))
+        || quotes.0.is_some_and(|fee| fee > i64::MAX as u64)
+        || quotes.1.is_some_and(|fee| fee > i64::MAX as u64)
+    {
         return Err(CyclopediaWireError::Malformed);
     }
     let bestiary = encode_bestiary_view(&reply.bestiary)?;
@@ -216,6 +232,12 @@ pub fn encode_charm_progression_reply(reply: &CharmProgressionReply) -> WireResu
     push_nonzero_varint_field(&mut output, 3, reply.fee_gold);
     push_message_field(&mut output, 4, &bestiary);
     push_message_field(&mut output, 5, &charms);
+    if let Some(fee) = reply.remove_fee_gold {
+        push_varint_field(&mut output, 6, fee);
+    }
+    if let Some(fee) = reply.reset_all_fee_gold {
+        push_varint_field(&mut output, 7, fee);
+    }
     Ok(output)
 }
 
@@ -223,8 +245,15 @@ pub fn decode_charm_progression_reply(payload: &[u8]) -> WireResult<CharmProgres
     if payload.len() > MAX_REPLY_BYTES {
         return Err(CyclopediaWireError::LimitExceeded);
     }
-    let (mut action, mut disposition, mut fee, mut bestiary, mut charms) =
-        (None, None, None, None, None);
+    let (
+        mut action,
+        mut disposition,
+        mut fee,
+        mut bestiary,
+        mut charms,
+        mut remove_quote,
+        mut reset_quote,
+    ) = (None, None, None, None, None, None, None);
     let mut cursor = 0;
     while cursor < payload.len() {
         match read_varint(payload, &mut cursor)? {
@@ -233,6 +262,8 @@ pub fn decode_charm_progression_reply(payload: &[u8]) -> WireResult<CharmProgres
             0x18 => set_once(&mut fee, read_varint(payload, &mut cursor)?)?,
             0x22 => set_once(&mut bestiary, read_bytes(payload, &mut cursor)?)?,
             0x2a => set_once(&mut charms, read_bytes(payload, &mut cursor)?)?,
+            0x30 => set_once(&mut remove_quote, read_varint(payload, &mut cursor)?)?,
+            0x38 => set_once(&mut reset_quote, read_varint(payload, &mut cursor)?)?,
             _ => return Err(CyclopediaWireError::Malformed),
         }
     }
@@ -247,6 +278,8 @@ pub fn decode_charm_progression_reply(payload: &[u8]) -> WireResult<CharmProgres
             Some(0) => return Err(CyclopediaWireError::Malformed),
             fee => fee.unwrap_or(0),
         },
+        remove_fee_gold: remove_quote,
+        reset_all_fee_gold: reset_quote,
         bestiary: decode_bestiary_view(bestiary.ok_or(CyclopediaWireError::Malformed)?)?,
         charms: decode_charm_view(charms.ok_or(CyclopediaWireError::Malformed)?)?,
     };

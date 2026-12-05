@@ -34,6 +34,8 @@ fn reply_names_a_fee_only_for_a_completed_remove() {
         wire::encode_charm_progression_reply(&CharmProgressionReply {
             outcome,
             fee_gold,
+            remove_fee_gold: None,
+            reset_all_fee_gold: None,
             bestiary: Vec::new(),
             charms: Default::default(),
         })

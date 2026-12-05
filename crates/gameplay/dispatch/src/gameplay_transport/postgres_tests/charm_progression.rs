@@ -415,6 +415,11 @@ fn scenario(expansion: bool, premium_current: bool) -> TestResult {
         let level: i64 = sqlx::query_scalar("SELECT level FROM game_character_progression_state")
             .fetch_one(&harness.pool)
             .await?;
+        assert_eq!(
+            query.remove_fee_gold,
+            Some(u64::try_from(level)? * if expansion { 75 } else { 100 })
+        );
+        assert_eq!(query.reset_all_fee_gold, Some(0));
         let removed = reply(
             &owner,
             &mut admitted,
@@ -498,7 +503,7 @@ fn scenario(expansion: bool, premium_current: bool) -> TestResult {
             },
         )
         .ok_or("reset fee")?;
-        assert_eq!(reset.fee_gold, expected_fee);
+        assert_eq!(reset.fee_gold, 0);
         assert_eq!(reset.charms.charm_points_available, earned);
         assert!(
             reset
@@ -523,12 +528,14 @@ fn scenario(expansion: bool, premium_current: bool) -> TestResult {
             bought_again.outcome,
             CharmProgressionOutcome::Unlock(CharmUnlockDisposition::Unlocked)
         );
+        let paid_reset = reply(&owner, &mut admitted, CharmProgressionAction::ResetAll).await?;
+        assert_eq!(paid_reset.fee_gold, expected_fee);
         let receipt_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_character_charm_receipts WHERE command_kind=4",
         )
         .fetch_one(&harness.pool)
         .await?;
-        assert_eq!(receipt_count, 1);
+        assert_eq!(receipt_count, 2);
         if !expansion && !premium_current {
             catalogue::verify_echo(&owner, &mut admitted, races).await?;
         }
