@@ -1,0 +1,489 @@
+[
+  {
+    "lane": "L08",
+    "capability_id": 16,
+    "capability": "QUEST_LOG_V1",
+    "command_ids": [
+      22
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy journal actions send list, detail and legacy quest tracking requests. The client applies list-only replies and domain-16 deltas or replacement snapshots, and surfaces an empty protocol rejection in the journal.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/quest_log.rs:50; crates/gameplay/dispatch/src/gameplay_transport/quest_log.rs:396",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/journal/actions.rs:88; apps/client/src/features/0016-quest-log/protocol.rs:66; apps/client/src/features/0016-quest-log/protocol.rs:153",
+    "trace": "Journal activation -> PlayCommand::QuestLog -> session.quest_log -> Outbox::quest_result. Domain snapshots and deltas take the separate quest reducer path. The session consumes older-command replay frames before returning the outstanding command result.",
+    "tibia_behaviour": "The quest journal displays the list, mission descriptions, and tracked progress."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 31,
+    "capability": "TUTORIAL_NOTICES_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The tutorial notice delta is decoded into retained text and shown by the Bevy tutorial HUD and Notices panel. The stream carries Hint and StatusText and has no player command.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/tutorial_notices_transport.rs:39",
+    "client_ref": "crates/client-runtime/src/features/0031-tutorial-notices/protocol.rs:9; apps/client/src/play/mailbox/events.rs:219; apps/client/src/bevy_shell/game_ui/tutorial.rs:28",
+    "trace": "The session delivers domain 23 through tutorial_notice into the mailbox. The server supplies an empty initial snapshot and versions subsequent notices.",
+    "tibia_behaviour": "Tutorial guidance and status notices appear in the game."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 32,
+    "capability": "DAILY_REWARD_V1",
+    "command_ids": [
+      32,
+      33
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "The registered legacy claim and query have no shipping client path, and the pinned server route rejects both unconditionally. The working reward wall uses V2 and the access extension, so this is a legacy compatibility gap.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0260-daily_reward.mechanic:2; docs/contracts/protocol-oteryn/v1/registry/state_domains/0024-daily-reward.json:12",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/reward_wall.rs:205; crates/client-runtime/src/features/0182-daily-reward/protocol.rs:29",
+    "trace": "rg -n 'CAPABILITY_DAILY_REWARD_V1|STATE_DOMAIN_DAILY_REWARD|DailyRewardClaimV1|DailyRewardQueryV1|DailyRewardWallV1|DailyRewardResultV1|COMMAND_TYPE_DAILY_REWARD_(CLAIM|QUERY)\\b|\\b(32|33)\\b' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src apps/client/src/features/0182-daily-reward -g '*.rs'. Followed Reward Wall Refresh/Collect -> daily_reward_request_bound -> PlayCommand::DailyReward -> runtime send. All command branches choose V2 or access. The domain-24 registry has no live v1 producer on this route.",
+    "tibia_behaviour": "The current reward wall remains available through the newer wire path."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 53,
+    "capability": "WORLD_EVENT_V1",
+    "command_ids": [
+      64
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "An unavailable world-event lookup ends play and reports a general session error. The player gets no event-specific indication that the read can be retried.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_event.rs:36; crates/gameplay/dispatch/mechanics/0270-world_event.mechanic:7",
+    "client_ref": "apps/client/src/features/0053-world-event/view.rs:25; apps/client/src/play/session_loop.rs:233; apps/client/src/play/end.rs:8",
+    "trace": "Ctrl+N or Refresh -> generic feature exchange -> world_event_result for terminal replies. The authority unavailable branch returns None and disconnects before any feature reducer runs.",
+    "tibia_behaviour": "An unavailable event list should leave the player able to recover the read."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 54,
+    "capability": "TRAINING_V1",
+    "command_ids": [
+      66,
+      67
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "Bevy can send both training commands from the Training form, but starting them requires typing the server’s statue, weapon, or dummy handles. The shared context-menu model offers to populate those handles and has no shipping caller.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:21; crates/gameplay/dispatch/src/gameplay_transport/loop_training/wire.rs:42",
+    "client_ref": "apps/client/src/features/0054-training/view.rs:15; crates/client-ui/src/features/0115-mail/input/context.rs:53",
+    "trace": "rg -n 'Action::(Offline|Weapon|Dummy)|properties.training.fields|training_edit\\(' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src apps/client/src/features -g '*.rs'. Followed controls training_input -> training form submit -> training::command. The shipping world and inventory context actions do not call the retained property-context actions. Ordinary use is separate, including the multi-character offer.",
+    "tibia_behaviour": "Players start training by using a statue or using an exercise weapon on a dummy."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 54,
+    "capability": "TRAINING_V1",
+    "command_ids": [
+      66,
+      67
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The training result writer sends a typed disposition-4 result with Rejected status. The client exits before decoding it, making a server-declared training refusal indistinguishable from an empty command rejection.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:74",
+    "client_ref": "crates/client-ui/src/features/0054-training/protocol.rs:10",
+    "trace": "Training form -> feature command -> training result -> apply. The generic rejected branch precedes training_result and the disposition match.",
+    "tibia_behaviour": "Training refusals appear as player-facing action feedback."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 72,
+    "capability": "TASK_BOARD_V1",
+    "command_ids": [
+      89,
+      6120
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy Task Board and Soulseal controls send board operations and paged fight catalogue or entry requests. The reply reducers expose board refusal codes and fight reasons, and the tracker refreshes server-owned progress.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2; crates/gameplay/dispatch/src/gameplay_transport/task_board.rs:130",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/task_board.rs:491; apps/client/src/bevy_shell/game_ui/task_board/extras.rs:249; crates/client-ui/src/features/0072-task-board/view/tree.rs:143; apps/client/src/bevy_shell/game_ui/task_tracker.rs:188",
+    "trace": "Followed the Task Board click handlers to the full and fight command builders and through feature_result to the visible board and tracker. Prey-tab hunting tasks were excluded.",
+    "tibia_behaviour": "Bounty and Weekly tasks, and Soulseal fights, have playable board paths."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 117,
+    "capability": "BOSS_ENCOUNTER_V1",
+    "command_ids": [
+      178,
+      179,
+      180
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Temporary boss activity authority contention is encoded as ContentUnavailable, and the Bevy client then says the arena content is unavailable. The reducer’s distinct retry message only applies to the separate busy payload.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/boss_activity.rs:570; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/activity_transfer.rs:164",
+    "client_ref": "crates/client-ui/src/features/0117-boss-encounter/protocol.rs:249; crates/client-ui/src/features/0117-boss-encounter/protocol.rs:289; apps/client/src/bevy_shell/game_ui/bosstiary.rs:169",
+    "trace": "Cooldown form and Bosstiary controls -> boss encounter command builders and reducers. Analyser reward buttons send 340. Activity domain 99 enters activity_scope_receipt and replaces scene state, then Session::acknowledge_activity sends 710.",
+    "tibia_behaviour": "An occupied or temporarily busy boss arena should tell the player when an entry can be retried."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 140,
+    "capability": "PREY_V1",
+    "command_ids": [
+      160
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "When a Prey command returns an unavailable outcome, the play loop ends the session under a generic session-unavailable message. A player who just attempted a paid reroll gets no indication that the debit and result need to be reconciled.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/prey.rs:14; crates/gameplay/dispatch/src/gameplay_transport/prey.rs:143",
+    "client_ref": "apps/client/src/play/session_loop.rs:470; apps/client/src/play/end.rs:8",
+    "trace": "Bevy Prey controls -> PlayCommand::Prey -> runtime send/requery -> apply_result. Typed gameplay codes are rendered. An unavailable exchange ends play before the feature reducer can attach a status to the outstanding action. No P23 hunting-task actions were included.",
+    "tibia_behaviour": "Prey should identify a result that needs reconciliation before the player repeats a paid action."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 140,
+    "capability": "PREY_V1",
+    "command_ids": [
+      160
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "A Prey confirmation can quote a paid reroll before a server clock sample has arrived, even if the slot is already free. With a level but no clock, Bevy uses the paid price while the server decides free versus paid from its own clock.",
+    "server_ref": "crates/gameplay/progression/src/prey.rs:213",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/prey.rs:53; apps/client/src/bevy_shell/game_ui/prey.rs:203; apps/client/src/bevy_shell/game_ui/prey/view.rs:235",
+    "trace": "The list reroll click opens a confirmation that reuses RerollPrice::for_slot. A nonzero free_reroll_at without server_time gives no remaining duration and falls through to Paid when a level is known. The shared rate is 200 gold per level, so the disagreement is the selected price branch.",
+    "tibia_behaviour": "The Prey confirmation should show whether a reroll is free or how much gold it costs."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 149,
+    "capability": "RAID_SCHEDULE_V1",
+    "command_ids": [
+      172,
+      173
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Raid subscribe and notice acknowledgement are registered but have no Bevy sender or server dispatch branch. Raid announcements still arrive as server messages, independently of these two commands.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0434-raid_schedule.mechanic:2; crates/gameplay/dispatch/src/gameplay_transport/raid_notices.rs:255",
+    "client_ref": "apps/client/src/features/0149-raid-schedule/view.rs:31; apps/client/src/features/0149-raid-schedule/protocol.rs:7; apps/client/src/bevy_shell/text_messages.rs:87",
+    "trace": "rg -n 'CAPABILITY_RAID_SCHEDULE_V1|COMMAND_TYPE_RAID_(SUBSCRIBE|NOTICE_ACK|SCHEDULE_QUERY)|RaidScheduleState|RaidNoticeAck|RaidSubscribe|\\b17[123]\\b' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src apps/client/src/features/0149-raid-schedule -g '*.rs'. Also ran rg -n 'COMMAND_TYPE_RAID_(SUBSCRIBE|NOTICE_ACK)|RAID_SUBSCRIBE|RAID_NOTICE_ACK' -g '!*.lock'. Followed Bevy controls -> raid_schedule_input -> form Refresh -> Feature(171), and server broadcast -> Warning/Advance text. Server acknowledgement helpers acknowledge durable raid steps internally.",
+    "tibia_behaviour": "World raid notices normally appear in game. Manual subscribe and acknowledgement are repository wire affordances."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 151,
+    "capability": "DAILY_BOOST_V1",
+    "command_ids": [
+      177
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Daily Boost route returns an explicit busy refusal payload, but the client renders it as the same message as a permanent rejection. A transient contention case loses its retry meaning.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/daily_boost.rs:21",
+    "client_ref": "crates/client-ui/src/features/0151-daily-boost/protocol.rs:51; apps/client/src/features/0151-daily-boost/view.rs:15",
+    "trace": "Bevy Ctrl+B and Refresh -> daily_boost_input/refresh -> command 177 -> daily_boost_result. Accepted replies render both spotlight choices.",
+    "tibia_behaviour": "The spotlight should remain recoverable after a temporary lookup failure."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 164,
+    "capability": "FISHING_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Ordinary rod-on-water targeting reaches the fishing mechanic, but a valid cast that rolls no catch is presented as “nothing to use here.” The same fishing branch also uses that disposition when the required bait is absent.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:689",
+    "client_ref": "apps/client/src/features/0015-item-use/input.rs:210; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:303",
+    "trace": "World pointer target -> use-with destination -> world_context_run -> generic use feedback. Fishing updates use the normal inventory/skill projections, with no fishing-specific command registered.",
+    "tibia_behaviour": "A valid fishing attempt can succeed or produce no catch."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 170,
+    "capability": "ARENA_V1",
+    "command_ids": [
+      436
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The Bevy form supplies Svargrond and Drome actions and polls Drome status during active phases. Whether an interrupted match resumes with current phase and hazard indicators on first re-entry could not be settled statically.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/arena_match.rs:345; crates/gameplay/dispatch/src/gameplay_transport/tibiadrome/modifiers/hazards.rs:39",
+    "client_ref": "apps/client/src/features/0170-arena/input.rs:15; apps/client/src/features/0170-arena/view.rs:112",
+    "trace": "Arena key -> Catalogue (240), form buttons -> Match (436) -> arena_result. Status polling requires an existing active Drome reply, and the map hazard renderer reads reply-derived state. No live re-entry was exercised.",
+    "tibia_behaviour": "An active arena should recover its current phase after a connection interruption."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 182,
+    "capability": "DAILY_REWARD_V2",
+    "command_ids": [
+      6124
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The initial returner query detects a newly available reward and returns a notification ID, which the play adapter discards. The reward stays visible through the manually opened welcome-back form.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/daily_reward/returner.rs:56",
+    "client_ref": "apps/client/src/play/session_loop/scope_transition.rs:56; crates/client-ui/src/features/0182-daily-reward/state/returner_wire.rs:46; apps/client/src/features/0182-daily-reward/protocol.rs:43",
+    "trace": "Admission query -> daily_reward_returner_result -> apply_returner. The separate toolbar shortcut opens the form and can re-query or claim.",
+    "tibia_behaviour": "The welcome-back reward has an availability notification on return."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 182,
+    "capability": "DAILY_REWARD_V2",
+    "command_ids": [
+      6125
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The returner claim combines first grant and already claimed into success and collapses all refused outcomes into a single message. Authority rejection and reward unavailability both lose their wire disposition.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/daily_reward/returner.rs:57",
+    "client_ref": "crates/client-ui/src/features/0182-daily-reward/state/returner_wire.rs:61; apps/client/src/features/0182-daily-reward/view.rs:28",
+    "trace": "Toolbar returner form -> enqueue_returner -> server claim -> apply_returner. The client checks only whether the decoded disposition is 1 or 2.",
+    "tibia_behaviour": "The welcome-back reward should explain whether it was just granted, already collected, or unavailable."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 182,
+    "capability": "DAILY_REWARD_V2",
+    "command_ids": [
+      355
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A V2 wall read can return an encoded disposition-5 refusal. The runtime attempts to decode every accepted query payload as a wall and ends play on that payload instead of showing the content-unavailable result.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:100; crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:305",
+    "client_ref": "crates/client-runtime/src/features/0182-daily-reward/protocol.rs:52; crates/client-runtime/src/features/0182-daily-reward/protocol.rs:85; apps/client/src/play/session_loop.rs:478",
+    "trace": "Reward Wall Refresh -> runtime Query (355 when access is absent) -> decode_reply(Query). The authority returns a nonempty refusal through the accepted payload route.",
+    "tibia_behaviour": "An unavailable reward wall should show feedback and remain recoverable."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 182,
+    "capability": "DAILY_REWARD_V2",
+    "command_ids": [
+      354
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The normal claim reducer sends disposition 7 to its generic catch-all. A pending server action or authority rejection is shown simply as “Daily reward claim was refused.”",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:376; crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:415",
+    "client_ref": "crates/client-ui/src/features/0182-daily-reward/protocol.rs:74",
+    "trace": "Reward Wall Collect -> command 354 -> typed DailyRewardResult -> reward wall feedback. Details command 738 is sent when access is absent and its catalogue/history is shown by the wall.",
+    "tibia_behaviour": "Reward collection feedback should explain why collection could not proceed."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 224,
+    "capability": "BOSS_REWARDS_V1",
+    "command_ids": [
+      428
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Boss Rewards form renders the returned item definition reference as a number and requires entering an ordinal to take an item. The chest list shows no item names or icons.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0568-boss_rewards.mechanic:2; crates/gameplay/dispatch/src/gameplay_transport/boss_rewards.rs:255",
+    "client_ref": "apps/client/src/features/0224-boss-rewards/view.rs:26; crates/client-ui/src/features/0224-boss-rewards/view.rs:4",
+    "trace": "Controls -> boss_rewards_input -> generic form -> browse/take/collect command. Personal group identities can come from the analyser reward listing. DuplicateReplay responses use the same reducer.",
+    "tibia_behaviour": "A personal reward chest displays recognizable items that players can select and collect."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 225,
+    "capability": "BOSS_DIFFICULTY_V1",
+    "command_ids": [
+      431
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy form issues Open, Preview, Start and Cancel, and the reducer renders typed refusal reasons, preview and window state. Server-confirmed start can close the window and transfer scope.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:45",
+    "client_ref": "apps/client/src/features/0225-boss-difficulty/view.rs:42; crates/client-ui/src/features/0225-boss-difficulty/view.rs:5",
+    "trace": "Controls -> boss_difficulty_input -> form submission -> command 431 -> difficulty result, with server context used by state-changing actions.",
+    "tibia_behaviour": "Boss difficulty is previewed and confirmed through a server-owned window."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 474,
+    "capability": "TASK_BOARD_WEEKLY_RESULTS_V1",
+    "command_ids": [
+      6172
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Command 6172 has a production admission-time poll but no player refresh route. The board’s player refresh uses the general Task Board command.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2; crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:80",
+    "client_ref": "apps/client/src/features/0072-task-board/input.rs:95; crates/client-ui/src/features/0474-task-board-weekly-results/protocol.rs:5; apps/client/src/bevy_shell/game_ui/task_board.rs:567",
+    "trace": "rg -n 'CAPABILITY_WEEKLY_RESULTS_V1|weekly_results_open|WeeklyResults|COMMAND_WEEKLY_RESULTS|\\b6172\\b' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src apps/client/src/features/0072-task-board -g '*.rs'. Followed weekly_results::request from PlayLink::poll to poll_weekly_results, and the Board Refresh and Elite controls to their distinct senders. The Elite command 6174 is player reachable.",
+    "tibia_behaviour": "A player can reopen the weekly task results and inspect the next week."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 474,
+    "capability": "TASK_BOARD_WEEKLY_RESULTS_V1",
+    "command_ids": [
+      6172
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A newly received weekly result sets weekly_results_open, but no Bevy presenter reads it. The points and Soulseals are visible in the Weekly tab if the player opens it manually.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:80",
+    "client_ref": "apps/client/src/features/0072-task-board/input.rs:114; apps/client/src/bevy_shell/game_ui/task_board/entries.rs:223",
+    "trace": "rg -n 'weekly_results_open' apps/client/src crates/client-ui/src crates/client-runtime/src. Followed poll_weekly_results to the flag write, then Task Board installation and entries rendering. Only the normal Weekly tab reads the result data.",
+    "tibia_behaviour": "The weekly settlement opens a dedicated results view after Monday server save."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 492,
+    "capability": "BOSS_DIFFICULTY_PITY_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The negotiated pity extension is decoded with the difficulty reply and shown in both the difficulty form and selected Bosstiary entry. The extension does not define a separate command.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:40",
+    "client_ref": "crates/client-ui/src/features/0225-boss-difficulty/protocol.rs:67; apps/client/src/features/0225-boss-difficulty/protocol.rs:21; apps/client/src/bevy_shell/game_ui/bosstiary.rs:153",
+    "trace": "Boss selection can query the difficulty window for the tracker. Window data is bound to the boss key and creature key and is retained in the current play mailbox.",
+    "tibia_behaviour": "The Moonsilver tracker shows the confirmed pity window where available."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 504,
+    "capability": "TUTORIAL_VOCATION_V1",
+    "command_ids": [
+      6243
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused background vocation offer poll clears the observation and produces no visible feedback. Further polls depend on a new tutorial hint or a different backpack handle, so a temporary refusal can leave an eligible player without the selection cards until re-entry.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/tutorial_vocation.rs:139; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/tutorial_vocation.rs:10",
+    "client_ref": "crates/client-ui/src/features/0504-tutorial-vocation/protocol.rs:39; apps/client/src/bevy_shell/game_ui/tutorial/vocation.rs:56",
+    "trace": "Bevy tutorial projection polls on admission, then confirmation clicks submit the chosen vocation on command 6243. An interactive refusal does show a message and re-polls.",
+    "tibia_behaviour": "The in-scope Newhaven tutorial should recover the vocation offer if its initial observation fails. Dawnport was excluded."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 577,
+    "capability": "QUEST_MISSION_TRACKING_V1",
+    "command_ids": [
+      6318
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A rejected mission edit above ten tracked missions gets a tracker-limit suggestion even when the rejection was caused by rate limiting or by a mission no longer being visible. The same empty rejection represents those cases on the wire.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/quest_log.rs:25; crates/gameplay/dispatch/src/gameplay_transport/quest_log.rs:361",
+    "client_ref": "apps/client/src/features/0016-quest-log/protocol.rs:50; crates/client-ui/src/features/0016-quest-log/view.rs:18",
+    "trace": "Bevy journal Track -> quest_toggle_tracking -> mission tracking codec -> session quest command. Accepted updates are reconciled with the authoritative tracked pairs in the domain-16 delta.",
+    "tibia_behaviour": "Mission tracking feedback should distinguish tracker capacity from a retryable or stale request when possible."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 578,
+    "capability": "TASK_BOARD_DAILY_BOUNTY_V1",
+    "command_ids": [
+      6319
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The daily token button is enabled whenever the capability is selected and the panel is idle, including after a successful claim in the same day. The server invariably refuses a second claim before reset and refuses at the token cap.",
+    "server_ref": "crates/gameplay/quests/src/quest/task_board_full.rs:625",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/task_board/entries.rs:27; apps/client/src/bevy_shell/game_ui/task_board.rs:518",
+    "trace": "Bounty tab -> Claim daily reroll token -> bound intent -> 6319 -> full result. There is no eligibility condition on the Bevy button besides negotiation and pending state.",
+    "tibia_behaviour": "A daily entitlement is claimable once per reset and the control should reflect current eligibility."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 580,
+    "capability": "DAILY_REWARD_ACCESS_V1",
+    "command_ids": [
+      6321
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Remote collection uses disposition 7 when player control is unavailable. The reducer presents that wire result through the generic claim-refused catch-all.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:275",
+    "client_ref": "crates/client-ui/src/features/0182-daily-reward/protocol.rs:74; apps/client/src/bevy_shell/game_ui/reward_wall.rs:205",
+    "trace": "Remote Collect -> command 6321. Wall Refresh routes to 6322 when negotiated, and the details request swaps the base catalogue query for 6323 and displays a server reset countdown.",
+    "tibia_behaviour": "Remote collection should explain why it is currently blocked."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 604,
+    "capability": "OFFLINE_TRAINING_CHOICE_V1",
+    "command_ids": [
+      6369,
+      6370
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused offline skill choice carries a TrainingResult with disposition 4, but Bevy’s form reducer returns before decoding rejected payloads. The player sees only a generic training refusal.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:487; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:74",
+    "client_ref": "apps/client/src/features/0054-training/view.rs:47; crates/client-ui/src/features/0054-training/protocol.rs:15",
+    "trace": "Training form Compare and choose buttons reach the two dedicated commands. The choose reply shares the training reducer and only a confirmed disposition 3 ends the session as an offline training logout.",
+    "tibia_behaviour": "The skill picker should communicate that the server declined the selection and allow recovery."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 615,
+    "capability": "BOSS_DEFEATED_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The typed boss defeat push is consumed as an optional automatic screenshot event. Its exclusion from text channels preserves the screenshot trigger without exposing a protocol key as a chat message.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs:694; crates/gameplay/dispatch/src/gameplay_transport/zones_nologout_transport.rs:96",
+    "client_ref": "apps/client/src/features/local-reference-preferences/screenshot.rs:130; apps/client/src/features/local-reference-preferences/screenshot_backlog.rs:338; apps/client/src/bevy_shell/screenshots/automatic.rs:103",
+    "trace": "Followed the per-session server message through capture observation, screenshot preparation, and Bevy frame capture. Capture state is reset when the active play generation changes.",
+    "tibia_behaviour": "The client can take an automatic screenshot on boss defeat when that preference is enabled."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 626,
+    "capability": "CYCLOPEDIA_RAID_WARNINGS_V1",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The server can return area and discovered-subarea raid warnings through the Cyclopedia map command. The Bevy Cyclopedia has no path to query that warning sub-operation or render the returned map warnings.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia.rs:31; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia/raid_warnings.rs:16; crates/protocol-oteryn/src/cyclopedia/raid_warnings.rs:4",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:464; apps/client/src/features/0057-cyclopedia-map/input.rs:34; apps/client/src/features/0057-cyclopedia-map/protocol.rs:85",
+    "trace": "rg -n 'CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1|raid_warnings|RaidWarning|\\b626\\b|COMMAND_TYPE_CYCLOPEDIA' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src apps/client/src/features/0057-cyclopedia-map -g '*.rs'. Also ran rg -n 'COMMAND_TYPE_CYCLOPEDIA_INTENT|\b129\b|raid_warnings|CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1|\b626\b' apps/client/src/{bevy_shell,play,features/0057-cyclopedia-map} crates/client-{ui,runtime}/src -g '*.rs'. Followed map tab and local controls to normal discovery and atlas intents, then the Cyclopedia result reducer. Capability 626 has no independent command ID and uses sub-operation 129 of command 73.",
+    "tibia_behaviour": "Upcoming raids can be indicated on the Cyclopedia map by area and discovered subarea."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 722,
+    "capability": "MULTI_OFFLINE_TRAINING_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The multi-training offer is decoded from generic Use and opens the Bevy roster picker. Confirming the owned batch invokes the training logout path, while closing the picker leaves the current character in play.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:712; crates/session/src/session_exchange.rs:47",
+    "client_ref": "crates/client-runtime/src/features/0011-world-interaction/protocol.rs:286; apps/client/src/features/0011-world-interaction/protocol.rs:65; apps/client/src/bevy_shell/owner.rs:394",
+    "trace": "Use -> MultiOfflineTraining -> take_multi_training_offer -> open_training -> request_training_logout. The Bevy admission path retains the capability; activity scope replacement clears an outstanding offer.",
+    "tibia_behaviour": "Multiple characters can be selected from the offline training prompt."
+  },
+  {
+    "lane": "L08",
+    "capability_id": 732,
+    "capability": "TASK_BOARD_MARKERS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Negotiated markers are decoded on Task Board replies and rendered on bounty offers, the active bounty and weekly monster rows. Initialization clears retained markers and selects the corresponding decoder.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/task_board.rs:333",
+    "client_ref": "crates/client-ui/src/features/0072-task-board/protocol.rs:106; apps/client/src/bevy_shell/game_ui/task_board/entries.rs:85; apps/client/src/bevy_shell/game_ui/task_board/entries.rs:179",
+    "trace": "Task Board refresh and actions use capability 72; 732 only changes the reply shape. The marker state is reset by task_board_markers_initialize.",
+    "tibia_behaviour": "Task Board creature entries indicate Bestiary completion and the rarity bonus where applicable."
+  },
+  {
+    "lane": "L08",
+    "capability_id": null,
+    "capability": "Scheduled gameplay events and admission calendar",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The gameplay server owns a dated seasonal and rate schedule, while the Bevy admission calendar reads the operator bulletin. The two in-repo sources have no direct link, and whether the deployed bulletin mirrors the gameplay schedule could not be verified.",
+    "server_ref": "crates/gameplay/foundation/src/scheduled_events.rs:219; crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:21; crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1213",
+    "client_ref": "apps/client/src/bevy_shell/login/bulletin.rs:14; apps/client/src/bulletin.rs:72",
+    "trace": "Ran rg -n 'Event calendar|event_calendar|CalendarDialog|seasonal_event_keys|seasonal_calendar_revision|content_schedule' apps/client/src crates/client-ui/src crates/client-runtime/src crates/protocol-oteryn/capabilities and rg -n -i 'bulletin' apps/client/src/bevy_shell/login.rs apps/client/src/bevy_shell/login crates/gameplay apps/game-server --glob '!**/*tests*.rs' --glob '!**/tests/**'. Followed the server acceptance bulletin back to OTERYN_BULLETIN_FILE and World Event Query back to the current reset announcement. No capability exposes the authoritative multi-date schedule.",
+    "tibia_behaviour": "The news calendar can browse dates and show scheduled events and their descriptions."
+  }
+]
