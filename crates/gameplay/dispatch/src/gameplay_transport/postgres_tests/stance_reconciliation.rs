@@ -16,9 +16,7 @@ use crate::gameplay_transport::connection::LogoutReply;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::spell::SpellBook;
 use crate::spell::cast::PlayerSpellState;
-use oteryn_protocol_oteryn::actor_spell::{
-    ActiveStance, SpellCastDisposition, SpellCastIntent, SpellTarget,
-};
+use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::logout::LogoutResult;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -224,24 +222,12 @@ fn scenario(case: Case) -> TestResult {
                     .await
                     .ok_or("stance reconciliation")?;
                 assert_eq!(result.disposition, SpellCastDisposition::Cast);
-                assert_eq!(
-                    result.vitals.map(|(_, vitals)| vitals.active_stance),
-                    Some(Some(ActiveStance::Protector)),
-                    "the real stance handler returns its authoritative active stance update"
-                );
                 let committed = state_snapshot(&owner, actor, session).await?;
                 assert!(committed.pending_stance().is_none());
                 assert_eq!(committed.durable_stance_key(), Some("protector"));
                 assert_eq!(committed.vitals().mana, before.vitals().mana - 20);
                 assert_eq!(committed.vitals().soul, before.vitals().soul);
                 assert_eq!(committed.vitals().health, before.vitals().health - 1);
-                assert_eq!(
-                    owner.observe_vitals(actor, session)
-                        .await
-                        .map(|(_, vitals)| vitals.active_stance),
-                    Some(Some(ActiveStance::Protector)),
-                    "the owner observation used by re-entry snapshots retains the stance"
-                );
                 assert!(
                     owner
                         .reconcile_pending_stance_for_control_loss(actor, session)

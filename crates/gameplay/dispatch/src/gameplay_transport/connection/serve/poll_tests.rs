@@ -49,7 +49,6 @@ impl FreshAdmissionAuthority for SlowSerene {
                 soul: 100,
                 harmony: 2,
                 serene: true,
-                active_stance: None,
             },
         ))
     }

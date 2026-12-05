@@ -46,7 +46,7 @@ pub const MAX_SPELL_CAST_INTENT_BYTES: usize = 32;
 /// `MAX_STEP_RESULT_BYTES` in `world_spatial.rs`.
 pub const MAX_SPELL_CAST_RESULT_BYTES: usize = 4;
 /// SPELL-D8 byte cap for `ActorVitalsV1`. With the value bounds below the canonical worst case is
-/// 4 x 5 + 3 + 2 + 2 + 2 = 29 bytes.
+/// 4 x 5 + 3 + 2 + 2 = 27 bytes.
 pub const MAX_ACTOR_VITALS_BYTES: usize = 32;
 /// SPELL-D8: `health`, `max_health`, `mana` and `max_mana` are at most 2^28 - 1.
 pub const MAX_VITAL_POOL: u32 = (1 << 28) - 1;
@@ -200,18 +200,6 @@ pub enum SpellCastRefusalDetail {
     Muted = 13,
 }
 
-/// The authoritative stance currently applied to the own actor. The optional field is carried by
-/// every actor-vitals update, including the stance cast update and the re-entry snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ActiveStance {
-    BloodRage = 1,
-    Protector = 2,
-    Sharpshooter = 3,
-    VirtueOfHarmony = 4,
-    VirtueOfJustice = 5,
-    VirtueOfSustain = 6,
-}
-
 /// `ActorVitalsV1`: the own actor's live vitals (SPELL-D2, SPELL-D8).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ActorVitals {
@@ -222,7 +210,6 @@ pub struct ActorVitals {
     pub soul: u32,
     pub harmony: u32,
     pub serene: bool,
-    pub active_stance: Option<ActiveStance>,
 }
 
 fn push_varint(output: &mut Vec<u8>, mut value: u64) {
@@ -598,11 +585,11 @@ fn check_vitals(vitals: &ActorVitals) -> Result<(), ActorSpellError> {
 
 /// Encodes the domain-3 delta or snapshot payload (identical schemas, distinct registered types).
 /// A value above its SPELL-D8 bound is a server fault and is refused before any byte is emitted.
-/// Fields at their proto3 default are omitted, so a non-monk's `harmony` 0 and `serene` false and
-/// an actor without a stance never appear on the wire.
+/// Fields at their proto3 default are omitted, so a non-monk's `harmony` 0 and `serene` false
+/// never appear on the wire.
 pub fn encode_actor_vitals(vitals: &ActorVitals) -> Result<Vec<u8>, ActorSpellError> {
     check_vitals(vitals)?;
-    let mut output = Vec::with_capacity(29);
+    let mut output = Vec::with_capacity(27);
     push_nonzero_varint_field(&mut output, 1, u64::from(vitals.health));
     push_nonzero_varint_field(&mut output, 2, u64::from(vitals.max_health));
     push_nonzero_varint_field(&mut output, 3, u64::from(vitals.mana));
@@ -610,9 +597,6 @@ pub fn encode_actor_vitals(vitals: &ActorVitals) -> Result<Vec<u8>, ActorSpellEr
     push_nonzero_varint_field(&mut output, 5, u64::from(vitals.soul));
     push_nonzero_varint_field(&mut output, 6, u64::from(vitals.harmony));
     push_nonzero_varint_field(&mut output, 7, u64::from(vitals.serene));
-    if let Some(stance) = vitals.active_stance {
-        push_varint_field(&mut output, 8, stance as u64);
-    }
     Ok(output)
 }
 
@@ -623,7 +607,6 @@ pub fn decode_actor_vitals(payload: &[u8]) -> Result<ActorVitals, ActorSpellErro
     let mut cursor = 0;
     let mut fields: [Option<u32>; 6] = [None; 6];
     let mut serene = None;
-    let mut active_stance = None;
     while cursor < payload.len() {
         let key = read_varint(payload, &mut cursor)?;
         match key {
@@ -639,18 +622,6 @@ pub fn decode_actor_vitals(payload: &[u8]) -> Result<ActorVitals, ActorSpellErro
                 let value = read_bool(payload, &mut cursor)?;
                 set_once(&mut serene, value)?;
             }
-            0x40 => {
-                let value = match read_varint(payload, &mut cursor)? {
-                    1 => ActiveStance::BloodRage,
-                    2 => ActiveStance::Protector,
-                    3 => ActiveStance::Sharpshooter,
-                    4 => ActiveStance::VirtueOfHarmony,
-                    5 => ActiveStance::VirtueOfJustice,
-                    6 => ActiveStance::VirtueOfSustain,
-                    _ => return Err(ActorSpellError::Malformed),
-                };
-                set_once(&mut active_stance, value)?;
-            }
             _ => return Err(ActorSpellError::Malformed),
         }
     }
@@ -663,7 +634,6 @@ pub fn decode_actor_vitals(payload: &[u8]) -> Result<ActorVitals, ActorSpellErro
         soul,
         harmony,
         serene: serene.unwrap_or(false),
-        active_stance,
     };
     check_vitals(&vitals)?;
     Ok(vitals)
@@ -798,7 +768,6 @@ mod tests {
                     soul: 100,
                     harmony: 0,
                     serene: false,
-                    active_stance: None,
                 },
                 vec![
                     0x08, 0x96, 0x01, 0x10, 0x96, 0x01, 0x18, 0x37, 0x20, 0x37, 0x28, 0x64,
@@ -814,7 +783,6 @@ mod tests {
                     soul: 0,
                     harmony: 5,
                     serene: true,
-                    active_stance: None,
                 },
                 vec![0x08, 0x01, 0x10, 0x02, 0x20, 0x03, 0x30, 0x05, 0x38, 0x01],
             ),
@@ -828,7 +796,6 @@ mod tests {
                     soul: MAX_SOUL,
                     harmony: MAX_HARMONY,
                     serene: true,
-                    active_stance: None,
                 },
                 vec![
                     0x08, 0xff, 0xff, 0xff, 0x7f, 0x10, 0xff, 0xff, 0xff, 0x7f, 0x18, 0xff, 0xff,
@@ -1229,26 +1196,6 @@ mod tests {
     }
 
     #[test]
-    fn actor_vitals_active_stance_round_trips_and_rejects_unknown_values() {
-        let value = ActorVitals {
-            active_stance: Some(ActiveStance::Protector),
-            ..ActorVitals::default()
-        };
-        let bytes = [0x40, 0x02];
-        assert_eq!(encode_actor_vitals(&value), Ok(bytes.to_vec()));
-        assert_eq!(decode_actor_vitals(&bytes), Ok(value));
-        assert_eq!(
-            decode_actor_vitals(&[0x40, 0x00]),
-            Err(ActorSpellError::Malformed)
-        );
-        assert_eq!(
-            decode_actor_vitals(&[0x40, 0x07]),
-            Err(ActorSpellError::Malformed)
-        );
-        assert!(SCHEMA.contains("ActiveStance active_stance = 8;"));
-    }
-
-    #[test]
     fn actor_vitals_bounds_fail_closed_in_both_directions() {
         let at_bounds = ActorVitals {
             health: MAX_VITAL_POOL,
@@ -1258,7 +1205,6 @@ mod tests {
             soul: MAX_SOUL,
             harmony: MAX_HARMONY,
             serene: true,
-            active_stance: None,
         };
         assert_eq!(encode_actor_vitals(&at_bounds).map(|b| b.len()), Ok(27));
         // The encoder refuses every value one above its bound as a server fault.

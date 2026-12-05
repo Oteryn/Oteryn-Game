@@ -446,8 +446,6 @@ impl PlayerSpellState {
     /// The own-actor `ActorVitalsV1` value. Harmony and Serene are the monk's live values
     /// (§8.2), and 0 and false for any other vocation.
     pub fn vitals(&self) -> ActorVitals {
-        use oteryn_gameplay_spell_rules::native_actor_states::StandardStance as S;
-        use oteryn_protocol_oteryn::actor_spell::ActiveStance as A;
         ActorVitals {
             health: self.health,
             max_health: self.facts.max_health,
@@ -459,14 +457,6 @@ impl PlayerSpellState {
                 .as_ref()
                 .map_or(0, |monk| u32::from(monk.harmony())),
             serene: self.monk.as_ref().is_some_and(MonkState::serene),
-            active_stance: self.stance.map(|stance| match stance {
-                S::BloodRage => A::BloodRage,
-                S::Protector => A::Protector,
-                S::Sharpshooter => A::Sharpshooter,
-                S::Harmony => A::VirtueOfHarmony,
-                S::Justice => A::VirtueOfJustice,
-                S::Sustain => A::VirtueOfSustain,
-            }),
         }
     }
 
