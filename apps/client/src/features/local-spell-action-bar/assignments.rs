@@ -407,13 +407,22 @@ fn activate_action(
                         let Some(actor) = mailbox.bar_actions.own_actor else {
                             return;
                         };
-                        crate::combat_input::CombatCommand::CastCursor {
-                            spell: index,
-                            position,
-                            direction: cursor_direction(
-                                (actor.position.x, actor.position.y),
-                                (position.x, position.y),
-                            ),
+                        let direction = cursor_direction(
+                            (actor.position.x, actor.position.y),
+                            (position.x, position.y),
+                        );
+                        if entry.needs_direction == Some(true) {
+                            crate::combat_input::CombatCommand::CastCursor {
+                                spell: index,
+                                position,
+                                direction,
+                            }
+                        } else {
+                            // Keep the legacy turn-and-cast for other spells and older catalogues.
+                            crate::combat_input::CombatCommand::CastFacing {
+                                spell: index,
+                                direction,
+                            }
                         }
                     }
                 } else {

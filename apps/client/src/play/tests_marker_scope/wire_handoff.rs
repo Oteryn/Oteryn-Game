@@ -66,11 +66,46 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
         })?,
     )
     .await?;
-    let spatial = spatial(100);
+    use wire::world_spatial_entities as entities;
+    let (snapshot_type, spatial) = if caps.contains(&entities::CAPABILITY_WORLD_SPATIAL_ENTITIES) {
+        let position = wire::world_spatial::ActorPosition {
+            x: 100,
+            y: 0,
+            floor: 0,
+        };
+        let own_identity = id(4);
+        let snapshot = entities::WorldSpatialEntitiesSnapshot {
+            content_generation: [17; 32],
+            actor_position: position,
+            own_identity,
+            entities: vec![entities::WorldSpatialEntity {
+                entity: entities::EntityRef {
+                    identity: own_identity,
+                    generation: 1,
+                },
+                kind: entities::EntityKind::Player,
+                display_name: None,
+                position,
+                motion: None,
+                detail: entities::EntityDetail::Actor {
+                    direction: wire::world_spatial::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            }],
+        };
+        (
+            entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            entities::encode_world_spatial_entities_snapshot(&snapshot)
+                .map_err(|error| format!("{error:?}"))?,
+        )
+    } else {
+        (1, spatial(100))
+    };
     let mut domains = vec![DomainSnapshot {
         domain_id: 1,
         revision: 1,
-        snapshot_type: 1,
+        snapshot_type,
         payload: &spatial,
     }];
     if caps.contains(&wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1) {
@@ -79,6 +114,14 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
             revision: 1,
             snapshot_type: 1,
             payload: wire::zones_nologout::SERVER_MESSAGES_EMPTY_SNAPSHOT,
+        });
+    }
+    if caps.contains(&wire::presentation::CAPABILITY_AMBIENT_SOUND_V1) {
+        domains.push(DomainSnapshot {
+            domain_id: wire::presentation::STATE_DOMAIN_AMBIENT_SOUND,
+            revision: 0,
+            snapshot_type: 1,
+            payload: &[],
         });
     }
     snapshot(peer, 0, &domains).await

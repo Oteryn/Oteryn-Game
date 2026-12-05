@@ -139,3 +139,93 @@ fn explicit_facing_cast_ignores_attack_target_on_real_wire() -> Result<(), Error
         true,
     )
 }
+
+#[test]
+fn saved_cursor_binding_uses_facing_for_light_healing() -> Result<(), Error> {
+    use crate::play::{BarAction, SpellAim, mailbox::lock, play_channel};
+    use oteryn_client_runtime::world_interaction::{Selection, Target};
+    use oteryn_session::spell_catalog::{
+        STATE_DOMAIN_ACTOR_SPELL_CATALOG, SpellCatalogEntry, encode_catalog_for_session,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Error> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let spell = NonZeroU32::MIN;
+                    for needs_direction in [Some(false), None] {
+                        let entry = SpellCatalogEntry {
+                            cast_index: spell.get(),
+                            name: "Light Healing".into(),
+                            words: "exura".into(),
+                            level: 1,
+                            mana: 20,
+                            mana_percent: false,
+                            soul: 0,
+                            learned: true,
+                            available: true,
+                            cooldown_groups: vec![],
+                            rune_item: None,
+                            needs_direction,
+                        };
+                        let encoded = encode_catalog_for_session(&[entry], true)
+                            .map_err(|error| format!("{error:?}"))?;
+                        let expected = SpellCastIntent {
+                            spell,
+                            target: SpellTarget::None,
+                            aim_at_target: false,
+                        };
+                        let (mut session, peer) =
+                            open_spell_peer(true, expected, Some((encoded, true))).await?;
+                        let (link, mut commands, outbox) = play_channel();
+                        outbox.spell_catalog_initialize(
+                            true,
+                            session
+                                .gated_snapshot(STATE_DOMAIN_ACTOR_SPELL_CATALOG)
+                                .map(|row| row.payload.clone()),
+                        )?;
+                        let entities = session.world_entities().ok_or("visible entities")?;
+                        let actor = entities
+                            .iter()
+                            .find(|entity| &entity.entity.identity == entities.own_identity())
+                            .ok_or("own actor")?;
+                        let position = actor.position;
+                        outbox.hotkey_own_actor(Some(*actor));
+                        lock(&link.mailbox).bar_actions.cursor = Some((
+                            Target::Position(position),
+                            Selection {
+                                position,
+                                binding: None,
+                            },
+                        ));
+                        assert!(link.assign_bar_action(
+                            0,
+                            BarAction::Spell {
+                                name: "Light Healing".into(),
+                                words: "exura".into(),
+                                aim: SpellAim::Cursor,
+                            },
+                        ));
+                        link.cast_spell_slot(NonZeroU32::MIN);
+                        let crate::combat_input::PlayCommand::Combat(command) =
+                            commands.try_recv()?
+                        else {
+                            return Err("saved binding did not queue combat".into());
+                        };
+                        let mut feedback = SpellFeedback::default();
+                        let report = run_combat(&mut session, &mut feedback, command).await;
+                        peer.await??;
+                        assert_eq!(
+                            report?,
+                            CombatReport::Cast(SpellCastDisposition::TargetIllegal)
+                        );
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "cursor binding test thread panicked")?
+}
