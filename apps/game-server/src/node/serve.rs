@@ -4998,7 +4998,7 @@ source_authority = "OTERYN_GAME_JOURNAL"
                 store_readable(&root).await,
                 CheckoutOutcome::Busy(_)
             ));
-            let busy = || CheckoutOutcome::Busy(crate::durability::HolderBusy);
+            let busy = || CheckoutOutcome::Busy(crate::durability::HolderBusy::for_test());
             let mut answers = [
                 busy(),
                 CheckoutOutcome::Failed(DurabilityError::RootTaskFailed),
