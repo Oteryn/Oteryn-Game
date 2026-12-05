@@ -1,0 +1,461 @@
+[
+  {
+    "lane": "L05",
+    "capability_id": 3,
+    "capability": "NPC_SERVICE_V1",
+    "command_ids": [
+      7,
+      8
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The NPC talk and trade transport collapses every non-accepted command status into the NPC Rejected disposition. The dialogue and shop then present the same refusal for a command-gate failure and an NPC rejection.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc.rs:46; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_trade.rs:91; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:290",
+    "client_ref": "crates/client-runtime/src/features/0081-npc-shop/protocol.rs:68; crates/client-runtime/src/features/0081-npc-shop/protocol.rs:98; crates/client-ui/src/features/0003-npc-service/mod.rs:46; crates/client-ui/src/features/0081-npc-shop/state.rs:210",
+    "trace": "Bevy conversation.rs:110 and npc_shop.rs:212 queue the live intents. session_loop.rs:441 and :448 call dialogue_run and npc_trade_run. Conversation and shop window deltas apply through mailbox/events.rs:172 and :173.",
+    "tibia_behaviour": "NPC conversation and transactions give the player feedback when a request fails."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 3,
+    "capability": "NPC_SERVICE_V1",
+    "command_ids": [
+      7,
+      8
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The server closes focus on a fresh snapshot and can deliver a recovered NPC reply afterward. The client reduces that delta and exits play on a transport failure, but actual recovery of a committed paid NPC action through Bevy re-entry could not be settled statically.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:481; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/setup.rs:314; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_trade.rs:96",
+    "client_ref": "apps/client/src/features/0003-npc-service/protocol.rs:33; apps/client/src/play/session_loop.rs:576; apps/client/src/bevy_shell/owner/play_end.rs:20",
+    "trace": "Cap 3 sender and UI: Bevy NPC conversation keyword and submit paths call npc_dialogue_reply, NPC shop Trade calls npc_trade_request, and session_loop.rs:441–455 dispatches both.",
+    "tibia_behaviour": "After a dropped connection, a completed paid service and its resulting character state should be distinguishable from a refusal."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 60,
+    "capability": "PLAYER_TRADE_V1",
+    "command_ids": [
+      78
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "The trade panel disables inspection of the offered root item during the Offered phase. The server can service Look on the existing offer before a counteroffer is made.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:212; crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:278",
+    "client_ref": "apps/client/src/features/0060-player-trade/presentation.rs:96; apps/client/src/bevy_shell/game_ui/trade/widgets.rs:87; apps/client/src/bevy_shell/game_ui/trade/widgets.rs:115",
+    "trace": "Cap 60 sender and UI: Bevy trade.rs:122 invokes player_trade_dispatch_bound, which dispatches Offer, Accept, Cancel and Look through PlayCommand::PlayerTrade. session_loop.rs:494 publishes the resulting events and applies the command result.",
+    "tibia_behaviour": "Players can inspect an item offered to them before deciding what to offer in return."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 60,
+    "capability": "PLAYER_TRADE_V1",
+    "command_ids": [
+      78
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "An incoming trade opened solely by a server push disappears when a terminal state arrives. The visibility predicate requires an active phase on that path, so terminal feedback such as cancellation or lack of room can disappear with the pane.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/player_trade.rs:282; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/player_trade.rs:25",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/trade.rs:65; apps/client/src/bevy_shell/game_ui/trade.rs:105; apps/client/src/bevy_shell/game_ui/trade/widgets.rs:403; crates/client-ui/src/features/0590-player-trade-artwork/protocol.rs:4",
+    "trace": "PlayerTrade state push goes through apps/client/src/features/0060-player-trade/protocol.rs:45. apply_projection sets show_requested for an incoming offer without setting open. The push-driven pane disappears on phase 4 even though the state includes a message.",
+    "tibia_behaviour": "Both participants should receive feedback when a trade ends."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 60,
+    "capability": "PLAYER_TRADE_V1",
+    "command_ids": [
+      78
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Unsupported trade details and a generic rejected trade share the same message, while an obsolete trade and an explicit cancellation also share one message. The command reducer preserves the result enum, but the wire-provided message mapping erases those distinctions.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:202; crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:399; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_trade.rs:28",
+    "client_ref": "crates/client-ui/src/features/0060-player-trade/mod.rs:72; crates/protocol-oteryn/src/player_trade.rs:61",
+    "trace": "Cap 60 sender and UI: Bevy trade.rs:122 invokes player_trade_dispatch_bound, which dispatches Offer, Accept, Cancel and Look through PlayCommand::PlayerTrade. session_loop.rs:494 publishes the resulting events and applies the command result.",
+    "tibia_behaviour": "A failed trade should give participants enough feedback to distinguish a cancelled trade from one that cannot proceed."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 60,
+    "capability": "PLAYER_TRADE_V1",
+    "command_ids": [
+      78
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The server fences a pending transfer by connection generation and the client rebuilds the trade panel from admitted state. The visible result for both players after a lost final Accept reply and subsequent re-entry could not be settled statically.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:44; crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:120; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/player_trade.rs:57",
+    "client_ref": "apps/client/src/features/0060-player-trade/protocol.rs:6; apps/client/src/play/session_loop.rs:494; apps/client/src/play/mailbox/operations.rs:67",
+    "trace": "Cap 60 sender and UI: Bevy trade.rs:122 invokes player_trade_dispatch_bound, which dispatches Offer, Accept, Cancel and Look through PlayCommand::PlayerTrade. session_loop.rs:494 publishes the resulting events and applies the command result.",
+    "tibia_behaviour": "The final disposition and inventory should agree for both trade participants across a disconnect."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 63,
+    "capability": "MARKET_V1",
+    "command_ids": [
+      6126
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The normal Market details reducer drops the code of every typed Refused reply. A statistics rate limit, depot failure, and mismatched response all collapse to the same feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:24; crates/gameplay/dispatch/src/gameplay_transport/market.rs:150; crates/gameplay/dispatch/src/gameplay_transport/market.rs:208",
+    "client_ref": "crates/client-ui/src/features/0063-market/state/details.rs:186; crates/client-ui/src/features/0063-market/state/details.rs:230; apps/client/src/bevy_shell/game_ui/market/actions.rs:239",
+    "trace": "Cap 63 senders: market/actions.rs:94, market/offers.rs:294 and market/purchase.rs:231 drive 80. market/mod.rs:177, market/actions.rs:193–258 and market/offers.rs:563 drive 6126. market/actions.rs:252 opens native Coin Market, and coin_market.rs:109 dispatches 6128 via coin_market_bound.",
+    "tibia_behaviour": "Market feedback should explain when a statistics request was throttled or the Market is unavailable."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 63,
+    "capability": "MARKET_V1",
+    "command_ids": [
+      80
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The server publishes a domain 28 snapshot and mirrors command 80 replies into that domain, but Bevy drives Market from the solicited reply path only. The session decodes the projection without applying it to the visible Market state.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:133; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:407",
+    "client_ref": "crates/session/src/domain_dispatch.rs:44; crates/session/src/domain_dispatch.rs:82; apps/client/src/features/0063-market/protocol.rs:27; apps/client/src/play/mailbox/events.rs:189",
+    "trace": "rg -n 'STATE_DOMAIN_MARKET|MarketReply|COMMAND_TYPE_MARKET|CAPABILITY_MARKET_V1|GatedSnapshotReplaced|\\b80\\b' apps/client/src/bevy_shell/game_ui/market apps/client/src/features/0063-market apps/client/src/play/mailbox/events.rs apps/client/src/play/mailbox_methods_1.rs crates/client-ui/src/features/0063-market crates/client-runtime/src/features/0063-market crates/session/src/domain_dispatch.rs -g '*.rs' -g '!**/*test*'. Followed domain_dispatch to GatedSnapshotReplaced, the mailbox's event fanout, session_initialize.rs:146, and the solicited market_execute and market::project paths. The emitted delta mirrors a command reply rather than independently announcing background expiry.",
+    "tibia_behaviour": "Market state should be restored from the current session and refreshed on reopening."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 63,
+    "capability": "MARKET_V1",
+    "command_ids": [
+      80,
+      6126
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "The public offer book visibly leaves the Name and Ends at columns blank, including for non-anonymous offers. The server stores expiry but its Market row projection carries neither expiry nor a display name.",
+    "server_ref": "crates/gameplay/economy/src/market.rs:74; crates/gameplay/dispatch/src/gameplay_transport/market/details.rs:25; crates/protocol-oteryn/src/market.rs:120",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/market/widgets.rs:219; apps/client/src/bevy_shell/game_ui/market/widgets.rs:229",
+    "trace": "Cap 63 senders: market/actions.rs:94, market/offers.rs:294 and market/purchase.rs:231 drive 80. market/mod.rs:177, market/actions.rs:193–258 and market/offers.rs:563 drive 6126. market/actions.rs:252 opens native Coin Market, and coin_market.rs:109 dispatches 6128 via coin_market_bound.",
+    "tibia_behaviour": "Tibia Market lists the offer end time and shows the trader name for a public, non-anonymous offer."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 63,
+    "capability": "MARKET_V1",
+    "command_ids": [
+      80
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A lost mutation acknowledgement exits play with the standard session error. The server preserves replay on this path, while the Bevy exit provides no indication that the offer may already have changed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/market.rs:295; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:41",
+    "client_ref": "apps/client/src/play/session_loop.rs:539; apps/client/src/play/session_loop.rs:576; apps/client/src/bevy_shell/owner/play_end.rs:20",
+    "trace": "Cap 63 senders: market/actions.rs:94, market/offers.rs:294 and market/purchase.rs:231 drive 80. market/mod.rs:177, market/actions.rs:193–258 and market/offers.rs:563 drive 6126. market/actions.rs:252 opens native Coin Market, and coin_market.rs:109 dispatches 6128 via coin_market_bound.",
+    "tibia_behaviour": "After an interrupted placement, acceptance or cancellation the player needs to know to check their offers or history before repeating it."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 63,
+    "capability": "MARKET_V1",
+    "command_ids": [
+      80
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Market code 9 hits the generic catch-all, and a missing reply has another generic refusal string. In particular, an active player trade triggers code 9, leaving the player without an explanation of why Market is blocked.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/market.rs:79; crates/gameplay/dispatch/src/gameplay_transport/market.rs:150; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:52",
+    "client_ref": "crates/client-ui/src/features/0063-market/protocol.rs:105; crates/client-ui/src/features/0063-market/protocol.rs:147; apps/client/src/bevy_shell/game_ui/market/actions.rs:89",
+    "trace": "Cap 63 senders: market/actions.rs:94, market/offers.rs:294 and market/purchase.rs:231 drive 80. market/mod.rs:177, market/actions.rs:193–258 and market/offers.rs:563 drive 6126. market/actions.rs:252 opens native Coin Market, and coin_market.rs:109 dispatches 6128 via coin_market_bound.",
+    "tibia_behaviour": "When another interaction blocks Market, the client should explain the restriction."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 63,
+    "capability": "MARKET_V1",
+    "command_ids": [
+      6128
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "An operation detail can contain a reconciliation error alongside pending status. The client shows the error on recent-operation rows but suppresses it in the immediate mutation response and on the operation detail page.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs:49; crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs:61; crates/gameplay/durability/src/durability/coin_market.rs:146",
+    "client_ref": "crates/client-ui/src/features/0063-market/state/coins.rs:294; crates/client-ui/src/features/0063-market/state/coins/presentation.rs:71; crates/client-ui/src/features/0063-market/state/coins/presentation.rs:114",
+    "trace": "Cap 63 senders: market/actions.rs:94, market/offers.rs:294 and market/purchase.rs:231 drive 80. market/mod.rs:177, market/actions.rs:193–258 and market/offers.rs:563 drive 6126. market/actions.rs:252 opens native Coin Market, and coin_market.rs:109 dispatches 6128 via coin_market_bound.",
+    "tibia_behaviour": "A player inspecting a pending coin operation should be able to see its current reconciliation error."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 63,
+    "capability": "MARKET_V1",
+    "command_ids": [
+      6128
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "Coin Market actions submit from the native panel and the reducer retains the operation key for a pending reply. Receipt recovery after an actual transport drop and fresh Bevy admission could not be settled statically.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs:47; crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs:61",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/coin_market.rs:65; crates/client-ui/src/features/0063-market/state/coins.rs:242; apps/client/src/play/session_loop.rs:294; apps/client/src/bevy_shell/owner.rs:184",
+    "trace": "Cap 63 senders: market/actions.rs:94, market/offers.rs:294 and market/purchase.rs:231 drive 80. market/mod.rs:177, market/actions.rs:193–258 and market/offers.rs:563 drive 6126. market/actions.rs:252 opens native Coin Market, and coin_market.rs:109 dispatches 6128 via coin_market_bound.",
+    "tibia_behaviour": "An interrupted coin transaction needs an authoritative receipt and balance after the player returns."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 81,
+    "capability": "NPC_SHOP_V1",
+    "command_ids": [
+      97
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The NPC shop route sends an encoded Rejected result with a Rejected command status. The runtime skips decoding that payload and the Bevy shop presents it as a generic command-gate refusal.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_shop.rs:46; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_shop.rs:69",
+    "client_ref": "crates/client-runtime/src/features/0081-npc-shop/protocol.rs:40; crates/client-ui/src/features/0081-npc-shop/mod.rs:53; apps/client/src/bevy_shell/game_ui/npc_shop.rs:508",
+    "trace": "Cap 81 sender and UI: npc_shop.rs:171 sends Sell All, :214 sends Look, session_loop.rs:455 calls npc_shop_run, and npc_shop.rs:508 shows panel_text.",
+    "tibia_behaviour": "Look and Sell All should give feedback tied to the action the player requested."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 81,
+    "capability": "NPC_SHOP_V1",
+    "command_ids": [
+      97
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A Sell All with an unknown outcome falls through to the standard connection error. The player loses the queued multi-item sale and receives no indication that one item type may already have sold.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_shop.rs:22; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_shop.rs:79",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/npc_shop.rs:171; apps/client/src/bevy_shell/game_ui/npc_shop/sales.rs:28; apps/client/src/play/session_loop.rs:455; apps/client/src/play/session_loop.rs:579",
+    "trace": "Cap 81 sender and UI: npc_shop.rs:171 sends Sell All, :214 sends Look, session_loop.rs:455 calls npc_shop_run, and npc_shop.rs:508 shows panel_text.",
+    "tibia_behaviour": "The merchant flow should make the outcome of an interrupted sale clear before the player repeats it."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 154,
+    "capability": "STORE_V1",
+    "command_ids": [
+      183,
+      184,
+      185,
+      186
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Store catalogue, ledger, purchase and claim command-gate failures pass through a single generic refusal formatter. A typed reply is decoded when returned successfully, but an empty rejected purchase can also represent an unresolved Platform outcome.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:338; crates/gameplay/dispatch/src/gameplay_transport/store.rs:363; crates/gameplay/dispatch/src/gameplay_transport/store.rs:385; crates/gameplay/dispatch/src/gameplay_transport/store.rs:396; crates/gameplay/dispatch/src/gameplay_transport/store.rs:579",
+    "client_ref": "crates/client-ui/src/features/0154-store/protocol.rs:204; apps/client/src/bevy_shell/game_ui/store/widgets.rs:290",
+    "trace": "Cap 154 senders: Bevy hud/blessings.rs:149 and client-ui Store browser open_blessings send 183 on its loaded catalogue path. Store Ledger sends 184, Buy or Confirm sends 185, store_inbox.rs:102 sends 186, Products and Search send 6118, and GiftControl sends 6127. session_loop.rs:303–304 handles transfer and Store replies.",
+    "tibia_behaviour": "The Store should distinguish an unconfirmed order from an ordinary refusal."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 154,
+    "capability": "STORE_V1",
+    "command_ids": [
+      185,
+      6118
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "After an accepted coin purchase the displayed and enforced balance still comes from the pre-purchase quote. The result reducer stores the receipt and refreshes balances only for token purchases, so the player can be shown enough coins until the next catalogue query.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:385; crates/gameplay/dispatch/src/gameplay_transport/store/browse.rs:103; crates/protocol-oteryn/src/store/purchase.rs:26",
+    "client_ref": "crates/client-ui/src/features/0154-store/protocol.rs:270; apps/client/src/bevy_shell/game_ui/store.rs:246; apps/client/src/bevy_shell/game_ui/store.rs:295; apps/client/src/bevy_shell/game_ui/store/widgets.rs:106",
+    "trace": "Cap 154 senders: Bevy hud/blessings.rs:149 and client-ui Store browser open_blessings send 183 on its loaded catalogue path. Store Ledger sends 184, Buy or Confirm sends 185, store_inbox.rs:102 sends 186, Products and Search send 6118, and GiftControl sends 6127. session_loop.rs:303–304 handles transfer and Store replies.",
+    "tibia_behaviour": "The Store balance should reflect the accepted purchase before the next checkout."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 154,
+    "capability": "STORE_V1",
+    "command_ids": [
+      185,
+      6127
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A transport failure retires the play link that holds the confirmed purchase or gift request. The in-window retry paths preserve the original operation while that link is alive, but the terminal connection feedback does not identify the uncertain transaction or carry its key into the next window.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:590; crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:83; crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:121",
+    "client_ref": "apps/client/src/features/0154-store/input.rs:331; crates/client-ui/src/features/0154-store/state/gift.rs:83; apps/client/src/play/session_loop.rs:320; apps/client/src/bevy_shell/owner.rs:184",
+    "trace": "Cap 154 senders: Bevy hud/blessings.rs:149 and client-ui Store browser open_blessings send 183 on its loaded catalogue path. Store Ledger sends 184, Buy or Confirm sends 185, store_inbox.rs:102 sends 186, Products and Search send 6118, and GiftControl sends 6127. session_loop.rs:303–304 handles transfer and Store replies.",
+    "tibia_behaviour": "A player who loses the connection during checkout should be able to confirm the original outcome before ordering or transferring again."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 154,
+    "capability": "STORE_V1",
+    "command_ids": [
+      6118
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Store browse reducer turns all non-accepted replies into the same refresh message. In particular, a stale cursor is rejected after the server checks the query signature, but the UI does not distinguish pagination failure from catalogue unavailability.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:288; crates/gameplay/dispatch/src/gameplay_transport/store/browse.rs:312",
+    "client_ref": "crates/client-ui/src/features/0154-store/state/browser.rs:135; crates/client-ui/src/features/0154-store/state/browser.rs:216; apps/client/src/bevy_shell/game_ui/store/actions.rs:174",
+    "trace": "Cap 154 senders: Bevy hud/blessings.rs:149 and client-ui Store browser open_blessings send 183 on its loaded catalogue path. Store Ledger sends 184, Buy or Confirm sends 185, store_inbox.rs:102 sends 186, Products and Search send 6118, and GiftControl sends 6127. session_loop.rs:303–304 handles transfer and Store replies.",
+    "tibia_behaviour": "Store search and paging should keep the player oriented if a page can no longer be loaded."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 171,
+    "capability": "COIN_CONVERSION_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The shared carried-item Use path reaches coin conversion under capability 15, even though the dedicated 171 contract says conversion is refused without 171 selected. The shipping admission list omits 171, so ordinary coin use is reachable while the negotiated capability does not describe that behavior.",
+    "server_ref": "docs/contracts/protocol-oteryn/v1/registry/capabilities/0171-coin-conversion-v1.json:13; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:635; crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:1526; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:568",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:255; apps/client/src/features/0011-world-interaction/input.rs:255; apps/client/src/native_entry.rs:232; crates/session/src/capability_support.rs:20",
+    "trace": "rg -n 'COIN_CONVERSION_V1|\\b171\\b|USE_INTENT|UseIntent|use_coin' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*'. Followed Use from Bevy inventory to world_context_choose and PlayCommand::WorldContext, then runtime world use and the server carry branch. NativeAttempt::admit takes supported_capabilities from feature_0179_hotkey_equip::view and appends the fixed list in native_entry.rs:241.",
+    "tibia_behaviour": "Carried coins and converter tools are operated through ordinary item Use."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 171,
+    "capability": "COIN_CONVERSION_V1",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The production Use path decodes the conversion outcome and ordinary inventory updates provide the visible result. Whether all charged and timed converter variants correctly show charges and inventory after actual loss of the Use acknowledgement could not be settled statically.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:75; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:185; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:289; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:508",
+    "client_ref": "apps/client/src/features/0011-world-interaction/protocol.rs:36; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:295",
+    "trace": "",
+    "tibia_behaviour": "Converter use should update carried denominations and remaining charges consistently, including after re-entry."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 285,
+    "capability": "STORE_PURCHASE_HISTORY_V1",
+    "command_ids": [
+      501
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The purchase history tab sends the live cursor request and renders decoded entries. It merges every gate refusal with an invalid response in a single message and can leave the previous page displayed after either failure.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:404; crates/gameplay/dispatch/src/gameplay_transport/store.rs:426",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/store/actions.rs:206; apps/client/src/bevy_shell/game_ui/store/widgets.rs:211; crates/client-ui/src/features/0285-store-purchase-history/protocol.rs:30",
+    "trace": "Cap 285: Store History invokes purchase_history, which queues the command through discovery_send; session_loop.rs:297 routes the result to discovery_result and Purchase History widgets display it.",
+    "tibia_behaviour": "Store transaction history should clearly indicate whether the current page was loaded."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 479,
+    "capability": "STORE_COSMETIC_TOKENS_V1",
+    "command_ids": [
+      6187,
+      6188
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Token balance refresh and token purchase are both reachable, and accepted purchases refresh the token balance. Command-level token failures go through the generic Store refusal path and a failed refresh leaves the last token balance available for checkout.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:277; crates/gameplay/dispatch/src/gameplay_transport/store/cosmetic_tokens.rs:8",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/store.rs:246; apps/client/src/bevy_shell/game_ui/store/actions.rs:214; crates/client-ui/src/features/0154-store/protocol.rs:204; crates/client-ui/src/features/0154-store/protocol.rs:229",
+    "trace": "Cap 479: opening the Bevy Store services the negotiated token balance refresh and sends 6187. Switching payment and confirming a COSMETIC_TOKEN quote reaches purchase_kind and sends 6188; session_loop.rs:304 dispatches both replies.",
+    "tibia_behaviour": "The Store should indicate when the selectable payment balance is unavailable or stale."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 501,
+    "capability": "TRADE_DETAILS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The negotiated NPC window supplies quote names and quantity limits to the shop, and player trade projections retain the nested offer contents. Bevy renders both and binds per-item inspection to the server-projected contents index.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_trade.rs:31; crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:399; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/player_trade.rs:25",
+    "client_ref": "apps/client/src/features/0081-npc-shop/protocol.rs:36; crates/client-ui/src/features/0081-npc-shop/state.rs:100; apps/client/src/bevy_shell/game_ui/trade/widgets.rs:433; apps/client/src/features/0060-player-trade/presentation.rs:146",
+    "trace": "",
+    "tibia_behaviour": "Merchant quote names and trade contents are visible before confirming an exchange."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 586,
+    "capability": "STORE_HOME_V1",
+    "command_ids": [
+      6335,
+      6336
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Home queues both recent products and banners and projects either successful result. A rejected banner request is flattened into the same unavailable message as invalid banner data, and if the recent request has already set feedback the banner failure is silent.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:288; crates/gameplay/dispatch/src/gameplay_transport/store.rs:313; crates/gameplay/dispatch/src/gameplay_transport/store/browse.rs:8",
+    "client_ref": "apps/client/src/features/0154-store/input.rs:30; crates/client-ui/src/features/0154-store/protocol/extensions.rs:58; apps/client/src/bevy_shell/game_ui/store/widgets/browse.rs:74",
+    "trace": "Cap 586: Bevy Store Home and reopening send 6335 and 6336 through store_home. session_loop.rs:310–312 routes the replies by command type to store_extension_result.",
+    "tibia_behaviour": "The Store home presents promotions and recent additions, with feedback when a section cannot load."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 587,
+    "capability": "STORE_NAME_INPUT_V1",
+    "command_ids": [
+      6337
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy name field sends the syntax check and presents valid, invalid and unavailable states against the exact submitted value. Purchase confirmation binds the validated value, and the server separately owns character-name policy.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/store.rs:324; crates/gameplay/dispatch/src/gameplay_transport/store/character_services.rs:27",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/store/actions.rs:142; apps/client/src/bevy_shell/game_ui/store/extensions.rs:81; crates/client-ui/src/features/0154-store/protocol/extensions.rs:33; crates/client-ui/src/features/0154-store/protocol/service_requests.rs:5",
+    "trace": "",
+    "tibia_behaviour": "The name-change flow lets the player review their proposed name before purchase."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 588,
+    "capability": "MARKET_CATALOGUE_PRESENTATION_V1",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Bevy client omits capability 588 and has no forge-tier control. Its Forge class field sets a separate base Market filter, and the server currently projects only default-tier wares.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/market.rs:130; crates/protocol-oteryn/src/market_details.rs:19; crates/protocol-oteryn/src/market_details.rs:105",
+    "client_ref": "apps/client/src/native_entry.rs:232; crates/session/src/capability_support.rs:215; apps/client/src/bevy_shell/game_ui/market/widgets/filters.rs:70; apps/client/src/bevy_shell/game_ui/market/offers.rs:551",
+    "trace": "rg -n 'CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1|\\b588\\b|forge_tier|COMMAND_TYPE_MARKET_DETAILS|MarketQuery::Catalogue|\\bWare\\b|\\b6126\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*'. Followed native_entry.rs:232 through supported_capabilities, market/widgets/filters.rs:50 through offers.rs:527 to market_query and details::encode, then session_loop/feature_result.rs:19 through details::apply and market::project.",
+    "tibia_behaviour": "The Global Market distinguishes Forge class from item tier when browsing tiered equipment."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 588,
+    "capability": "MARKET_CATALOGUE_PRESENTATION_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S3",
+    "summary": "A negotiated catalogue reply can carry a digest and object appearance ID for each ware. The Bevy selected-ware widget always prints that artwork is unavailable, even if the decoded Ware contains artwork.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/market.rs:244; crates/gameplay/dispatch/src/gameplay_transport/market/details.rs:139",
+    "client_ref": "crates/client-ui/src/features/0063-market/state/details.rs:216; apps/client/src/bevy_shell/game_ui/market/actions.rs:193; apps/client/src/bevy_shell/game_ui/market/widgets.rs:193",
+    "trace": "rg -n 'CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1|\\b588\\b|forge_tier|COMMAND_TYPE_MARKET_DETAILS|MarketQuery::Catalogue|\\bWare\\b|\\b6126\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*'. Followed native_entry.rs:232 through supported_capabilities, market/widgets/filters.rs:50 through offers.rs:527 to market_query and details::encode, then session_loop/feature_result.rs:19 through details::apply and market::project.",
+    "tibia_behaviour": "The Market shows an item image beside the selected ware."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 589,
+    "capability": "NPC_SHOP_OPTIONS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy shop exposes packed buying and the equipment scope for Sell All only when negotiated. The runtime encodes the option on the existing command, and the 20-gold packed preview agrees with the durable bag fee.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_trade.rs:25; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_shop.rs:26; crates/gameplay/durability/src/durability/npc_trade/shop_options.rs:7",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/npc_shop.rs:142; apps/client/src/features/0081-npc-shop/protocol.rs:87; apps/client/src/features/0081-npc-shop/protocol.rs:109; crates/client-ui/src/features/0081-npc-shop/state.rs:136",
+    "trace": "",
+    "tibia_behaviour": "Players can request packed purchases and choose whether Sell All includes equipped items."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 590,
+    "capability": "PLAYER_TRADE_ARTWORK_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The trade projection advertises and decodes the artwork variant and Bevy renders item icons from the offered appearance IDs, including nested contents. The buttons retain their text and action bindings when artwork is absent.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/player_trade.rs:25; crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:410",
+    "client_ref": "crates/session/src/player_trade_transport.rs:10; apps/client/src/features/0060-player-trade/protocol.rs:51; apps/client/src/bevy_shell/game_ui/trade/widgets.rs:347; apps/client/src/bevy_shell/game_ui/trade/widgets.rs:454",
+    "trace": "",
+    "tibia_behaviour": "Both sides of the trade display item artwork and stack counts."
+  },
+  {
+    "lane": "L05",
+    "capability_id": 629,
+    "capability": "NPC_PURCHASE_ATTRIBUTION_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The client advertises NPC purchase attribution and the session saves the committed purchase command IDs, but the Bevy shop consumes only the inventory replacement. It reports that inventory was updated on a successful reply even when the server has deferred the attributed refresh.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_trade.rs:68; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_trade.rs:87",
+    "client_ref": "crates/session/src/domain_dispatch.rs:445; crates/session/src/session_access.rs:264; apps/client/src/features/0081-npc-shop/protocol.rs:220; crates/client-ui/src/features/0081-npc-shop/state.rs:210",
+    "trace": "rg -n 'CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1|NpcPurchaseAttribution|inventory_npc_purchase_command_ids|NpcTradeIntent|\\b629\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*'. Followed server route to Session::inventory_npc_purchase_command_ids and SessionEvent::Inventory, then mailbox/events.rs:173 to npc_shop_events and LiveShop::result. The accessor has no caller in those paths.",
+    "tibia_behaviour": "Shop confirmation and the resulting inventory change should agree, including when inventory publication is delayed."
+  }
+]
