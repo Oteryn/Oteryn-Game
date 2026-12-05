@@ -54,6 +54,7 @@ pub struct WheelPanel {
     pub retry: Option<WheelCommand>,
     pub feedback: Option<&'static str>,
     pub gift_status: Option<(u8, u64)>,
+    pub gift_status_refresh_at: Option<std::time::Instant>,
     pub gift_activation: Option<wheel::GiftActivationReply>,
 }
 
@@ -92,6 +93,7 @@ impl Default for WheelPanel {
             retry: None,
             feedback: None,
             gift_status: None,
+            gift_status_refresh_at: None,
             gift_activation: None,
         }
     }

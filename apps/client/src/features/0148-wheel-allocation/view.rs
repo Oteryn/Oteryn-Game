@@ -4,7 +4,16 @@ use oteryn_client_ui::wheel_allocation::WheelPanel;
 impl PlayLink {
     #[must_use]
     pub fn wheel_panel(&self) -> WheelPanel {
-        lock(&self.mailbox).wheel.clone()
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.wheel;
+        if panel
+            .gift_status_refresh_at
+            .is_some_and(|due| std::time::Instant::now() >= due)
+        {
+            panel.gift_status = None;
+            panel.gift_activation = None;
+        }
+        panel.clone()
     }
 }
 

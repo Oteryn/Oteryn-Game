@@ -77,6 +77,26 @@ pub(in crate::play) fn enqueue(
     }
 }
 
+#[cfg(any(bevy_shell, test))]
+pub(in crate::play) fn due_gift_status(
+    panel: &mut oteryn_client_ui::wheel_allocation::WheelPanel,
+    now: std::time::Instant,
+) -> Option<oteryn_client_ui::wheel_allocation::WheelCommand> {
+    if !panel.open
+        || panel.gems.review.is_some()
+        || panel.gems.pending.is_some()
+        || panel.diagram.pending.is_some()
+        || panel.retry.is_some()
+        || !panel.gift_status_refresh_at.is_some_and(|due| now >= due)
+    {
+        return None;
+    }
+    let feedback = panel.feedback;
+    let command = oteryn_client_ui::wheel_allocation::gift_status_query(panel)?;
+    panel.feedback = feedback;
+    Some(command)
+}
+
 fn occurrence() -> Option<[u8; 16]> {
     let mut id = [0; 16];
     oteryn_platform_client::native_login::secure_random(&mut id).ok()?;

@@ -256,6 +256,7 @@ pub fn gift_status_query(panel: &mut WheelPanel) -> Option<WheelCommand> {
         Vec::new(),
     )?;
     panel.gift_status = None;
+    panel.gift_status_refresh_at = None;
     panel.gift_activation = None;
     Some(command)
 }
@@ -294,8 +295,15 @@ fn apply_presentation(panel: &mut WheelPanel, pending: &WheelCommand, response: 
             && stage <= 3
         {
             // The server sends the remaining cooldown in milliseconds (wheel_presentation.rs).
-            let seconds = u64::from_le_bytes(millis).div_ceil(1000);
-            panel.gift_status = Some((stage, seconds));
+            let millis = u64::from_le_bytes(millis);
+            panel.gift_status = Some((stage, millis.div_ceil(1000)));
+            if stage > 0 {
+                // A ready status can change on a hit. Read it again while the UI is open.
+                // During a cooldown the next status is needed when it expires.
+                let delay = if millis == 0 { 5_000 } else { millis };
+                panel.gift_status_refresh_at =
+                    std::time::Instant::now().checked_add(std::time::Duration::from_millis(delay));
+            }
         } else {
             panel.feedback = Some("Gift of Life status is unavailable");
         }
