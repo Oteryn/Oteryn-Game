@@ -318,14 +318,12 @@ async fn prepare_ranking_cut(
     own_name: &str,
     progress: &mut RankingProgress,
 ) -> TestResult {
-    use crate::durability::highscore_snapshot::{CutLimits, SnapshotCatalogues};
-
     let world = wire::WorldId::decode(&clients.world)?;
     // Nothing in this fixture has published yet: all required categories must first
     // be readable from the real served job, including its correctly echoed World.
     // Keep this precondition and preparation inside the existing journey deadline.
     let mut served_achievement_cut = None;
-    for category in (1..=10).chain(std::iter::once(12)) {
+    for category in 1..=12 {
         let mut probe = request(category, 0, 1, 0);
         probe.details = true;
         progress.stage("served_job_cut", Some(probe));
@@ -339,26 +337,13 @@ async fn prepare_ranking_cut(
     }
     let served_achievement_cut =
         served_achievement_cut.ok_or("ranking served-job achievement snapshot absent")?;
-    evidence("E2EF7_SETUP S11 served-job-cut PASS categories=11 source=served-job");
+    evidence("E2EF7_SETUP S11 served-job-cut PASS categories=12 source=served-job");
 
     // Boot may publish before the ordinary admission initializes progression. Do not
     // alter the 30-minute scheduler or invent a planned reset: this existing test-only
     // entry uses the same catalogue, role, RR cut, eligibility and registered limits.
     progress.stage("fixture_cut_publication", None);
-    let root = crate::durability::DurabilityRoot::connect_test_runtime(clients.url)
-        .map_err(|_| "ranking fixture root unavailable")?;
-    root.await_ready()
-        .await
-        .map_err(|_| "ranking fixture root not ready")?;
-    let achievements = crate::achievement_catalogue::AchievementCatalogue::embedded()
-        .map_err(|_| "ranking fixture achievement catalogue unavailable")?;
-    let catalogues = SnapshotCatalogues::activated(std::sync::Arc::new(achievements))
-        .map_err(|_| "ranking fixture snapshot catalogues unavailable")?;
-    // A failed or uncertain publication is final; never replay this write.
-    let published = root
-        .refresh_highscore_world_within(world, catalogues, CutLimits::REGISTERED)
-        .await
-        .map_err(|_| "ranking fixture cut publication failed")?;
+    let published = publish_ranking_fixture_cut(clients.url, world).await?;
     let snapshot = published
         .iter()
         .find(|snapshot| snapshot.category == 10)
@@ -381,6 +366,38 @@ async fn prepare_ranking_cut(
         snapshot.snapshot_id
     ));
     Ok(())
+}
+
+async fn publish_ranking_fixture_cut(
+    url: &str,
+    world: wire::WorldId,
+) -> TestResult<Vec<crate::durability::highscore_snapshot::SnapshotInfo>> {
+    use crate::durability::highscore_snapshot::{CutLimits, SnapshotCatalogues};
+
+    let root = crate::durability::DurabilityRoot::connect_test_runtime(url)
+        .map_err(|error| format!("ranking fixture root unavailable: {error}"))?;
+    root.await_ready()
+        .await
+        .map_err(|error| format!("ranking fixture root not ready: {error}"))?;
+    let achievements = crate::achievement_catalogue::AchievementCatalogue::embedded()
+        .map_err(|error| format!("ranking fixture achievement catalogue unavailable: {error:?}"))?;
+    let catalogues = SnapshotCatalogues::activated(std::sync::Arc::new(achievements))
+        .map_err(|error| format!("ranking fixture snapshot catalogues unavailable: {error:?}"))?;
+    root.refresh_highscore_world_within(world, catalogues, CutLimits::REGISTERED)
+        .await
+        .map_err(|error| format!("ranking fixture cut publication failed: {error:?}").into())
+}
+
+async fn prepare_party_ranking_query(
+    url: &str,
+    world: wire::WorldId,
+) -> TestResult<wire::HighscoresQuery> {
+    let published = publish_ranking_fixture_cut(url, world).await?;
+    let snapshot = published
+        .iter()
+        .find(|snapshot| snapshot.category == 1)
+        .ok_or("party prerequisite: ranking fixture experience cut absent")?;
+    Ok(request(1, 0, 1, snapshot.snapshot_id))
 }
 
 async fn journey(
@@ -406,9 +423,7 @@ async fn journey(
             .map_err(|e| format!("ranking own name: {e:?}"))?;
         prepare_ranking_cut(&mut client, clients, own_name, progress).await?;
         let mut observed_own = false;
-        // Charm points (11) have no activated source. Its unsupported response
-        // is exercised as a refusal; it must never masquerade as an empty list.
-        for category in (1..=10).chain(std::iter::once(12)) {
+        for category in 1..=12 {
             let (first, all) = list(&mut client, category, 0, 0, progress, "category_list").await?;
             if let Some(own) = &first.own_row {
                 if own.name != own_name {
@@ -481,8 +496,6 @@ async fn journey(
         row.pass("own-rank");
         progress.stage("unsupported_refusal", Some(request(u32::MAX, 0, 1, 0)));
         refused(&mut client, request(u32::MAX, 0, 1, 0), progress).await?;
-        progress.stage("unsupported_refusal", Some(request(11, 0, 1, 0)));
-        refused(&mut client, request(11, 0, 1, 0), progress).await?;
         row.pass("unsupported-refusal");
         // Valid wire token outside the store's positive signed-bigint domain.
         // This is an invalid query, never a minted runtime actor/item handle.
@@ -553,6 +566,103 @@ async fn journey(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranking_fixture_publishes_admitted_build() -> TestResult {
+        use crate::bestiary_postgres_harness::{
+            Harness, configured_admin, context, debug, fence, runtime,
+        };
+        use crate::domain::progression::{FiniteProgressionPolicy, LevelThreshold};
+        use crate::durability::highscore_snapshot::reply::{HighscoresReply, answer_highscores};
+        use oteryn_gameplay_dispatch::gameplay_transport::composed_test_owner as binding;
+        use oteryn_simulation_determinism::{ExactI64, RoundingMode};
+
+        let Some(admin) = configured_admin() else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                runtime().map_err(debug)?.block_on(async {
+                    let harness = Harness::create_with_bootstrap_vocation(admin, "ranking_fixture", "Knight").await?;
+                    let result: TestResult = async {
+                        let fence = fence(1)?;
+                        let world = fence.runtime_scope.world_id();
+                        let character = crate::foundation::CharacterId::decode(fence.character_id.as_bytes())?;
+                        let boot_cut = publish_ranking_fixture_cut(&harness.database.url, world).await?;
+                        sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex,creation_vocation) SELECT game_character_uuid_v7(),account_id,world_id,1,1,profile_revision,ruleset_revision,content_revision,starter_template_revision,'Unadmitted Peer',2,'knight' FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+                            .bind(character.as_bytes().as_slice())
+                            .execute(&harness.pool)
+                            .await?;
+                        let seal = harness.recovery.seal_current().map_err(debug)?;
+                        let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
+                        let policy = FiniteProgressionPolicy {
+                            context: context(),
+                            policy_revision: "policy-1".into(),
+                            reward_revision: "reward-1".into(),
+                            death_policy_revision: "death-1".into(),
+                            declared_difference_revision: "declaration-1".into(),
+                            thresholds: [
+                                LevelThreshold { level: 1, minimum_experience: ExactI64::new(0) },
+                                LevelThreshold { level: 2, minimum_experience: ExactI64::new(100) },
+                            ],
+                            terminal_exclusive_experience: ExactI64::new(200),
+                            death_loss_numerator: 1,
+                            death_loss_denominator: 1,
+                            death_loss_rounding: RoundingMode::Floor,
+                        };
+                        let bound = binding::bind_character_progression(
+                            binding::ProgressionDurable {
+                                root: &harness.root,
+                                character: &authority,
+                                holder: &harness.node,
+                            },
+                            |_, _, _| Some(policy.clone()),
+                            || async { Ok(Some(fence)) },
+                            binding::ProgressionRounds {
+                                attempts: 1,
+                                backoff: Duration::ZERO,
+                            },
+                        ).await;
+                        assert_eq!(bound, binding::ProgressionBinding::Bound(Box::new(policy)));
+                        let root = &harness.root;
+                        let read = |query| async move {
+                            root.await_ready().await?;
+                            let reply = answer_highscores(root, world, character, query).await;
+                            let HighscoresReply::Result(payload) = reply else {
+                                return Err(format!("fixture ranking readback refused: {reply:?}").into());
+                            };
+                            let page = wire::decode_highscores_result(&payload).map_err(debug)?;
+                            validate_page(&page, query)?;
+                            Ok::<_, Box<dyn std::error::Error>>(page)
+                        };
+                        assert!(read(request(1, 0, 1, 0)).await?.own_row.is_none());
+                        let fresh_cut = publish_ranking_fixture_cut(&harness.database.url, world).await?;
+                        for category in [1, 10, 11] {
+                            let expected = fresh_cut.iter().find(|cut| cut.category == category).ok_or("fixture category missing")?;
+                            let previous = boot_cut.iter().find(|cut| cut.category == category).ok_or("boot category missing")?;
+                            assert!(expected.snapshot_id > previous.snapshot_id);
+                            let page = read(request(u32::from(category), 0, 1, expected.snapshot_id)).await?;
+                            assert_eq!(page.computed_at, expected.computed_at_ms);
+                            assert_eq!(page.rows.len(), 1);
+                            let own = page.own_row.ok_or("fixture ranking has no own build row")?;
+                            assert_eq!((own.name.as_str(), own.vocation.as_str(), own.level), ("Fixture Hero", "knight", 1));
+                        }
+                        let party_query = prepare_party_ranking_query(&harness.database.url, world).await?;
+                        let party_page = read(party_query).await?;
+                        assert!(party_page.snapshot_id > fresh_cut.iter().find(|cut| cut.category == 1).ok_or("fixture experience cut missing")?.snapshot_id);
+                        assert_eq!(party_page.own_row.ok_or("party rankings have no own build row")?.name, "Fixture Hero");
+                        eprintln!("RANKING-FIXTURE-PG published character, account and Charm rows and read the pinned party cut");
+                        Ok(())
+                    }.await;
+                    harness.cleanup().await?;
+                    result
+                }).map_err(debug)
+            })?
+            .join()
+            .map_err(|_| "ranking fixture test thread failed")?
+            .map_err(Into::into)
+    }
 
     #[test]
     fn ordinary_hunt_one_hit_removal_with_corpse_proves_kill() {
@@ -2834,7 +2944,9 @@ async fn party_spell_journey(
     cost.pass("two-admissions");
     // The retained server-owned ranking row carries the durable vocation.
     // Read it rather than guessing class from a generic refusal or profile env.
-    let observed = query(caster, request(1, 0, 1, 0)).await?;
+    let ranking_query =
+        prepare_party_ranking_query(clients.url, wire::WorldId::decode(&clients.world)?).await?;
+    let observed = query(caster, ranking_query).await?;
     let own = observed
         .own_row
         .ok_or("party prerequisite: server ranking has no own build row")?;
