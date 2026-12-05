@@ -243,9 +243,7 @@ fn choose(
         BarAction::Spell {
             name: choice.name.clone(),
             words: choice.words.clone(),
-            aim: if state.multi.is_none()
-                && entry.is_some_and(|entry| entry.needs_direction == Some(true))
-            {
+            aim: if entry.is_some_and(|entry| entry.needs_direction == Some(true)) {
                 crate::play::SpellAim::Facing
             } else {
                 crate::play::SpellAim::Target

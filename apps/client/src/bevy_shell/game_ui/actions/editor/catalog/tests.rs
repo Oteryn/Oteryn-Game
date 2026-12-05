@@ -520,6 +520,13 @@ fn assert_saved_aims_and_multiaction(
         .find_map(|(entity, choice)| (choice.cast_index == index).then_some(entity))
         .ok_or("multiaction spell choice")?;
     app.world_mut().trigger(Activate { entity: choice });
+    assert!(matches!(
+        app.world().resource::<EditorState>().multi.as_deref(),
+        Some([BarAction::Spell {
+            aim: SpellAim::Facing,
+            ..
+        }])
+    ));
     app.world_mut().trigger(Activate { entity: multi });
     let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
     owner
@@ -531,7 +538,7 @@ fn assert_saved_aims_and_multiaction(
             actions: vec![BarAction::Spell {
                 name: name.into(),
                 words: words.into(),
-                aim: SpellAim::Target,
+                aim: SpellAim::Facing,
             }]
         }),
     );

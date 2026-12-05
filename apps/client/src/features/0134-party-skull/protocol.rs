@@ -1,7 +1,8 @@
 use crate::play::feature_0115_mail::protocol::accepted;
 use oteryn_client_runtime::{
     party_skull as wire,
-    raw_feature::{FeatureCommand, GatedCommandResult},
+    boss_encounter::COMMAND_BUSY_REFUSAL,
+    raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::party_skull::{Intent, Panel};
 pub(in crate::play) fn command(_: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
@@ -21,8 +22,11 @@ pub(in crate::play) fn apply_to_mailbox(
     result: &GatedCommandResult,
 ) {
     let panel = &mut mailbox.properties.party_skull;
-    if apply(panel, command, result)
-        && let Some(reports) = &mut mailbox.capture_pvp_reports
+    if !apply(panel, command, result) {
+        return;
+    }
+    super::view::pvp_status::show_incoming_attackers(panel, &mailbox.entities_wire);
+    if let Some(reports) = &mut mailbox.capture_pvp_reports
         && std::mem::take(&mut reports.requested)
         && let Some(incoming) = &panel.incoming_ids
     {
@@ -42,12 +46,24 @@ pub(super) fn apply(
     }
     panel.pending = false;
 
+    let busy = matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) && result.payload == COMMAND_BUSY_REFUSAL;
     if command.payload == [8, 1] {
         super::view::pvp_status::apply(panel, result);
+        if busy {
+            panel.feedback = oteryn_client_ui::localization::tr("The server is busy. Try again shortly.").into();
+        }
         return panel.situation_attacker;
     }
-    if !accepted(result) {
-        panel.feedback = tr!("The server refused the request").into();
+    if busy || !accepted(result) {
+        panel.feedback = if busy {
+            oteryn_client_ui::localization::tr("The server is busy. Try again shortly.")
+        } else {
+            tr!("The server refused the request")
+        }
+        .into();
         return false;
     }
     let Ok(icons) = wire::decode_party_icons(&result.payload) else {

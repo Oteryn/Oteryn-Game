@@ -233,6 +233,35 @@ fn pc01_pvp_expert_scenario() -> Result<(), Error> {
                             .to_lowercase()
                             .contains("refused")
                     );
+                    let empty_refusal = link.pvp_expert_panel().feedback;
+                    send(
+                        &link,
+                        &exchanges,
+                        intent,
+                        103,
+                        payload.clone(),
+                        CommandStatus::Rejected,
+                        wire::attack::encode_attack_intent_result(
+                            wire::attack::AttackIntentDisposition::Rejected,
+                        ),
+                    )
+                    .await
+                    .checked()?;
+                    assert_ne!(link.pvp_expert_panel().feedback, empty_refusal);
+                    send(
+                        &link,
+                        &exchanges,
+                        intent,
+                        103,
+                        payload.clone(),
+                        CommandStatus::Accepted,
+                        wire::attack::encode_attack_intent_result(
+                            wire::attack::AttackIntentDisposition::ProtectionZone,
+                        ),
+                    )
+                    .await
+                    .checked()?;
+                    assert!(link.pvp_expert_panel().feedback.contains("protection zone"));
                     send(
                         &link,
                         &exchanges,
