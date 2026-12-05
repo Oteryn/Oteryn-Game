@@ -312,6 +312,9 @@ fn blessings_dialog_server_capture_reaches_ankh_bevy_text() -> TestResult {
         app.update();
         let text = app.world_mut().query_filtered::<&Text, With<super::Details>>().single(app.world()).map_err(|e| e.to_string())?;
         assert!(text.0.contains("Experience loss protection:"));
+        assert!(text.0.contains("Promotion:"));
+        assert!(text.0.contains("Creature death · XP"));
+        assert!(text.0.contains("Player death · XP"));
         assert!(text.0.contains("The Spiritual Shielding: owned"));
         assert!(text.0.contains("Heart of the Mountain: missing"));
         assert!(text.0.contains("Acquired:"));

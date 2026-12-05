@@ -186,7 +186,7 @@ fn ownership_text(keys: &[String]) -> String {
 }
 fn details_text(keys: &[String]) -> String {
     let mut text = ownership_text(keys);
-    text.push_str("Death penalty details\nRegular blessings reduce experience and skill loss. Promotion also reduces these losses.\nFive or more regular blessings protect equipment and containers; red or black skulls override this protection.\nTwist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.\nExact next-death losses, promotion and world modifiers are not supplied by the server.");
+    text.push_str("Death penalty details\nRegular blessings reduce experience and skill loss. Promotion also reduces these losses.\nFive or more regular blessings protect equipment and containers; red or black skulls override this protection.\nTwist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.\nExact next-death losses are unavailable in the ownership-only reply.");
     text
 }
 fn project_details(
@@ -200,12 +200,18 @@ fn project_details(
             continue;
         };
         let panel = play.link.blessings_panel();
-        text.0 = match panel.holdings() {
-            Some(keys) if panel.details.is_some() || panel.extended_holdings.is_some() => {
+        text.0 = match (panel.holdings(), &panel.details) {
+            (Some(keys), Some(details)) => format!(
+                "{}\n{}\n{}",
+                ownership_text(keys),
+                oteryn_client_ui::cyclopedia_character::protection_heading(&details.forecast, None),
+                panel.text()
+            ),
+            (Some(keys), None) if panel.extended_holdings.is_some() => {
                 format!("{}\n{}", ownership_text(keys), panel.text())
             }
-            Some(keys) => details_text(keys),
-            None => panel.text(),
+            (Some(keys), None) => details_text(keys),
+            (None, _) => panel.text(),
         };
     }
 }
