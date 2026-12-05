@@ -305,3 +305,43 @@ fn remote_collection_waits_for_server_token_balance() {
     ));
     assert_eq!(panel.access, Some(confirmed));
 }
+
+#[test]
+fn returner_claim_displays_the_server_refusal_reason() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::raw_feature::GatedCommandResult;
+
+    let mut panel = DailyRewardPanel {
+        selected: true,
+        ..Default::default()
+    };
+    panel.returner.install(Some([1; 16]), false);
+    for (disposition, message) in [
+        (7, "Permission denied"),
+        (
+            5,
+            "The returner reward is unavailable. Refresh to try again.",
+        ),
+    ] {
+        let command = request_returner(&mut panel, true).ok_or("claim request")?;
+        let payload = daily_reward::DailyRewardResult {
+            disposition,
+            transaction_id: None,
+        }
+        .encode()
+        .map_err(|error| format!("{error:?}"))?;
+        apply_returner(
+            &mut panel,
+            command.kind,
+            &GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Rejected,
+                server_sequence: 1,
+                payload,
+            },
+        );
+        assert!(panel.returner.notification().contains(message));
+        assert!(!panel.returner.pending);
+        assert!(!panel.returner.is_claimed());
+    }
+    Ok(())
+}
