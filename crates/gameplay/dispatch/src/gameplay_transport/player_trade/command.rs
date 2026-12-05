@@ -466,7 +466,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ),
                 ],
                 pair: None,
-                id: None,
+                id: Some(identity(command, b"pair")),
                 accepts: [None, None],
                 staged: None,
                 request: None,
