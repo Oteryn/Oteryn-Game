@@ -1,0 +1,488 @@
+[
+  {
+    "lane": "L07",
+    "capability_id": "0068",
+    "capability": "Imbuing",
+    "command_ids": [
+      85
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The shrine picker offers equipped items as enabled candidates and sends Query when selected. The server refuses equipped handles before building an imbuement window.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:527",
+    "client_ref": "apps/client/src/features/0068-imbue/input.rs:87; apps/client/src/bevy_shell/game_ui/imbuing/widgets.rs:101",
+    "trace": "Bevy item click → imbue_dispatch_bound → select_carried → refresh → PlayCommand::Imbue. The picker combines equipment, backpack and open container views.",
+    "tibia_behaviour": "Tibia requires unequipping an item for shrine imbuing. docs/reference/tibia-manual/characters.md:117"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0068",
+    "capability": "Imbuing",
+    "command_ids": [
+      85
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Bevy enables Apply on an empty slot even when the item already has an imbuement in the chosen family’s conflict group. The server rejects that combination before payment.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:280",
+    "client_ref": "crates/client-ui/src/features/0068-imbue/mod.rs:122",
+    "trace": "The Apply guard tests the selected slot only. The displayed window also has the family of every applied imbuement, which the server compares using imbuement_category_group.",
+    "tibia_behaviour": "Duplicate categories are incompatible on the same item. The server rule covers the expanded elemental families as well."
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0068",
+    "capability": "Imbuing",
+    "command_ids": [
+      85
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A foundation rejection becomes the generic imbuement refusal. The panel leaves the previous window, including its formerly valid price and options, visible after a rejection that can indicate a lost item or authority fence.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/imbuement.rs:25; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:505; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:760",
+    "client_ref": "crates/client-runtime/src/features/0068-imbue/protocol.rs:34; crates/client-ui/src/features/0470-imbuement-scroll-catalogue/protocol.rs:3",
+    "trace": "Query, Apply and Clear reach the typed runtime via the Bevy item, Refresh, Imbue and Clear controls. The typed result renderer maps all seven ImbuementResult values. Foundation-level rejection arrives without a typed window or reason, and apply_result returns before invalidating the visible quote.",
+    "tibia_behaviour": "The player needs the current slot and a confirmed charge or outcome before repeating a paid shrine operation. docs/reference/tibia-manual/characters.md:117"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0068",
+    "capability": "Imbuing",
+    "command_ids": [
+      85
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "If a paid imbuement disconnects before its reply, the play loop ends the session and clears the panel without telling the player to recheck the item before retrying. The server retains same-command mutation receipts, but this flow does not retain a corresponding recovery state in the shrine.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:505; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/imbuement.rs:28",
+    "client_ref": "apps/client/src/play/session_loop.rs:486; apps/client/src/play/session_loop.rs:576; apps/client/src/play/mailbox/operations.rs:53",
+    "trace": "Imbue and Clear send one ImbueCommand. The low-level result returns to imbue_result only on success. Errors go to the common loop end unless they change activity scope. Neither path constructs a pending outcome notice that survives shrine re-entry.",
+    "tibia_behaviour": "The player needs the current slot and a confirmed charge or outcome before repeating a paid shrine operation. docs/reference/tibia-manual/characters.md:117"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0068",
+    "capability": "Imbuing",
+    "command_ids": [
+      85
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "A blank scroll is presented as an anonymous carried item with the same Imbue confirmation as equipment. After inscription consumes it, the generic success prompt asks for the item’s updated slots even though the server creates a filled scroll.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:545; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:612",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/imbuing/widgets.rs:101; apps/client/src/bevy_shell/game_ui/imbuing/widgets.rs:233; apps/client/src/bevy_shell/game_ui/imbuing/widgets.rs:300",
+    "trace": "The blank uses the normal item picker and Apply → Inscribe on the server. The same response renderer handles equipment and inscription. Filled-scroll and etcher use separately reach server use_item.rs:490 via ordinary Use With.",
+    "tibia_behaviour": "The shrine offers Imbue Scroll, which converts a blank to a filled scroll. docs/reference/tibia-manual/characters.md:122"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0104",
+    "capability": "Forge creature markers",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S3",
+    "summary": "Bevy presents the negotiated influenced and fiendish values as prefixes in creature names. The checked-in reference describes the corresponding creature icon and explicitly records the text substitute.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/appearance_change/observation.rs:548; crates/gameplay/dispatch/src/gameplay_transport/connection/appearance_change.rs:111",
+    "client_ref": "apps/client/src/features/0006-world-spatial-entities/scene.rs:294; crates/client-ui/src/features/0104-forge-creature/view.rs:4",
+    "trace": "Appearance upsert → visible_appearances → session_stepper publish → shared scene name glyphs. Removed or replaced bindings remove the prior marker. No command is required.",
+    "tibia_behaviour": "The local donor comparison describes an icon with influenced stacks or a fiendish indicator. Exact global-client icon art was not verified. docs/reference/NX-8-P19.md:5"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0104",
+    "capability": "Forge creature markers",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The session drops forge_stacks for ActorWithIcons even though the server attaches the appearance reference to both actor detail shapes. Static reading did not establish whether a live, forge-classified creature can also carry the current Soul Pit icon.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:174; crates/gameplay/dispatch/src/gameplay_transport/connection/appearance_change.rs:134; crates/gameplay/dispatch/src/gameplay_transport/composed_admission/world_map.rs:349",
+    "client_ref": "crates/session/src/appearance_state.rs:114; apps/client/src/features/0006-world-spatial-entities/scene.rs:296",
+    "trace": "Followed WorldSpatialEntity details through the same incarnation’s appearance dictionary. Native Forge population uses ordinary spawn points at crates/gameplay/entities/src/carrier/forge_creature.rs:187 and current creature icons come from Soul Pit tags. The missing match arm is definite. Live coexistence remains unverified.",
+    "tibia_behaviour": "A monster indicator should remain visible when other creature indicators are shown. docs/reference/NX-8-P19.md:5"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0147",
+    "capability": "Exiva settings",
+    "command_ids": [
+      170
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "Bevy cannot add or remove an individual guild from Exiva permissions. Command 170 has both mutations, while its current List reply contains only player entries and mode bits.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:92; crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:137",
+    "client_ref": "apps/client/src/features/0147-exiva-settings/view.rs:23; apps/client/src/features/0147-exiva-settings/view.rs:66",
+    "trace": "rg -n '\\b170\\b|CAPABILITY_EXIVA_SETTINGS_V1|COMMAND_TYPE_EXIVA_SETTINGS|AddGuild|RemoveGuild|PlayerList|ExivaPanel' apps/client/src crates/client-ui/src/features/0147* crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*' -g '!**/tests/**' | rg -i 'exiva|addguild|removeguild'\nFollowed Bevy controls.rs:246 → exiva_input → shared form registered at features/0115-mail/form.rs:96 → PlayCommand::Exiva → exiva_run. The form produces tags 5, 6, 2 and 0. The shared request codec accepts guild tags 3 and 4, but has no input building them. AddPlayer by ID is covered for players by the name-based AddName entry.",
+    "tibia_behaviour": "Optional-PvP Exiva settings support whitelisting a named guild as well as categories such as one's own guild. docs/reference/tibia-manual/interface.md:241"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0147",
+    "capability": "Exiva settings",
+    "command_ids": [
+      170
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Add name control truncates input to 29 characters before running the shared validator. A 30-character string with a valid 29-character prefix can add the prefix’s character, although the full input would be rejected.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/exiva_settings.rs:10; crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:105",
+    "client_ref": "apps/client/src/features/0147-exiva-settings/view.rs:68; crates/client-ui/src/features/0147-exiva-settings/protocol.rs:3",
+    "trace": "The shared protocol validates the exact payload as 2–29 ASCII letters and spaces at crates/protocol-oteryn/src/exiva.rs:77.",
+    "tibia_behaviour": "Exiva permission entries are selected by their character name. docs/reference/tibia-manual/interface.md:241"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0147",
+    "capability": "Exiva settings",
+    "command_ids": [
+      170
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Exiva collapses a rejected edit and a rejected list refresh to the same message. If the edit is acknowledged but its automatic list read is refused, the panel says the request was refused and keeps the previous list, although the edit has already committed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:103; crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:154; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/exiva_settings.rs:16",
+    "client_ref": "apps/client/src/features/0147-exiva-settings/protocol.rs:9; apps/client/src/features/0147-exiva-settings/protocol.rs:22",
+    "trace": "The original [1] is replaced by the follow-up list result before display. The server uses [0] for both unknown-name and full-list failures, so those causes cannot be recovered from the reply bytes.",
+    "tibia_behaviour": "An Exiva edit should reflect the current whitelist or distinguish a confirmed edit from a failed list refresh. docs/reference/tibia-manual/interface.md:241"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0148",
+    "capability": "Wheel allocation and presentation",
+    "command_ids": [
+      161,
+      308,
+      309,
+      424,
+      6210,
+      484
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Wheel runtime awaits its readbacks before returning the original command result. A transport error on any follow-up discards the already received result, and a soft missing readback can replace the operation’s success, refusal or unknown-outcome message with a generic refresh error.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:91; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/atelier.rs:11; crates/gameplay/dispatch/src/gameplay_transport/atelier/resources.rs:43",
+    "client_ref": "crates/client-runtime/src/features/0148-wheel-allocation/protocol.rs:118; crates/client-runtime/src/features/0148-wheel-allocation/protocol.rs:144; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:351; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:406; apps/client/src/play/session_loop.rs:330",
+    "trace": "Wheel Open → 161 refresh → current 161, negotiated 6210 or legacy 308, and optional 484. Save and Reset, legacy Gem lock and paid mutation use the same pipeline. The panel does preserve the same occurrence for Retry when apply_result actually receives an unknown status. Bevy polls 6119 through wheel_poll_preview and consumes its revision-bound diagram; opening Atelier polls 6121 and displays the matching modifier catalogue in the details view. The separate 6378 input sends a typed UUID and shows the literal refusal on a fresh result, as required by docs/contracts/protocol-oteryn/v1/wheel-presentation-v1.md:19.",
+    "tibia_behaviour": "A refresh should restore the current allocation and Atelier state while preserving the feedback for the operation that preceded it. docs/reference/tibia-manual/interface.md:198"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0148",
+    "capability": "Wheel allocation and presentation",
+    "command_ids": [
+      161,
+      309,
+      424
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Wheel and legacy Atelier collapse a typed rule refusal and a foundation rejection into the same Premium, points, location and resources hint. That hint also covers the shared mutation interval, stale edits and competing state changes.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:91; crates/gameplay/dispatch/src/gameplay_transport/atelier.rs:288",
+    "client_ref": "crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:215; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:331; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:351",
+    "trace": "Followed Save/Reset through shared.rs:215 and diagram::submit, and Atelier actions through gem_presentation.rs:116 and protocol::prepare. The allocation wire preserves a refusal bit only. The interval is documented at docs/contracts/protocol-oteryn/v1/wheel-allocation-v1.md:48.",
+    "tibia_behaviour": "Wheel and Atelier users need to know whether to refresh, wait, or change the selected allocation."
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0148",
+    "capability": "Wheel allocation and presentation",
+    "command_ids": [
+      161,
+      6119
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Bevy permits removing or resetting Wheel points wherever the server says logout would be permitted, including outside a temple. The server documents this broader condition as an intentional Oteryn divergence from its Tibia reference.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:79; crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:247; crates/gameplay/dispatch/src/gameplay_transport/wheel_presentation.rs:146",
+    "client_ref": "apps/client/src/features/0148-wheel-allocation/shared.rs:220; apps/client/src/bevy_shell/game_ui/wheel/widgets.rs:419",
+    "trace": "The 6119 preview projects removal_permitted. The Bevy Reset and node-edit paths consume it, and command 161 repeats the server gate.",
+    "tibia_behaviour": "The repo’s pinned reference uses a temple requirement for removing Wheel points. docs/contracts/protocol-oteryn/v1/wheel-allocation-v1.md:39"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0148",
+    "capability": "Wheel allocation and presentation",
+    "command_ids": [
+      6379
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Gift of Life shows the seconds remaining at the last manual status query. The value neither updates at cooldown expiry nor invalidates on an activation push, so the Wheel can continue showing Ready after the perk has triggered.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/wheel_presentation.rs:161; crates/gameplay/dispatch/src/gameplay_transport/spell_cooldowns.rs:480",
+    "client_ref": "crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:252; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:290; apps/client/src/bevy_shell/game_ui/wheel/widgets.rs:169; apps/client/src/features/local-spell-action-bar/protocol.rs:29",
+    "trace": "6379 converts the server’s rounded milliseconds to seconds correctly. SessionEvent::GiftOfLife updates spell cooldowns and vitals. The Wheel’s separate gift_status tuple is written by the query result only. The same button observes 6355 when capability 0594 is selected, so 6355 has a client surface.",
+    "tibia_behaviour": "Gift of Life has a conditional cooldown and affects spell cooldowns and mana when triggered. docs/reference/parity/evidence/2026-11-15-global-client/ct-wheel.md:22"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0148",
+    "capability": "Wheel allocation and presentation",
+    "command_ids": [
+      6378,
+      6379
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Wheel presentation handler only accepts fresh statuses for character inspection and Gift of Life. When a retained result is returned as DuplicateReplay, it replaces the literal inspection refusal or the successful cooldown snapshot with a generic unavailable message.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/wheel_presentation.rs:10; crates/gameplay/dispatch/src/gameplay_transport/session_ingress.rs:621; crates/protocol-oteryn/src/command_replay.rs:38",
+    "client_ref": "crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:277",
+    "trace": "The inspector and Gift status buttons both build WheelCommand values. The retained transport changes the status but keeps the original bytes. The inspection branch requires Rejected and the status branch requires Accepted. Replay delivery across a live transport loss was not exercised.",
+    "tibia_behaviour": "The source contract calls for the literal foreign-Wheel refusal and the actual Gift of Life stage and cooldown. docs/contracts/protocol-oteryn/v1/wheel-presentation-v1.md:19"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0148",
+    "capability": "Wheel allocation and presentation",
+    "command_ids": [
+      6379
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The protocol documents a passive action-bar use for Gift of Life status, but Bevy’s passive editor offers Battle Instinct, Harmony and Serene only. The Wheel can display status on demand, and the checked-in evidence did not settle whether Global supports assigning this specific passive or how its tile behaves.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/wheel_presentation.rs:161",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:225; apps/client/src/bevy_shell/game_ui/wheel/widgets.rs:157",
+    "trace": "rg -n 'GIFT_OF_LIFE_STATUS|GiftOfLife|PassiveAbility|\\b6379\\b' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features/local-spell-action-bar crates/client-ui/src/features/0148-wheel-allocation crates/client-runtime/src/features/0148-wheel-allocation -g '*.rs' -g '!**/*test*' -g '!**/tests/**'\nFollowed the passive editor into the assignments enum and label renderer. Followed GiftOfLife into the existing cooldown and vitals consumers and the explicit Wheel status query.",
+    "tibia_behaviour": "The local protocol considers a passive slot a possible use of 6379. Global-client placement is unverified. docs/contracts/protocol-oteryn/v1/wheel-presentation-v1.md:27"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0152",
+    "capability": "Item Forge",
+    "command_ids": [
+      668
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "Bevy has no input for the standalone current dust and dust-limit query. The controller and decoder still implement 668, but the production Forge controls never construct its action.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_forge.rs:10; crates/gameplay/dispatch/src/gameplay_transport/item_forge.rs:99",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/forge/widgets.rs:214; apps/client/src/bevy_shell/game_ui/forge.rs:263; apps/client/src/features/0152-item-forge/controller.rs:76",
+    "trace": "rg -n 'ForgeControl|Kind::(Effect|CurrentDust|OpenBag|Retry)|\\b668\\b|CAPABILITY_ITEM_FORGE_V1|COMMAND_TYPE_FORGE_DUST_QUERY|CurrentDust|ForgeBalance|Selection::Effects|CAPABILITY_FORGE_PREVIEW_V1|COMMAND_TYPE_FORGE_PREVIEW|\\b6116\\b|OpenBag\\(|Action::Retry' apps/client/src crates/client-ui/src/features crates/client-runtime/src -g '*.rs' -g '!**/*test*' -g '!**/tests/**'\nrg -n 'CurrentDust|OpenBag\\(|Action::Effects|item_forge_request\\(' apps/client/src -g '*.rs'\nFollowed button builders and keyboard to perform → forge_dispatch_bound → controller::activate. The live controls send 181 or 6116. query_current_dust is set in legacy_native.rs:58, reached through the test-only native module at view.rs:12. The play loop can route a received 152 reply but cannot originate 668 without UI input.",
+    "tibia_behaviour": "The Exaltation Forge provides a current view of collected resources. docs/reference/tibia-manual/interface.md:194; docs/reference/NX-8-P19.md:18"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0152",
+    "capability": "Item Forge",
+    "command_ids": [
+      6116
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Bevy cannot request the Forge tier-effects reference for a candidate item. The server supports the Effects selector and the client has a decoder and a result dialog, but no live control constructs Action::Effects.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/forge_preview.rs:126; crates/gameplay/dispatch/src/gameplay_transport/forge_preview/effects.rs:20",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/forge/widgets.rs:273; apps/client/src/bevy_shell/game_ui/forge/widgets.rs:407; apps/client/src/features/0152-item-forge/controller.rs:61",
+    "trace": "rg -n 'ForgeControl|Kind::(Effect|CurrentDust|OpenBag|Retry)|\\b668\\b|CAPABILITY_ITEM_FORGE_V1|COMMAND_TYPE_FORGE_DUST_QUERY|CurrentDust|ForgeBalance|Selection::Effects|CAPABILITY_FORGE_PREVIEW_V1|COMMAND_TYPE_FORGE_PREVIEW|\\b6116\\b|OpenBag\\(|Action::Retry' apps/client/src crates/client-ui/src/features crates/client-runtime/src -g '*.rs' -g '!**/*test*' -g '!**/tests/**'\nrg -n 'Selection::Effects|tier_effects|Exaltation' apps/client/src crates/client-runtime/src -g '!**/tests/**' -g '!**/*tests.rs'\nFollowed Forge candidate clicks through perform and forge_dispatch_bound. They choose first/second item and can request pair quotes. The Effects request builder and result viewer exist, but the caller search found only the controller arm and a test. Existing item inspection still covers the item's own tier description.",
+    "tibia_behaviour": "Tier-dependent effects can be inspected, and the Forge reference query can list values through the item’s maximum tier. docs/reference/tibia-manual/characters.md:128"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0152",
+    "capability": "Item Forge",
+    "command_ids": [
+      6116
+    ],
+    "class": "UNHANDLED",
+    "severity": "S1",
+    "summary": "Bevy retains the balances in 6116 candidate pages without rendering them. The player opening Forge cannot see the available resources until finding a valid pair quote or a usable conversion review, and the pair quote itself leaves out available slivers.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/forge_preview.rs:131; crates/gameplay/dispatch/src/gameplay_transport/forge_preview.rs:164",
+    "client_ref": "crates/client-ui/src/features/0152-item-forge/protocol/preview.rs:89; apps/client/src/bevy_shell/game_ui/forge/widgets.rs:259; apps/client/src/bevy_shell/game_ui/forge/widgets.rs:374",
+    "trace": "Open or Refresh → Browse → Payload::Page includes carried and bank gold, dust and limit, cores and slivers. The pair renderer uses item data and quote resources. Conversion reviews are operation-specific.",
+    "tibia_behaviour": "The Exaltation Forge displays collected resources and what they can be spent on. docs/reference/tibia-manual/interface.md:194"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0152",
+    "capability": "Item Forge",
+    "command_ids": [
+      181
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Bevy has no Retry control for a retained paid Forge occurrence. The controller can resend the exact attempt and the view model blocks new paid actions while it is unresolved, but the live shell exposes Submit only.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/item_forge.rs:154",
+    "client_ref": "crates/client-ui/src/features/0152-item-forge/state/selection.rs:50; crates/client-ui/src/features/0152-item-forge/state/selection.rs:119; apps/client/src/bevy_shell/game_ui/forge/widgets.rs:418; apps/client/src/features/0152-item-forge/controller.rs:219",
+    "trace": "rg -n '\\b181\\b|COMMAND_TYPE_ITEM_FORGE|CAPABILITY_ITEM_FORGE_V1|Action::Retry|ForgeControl::Retry|Kind::Retry|ServerMechanicResponse' apps/client/src crates/client-ui/src/features/0152-item-forge crates/client-runtime/src -g '*.rs' -g '!**/*test*' -g '!**/tests/**' | rg -i 'forge|181'\nrg -n 'ForgeControl|Kind::(Effect|CurrentDust|OpenBag|Retry)|\\b668\\b|CAPABILITY_ITEM_FORGE_V1|COMMAND_TYPE_FORGE_DUST_QUERY|CurrentDust|ForgeBalance|Selection::Effects|CAPABILITY_FORGE_PREVIEW_V1|COMMAND_TYPE_FORGE_PREVIEW|\\b6116\\b|OpenBag\\(|Action::Retry' apps/client/src crates/client-ui/src/features crates/client-runtime/src -g '*.rs' -g '!**/*test*' -g '!**/tests/**'\nFollowed Forge keyboard and widget activation to the exhaustive ForgeControl mapping. Submit calls Action::Forge, which requires editing and generates a new occurrence. Retry exists only on the controller side. History remains reachable and can show a recorded outcome, but does not clear the retry guard. Scope reinitialization replaces the retained panel altogether at apps/client/src/play/session_initialize.rs:221 and apps/client/src/features/0152-item-forge/protocol.rs:6, so it also drops the unresolved occurrence.",
+    "tibia_behaviour": "A player needs to recover from an unresolved Forge operation before their next paid attempt. The retained occurrence is the server’s same-attempt recovery path."
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0152",
+    "capability": "Item Forge",
+    "command_ids": [
+      181
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Transfer candidate heading calls the receiver the tier donor. The writer resolves the first item as the target and the second item as the source, which matches the later Receiver and Source labels but contradicts the heading.",
+    "server_ref": "crates/gameplay/durability/src/durability/item_forge_live/actions.rs:80",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/forge/widgets.rs:267; apps/client/src/bevy_shell/game_ui/forge/widgets.rs:364",
+    "trace": "First and Second buttons flow through bevy.rs:103 into the selected request. The quote and write both keep first as the target.",
+    "tibia_behaviour": "The tier donor is consumed and the receiver gains the new tier. docs/reference/tibia-manual/characters.md:135"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0152",
+    "capability": "Item Forge",
+    "command_ids": [
+      181,
+      6391
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Forge shortcut opens the same mutation-capable panel without a world-object use. The server checks proximity for 6391, but the 181 writer has no requirement that the player opened or remains adjacent to the physical Forge.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/forge_world_open.rs:79; crates/gameplay/dispatch/src/gameplay_transport/item_forge.rs:180; crates/gameplay/dispatch/src/gameplay_transport/item_forge.rs:205",
+    "client_ref": "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:64; apps/client/src/features/0152-item-forge/input.rs:20; apps/client/src/bevy_shell/game_ui/forge/widgets.rs:418",
+    "trace": "Shortcut → input::open → preview and paid controls. Map Use → 6391 → the same input::open. Both end in the same command 181 writer. The shortcut carries no world location or Forge interaction token.",
+    "tibia_behaviour": "Global's shortcut can show resources. Actual forging requires the physical Exaltation Forge. docs/reference/tibia-manual/interface.md:194"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0272",
+    "capability": "Atelier resources",
+    "command_ids": [
+      484
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Bevy labels a refused or malformed Atelier balances reply as balances unavailable on this server, the same wording used when the capability was never negotiated. The UI clears the old amounts correctly but gives no indication a selected live read can be refreshed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/atelier/resources.rs:15; crates/gameplay/dispatch/src/gameplay_transport/atelier/resources.rs:38",
+    "client_ref": "crates/client-runtime/src/features/0148-wheel-allocation/protocol.rs:169; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:467; crates/client-ui/src/features/0148-wheel-allocation/state/gems/view.rs:2",
+    "trace": "Wheel Open and Refresh both call the 484 follow-up with 272 selected. The runtime converts all nonaccepted statuses to None. The Atelier view renders carried gold, bank gold, all three gem counts and both fragment counts when decoding succeeds.",
+    "tibia_behaviour": "Atelier shows spendable resources alongside gem and fragment operations. docs/reference/parity/evidence/2026-11-15-global-client/ct-wheel.md:24"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0447",
+    "capability": "Imbuement details",
+    "command_ids": [
+      731
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "A refused or invalid materials read blocks the otherwise eligible imbuement until refresh succeeds. Bevy uses the details projection as an Apply prerequisite even though command 85 admits the recipe and checks payment independently.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement_details.rs:78; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/imbuement_details.rs:30; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:600; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:760",
+    "client_ref": "crates/client-ui/src/features/0447-imbuement-details/protocol.rs:57; crates/client-ui/src/features/0068-imbue/mod.rs:122; apps/client/src/bevy_shell/game_ui/imbuing.rs:206",
+    "trace": "The panel’s first loaded window automatically sends 731 if 447 is selected and 582 is absent. With 582 it sends 6328 instead. The refusal and invalid reply messages are visible, but details_attempted suppresses another attempt until the player gets a new window.",
+    "tibia_behaviour": "The shrine displays required materials with the chosen imbuement. The server owns the eligibility and payment decision. docs/reference/tibia-manual/characters.md:120"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0447",
+    "capability": "Imbuement details",
+    "command_ids": [
+      731
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The shrine lists the correct quantities, but shows internal material definition keys in place of recognizable item names or icons. The selected recipe therefore asks for identifiers such as oteryn:item.tibia.i… when the player needs to identify the actual ingredients.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement_details.rs:24",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/imbuing/widgets.rs:193; apps/client/src/bevy_shell/game_ui/imbuing/widgets.rs:206",
+    "trace": "Recipe projection → details::apply matches item, family, tier and gold → selected Bevy offer material rows. The server returns definition keys and the client prints them directly.",
+    "tibia_behaviour": "A shrine identifies the specific astral source materials needed for the selected recipe. docs/reference/tibia-manual/characters.md:120"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0470",
+    "capability": "Imbuement scroll catalogue",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The expanded catalogue stays in the existing imbuement window and Bevy renders every server offer using its original index. Tier filtering changes visibility without renumbering the offers sent in command 85.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:519; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:566",
+    "client_ref": "crates/client-ui/src/features/0470-imbuement-scroll-catalogue/protocol.rs:18; apps/client/src/bevy_shell/game_ui/imbuing.rs:142; crates/client-ui/src/features/0068-imbue/mod.rs:183",
+    "trace": "No separate command or push is registered under 0470. The expanded reply is decoded by the 85 runtime, and the normal inventory/Use With route serves already filled scrolls. The inscription wording gap is recorded under 0068.",
+    "tibia_behaviour": "Imbuements shown for the current item and tier feed the same shrine selection. docs/reference/tibia-manual/characters.md:120"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0483",
+    "capability": "Gem Atelier v2",
+    "command_ids": [
+      6210,
+      6211,
+      6212,
+      6213,
+      6214
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Bevy funnels distinct v2 rule and transport refusals into the same generic hint. A lock, paid mutation, vessel replacement or reshape can therefore fail with a message about Premium, points, location and resources regardless of which rule refused it.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/atelier/v2.rs:36; crates/gameplay/dispatch/src/gameplay_transport/atelier/v2.rs:318; crates/gameplay/dispatch/src/gameplay_transport/atelier.rs:288",
+    "client_ref": "crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:225; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:331; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:351",
+    "trace": "Wheel refresh follows up with 6210. Atelier lock uses 6211, the reviewed paid controls use 6212 or 6214, and Equip/Clear use 6213. The wire retains a refusal bit. The common client branch also treats a foundation rejection as that bit and gives no action-specific explanation.",
+    "tibia_behaviour": "Atelier actions have distinct costs and constraints. docs/reference/parity/evidence/2026-11-15-global-client/ct-wheel.md:24"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0483",
+    "capability": "Gem Atelier v2",
+    "command_ids": [
+      6214
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The client blocks reshape using the last Atelier snapshot’s Premium, location and gold values. After the player moves into an eligible location or gains enough gold, an otherwise valid request is locally blocked until a manual refresh obtains new flags or balances.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/atelier/v2.rs:189; crates/gameplay/dispatch/src/gameplay_transport/atelier/v2.rs:318",
+    "client_ref": "crates/client-ui/src/features/0148-wheel-allocation/view.rs:66; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:153; apps/client/src/bevy_shell/game_ui/wheel/atelier.rs:517",
+    "trace": "Stage → request on a copy of the current panel → reshape_block; only the 6210 live read supplies the board flags and 484 balances. The server checks current admission and current payment at execution.",
+    "tibia_behaviour": "Reshape eligibility should reflect the character’s current conditions. The client’s three price entries match crates/gameplay/progression/src/atelier/reshape.rs:10."
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0491",
+    "capability": "Imbuement success chance",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The negotiated success percentage is decoded alongside each offer and appears both on offer rows and in the chosen offer’s cost summary. The fallback 100% matches all current server tier rules.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:798; crates/gameplay/items/src/imbuement.rs:383",
+    "client_ref": "crates/client-runtime/src/features/0068-imbue/protocol.rs:40; apps/client/src/bevy_shell/game_ui/imbuing.rs:158; apps/client/src/bevy_shell/game_ui/imbuing/costs.rs:38",
+    "trace": "0491 extends the 85 query reply. New windows replace the percentage vector, and item scope invalidation or confirmed mutation clears it.",
+    "tibia_behaviour": "Current shrine application succeeds at 100% when requirements are met under the accepted rule. docs/contracts/protocol-oteryn/v1/imbuement-details-v1.md:28"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0582",
+    "capability": "Imbuement affordability",
+    "command_ids": [
+      6328
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "An unaffordable quote disables Imbue until a new shrine refresh, even if the character has since gained enough gold. The writer admits against fresh funds when Apply is sent, while the Bevy guard trusts an older affordability bit.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/imbuement_details.rs:93; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:760; crates/gameplay/durability/src/durability/item_imbuement.rs:501",
+    "client_ref": "crates/client-ui/src/features/0447-imbuement-details/protocol.rs:99; crates/client-ui/src/features/0068-imbue/mod.rs:114; apps/client/src/bevy_shell/game_ui/imbuing/widgets.rs:262",
+    "trace": "6328 replaces 731 when 582 is selected and projects per-offer affordability. No wallet change recomputes its bits in the shrine panel. The 6327 Request protection button has a real server refusal producer and displays its exact text.",
+    "tibia_behaviour": "The shrine shows whether the gold cost is covered. Modern imbuing requires no separate protection purchase. docs/contracts/protocol-oteryn/v1/imbuement-details-v1.md:34"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0675",
+    "capability": "Forge world open",
+    "command_ids": [
+      6391
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Forge opener decodes all five fresh statuses, but drops a retained 6391 outcome when it is labeled DuplicateReplay. A replayed Opened status is consequently shown as an invalid Forge reply instead of opening the panel.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/forge_world_open.rs:9; crates/gameplay/dispatch/src/gameplay_transport/session_ingress.rs:621; crates/protocol-oteryn/src/command_replay.rs:38",
+    "client_ref": "apps/client/src/features/0152-item-forge/world_open.rs:54; apps/client/src/features/0152-item-forge/world_open.rs:67",
+    "trace": "Bevy map selection → world_context_choose → Outbox::world_context_run → forge_world_open::try_open. 6391 checks the selected current stack entry and physical reach on the server. The client correctly maps all fresh typed statuses to open or world-context feedback but accepts only Accepted before decoding. Automatic recovery of a lost reply through real Bevy ingress was not exercised.",
+    "tibia_behaviour": "Using the physical Forge opens its interface. docs/reference/tibia-manual/interface.md:194"
+  },
+  {
+    "lane": "L07",
+    "capability_id": "0733",
+    "capability": "Gem reshape choice",
+    "command_ids": [
+      6475
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy shows the pending reshape offer and sends both Keep and Take bound to the offer ID. It handles the committed and refused result bytes, retains the exact choice for an unknown receipt, and recovers unresolved offers from the live Atelier query on re-entry.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/atelier/v2.rs:85; crates/gameplay/dispatch/src/gameplay_transport/atelier/v2.rs:228; crates/gameplay/dispatch/src/gameplay_transport/atelier.rs:340; crates/gameplay/durability/src/durability/character_atelier/actions.rs:360",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/wheel/atelier.rs:375; apps/client/src/features/0148-wheel-allocation/shared.rs:262; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:233; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:338; crates/client-ui/src/features/0148-wheel-allocation/protocol.rs:389",
+    "trace": "Paid 6214 and follow-up 6210 can supply the offer. The 6475 reply is checked before reloading live projections. Restart/reconnect is derived from the persisted offer and the Wheel open refresh. The common readback-error finding is recorded under 0148.",
+    "tibia_behaviour": "The pending offer keeps the existing modifier or takes the new draw without a second payment. docs/contracts/protocol-oteryn/v1/gem-reshape-choice-v1.md:3"
+  }
+]
