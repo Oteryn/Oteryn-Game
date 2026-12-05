@@ -124,3 +124,21 @@ fn exiva_native_input_runs_edits_and_server_refresh_through_the_session_queue() 
         .join()
         .map_err(|_| "Exiva UI test thread panicked")?
 }
+
+#[test]
+fn exiva_form_rejects_overlong_name_without_sending_prefix() {
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.exiva_initialize(true);
+    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+    mailbox.exiva.list = Some(PlayerList {
+        modes: 0,
+        players: vec![],
+    });
+    drop(mailbox);
+    let form = crate::play::feature_0147_exiva_settings::view::form(&link);
+    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+    (form.submit)(&mut mailbox, &link.commands, 1, vec!["A".repeat(30)]);
+    assert!(incoming.try_recv().is_err());
+    assert!(!mailbox.exiva.pending);
+    assert_eq!(mailbox.exiva.error.as_deref(), Some("Enter a valid character name"));
+}

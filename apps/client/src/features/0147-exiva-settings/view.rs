@@ -67,7 +67,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 0 => Some(vec![5]),
                 1 => {
                     let mut payload = vec![6];
-                    let name: String = field(&values, 0).chars().take(29).collect();
+                    let name = field(&values, 0);
                     payload.extend(name.as_bytes());
                     Some(payload)
                 }
