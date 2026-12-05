@@ -403,3 +403,59 @@ fn only_placed_hirelings_with_banker_skill_get_banker_label() -> Result<(), Erro
     }
     Ok(())
 }
+
+#[test]
+fn banker_form_retains_legacy_actions_with_management_open() -> Result<(), Error> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::mailbox::lock;
+
+    let (link, mut commands, outbox) = play_channel();
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.hireling.selected = true;
+        mailbox.hireling_management.selected = true;
+        mailbox.hireling_management.open = true;
+    }
+    let management = native_form(&link, "Hireling management")?;
+    let management_view = link.feature_form_view(management);
+    let banker_action = management_view
+        .buttons
+        .iter()
+        .position(|label| *label == "Banker")
+        .ok_or("missing Banker action")?;
+    link.feature_form_submit(management, banker_action, Vec::new());
+    let PlayCommand::Hireling(query) = commands.try_recv()? else {
+        return Err("expected a banker status query".into());
+    };
+    assert_eq!(query.0, hireling::Request::Query);
+    let banker = native_form(&link, "Banker Hireling")?;
+
+    for (label, expected, active) in [
+        (
+            "Summon banker",
+            hireling::Request::Summon {
+                x: 7,
+                y: 9,
+                floor: 1,
+            },
+            false,
+        ),
+        ("Dismiss", hireling::Request::Dismiss, true),
+    ] {
+        outbox.hireling_result(&HirelingResponse {
+            status: CommandStatus::Accepted,
+            active: Some(active),
+        });
+        link.hireling_target(7, 9, 1);
+        let view = link.feature_form_view(banker);
+        assert!(view.open);
+        let action = view.buttons.iter().position(|button| *button == label);
+        assert!(action.is_some(), "missing {label} action");
+        link.feature_form_submit(banker, action.ok_or("missing banker action")?, Vec::new());
+        let PlayCommand::Hireling(command) = commands.try_recv()? else {
+            return Err("expected a legacy banker command".into());
+        };
+        assert_eq!(command.0, expected);
+    }
+    Ok(())
+}
