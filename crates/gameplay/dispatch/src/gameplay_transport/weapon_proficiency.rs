@@ -420,7 +420,12 @@ impl ProductionProficiencyCatalogue {
             let target = match identity {
                 "alpha_strike_damage" => AttackFraction::Alpha,
                 "omega_strike_damage" => AttackFraction::Omega,
-                _ => continue,
+                "boss_damage" => AttackFraction::Boss,
+                _ => identity
+                    .strip_prefix("bestiary_class_damage:")
+                    .and_then(|suffix| suffix.split(':').next())
+                    .and_then(|id| id.parse().ok())
+                    .map(AttackFraction::Bestiary)?,
             };
             if unit != ImportedShapingUnit::Percent {
                 return None;
@@ -468,6 +473,14 @@ impl ProductionProficiencyCatalogue {
                 }
                 ProjectV2ProficiencyPerk::OmegaStrikeDamage { value } => {
                     effects.add_fraction(*value, AttackFraction::Omega)?;
+                }
+                ProjectV2ProficiencyPerk::BestiaryClassDamage {
+                    bestiary_class_id,
+                    value,
+                    ..
+                } => effects.add_fraction(*value, AttackFraction::Bestiary(*bestiary_class_id))?,
+                ProjectV2ProficiencyPerk::BossDamage { value } => {
+                    effects.add_fraction(*value, AttackFraction::Boss)?;
                 }
                 _ => {}
             }
@@ -554,12 +567,17 @@ pub struct ProficiencyAttackEffects {
     pub denominator: i64,
     pub alpha_numerator: i64,
     pub omega_numerator: i64,
+    pub bestiary_class_id: u16,
+    pub bestiary_numerator: i64,
+    pub boss_numerator: i64,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum AttackFraction {
     Alpha,
     Omega,
+    Bestiary(u16),
+    Boss,
 }
 
 fn proficiency_defense_points(value: ProjectV2ExactRatio) -> Option<i32> {
@@ -580,6 +598,8 @@ impl ProficiencyAttackEffects {
         self.damage_numerator = self.damage_numerator.checked_mul(denominator)?;
         self.alpha_numerator = self.alpha_numerator.checked_mul(denominator)?;
         self.omega_numerator = self.omega_numerator.checked_mul(denominator)?;
+        self.bestiary_numerator = self.bestiary_numerator.checked_mul(denominator)?;
+        self.boss_numerator = self.boss_numerator.checked_mul(denominator)?;
         let scaled = value.numerator.checked_mul(self.denominator)?;
         match target {
             AttackFraction::Alpha => {
@@ -587,6 +607,16 @@ impl ProficiencyAttackEffects {
             }
             AttackFraction::Omega => {
                 self.omega_numerator = self.omega_numerator.checked_add(scaled)?
+            }
+            AttackFraction::Bestiary(class_id) => {
+                if self.bestiary_class_id != 0 && self.bestiary_class_id != class_id {
+                    return None;
+                }
+                self.bestiary_class_id = class_id;
+                self.bestiary_numerator = self.bestiary_numerator.checked_add(scaled)?;
+            }
+            AttackFraction::Boss => {
+                self.boss_numerator = self.boss_numerator.checked_add(scaled)?
             }
         }
         self.denominator = common;
@@ -616,11 +646,42 @@ impl ProficiencyAttackEffects {
             .max(0)
     }
 
+    pub(super) fn apply_target_percent(
+        self,
+        base_damage: i64,
+        target_health: u64,
+        target_max_health: u64,
+        bestiary_class_id: Option<u16>,
+        boss_or_forged: bool,
+    ) -> i64 {
+        if base_damage <= 0 || self.denominator <= 0 {
+            return self.apply_percent(base_damage, target_health, target_max_health);
+        }
+        let ceil_bonus = |value: i64, numerator: i64| {
+            value.saturating_add(
+                value
+                    .saturating_mul(numerator)
+                    .saturating_add(self.denominator - 1)
+                    / self.denominator,
+            )
+        };
+        let mut damage = base_damage;
+        if bestiary_class_id == Some(self.bestiary_class_id) && self.bestiary_class_id != 0 {
+            damage = ceil_bonus(damage, self.bestiary_numerator);
+        }
+        if boss_or_forged {
+            damage = ceil_bonus(damage, self.boss_numerator);
+        }
+        self.apply_percent(damage, target_health, target_max_health)
+    }
+
     fn valid(self) -> bool {
         self.denominator > 0
             && self.damage_numerator >= 0
             && self.alpha_numerator >= 0
             && self.omega_numerator >= 0
+            && self.bestiary_numerator >= 0
+            && self.boss_numerator >= 0
     }
 }
 
@@ -777,6 +838,7 @@ mod tests {
                 // This attack-only fixture selects no mitigation proficiency.
                 defense: 0,
                 weapon_shield_modifier: 0,
+                ..Default::default()
             },
         }
     }
@@ -1044,5 +1106,30 @@ mod tests {
         assert_eq!(components(95), [9, 19]);
         assert_eq!(components(29), [10, 22]);
         assert_eq!(components(30), [9, 19]);
+    }
+
+    #[test]
+    fn bestiary_and_boss_damage_only_apply_to_matching_targets() {
+        let catalogue = ProductionProficiencyCatalogue::embedded().expect("catalogue");
+        let effects = |key: &str, level: usize, perk| {
+            let mut track = catalogue.empty_track(key).expect("track");
+            track.progress = track.shape.track_shape().final_progress();
+            track.selections[level] = Some(perk);
+            catalogue.refresh_effects(key, &mut track).expect("effects");
+            track.effects
+        };
+        let bestiary = effects("oteryn:item.tibia.i7408", 3, 0);
+        assert_eq!(bestiary.bestiary_class_id, 6);
+        assert_eq!(
+            bestiary.apply_target_percent(101, 100, 100, Some(6), false),
+            104
+        );
+        assert_eq!(
+            bestiary.apply_target_percent(101, 100, 100, Some(5), false),
+            101
+        );
+        let boss = effects("oteryn:item.tibia.i27449", 2, 0);
+        assert_eq!(boss.apply_target_percent(101, 100, 100, None, true), 105);
+        assert_eq!(boss.apply_target_percent(101, 100, 100, None, false), 101);
     }
 }
