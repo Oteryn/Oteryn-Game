@@ -370,6 +370,8 @@ async fn pickup(
 ) -> TestResult {
     let fence = item_fence(owner, admitted).await?;
     let key = mint_key(owner, fence, 90990, 5010).await?;
+    // The mint publishes under a successor character lease; later moves use the current fence.
+    let fence = item_fence(owner, admitted).await?;
     assert_eq!(
         owed::key_number(h, key).await?,
         Some(5010),
@@ -582,6 +584,8 @@ async fn gates<'a>(
     let session = admitted.game_session_id;
     let fence = item_fence(owner, admitted).await?;
     let key = mint_key(owner, fence, 95000, 5010).await?;
+    // The mint publishes under a successor character lease; later moves use the current fence.
+    let fence = item_fence(owner, admitted).await?;
 
     owner.quest_catalogue = Some(owed::m01c_catalogue(Some(
         serde_json::json!({"minimum_level": 999}),
