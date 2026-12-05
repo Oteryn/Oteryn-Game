@@ -11,6 +11,16 @@ pub const COMMAND_TYPE_RAID_NOTICE_ACK: u32 = 173;
 pub const MAX_RAID_KEY_BYTES: usize = 128;
 pub const MAX_RAID_QUERY_RESULT_BYTES: usize = 192;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RaidScheduleSubscription {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RaidNoticeAck {
+    pub revision: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaidScheduleState {
     pub raid_key: String,
@@ -25,6 +35,35 @@ pub fn decode_raid_schedule_query(payload: &[u8]) -> WireResult<()> {
     } else {
         Err(CyclopediaWireError::Malformed)
     }
+}
+
+pub fn encode_raid_schedule_subscription(value: RaidScheduleSubscription) -> Vec<u8> {
+    vec![u8::from(value.enabled)]
+}
+
+pub fn decode_raid_schedule_subscription(payload: &[u8]) -> WireResult<RaidScheduleSubscription> {
+    let [enabled @ 0..=1] = payload else {
+        return Err(CyclopediaWireError::Malformed);
+    };
+    Ok(RaidScheduleSubscription {
+        enabled: *enabled == 1,
+    })
+}
+
+pub fn encode_raid_notice_ack(value: RaidNoticeAck) -> Vec<u8> {
+    value.revision.to_be_bytes().to_vec()
+}
+
+pub fn decode_raid_notice_ack(payload: &[u8]) -> WireResult<RaidNoticeAck> {
+    let revision = u64::from_be_bytes(
+        payload
+            .try_into()
+            .map_err(|_| CyclopediaWireError::Malformed)?,
+    );
+    if revision == 0 {
+        return Err(CyclopediaWireError::Malformed);
+    }
+    Ok(RaidNoticeAck { revision })
 }
 
 pub fn encode_raid_schedule_state(state: &RaidScheduleState) -> WireResult<Vec<u8>> {
@@ -109,6 +148,22 @@ mod tests {
         );
         assert!(decode_raid_schedule_query(&[]).is_ok());
         assert!(decode_raid_schedule_query(&[0]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn subscription_and_notice_ack_round_trip() -> WireResult<()> {
+        for enabled in [false, true] {
+            let value = RaidScheduleSubscription { enabled };
+            assert_eq!(
+                decode_raid_schedule_subscription(&encode_raid_schedule_subscription(value))?,
+                value
+            );
+        }
+        let ack = RaidNoticeAck { revision: 42 };
+        assert_eq!(decode_raid_notice_ack(&encode_raid_notice_ack(ack))?, ack);
+        assert!(decode_raid_schedule_subscription(&[]).is_err());
+        assert!(decode_raid_notice_ack(&[0; 8]).is_err());
         Ok(())
     }
 }

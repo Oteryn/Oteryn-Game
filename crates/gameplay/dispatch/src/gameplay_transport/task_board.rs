@@ -450,6 +450,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.schedule_quest_refresh(session);
             return false;
         };
+        if !commit.replayed && commit.transition.is_some() {
+            if commit
+                .view
+                .data
+                .bounty
+                .active
+                .as_ref()
+                .is_some_and(|task| {
+                    task.race == race
+                        && task.current == task.required
+                        && commit.view.data.bounty.state
+                            == oteryn_gameplay_quests::quest::task_board::full::BountyStatus::Completed
+                })
+            {
+                self.states.server_messages.send_current(
+                    session,
+                    oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(format!(
+                        "Bounty completed: {race}"
+                    )),
+                );
+            }
+            if let Some(board) = &commit.view.data.weekly {
+                for (task_id, task) in board.kills.iter().enumerate().filter(|(_, task)| {
+                    task.race == race && task.current == task.required
+                }) {
+                    self.states.server_messages.send_current(
+                        session,
+                        oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(format!(
+                            "Weekly task completed: {task_id}"
+                        )),
+                    );
+                }
+            }
+        }
         if commit.replayed || commit.transition.is_some() {
             self.refresh_quest_session(session, false).await;
         } else {

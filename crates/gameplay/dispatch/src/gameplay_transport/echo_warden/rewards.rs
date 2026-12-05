@@ -86,7 +86,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             {
-                Ok(_) => {}
+                Ok(outcome) => {
+                    if !outcome.replayed {
+                        self.states.server_messages.send_current(
+                            recipient.session,
+                            oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                                format!("Echo Warden reward: {} charm points", outcome.points),
+                            ),
+                        );
+                    }
+                }
                 Err(CharacterProgressionError::Unavailable(_)) => return false,
                 Err(error) => operator_event(&format!(
                     "echo_warden_reward_refused creature={} reason={error:?}",
