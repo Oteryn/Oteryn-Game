@@ -10,6 +10,7 @@ pub const COMMAND_TYPE_PLAYER_REPORT: u32 = 93;
 pub const CAPABILITY_RULE_VIOLATION_V1: u32 = 585;
 pub const COMMAND_TYPE_NAMED_RULE_VIOLATION: u32 = 6333;
 pub const COMMAND_TYPE_RULE_VIOLATION_CONVERSATION: u32 = 6334;
+pub const CONVERSATION_UNAVAILABLE: &str = "Sorry, not possible.";
 pub const MAX_CONVERSATION_REPLY_BYTES: usize = 1088;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

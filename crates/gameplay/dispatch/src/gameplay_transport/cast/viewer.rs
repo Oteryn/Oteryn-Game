@@ -393,7 +393,7 @@ mod tests {
             .into_iter()
             .map(|floor| MapTile {
                 position: world_spatial::ActorPosition { floor, ..origin },
-                items: vec![item],
+                items: vec![item.clone()],
                 more: false,
                 ground_speed: 100,
             })

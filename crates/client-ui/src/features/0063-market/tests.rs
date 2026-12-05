@@ -142,6 +142,8 @@ fn market_page_statistics_keep_items_and_sides_separate() {
             price,
             state: 1,
             anonymous: false,
+            seller_name: None,
+            expires_at_us: None,
         });
     }
     let text = panel_text(&p);
@@ -185,6 +187,8 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
         price: 100,
         state: 1,
         anonymous: false,
+        seller_name: None,
+        expires_at_us: None,
     };
     let other = market::MarketRow {
         offer: [2; 16],
@@ -222,6 +226,8 @@ fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<()
         price: 100,
         state: 2,
         anonymous: false,
+        seller_name: None,
+        expires_at_us: None,
     };
     assert!(apply_result(
         &mut panel,

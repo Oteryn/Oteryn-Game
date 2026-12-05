@@ -40,6 +40,8 @@ fn row(offer: [u8; 16], state: u8) -> market::MarketRow {
         price: 1,
         state,
         anonymous: false,
+        seller_name: None,
+        expires_at_us: None,
     }
 }
 
@@ -77,6 +79,8 @@ fn capture() -> Result<Capture, Error> {
                 price: 0,
                 state: 0,
                 anonymous: false,
+                seller_name: None,
+                expires_at_us: None,
             }],
         ))?,
         create: encode(&reply(5, offer, vec![]))?,

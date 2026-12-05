@@ -1359,7 +1359,7 @@ mod tests {
                 &[0x38, 0x01, 0x38, 0x01],
                 ActorSpellError::Malformed,
             ),
-            ("unknown field 8", &[0x40, 0x01], ActorSpellError::Malformed),
+            ("unknown field 9", &[0x48, 0x01], ActorSpellError::Malformed),
             ("field 0", &[0x00, 0x01], ActorSpellError::Malformed),
             ("wrong wire type", &[0x0a, 0x00], ActorSpellError::Malformed),
             ("truncated", &[0x08], ActorSpellError::Malformed),

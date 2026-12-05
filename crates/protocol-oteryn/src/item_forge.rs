@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(&bytes[42..50], &[0; 8]);
         assert_eq!(Request::decode(&bytes), Some(request));
         for index in (26..34).chain(42..50) {
-            let mut malformed = bytes.clone();
+            let mut malformed = bytes;
             malformed[index] = 1;
             assert!(
                 Request::decode(&malformed).is_none(),
@@ -356,7 +356,7 @@ mod tests {
             );
         }
         for range in [18..26, 34..42] {
-            let mut malformed = bytes.clone();
+            let mut malformed = bytes;
             malformed[range].fill(0);
             assert!(
                 Request::decode(&malformed).is_none(),

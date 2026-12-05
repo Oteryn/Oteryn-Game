@@ -179,7 +179,7 @@ pub(super) async fn execute(
         let reachable = {
             let mut runtime = owner.runtime.lock().await;
             forge.is_some_and(|forge| {
-                super::bundle_map_position(&mut *runtime, owner.movement_cells(), actor)
+                super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
                     .map(|at| {
                         let wire_position = oteryn_protocol_oteryn::world_spatial::ActorPosition {
                             floor: oteryn_protocol_oteryn::world_spatial::runtime_floor(at.at.floor),

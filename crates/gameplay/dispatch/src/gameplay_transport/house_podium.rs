@@ -351,7 +351,7 @@ async fn project(
 ) -> Option<Vec<u8>> {
     let displays = owner
         .root
-        .load_house_podiums(owner.holder, fence, house)
+        .load_house_podiums(owner.holder, fence, house.clone())
         .await
         .ok()?
         .ok()?;

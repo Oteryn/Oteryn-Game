@@ -42,7 +42,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return PlayerReportOutcome::Rejected;
                 };
                 let valid = {
-                    let mut runtime = self.runtime.lock().await;
+                    let runtime = self.runtime.lock().await;
                     let binding = runtime.binding();
                     admitted
                     .continuity

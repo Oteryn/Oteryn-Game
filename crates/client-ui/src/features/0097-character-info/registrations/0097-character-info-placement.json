@@ -1,0 +1,15 @@
+{
+  "mechanic": "0097-character-info",
+  "kind": "handlers",
+  "id": "0097-character-info-placement",
+  "status": "supported",
+  "commands": [
+    6473
+  ],
+  "direction": "client_to_server",
+  "capability": 97,
+  "entry": "protocol.rs::placement_request",
+  "not_applicable": {
+    "settings": "This placement lookup has no persistent client settings."
+  }
+}

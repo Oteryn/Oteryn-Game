@@ -1,15 +1,16 @@
 use super::*;
 
 #[test]
-fn house_acl_editor_save_round_trip() {
+fn house_acl_editor_save_round_trip() -> Result<()> {
     let save = HouseAclEditorSave {
         editor_id: id(1),
         text: "Alice\nBob\n".into(),
     };
-    let encoded = encode_house_acl_editor_save(&save).unwrap();
-    assert_eq!(decode_house_acl_editor_save(&encoded).unwrap(), save);
-    let result = encode_house_acl_editor_save_result(7).unwrap();
-    assert_eq!(decode_house_acl_editor_save_result(&result).unwrap(), 7);
+    let encoded = encode_house_acl_editor_save(&save)?;
+    assert_eq!(decode_house_acl_editor_save(&encoded)?, save);
+    let result = encode_house_acl_editor_save_result(7)?;
+    assert_eq!(decode_house_acl_editor_save_result(&result)?, 7);
+    Ok(())
 }
 
 fn id(n: u8) -> [u8; 16] {

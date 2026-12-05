@@ -25,6 +25,7 @@ pub struct GuildPanel {
     pub feedback: Option<String>,
     pub own: Option<guild::GuildSummary>,
     pub invitations: Vec<guild::GuildInvitation>,
+    pub outgoing_invitations: Vec<guild::GuildOutgoingInvitation>,
     pub roster: Vec<guild::GuildMember>,
     pub roster_revision: Option<u64>,
     pub next: Option<guild::GuildRosterCursor>,
@@ -110,6 +111,13 @@ pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {
             ..
         } => {
             panel.invitations.clone_from(value);
+            panel.feedback = None;
+        }
+        GuildReply::Query {
+            result: Some(guild::GuildQueryResult::OutgoingInvitations(value)),
+            ..
+        } => {
+            panel.outgoing_invitations.clone_from(value);
             panel.feedback = None;
         }
         GuildReply::Query {

@@ -4971,7 +4971,6 @@ dependencies = [
 name = "oteryn-client-runtime"
 version = "0.1.0"
 dependencies = [
- "oteryn-diagnostics",
  "oteryn-foundation",
  "oteryn-session",
  "tokio",

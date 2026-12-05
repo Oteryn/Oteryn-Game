@@ -465,7 +465,6 @@ fn validate_request(r: &QuickLootRequest, has_handle: bool) -> WireResult<()> {
                 && !r.fallback_to_main
         }
         QuickLootAction::Assign
-        | QuickLootAction::AssignLoot
         | QuickLootAction::AssignObtain
         | QuickLootAction::AssignAllLoot
         | QuickLootAction::AssignAllObtain => {
@@ -480,6 +479,9 @@ fn validate_request(r: &QuickLootRequest, has_handle: bool) -> WireResult<()> {
                 ) || !r.fallback_to_main)
                 && r.recipient.is_some()
                 && has_recipient == !matches!(r.recipient, Some(QuickLootRecipient::MainContainer))
+        }
+        QuickLootAction::AssignLoot => {
+            !has_source && r.category.is_none() && r.recipient.is_none() && !has_recipient
         }
         QuickLootAction::UnassignLoot
         | QuickLootAction::UnassignObtain
@@ -836,7 +838,7 @@ mod tests {
     }
 
     #[test]
-    fn destinations_round_trip_saved_filter_projection_and_accept_legacy() -> WireResult<()> {
+    fn quick_loot_destinations_carry_a_full_active_filter() -> WireResult<()> {
         let legacy = QuickLootDestinations {
             loot: Vec::new(),
             obtain: Vec::new(),
@@ -859,6 +861,27 @@ mod tests {
             decode_quick_loot_destinations(&encode_quick_loot_destinations(&projected)?)?,
             projected
         );
+        Ok(())
+    }
+
+    #[test]
+    fn quick_loot_fallback_only_wire_request() -> WireResult<()> {
+        for fallback_to_main in [false, true] {
+            let request = QuickLootRequest {
+                action: QuickLootAction::AssignLoot,
+                corpse: None,
+                category: None,
+                recipient: None,
+                recipient_id: None,
+                fallback_to_main,
+                filter_mode: None,
+                filter_definition_ref: None,
+            };
+            assert_eq!(
+                decode_quick_loot_request(&encode_quick_loot_request(&request)?)?,
+                request
+            );
+        }
         Ok(())
     }
 }

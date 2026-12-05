@@ -192,3 +192,12 @@ fn stash_row_actions_accept_only_bounded_row_versions_and_item_refs() -> Result<
     assert!(decode_stash_row_result(&[8, 1, 8, 2]).is_err());
     Ok(())
 }
+
+#[test]
+fn stash_loot_edit_reply_retains_the_definition_reference() -> Result<(), Error> {
+    let reference = std::num::NonZeroU32::new(0x1234_5678).ok_or(Error::Malformed)?;
+    let reply = encode_stash_row_result(reference);
+    assert_eq!(reply, [0x08, 0xf8, 0xac, 0xd1, 0x91, 0x01]);
+    assert_eq!(decode_stash_row_result(&reply)?, reference);
+    Ok(())
+}

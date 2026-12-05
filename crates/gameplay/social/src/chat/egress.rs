@@ -24,7 +24,9 @@ fn drop_rank(line: &ChatLine) -> u8 {
         | ChatLine::PrivateChannel(_)
         | ChatLine::Room { .. } => LineClass::Room,
         ChatLine::Local { .. } => LineClass::Local,
-        ChatLine::Private { .. } | ChatLine::System { .. } => LineClass::Private,
+        ChatLine::Private { .. } | ChatLine::System { .. } | ChatLine::GuildMembership(_) => {
+            LineClass::Private
+        }
         ChatLine::Dropped => LineClass::Dropped,
     })
 }

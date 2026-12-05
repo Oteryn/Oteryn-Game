@@ -644,7 +644,10 @@ mod tests {
             )
         };
         let door_item = |tile: &oteryn_protocol_oteryn::world_map::MapTile| {
-            *tile.items.get(1).expect("the door is the second entry")
+            tile.items
+                .get(1)
+                .expect("the door is the second entry")
+                .clone()
         };
         let (mut first, mut first_items) = session();
         let (mut second, mut second_items) = session();

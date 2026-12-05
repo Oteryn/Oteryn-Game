@@ -1,10 +1,18 @@
 //! N02: the production rent tick mints Crystal's warning inscription with its Inbox letter.
-use crate::item_transfer_postgres_cases::{
+use crate::bestiary_postgres_harness::{
     Harness, TestResult, WORLD, configured_admin, debug, id, runtime, scope,
 };
 use sqlx::Executor;
 
 const HOUSE: &str = "oteryn:content.house.rent_warning_text";
+
+fn hex_id(value: [u8; 16]) -> String {
+    value
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .concat()
+}
 
 #[test]
 fn house_rent_warning_letter_has_crystal_text_postgres() -> TestResult {
@@ -14,10 +22,10 @@ fn house_rent_warning_letter_has_crystal_text_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            runtime()?.block_on(async move {
-                let h = Harness::create(admin, "house_rent_warning_text").await?;
-                let world = hex::encode(id(WORLD));
-                let character = hex::encode(id(41));
+            let result: TestResult = runtime().and_then(|runtime| runtime.block_on(async move {
+                let h = Harness::create(admin, "house_rent_warning_text", true).await?;
+                let world = hex_id(id(WORLD));
+                let character = hex_id(id(41));
                 let account: String = sqlx::query_scalar(
                     "SELECT account_id::text FROM game_character_roots \
                      WHERE character_id=encode($1,'hex')::uuid",
@@ -39,9 +47,11 @@ fn house_rent_warning_letter_has_crystal_text_postgres() -> TestResult {
                     .bind(&world).bind(HOUSE).execute(&mut *tx).await?;
                 tx.commit().await?;
 
-                let seal = h.recovery.seal_current().map_err(debug)?;
-                let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
-                assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+                {
+                    let seal = h.recovery.seal_current().map_err(debug)?;
+                    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                    assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+                }
                 let text: String = sqlx::query_scalar(
                     "SELECT t.text FROM game_house_rent_inbox_letters r \
                      JOIN game_item_texts t ON t.item_instance_id=r.letter_id \
@@ -62,7 +72,8 @@ fn house_rent_warning_letter_has_crystal_text_postgres() -> TestResult {
                 );
                 h.cleanup().await?;
                 Ok(())
-            })
+            }));
+            result.map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "house rent warning text PG worker panicked")??;

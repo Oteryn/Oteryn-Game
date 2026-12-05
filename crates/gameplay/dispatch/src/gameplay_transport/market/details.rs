@@ -34,6 +34,8 @@ pub(super) fn project(
                     price: offer.piece_price,
                     state: 1,
                     anonymous: offer.anonymous,
+                    seller_name: None,
+                    expires_at_us: None,
                 });
             }
             let mut statistics = projection.statistics;

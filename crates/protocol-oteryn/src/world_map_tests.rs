@@ -212,6 +212,7 @@ fn exercise_dummy_map_handle_round_trips() {
         sub_type: 0,
         origin: MapOrigin::Handle(NonZeroU64::new(67).expect("non-zero")),
         appearance_id: 28_558,
+        podium_display: None,
     };
     let snapshot = WorldMapViewSnapshot {
         header: header(origin),

@@ -35,7 +35,7 @@ impl GameplayIdleState {
         training: false,
     };
 
-    pub(super) fn activity(&mut self, now: Instant) {
+    pub(crate) fn activity(&mut self, now: Instant) {
         self.since = Some(now);
         self.warned = false;
     }
