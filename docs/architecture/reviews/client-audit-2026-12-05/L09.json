@@ -1,0 +1,588 @@
+[
+  {
+    "lane": "L09",
+    "capability_id": "0049",
+    "capability": "HOUSE_V1",
+    "command_ids": [
+      56,
+      57
+    ],
+    "class": "DEAD",
+    "severity": "S1",
+    "summary": "In an instanced House, the Houses browser still offers Query, Bid and ACL actions. That connection rejects commands 56 and 57 before any house-management handler runs.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:572, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:281",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses_widgets.rs:156, apps/client/src/features/0049-house/input.rs:168",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. rg -n 'HOUSE_(INTENT|QUERY|GUILD_ACL|AUCTION_LIST|MOVE_OUT)|COMMAND_PREVIEW|6390|6252' crates/gameplay/dispatch/src/gameplay_transport/connection/serve/{house_transfer.rs,house_hireling}; followed house_transfer's special cases and its fallback to State::route, which returns Unregistered.",
+    "tibia_behaviour": "The Cyclopedia Houses browser and house rights remain available while inside a house. docs/reference/tibia-manual/houses.md:33 and :66."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0049",
+    "capability": "HOUSE_V1",
+    "command_ids": [
+      56
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The bid reducer flattens NotGuildLeader, GuildInactive, GuildAlreadyHasHall, GuildAlreadyBidding and StaleLeader into the same refusal. It also reports NoChange as House updated.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:122",
+    "client_ref": "crates/client-ui/src/features/0049-house/state.rs:102",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. The server maps guildhall rules to HouseDisposition, the runtime decodes values 1–11, and browser_text displays the reducer feedback.",
+    "tibia_behaviour": "Guild leaders can bid on a guildhall subject to eligibility and existing holdings. docs/reference/tibia-manual/houses.md:30."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0049",
+    "capability": "HOUSE_V1",
+    "command_ids": [
+      56,
+      6129
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Permission and eligibility refusals lose their context. Command 56 renders the wire Rejected disposition generically, and 6129 renders both rejected ownership terms and request conflicts as the same instruction to refresh.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:269, crates/gameplay/dispatch/src/gameplay_transport/house_sale.rs:60, crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_sale.rs:24",
+    "client_ref": "crates/client-ui/src/features/0049-house/state.rs:102, crates/client-ui/src/features/0049-house/state/ownership.rs:193",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. The owned/incoming actions run through input/ownership.rs::review and confirm. The server already folds multiple business reasons into generic wire rejection.",
+    "tibia_behaviour": "The client should explain why the chosen action was refused."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0049",
+    "capability": "HOUSE_V1",
+    "command_ids": [
+      57
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The server can send a valid HouseResult refusal for a catalogue or ACL read. The client feeds it to the success-only page or ACL snapshot decoder and displays an invalid-field or invalid-reply message.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_query.rs:152, crates/gameplay/dispatch/src/gameplay_transport/house_query/acl.rs:15, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:70",
+    "client_ref": "crates/client-runtime/src/features/0049-house/protocol.rs:280, crates/client-ui/src/features/0049-house/state.rs:46",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. The refusal is carried under outer Accepted, with disposition and revision fields per protocol house.rs:473.",
+    "tibia_behaviour": "Refused house reads should keep a meaningful refusal message."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0049",
+    "capability": "HOUSE_V1",
+    "command_ids": [
+      56
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "After an accepted bid, the Houses list keeps the old price, auction end and own maximum until a separate query. The mutation reducer updates only ACL revision and displays House updated.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:99, crates/gameplay/durability/src/durability/house_management/query.rs:151",
+    "client_ref": "crates/client-ui/src/features/0049-house/state.rs:102, crates/client-ui/src/features/0049-house/view.rs:81",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. The accepted bid has a bare status, and houses::project only advances an already active catalogue collection.",
+    "tibia_behaviour": "The proxy bid's current price, end and personal bid limit are meaningful auction values. docs/reference/tibia-manual/houses.md:35."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0049",
+    "capability": "HOUSE_V1",
+    "command_ids": [
+      56,
+      6129
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Losing the reply to a bid, ownership transfer or ownership change ends play with a connection error and discards the pending intent. The client provides no indication of which operation may already have committed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:256, crates/gameplay/dispatch/src/gameplay_transport/house_sale.rs:49",
+    "client_ref": "apps/client/src/play/session_loop.rs:233, apps/client/src/play/session_loop.rs:576, apps/client/src/features/0115-mail/panel_lifecycle.rs:4",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. Timeout errors bypass result reducers. A new mailbox and manual reads can show current state but do not bind it back to the interrupted action.",
+    "tibia_behaviour": "After interruption, a player needs to distinguish a confirmed transaction from an uncertain bid or ownership action."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0059",
+    "capability": "HOUSE_MOVE_OUT_V1",
+    "command_ids": [
+      76,
+      77
+    ],
+    "class": "DEAD",
+    "severity": "S2",
+    "summary": "The move-out form stays available in an instanced House, where its notice, cancellation and status commands reach the unregistered fallback. Command 6129 has its own House route for ownership actions.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:62, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:281, crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_move_out.rs:24",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:267, apps/client/src/features/0059-house-move-out/view.rs:33",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. rg -n 'HOUSE_(INTENT|QUERY|GUILD_ACL|AUCTION_LIST|MOVE_OUT)|COMMAND_PREVIEW|6390|6252' crates/gameplay/dispatch/src/gameplay_transport/connection/serve/{house_transfer.rs,house_hireling}; followed house_transfer's special cases and its fallback to State::route, which returns Unregistered.",
+    "tibia_behaviour": "Owners can review and schedule their move-out through the Houses interface. docs/reference/tibia-manual/houses.md:51."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0059",
+    "capability": "HOUSE_MOVE_OUT_V1",
+    "command_ids": [
+      76,
+      77
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The move-out form shows the same generic message for a refused status read, notice or cancellation. The server returns an empty rejection for invalid authority, notices outside the permitted window and conflicts.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:53, crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:87, crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_move_out.rs:26, crates/gameplay/housing/src/house_move_out.rs:2",
+    "client_ref": "apps/client/src/features/0059-house-move-out/protocol.rs:17, apps/client/src/features/0059-house-move-out/protocol.rs:47",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Valid reply states are bounded by the shared codec and become visible status text. The bare numeric date allows a request outside the server's 1–30 day window without specific feedback.",
+    "tibia_behaviour": "Move-out uses a date 1–30 days in the future. docs/reference/tibia-manual/houses.md:53."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0059",
+    "capability": "HOUSE_MOVE_OUT_V1",
+    "command_ids": [
+      77
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "After a refused move-out status read for a different house key, the form keeps the prior house's state, deadline and delivered counts in an unlabeled summary.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:61, crates/protocol-oteryn/src/house_move_out.rs:122",
+    "client_ref": "apps/client/src/features/0059-house-move-out/protocol.rs:47, apps/client/src/features/0059-house-move-out/protocol.rs:62",
+    "trace": "Followed the form fields to the 77 query and apply. The refusal updates feedback only. The successful reply's optional operation ID is decoded, but the summary uses only state, deadline and counts.",
+    "tibia_behaviour": "An owner's move-out status belongs to the selected house."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0086",
+    "capability": "HOUSE_TRANSFER_V1",
+    "command_ids": [
+      102
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Enter and exit have a Bevy sender, all typed transfer refusals have distinct messages, and the session validates the replacement snapshot before adopting the destination. Scope changes retire source requests and rebuild the play state.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:463, crates/session/src/property_services/house_handoff.rs:31",
+    "client_ref": "apps/client/src/features/0086-house-transfer/view.rs:33, apps/client/src/features/0086-house-transfer/protocol.rs:33, apps/client/src/play/activity_scope.rs:149",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Domain 51 is validated against the ACK before destination publication. The visible state is rebuilt rather than applying source deltas to the destination.",
+    "tibia_behaviour": "Entering or leaving a house changes the playable position. The explicit transfer command is Oteryn's scope mechanism."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0086",
+    "capability": "HOUSE_TRANSFER_V1",
+    "command_ids": [
+      102
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The static path validates a normal handoff, but whether Bevy presents the committed destination after losing the transfer acknowledgement or first snapshot remains unverified.",
+    "server_ref": "crates/gameplay/durability/src/durability/house_transfer/recovery.rs:104, crates/session/src/property_services/house_handoff.rs:48",
+    "client_ref": "apps/client/src/play/session_loop.rs:576, apps/client/src/play/activity_scope.rs:56",
+    "trace": "Followed the handoff's bounded snapshot read, play error handling and server recovery entry. A real-client dropped-response/reconnect run is needed to confirm what the player sees.",
+    "tibia_behaviour": "The player should return to the authoritative position after a connection interruption."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0099",
+    "capability": "GUILDHALL_V1",
+    "command_ids": [
+      115
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The guildhall form distinguishes the four business refusals carried in a typed receipt, but an outer rejection is shown as a generic request failure. The server uses that same status for fencing, unavailable roots and other command errors.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guildhall_intent.rs:27, crates/gameplay/dispatch/src/gameplay_transport/guildhall_intent.rs:69, crates/gameplay/dispatch/src/gameplay_transport/connection/routing/guild.rs:32",
+    "client_ref": "apps/client/src/features/0099-guildhall/protocol.rs:28, apps/client/src/features/0099-guildhall/input.rs:56",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Checked the resign rule results in durability guild/resign_mutation.rs:39 and :98 against codes 2, 11, 12 and 13. Confirmation then queues a roster refresh.",
+    "tibia_behaviour": "Guild leadership transfer uses a current eligible vice leader and should explain failure."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0099",
+    "capability": "GUILDHALL_V1",
+    "command_ids": [
+      115
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Inside an instanced House, the guildhall form opens but cannot load the roster it requires for leadership transfer. The scope reset clears the cached roster and the House router rejects the refresh.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:281",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:266, apps/client/src/features/0099-guildhall/input.rs:142, apps/client/src/play/mailbox.rs:289",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. rg -n 'GUILDHALL_LEADERSHIP|routing::guild|115' crates/gameplay/dispatch/src/gameplay_transport/connection/serve/{house_transfer.rs,house_hireling}; inspected 115 route through 0332-guildhall.mechanic and both House dispatch layers. The form checks the refreshed roster before building command 115, so this is a blocked form rather than a transmitted 115 from inside.",
+    "tibia_behaviour": "Leadership management is a guild action independent of which house the character is standing in."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0150",
+    "capability": "HOUSE_PODIUM_V1",
+    "command_ids": [
+      174,
+      175,
+      176
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "A clicked podium has no configure or inspect-display action that binds the item to the podium form. The keyboard-opened form requires a manually supplied persistent UUID even though the server can walk to the requested podium before loading it.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:532, crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:282",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:256, apps/client/src/features/0150-house-podium/view.rs:20, apps/client/src/features/0150-house-podium/protocol.rs:25",
+    "trace": "rg -n 'HousePodium|podium|COMMAND_PREVIEW|COMMAND_PROJECTION|\\b(174|175|176|739)\\b' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/renderer/src --glob '!**/*test*' --glob '!**/tests/**'; followed gameplay_dialogs Context → menu entries, item use/world interaction, and controls → house_podium_input → form → uuid. The registered actions contain no clicked-item handoff.",
+    "tibia_behaviour": "The player configures a physical podium in their house. docs/contracts/protocol-oteryn/v1/house-podium-v1.md:7."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0150",
+    "capability": "HOUSE_PODIUM_V1",
+    "command_ids": [
+      176
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The committed podium display is shown as key, kind, direction and revision text. Bevy's artwork system only renders a 739 draft preview and never renders the committed display on the map for viewers.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:332, crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:350",
+    "client_ref": "apps/client/src/features/0150-house-podium/protocol.rs:77, apps/client/src/features/0150-house-podium/protocol.rs:112, apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:39",
+    "trace": "rg -n 'HousePodium|podium|COMMAND_PROJECTION|\\b176\\b' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/renderer/src --glob '!**/*test*' --glob '!**/tests/**'; followed the 176 reducer to FormView text and the preview cursor to PodiumArtwork. The House map refresh goes through item-view deltas, with no committed display renderer found.",
+    "tibia_behaviour": "Visitors see the selected outfit, mount or creature on the physical podium. docs/architecture/reviews/OTERYN_HOUSE_PODIUM_PARITY_2026-10-28.md:11."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0150",
+    "capability": "HOUSE_PODIUM_V1",
+    "command_ids": [
+      739
+    ],
+    "class": "DEAD",
+    "severity": "S2",
+    "summary": "Preview artwork queues command 739, but the House-instance dispatch forwards only podium commands 174, 175 and 176. A valid preview from inside the House reaches the unregistered fallback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:67, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:281, crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:218",
+    "client_ref": "apps/client/src/features/0150-house-podium/view.rs:70, apps/client/src/features/0150-house-podium/protocol.rs:7",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. rg -n 'HOUSE_(INTENT|QUERY|GUILD_ACL|AUCTION_LIST|MOVE_OUT)|COMMAND_PREVIEW|6390|6252' crates/gameplay/dispatch/src/gameplay_transport/connection/serve/{house_transfer.rs,house_hireling}; followed house_transfer's special cases and its fallback to State::route, which returns Unregistered.",
+    "tibia_behaviour": "Draft artwork should be available while configuring a podium inside the house."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0150",
+    "capability": "HOUSE_PODIUM_V1",
+    "command_ids": [
+      174,
+      176
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The server returns a bare rejection when it cannot approach a podium to open its configuration. The form reports a generic podium refusal and leaves any earlier projection text visible.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:561, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:756",
+    "client_ref": "apps/client/src/features/0150-house-podium/protocol.rs:70",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Checked Ready, Walk, NoPath and Unavailable, the House reply status and the reducer early return. Command 174 drives the pathing.",
+    "tibia_behaviour": "A blocked or unreachable podium should give reachability feedback."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0150",
+    "capability": "HOUSE_PODIUM_V1",
+    "command_ids": [
+      175
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The form always offers Outfit, Mount and Creature even after the server tells it which podium kind is selected. On a Vigour or Tenacity podium, choosing Outfit or Mount submits an action that the server always refuses.",
+    "server_ref": "crates/gameplay/housing/src/house_podium.rs:107, crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:292",
+    "client_ref": "apps/client/src/features/0150-house-podium/view.rs:45, apps/client/src/features/0150-house-podium/view.rs:81, apps/client/src/features/0150-house-podium/protocol.rs:119",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. The decoder reads podium_kind but retains only display kind, direction, key and revision. The UI has a single set of display controls.",
+    "tibia_behaviour": "Renown shows character appearance, Vigour shows bosses, and Tenacity shows Bestiary creatures. crates/gameplay/housing/src/house_podium.rs:4."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0165",
+    "capability": "HIRELING_V1",
+    "command_ids": [
+      220
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The banker form asks for a neighboring summon square, but the play loop replaces it with the character's current tile immediately before sending. The choice therefore does not control where the hireling appears.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:46, crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:202",
+    "client_ref": "apps/client/src/features/0165-hireling/input.rs:57, apps/client/src/features/0165-hireling/protocol.rs:9, apps/client/src/play/session_loop.rs:523",
+    "trace": "Followed Bevy world USE/pointer input to hireling_pick, the form's Summon action through PlayCommand::Hireling, and wire_hireling to the position equality check.",
+    "tibia_behaviour": "A target picker should correspond to the lamp placement the player actually performs."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0165",
+    "capability": "HIRELING_V1",
+    "command_ids": [
+      220
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A legacy Dismiss refused because more than one hireling is active returns Accepted with active=true, which the form calls confirmation. The server's different Summon failures also share the same inactive boolean and generic refusal message.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:46, crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:60, crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hireling.rs:17",
+    "client_ref": "crates/client-ui/src/features/0165-hireling/mod.rs:62, apps/client/src/features/0165-hireling/view.rs:55",
+    "trace": "Followed legacy requests and replay branches to accepted boolean, the runtime send, the model reducer and the banker form. The one-bit reply cannot communicate the underlying refusal.",
+    "tibia_behaviour": "Players should be able to tell which hireling was dismissed and whether the request failed."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0165",
+    "capability": "HIRELING_V1",
+    "command_ids": [
+      220
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "When 165 and 250 are both negotiated, Bevy opens management and exposes only the Query variant of command 220. The still-supported legacy Summon and Dismiss senders are reachable only when 250 is absent.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:40",
+    "client_ref": "apps/client/src/features/0165-hireling/input.rs:8, apps/client/src/features/0165-hireling/view.rs:64, apps/client/src/features/0250-hireling-management/view.rs:119",
+    "trace": "rg -n 'COMMAND_TYPE_HIRELING|CAPABILITY_HIRELING_V1|\\b220\\b|HirelingCommand|hireling_request' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/renderer/src --glob '!**/*test*' --glob '!**/tests/**'; followed Bevy controls::hireling_input, both banker form branches and the management Banker button. Store Inbox Place Hireling uses the lamp's item action instead.",
+    "tibia_behaviour": "Players still have the separate physical lamp placement and identity-based return paths. The gap is specific to the legacy command variants."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0207",
+    "capability": "HOUSE_FURNITURE_WRAP_V1",
+    "command_ids": [
+      402
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The item context menu opens a generic Wrap/Unwrap form and drops the clicked item identity. Refresh loads a page and Apply uses a separately typed row number, so right-clicking one eligible item does not select that item for wrapping or placement.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_wrap.rs:17, crates/gameplay/dispatch/src/gameplay_transport/house_wrap.rs:232",
+    "client_ref": "apps/client/src/bevy_shell/gameplay_dialogs.rs:337, apps/client/src/features/0207-house-furniture-wrap/view.rs:12, apps/client/src/features/0207-house-furniture-wrap/protocol.rs:28",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. The distinct House-scope route is house_transfer.rs:480. Checked all six typed refusals in refusal_feedback and the normal map refresh.",
+    "tibia_behaviour": "Tibia applies Wrap/Unwrap to the clicked furniture or kit. docs/reference/tibia-manual/world.md:52."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0207",
+    "capability": "HOUSE_FURNITURE_WRAP_V1",
+    "command_ids": [
+      402
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A bare rejected Wrap/Unwrap reply falls through to Invalid furniture response. The same reducer has distinct messages when a typed refusal payload is present.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_wrap.rs:10, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_transfer.rs:598",
+    "client_ref": "apps/client/src/features/0207-house-furniture-wrap/protocol.rs:76",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Checked Accepted catalogue, Accepted committed revision, Rejected with each typed cause, and the empty Rejected frame from the scope route.",
+    "tibia_behaviour": "The player should be told that wrapping or placement was refused."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0250",
+    "capability": "HIRELING_MANAGEMENT_V1",
+    "command_ids": [
+      470
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "The management form sends List, Outfit and ReturnToLamp but never asks for the current House actor projection. Its reducer has no use for the server's UUID-to-entity bindings, so the form cannot bind a live NPC to its managed identity.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/hireling_management.rs:26, crates/protocol-oteryn/src/hireling/management.rs:102",
+    "client_ref": "apps/client/src/features/0250-hireling-management/view.rs:139, crates/client-ui/src/features/0250-hireling-management/protocol.rs:42, crates/client-ui/src/features/0250-hireling-management/protocol.rs:92",
+    "trace": "rg -n 'HirelingActorBinding|hireling_actor_bindings|Reply::Projection|Request::Projection|HIRELING_MANAGEMENT|\\b470\\b' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/renderer/src --glob '!**/*test*' --glob '!**/tests/**'; followed the Bevy shortcut, Banker button, List/Outfit/Return reducer and NPC context Talk/Trade. Map entities and service interactions have their own live path.",
+    "tibia_behaviour": "Manage the hireling the player interacts with. The actor binding is Oteryn's way to connect an on-map NPC to its durable identity."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0250",
+    "capability": "HIRELING_MANAGEMENT_V1",
+    "command_ids": [
+      470
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The form's outfit preview is a line of numeric text that appears only while saving is pending. The player cannot see the draft outfit and colours before the mutation is sent.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/hireling_management.rs:33, crates/protocol-oteryn/src/hireling/management.rs:88",
+    "client_ref": "apps/client/src/features/0250-hireling-management/view.rs:153, crates/client-ui/src/features/0250-hireling-management/view.rs:21, apps/client/src/bevy_shell/game_ui/feature_forms.rs:178",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Followed the outfit list and colour fields to immediate submit, then pending-text projection. The only feature-form artwork projector is the podium projector.",
+    "tibia_behaviour": "Hireling configuration presents appearance choices visually. docs/architecture/reviews/TIBIA-CLIENT-PARITY-2026-11-08.md:181."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0250",
+    "capability": "HIRELING_MANAGEMENT_V1",
+    "command_ids": [
+      470
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Bevy lets the player submit an outfit change for an owned hireling that is still in its lamp. The server requires an active placement in the currently occupied house and always rejects that request.",
+    "server_ref": "crates/gameplay/durability/src/durability/house_hireling/appearance.rs:115",
+    "client_ref": "apps/client/src/features/0250-hireling-management/view.rs:153, crates/client-ui/src/features/0250-hireling-management/protocol.rs:44",
+    "trace": "Followed the selected list entry to outfits(entry), Save outfit, wire::Request::Outfit, and the server's current-house SQL and NotActive guard. The form already receives and displays the placement state.",
+    "tibia_behaviour": "Outfit actions should be available for the hireling the player can currently configure."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0250",
+    "capability": "HIRELING_MANAGEMENT_V1",
+    "command_ids": [
+      470
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The management list applies confirmed outfit and return changes from command 470, but placing a lamp updates the world actor without refreshing an already-open management list. The list and its secondary banker window can continue to show In lamp until Refresh.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:174, crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:72",
+    "client_ref": "apps/client/src/features/0250-hireling-management/protocol.rs:7, crates/client-ui/src/features/0250-hireling-management/view.rs:44, apps/client/src/features/0165-hireling/view.rs:33",
+    "trace": "Followed Bevy Store Inbox Place Hireling at store_inbox.rs:88 to store_inbox_place_lamp (0154-store/input.rs:235), lamp USE and the world refresh. The management list is read on open or explicit Refresh, and the placement result does not call its reducer.",
+    "tibia_behaviour": "The same placed hireling should have consistent status on the map and in its controls."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0445",
+    "capability": "HOUSE_FURNITURE_ROTATION_V1",
+    "command_ids": [
+      730
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Rotate in the clicked item's menu opens a numbered furniture list without binding the clicked target. The server supports an exact base-decoration target and a revision-bound item target, both of which the client can send after independently selecting a row.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_rotation.rs:132, crates/gameplay/dispatch/src/gameplay_transport/house_rotation.rs:164",
+    "client_ref": "apps/client/src/bevy_shell/gameplay_dialogs.rs:337, apps/client/src/features/0445-house-furniture-rotation/protocol.rs:24",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Followed the context choice to house_rotation_open and catalogue.rotate to both server target variants.",
+    "tibia_behaviour": "Tibia rotates the furniture selected in the world context menu."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0445",
+    "capability": "HOUSE_FURNITURE_ROTATION_V1",
+    "command_ids": [
+      730
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The rotation reducer flattens Rejected, StaleState, NothingToUse, TooFar, NotPossible and Exhausted into the same text for Apply. If a catalogue query receives Applied with a refusal, it falls through to Invalid furniture response.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_rotation.rs:116, crates/gameplay/dispatch/src/gameplay_transport/house_rotation.rs:148, crates/gameplay/dispatch/src/gameplay_transport/house_base_decorations.rs:437, crates/gameplay/dispatch/src/gameplay_transport/house_base_decorations.rs:486",
+    "client_ref": "apps/client/src/features/0445-house-furniture-rotation/protocol.rs:59",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. The server encodes Applied under outer Accepted, including query preconditions. The client only matches Applied in the Rotate arm.",
+    "tibia_behaviour": "Give the player the relevant reason when an item is out of reach, blocked or stale."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0446",
+    "capability": "HOUSE_CONTAINER_CAPACITY_V2",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "House container views are applied on admission and on server deltas. The client accepts the same negotiated 25-entry bound as the server and uses the projected capacity to render and resize the slots.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/loop_move/house_container.rs:97, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/snapshot.rs:40",
+    "client_ref": "apps/client/src/play/session_initialize.rs:68, apps/client/src/features/0014-container-tree/protocol.rs:145, crates/client-ui/src/features/0446-house-container-capacity/protocol.rs:5, apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:429",
+    "trace": "Followed item USE and container-view results into the negotiated snapshot and SessionEvent::ContainerViews, then scoped mailbox reset, initialization and Bevy inventory presentation. No dedicated command ID exists.",
+    "tibia_behaviour": "The 25-slot lizard weapon rack can expose its full capacity."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0489",
+    "capability": "HOUSE_PODIUM_FLAGS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "When 489 is selected, Bevy toggles platform, outfit and mount, sends the flags with Set and reprojects all three from the authoritative query reply. The independent absence of a world podium display is recorded under 0150.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:266, crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:350",
+    "client_ref": "apps/client/src/features/0150-house-podium/view.rs:58, crates/client-ui/src/features/0489-house-podium-flags/protocol.rs:28, apps/client/src/features/0150-house-podium/protocol.rs:112",
+    "trace": "Bevy controls routes the feature shortcut, the registered form is projected by feature_forms::project, and Activate queues finish → feature_form_submit → form submit → PlayCommand::Feature → session_loop and the feature reducer. Shared flags codec preserves the legacy variant when unselected. The panel resets flags on empty projection and shows them via flags_line.",
+    "tibia_behaviour": "The podium configuration exposes the platform, outfit and mount visibility switches."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0515",
+    "capability": "HOUSE_GUILD_ACL_V1",
+    "command_ids": [
+      6252
+    ],
+    "class": "DEAD",
+    "severity": "S2",
+    "summary": "Save guild guests and Save guild subowners are wired to command 6252, but the in-House route always rejects that command. The regular channel handler accepts and applies it.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:84, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:281",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses_widgets.rs:188, apps/client/src/features/0049-house/input.rs:71, crates/client-runtime/src/features/0049-house/protocol.rs:115",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. rg -n 'HOUSE_(INTENT|QUERY|GUILD_ACL|AUCTION_LIST|MOVE_OUT)|COMMAND_PREVIEW|6390|6252' crates/gameplay/dispatch/src/gameplay_transport/connection/serve/{house_transfer.rs,house_hireling}; followed house_transfer's special cases and its fallback to State::route, which returns Unregistered.",
+    "tibia_behaviour": "Guild-aware lists should be editable while at the relevant house. docs/reference/tibia-manual/houses.md:66."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0515",
+    "capability": "HOUSE_GUILD_ACL_V1",
+    "command_ids": [
+      56
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The server can save guild and rank selectors on an individual door with the negotiated command 56 extension. Bevy can save selectors for guests and subowners, but its door encoder only sends character UUIDs.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:15, crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:168, crates/gameplay/durability/src/durability/house_management.rs:192",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses_widgets.rs:184, apps/client/src/features/0049-house/input.rs:129, crates/client-runtime/src/features/0049-house/protocol.rs:151",
+    "trace": "rg -n 'guild_selectors|HouseAction::Door|HOUSE_GUILD_ACL|\\b6252\\b|\\b56\\b' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/renderer/src --glob '!**/*test*' --glob '!**/tests/**'; followed Save door and the two Save guild controls through input::prepare, controller, client-ui house::request/replace_guild_acl and their runtime encoders. The separate Aleta spell completion only shows text.",
+    "tibia_behaviour": "Door rights can include guild and rank selectors. docs/reference/tibia-manual/houses.md:70."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0515",
+    "capability": "HOUSE_GUILD_ACL_V1",
+    "command_ids": [
+      57,
+      6252
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Loading a guest, subowner or door list never repopulates the guild selector editor. The ACL snapshot reads direct character entries only, so a subsequent guild save can replace existing rules without the player ever seeing them.",
+    "server_ref": "crates/gameplay/durability/src/durability/house_management/acl_read.rs:51, crates/gameplay/durability/src/durability/house_management.rs:218",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses.rs:148, apps/client/src/features/0049-house/input.rs:71, crates/client-ui/src/features/0049-house/state.rs:46",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. The load handler projects character UUIDs from the snapshot. Separately followed 6252 to the guild selector writer and checked the Bevy fields retained after loading.",
+    "tibia_behaviour": "An access list editor should show existing guild and rank rules before the player edits them."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0614",
+    "capability": "HOUSE_AUCTION_ORDER_V1",
+    "command_ids": [
+      6390
+    ],
+    "class": "DEAD",
+    "severity": "S2",
+    "summary": "Sort by auction end is selectable in an instanced House, but command 6390 reaches the unregistered fallback in that scope. The normal channel route uses the server's auction keyset ordering.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:57, crates/gameplay/dispatch/src/gameplay_transport/connection/serve/house_hireling/mod.rs:281",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses_widgets.rs:167, apps/client/src/features/0049-house/input.rs:59",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. rg -n 'HOUSE_(INTENT|QUERY|GUILD_ACL|AUCTION_LIST|MOVE_OUT)|COMMAND_PREVIEW|6390|6252' crates/gameplay/dispatch/src/gameplay_transport/connection/serve/{house_transfer.rs,house_hireling}; followed house_transfer's special cases and its fallback to State::route, which returns Unregistered.",
+    "tibia_behaviour": "The Cyclopedia supports browsing auctions while in play."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0614",
+    "capability": "HOUSE_AUCTION_ORDER_V1",
+    "command_ids": [
+      6390
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A server refusal of the auction-ordered query carries a disposition and revision, which the auction page decoder calls Invalid page field. The same command handles successful pages and their end-time/key cursors.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_query.rs:152, crates/gameplay/dispatch/src/gameplay_transport/house_query.rs:210, crates/protocol-oteryn/src/house.rs:473",
+    "client_ref": "crates/client-ui/src/features/0049-house/state.rs:57, crates/client-runtime/src/features/0049-house/protocol.rs:280",
+    "trace": "Toolbar Houses or Ctrl+Shift+H opens Houses. houses_widgets::build attaches activate, houses::finish calls house_submit, house input::prepare uses controller::submit or the named extension, and PlayCommand::Feature reaches apply_feature_result and properties_result. Checked the server's auction sort and continuation against the client page order, then followed a real mismatched world ID refusal to the page decoder.",
+    "tibia_behaviour": "Auction loading failures should be distinguishable from malformed listings."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0631",
+    "capability": "HOUSE_PODIUM_PROJECTION_V2",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Bevy session does not select capability 631, encode a full podium edit or decode the Renown appearance suffix on a projection. Outfit colours, addons and the paired appearance choices have no client surface.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_podium.rs:15, crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:270, crates/protocol-oteryn/src/house_podium.rs:305",
+    "client_ref": "crates/session/src/capability_support.rs:165, apps/client/src/features/0150-house-podium/view.rs:20, crates/client-ui/src/features/0489-house-podium-flags/protocol.rs:28",
+    "trace": "rg -n 'CAPABILITY_HOUSE_PODIUM_PROJECTION_V2|FullProjection|RenownAppearance|\\b631\\b|COMMAND_(QUERY|PROJECTION|SET)|\\b(174|175|176)\\b' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/renderer/src crates/session/src --glob '!**/*test*' --glob '!**/tests/**' | rg -i 'podium|FullProjection|RenownAppearance|\\b631\\b'; followed session selection, form actions, payload generation and the flagged-only reducer. 631 extends 174/175/176 and defines no command ID of its own. rg -n -F 'HOUSE_PODIUM_PROJECTION_V2' --glob '!**/*test*' --glob '!**/fixtures/**' --glob '!**/tests/**'; the gated server handler exists and this checkout has no separate offer insertion for 631.",
+    "tibia_behaviour": "A Podium of Renown displays a configured character appearance, including colours and addons."
+  },
+  {
+    "lane": "L09",
+    "capability_id": "0608",
+    "capability": "ACTOR_SPELL_PARAMETERS_V2",
+    "command_ids": [
+      6380
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Aleta spell produces a house-list editor with a bound editor ID, revision and editable text, but Bevy only shows the text as cast feedback. The separate Houses form does not open or submit the spell's editor.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:646, crates/gameplay/durability/src/durability/house_spell_acl.rs:281",
+    "client_ref": "apps/client/src/features/local-spell-action-bar/protocol.rs:22, crates/client-ui/src/features/local-spell-action-bar/state.rs:21",
+    "trace": "rg -n 'SpellHouseEditor|HouseEditorList|HouseAclEditor|house_spell_acl|editor_id|aleta grav|aleta sio|aleta som' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/renderer/src --glob '!**/*test*' --glob '!**/tests/**'; followed speech/parameter_cast → ParameterSpellCastResult → parameter_cast_feedback and the independent Houses ACL form. rg -n 'save_editor_in_transaction|SpellHouseEditor|CAPABILITY_ACTOR_SPELL_PARAMETERS_V2|\\b6380\\b' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src --glob '!**/*test*' --glob '!**/tests/**'; no client save route for the spell editor. rg -n -F 'save_editor_in_transaction(' crates/gameplay apps/game-server --glob '!**/*test*' --glob '!**/postgres_tests/**' found the durable save helper definition without a production caller.",
+    "tibia_behaviour": "Aleta Sio, Aleta Som and Aleta Grav open the selected list for editing inside the house. docs/reference/tibia-manual/houses.md:66."
+  },
+  {
+    "lane": "L09",
+    "capability_id": null,
+    "capability": "House rent warning letter",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "On a failed rent cycle the server records a warning, rent amount and due date and delivers a stamped letter, but the ordinary letter reader has no source for that warning text. The player can receive the letter without seeing the rent warning it represents.",
+    "server_ref": "apps/game-server/migrations/0941_house_rent_parity.sql:67, crates/gameplay/durability/src/durability/item_loop_move/mail_inbox.rs:88, crates/gameplay/dispatch/src/gameplay_transport/item_inscription.rs:94",
+    "client_ref": "apps/client/src/features/0115-mail/input.rs:146, apps/client/src/features/0115-mail/view.rs:24",
+    "trace": "rg -n 'HOUSE_RENT_WARNING|house-rent-warning|game_house_rent_inbox_letters|rent_due_at' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src crates/session/src crates/protocol-oteryn/src; followed ordinary inbox letter read → item_inscription_wire → read_locker_mail → game_item_texts, which defaults empty when no text row exists. The rent migration writes a separate warnings table and never writes that item's text.",
+    "tibia_behaviour": "Tibia warns the owner about rent arrears by letter in the inbox. docs/reference/tibia-manual/houses.md:59."
+  }
+]
