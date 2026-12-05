@@ -61,6 +61,38 @@ use routing::Dispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParkWake {
+    Paced,
+    Turn,
+    Expired,
+}
+
+const PARK_RESERVE: std::time::Duration = std::time::Duration::from_millis(250);
+
+async fn wait_parked(
+    root: Option<&crate::durability::DurabilityRoot>,
+    waiter: Option<&crate::durability::HolderWaiter>,
+    earliest: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) -> ParkWake {
+    let expires = deadline - PARK_RESERVE;
+    let latest = (earliest + super::RECONCILE_BACKOFF).min(expires);
+    if let (Some(root), Some(waiter)) = (root, waiter) {
+        if !root.wait_parked_turn(waiter, earliest, latest).await {
+            let _ = tokio::time::timeout_at(latest, root.await_ready()).await;
+            tokio::time::sleep_until(earliest.min(latest)).await;
+        }
+    } else {
+        tokio::time::sleep_until(earliest.min(expires)).await;
+    }
+    if tokio::time::Instant::now() < expires {
+        ParkWake::Turn
+    } else {
+        ParkWake::Expired
+    }
+}
+
 /// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
 #[cfg(test)]
 pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmissionAuthority>(
@@ -655,6 +687,7 @@ struct BufferedStep {
     deadline: tokio::time::Instant,
     /// The existing durability holder queue position retained while this command is parked.
     holder_waiter: Option<crate::durability::HolderWaiter>,
+    write: super::WriteState,
     paced: bool,
     /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
     /// This is independent of `paced`: holder parking did not consume a pacing turn.

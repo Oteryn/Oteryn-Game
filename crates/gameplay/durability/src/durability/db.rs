@@ -1983,11 +1983,33 @@ impl DurabilityRoot {
             note_checkout_refusal();
             return false;
         }
+        self.wait_turn_of(holder_queue::current_owner(), earliest, latest)
+            .await
+    }
+
+    pub async fn wait_parked_turn(
+        &self,
+        waiter: &HolderWaiter,
+        earliest: tokio::time::Instant,
+        latest: tokio::time::Instant,
+    ) -> bool {
+        if holder_wait_forbidden() {
+            return false;
+        }
+        self.wait_turn_of(waiter.owner(), earliest, latest).await
+    }
+
+    async fn wait_turn_of(
+        &self,
+        owner: holder_queue::OwnerKey,
+        earliest: tokio::time::Instant,
+        latest: tokio::time::Instant,
+    ) -> bool {
         let ready = self
             .holder_queue
             .lock()
             .ok()
-            .and_then(|queue| queue.notification(holder_queue::current_owner()))
+            .and_then(|queue| queue.notification(owner))
             .unwrap_or_else(|| Arc::clone(&self.holder_returned));
         let mut waited = false;
         loop {
@@ -1997,7 +2019,9 @@ impl DurabilityRoot {
                 return false;
             }
             if self.is_ready() && self.holder_priority.foreground_can_attempt(Instant::now()) {
-                match self.holder_turn() {
+                match self.holder_queue.lock().map_or(Turn::Kept, |queue| {
+                    queue.turn(owner, tokio::time::Instant::now())
+                }) {
                     Turn::Mine => return true,
                     Turn::Free => {
                         let retry_at = if waited { earliest.min(latest) } else { latest };

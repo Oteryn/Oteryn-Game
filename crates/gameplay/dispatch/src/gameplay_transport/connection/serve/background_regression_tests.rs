@@ -419,7 +419,7 @@ fn corpse_pickup_busy_guard_and_projection_retry() -> TestResult {
                     assert!(!authority.moved.get());
                     assert!(session.buffered.is_some());
                     authority.guard_busy.set(false);
-                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue)
+                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue(ParkWake::Turn))
                         .await
                         .map_err(|_| "receive guarded pickup retry")?
                         .ok_or("guarded pickup retry input")?;
@@ -510,16 +510,23 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),
                             holder_waiter: None,
+                            park: None,
+                            write: crate::gameplay_transport::WriteState::Absent,
                         },
                     )
                     .await
                     .map_err(|_| "hotkey dispatch")?;
                     assert!(session.buffered.as_ref().is_some_and(|entry| !entry.paced));
                     authority.hotkey_busy.set(false);
-                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue)
-                        .await
-                        .map_err(|_| "receive hotkey retry")?
-                        .ok_or("hotkey retry input")?;
+                    let input = receive(
+                        &mut stream,
+                        &authority,
+                        &mut session,
+                        Next::StepDue(ParkWake::Turn),
+                    )
+                    .await
+                    .map_err(|_| "receive hotkey retry")?
+                    .ok_or("hotkey retry input")?;
                     command::execute(&mut stream, &authority, &mut session, input)
                         .await
                         .map_err(|_| "hotkey retry")?;
@@ -629,13 +636,22 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
                         authority.hotkey_busy.set(false);
                         holder.take().ok_or("holder already returned")?.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     } else {
-                        tokio::time::advance(deadline - tokio::time::Instant::now()).await;
+                        tokio::time::advance(
+                            deadline - PARK_RESERVE - tokio::time::Instant::now()
+                                + Duration::from_millis(1),
+                        )
+                        .await;
                     }
-                    assert!(matches!(
-                        poll::next(&mut stream, &authority, &mut session).await,
-                        Next::StepDue
-                    ));
-                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue)
+                    let Next::StepDue(wake) =
+                        poll::next(&mut stream, &authority, &mut session).await
+                    else {
+                        return Err("parked hotkey did not wake".into());
+                    };
+                    assert_eq!(
+                        wake,
+                        if holder_returns { ParkWake::Turn } else { ParkWake::Expired }
+                    );
+                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue(wake))
                         .await
                         .map_err(|_| "receive parked hotkey")?
                         .ok_or("parked hotkey input")?;
@@ -709,6 +725,8 @@ fn holder_parked_step(retry: bool) -> TestResult {
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),
                             holder_waiter: None,
+                            park: None,
+                            write: crate::gameplay_transport::WriteState::Absent,
                         },
                     )
                     .await
@@ -734,10 +752,15 @@ fn holder_parked_step(retry: bool) -> TestResult {
                         .record_step_deadline(actor, &contender, now, None);
                     if retry {
                         authority.step_busy.set(false);
-                        let input = receive(&mut stream, &authority, &mut session, Next::StepDue)
-                            .await
-                            .map_err(|_| "receive step retry")?
-                            .ok_or("step retry input")?;
+                        let input = receive(
+                            &mut stream,
+                            &authority,
+                            &mut session,
+                            Next::StepDue(ParkWake::Turn),
+                        )
+                        .await
+                        .map_err(|_| "receive step retry")?
+                        .ok_or("step retry input")?;
                         command::execute(&mut stream, &authority, &mut session, input)
                             .await
                             .map_err(|_| "step retry")?;
@@ -879,7 +902,7 @@ fn command_nine_container_move(
                         assert_eq!(session.commands.next_command_id(), next_command + 1);
                         let guard_reads = authority.guard_reads.get();
                         authority.holder_released.set(true);
-                        let input = receive(&mut stream, &authority, &mut session, Next::StepDue)
+                        let input = receive(&mut stream, &authority, &mut session, Next::StepDue(ParkWake::Turn))
                             .await.map_err(|_| "receive retry")?.ok_or("retry input")?;
                         command::execute(&mut stream, &authority, &mut session, input)
                             .await.map_err(|_| "execute retry")?;

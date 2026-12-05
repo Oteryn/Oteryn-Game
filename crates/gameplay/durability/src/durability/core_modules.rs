@@ -189,6 +189,11 @@ pub use schema::{MigrationExecutor, SchemaCompatibility};
 pub struct HolderBusy(());
 
 impl HolderBusy {
+    #[doc(hidden)]
+    pub fn deadline() -> Self {
+        Self(())
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test() -> Self {
         Self(())

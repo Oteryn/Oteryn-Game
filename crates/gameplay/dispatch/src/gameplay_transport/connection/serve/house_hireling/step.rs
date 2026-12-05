@@ -7,7 +7,7 @@ pub(in crate::gameplay_transport::connection::serve) enum Event {
     Input(inbound::Input),
     Probe,
     Services,
-    PodiumWalk,
+    PodiumWalk(ParkWake),
 }
 
 /// A completed service pass may have consumed its entire period while its
@@ -49,7 +49,7 @@ mod tests {
                         for probe_id in 1..=2 {
                             assert!(matches!(
                                 queue
-                                    .next(&mut server, 1, &mut cadence, &mut services)
+                                    .next(&mut server, 1, &mut cadence, &mut services, None, None)
                                     .await
                                     .map_err(|_| "House service event")?,
                                 Event::Services
@@ -65,7 +65,7 @@ mod tests {
                             services_completed(&mut services);
                             let completed = tokio::time::Instant::now();
                             let Event::Input(input) = queue
-                                .next(&mut server, 1, &mut cadence, &mut services)
+                                .next(&mut server, 1, &mut cadence, &mut services, None, None)
                                 .await
                                 .map_err(|_| "House ACK event")?
                             else {
@@ -80,7 +80,7 @@ mod tests {
                         // tie the original probe priority still wins.
                         assert!(matches!(
                             queue
-                                .next(&mut server, 1, &mut cadence, &mut services)
+                                .next(&mut server, 1, &mut cadence, &mut services, None, None)
                                 .await
                                 .map_err(|_| "House probe event")?,
                             Event::Probe
@@ -133,7 +133,7 @@ mod tests {
                     std::time::Duration::from_secs(1),
                 );
                 let Event::Input(input) = queue
-                    .next(&mut server, 1, &mut cadence, &mut services)
+                    .next(&mut server, 1, &mut cadence, &mut services, None, None)
                     .await
                     .map_err(|_| "House ingress")?
                 else {
@@ -146,7 +146,7 @@ mod tests {
                 assert_eq!(queue.held.len(), MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP);
                 for id in 2..=65 {
                     let Event::Input(input) = queue
-                        .next(&mut server, 1, &mut cadence, &mut services)
+                        .next(&mut server, 1, &mut cadence, &mut services, None, None)
                         .await
                         .map_err(|_| "House held ingress")?
                     else {
@@ -165,8 +165,16 @@ mod tests {
 pub(in crate::gameplay_transport::connection::serve) struct Queue {
     frames: FrameReader,
     buffered: Option<BufferedStep>,
-    podium_due: Option<tokio::time::Instant>,
+    podium: Option<PodiumDue>,
     held: std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
+}
+
+enum PodiumDue {
+    Paced(tokio::time::Instant),
+    Holder {
+        earliest: tokio::time::Instant,
+        deadline: tokio::time::Instant,
+    },
 }
 
 impl Queue {
@@ -183,7 +191,15 @@ impl Queue {
         &mut self,
         due: Option<tokio::time::Instant>,
     ) {
-        self.podium_due = due;
+        self.podium = due.map(PodiumDue::Paced);
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn set_podium_park(
+        &mut self,
+        earliest: tokio::time::Instant,
+        deadline: tokio::time::Instant,
+    ) {
+        self.podium = Some(PodiumDue::Holder { earliest, deadline });
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn buffer(
@@ -199,6 +215,7 @@ impl Queue {
             received_at,
             deadline: due,
             holder_waiter: None,
+            write: crate::gameplay_transport::WriteState::Absent,
             paced,
             eof_recovery: paced,
         });
@@ -214,27 +231,42 @@ impl Queue {
         generation: u64,
         cadence: &mut tokio::time::Interval,
         services: &mut tokio::time::Interval,
+        root: Option<&crate::durability::DurabilityRoot>,
+        podium_waiter: Option<&crate::durability::HolderWaiter>,
     ) -> Result<Event, ServeEnd> {
         enum Ready {
             Frame(Result<Vec<u8>, ServeEnd>),
-            Due,
+            Due(ParkWake),
             Held,
             Probe,
             Services,
-            PodiumWalk,
+            PodiumWalk(ParkWake),
         }
         loop {
             let mut due = self.buffered.as_ref().map(|step| {
                 Box::pin(async move {
-                    match step.holder_waiter.as_ref() {
-                        Some(waiter) => waiter.returned_or_deadline(step.deadline).await,
-                        None => tokio::time::sleep_until(step.due).await,
+                    if step.paced {
+                        tokio::time::sleep_until(step.due).await;
+                        ParkWake::Paced
+                    } else {
+                        wait_parked(root, step.holder_waiter.as_ref(), step.due, step.deadline)
+                            .await
                     }
                 })
             });
-            let mut podium = self
-                .podium_due
-                .map(|due| Box::pin(tokio::time::sleep_until(due)));
+            let mut podium = self.podium.as_ref().map(|due| {
+                Box::pin(async move {
+                    match due {
+                        PodiumDue::Paced(at) => {
+                            tokio::time::sleep_until(*at).await;
+                            ParkWake::Paced
+                        }
+                        PodiumDue::Holder { earliest, deadline } => {
+                            wait_parked(root, podium_waiter, *earliest, *deadline).await
+                        }
+                    }
+                })
+            });
             let held_ready = self.buffered.is_none() && !self.held.is_empty();
             let reading = self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let ready = {
@@ -246,11 +278,10 @@ impl Queue {
                     if services.poll_tick(cx).is_ready() {
                         return std::task::Poll::Ready(Ready::Services);
                     }
-                    if due
-                        .as_mut()
-                        .is_some_and(|due| due.as_mut().poll(cx).is_ready())
+                    if let Some(due) = due.as_mut()
+                        && let std::task::Poll::Ready(wake) = due.as_mut().poll(cx)
                     {
-                        return std::task::Poll::Ready(Ready::Due);
+                        return std::task::Poll::Ready(Ready::Due(wake));
                     }
                     if held_ready {
                         return std::task::Poll::Ready(Ready::Held);
@@ -260,11 +291,10 @@ impl Queue {
                             frame.map_err(|_| ServeEnd::Disconnected),
                         ));
                     }
-                    if podium
-                        .as_mut()
-                        .is_some_and(|due| due.as_mut().poll(cx).is_ready())
+                    if let Some(due) = podium.as_mut()
+                        && let std::task::Poll::Ready(wake) = due.as_mut().poll(cx)
                     {
-                        return std::task::Poll::Ready(Ready::PodiumWalk);
+                        return std::task::Poll::Ready(Ready::PodiumWalk(wake));
                     }
                     std::task::Poll::Pending
                 })
@@ -278,14 +308,16 @@ impl Queue {
                 received_at,
                 deadline,
                 holder_waiter,
+                park,
+                write,
             ) = match ready {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
-                Ready::PodiumWalk => {
-                    self.podium_due = None;
-                    return Ok(Event::PodiumWalk);
+                Ready::PodiumWalk(wake) => {
+                    self.podium = None;
+                    return Ok(Event::PodiumWalk(wake));
                 }
-                Ready::Due => {
+                Ready::Due(wake) => {
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
                     (
                         step.frame,
@@ -294,6 +326,8 @@ impl Queue {
                         step.received_at,
                         step.deadline,
                         step.holder_waiter,
+                        Some(wake),
+                        step.write,
                     )
                 }
                 Ready::Held => {
@@ -306,6 +340,8 @@ impl Queue {
                         received_at,
                         received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
                         None,
+                        None,
+                        crate::gameplay_transport::WriteState::Absent,
                     )
                 }
                 Ready::Frame(frame) => {
@@ -327,6 +363,8 @@ impl Queue {
                         received_at,
                         received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
                         None,
+                        None,
+                        crate::gameplay_transport::WriteState::Absent,
                     )
                 }
             };
@@ -337,6 +375,8 @@ impl Queue {
                 received_at,
                 deadline,
                 holder_waiter,
+                park,
+                write,
             }));
         }
     }

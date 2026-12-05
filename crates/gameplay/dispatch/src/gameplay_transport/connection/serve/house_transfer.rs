@@ -256,6 +256,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     generation,
                     &mut cadence,
                     &mut service_cadence,
+                    authority.item_move_holder_root(),
+                    podium.as_ref().and_then(|walk| walk.waiter.as_ref()),
                 ));
                 let mut notices = std::pin::pin!(authority.server_messages_changed(admitted));
                 match std::future::poll_fn(|cx| {
@@ -300,6 +302,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 received_at,
                 deadline,
                 holder_waiter,
+                park,
+                write,
             } = match event {
                 house_hireling::step::Event::Services => {
                     authority.retry_house_login_awards(admitted).await;
@@ -327,14 +331,26 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         .map_err(|_| ServeEnd::Disconnected)?;
                     continue;
                 }
-                house_hireling::step::Event::PodiumWalk => {
+                house_hireling::step::Event::PodiumWalk(wake) => {
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
+                    let limit = walk.busy_deadline.map(|deadline| deadline - PARK_RESERVE);
+                    if wake == ParkWake::Expired
+                        || limit.is_some_and(|limit| tokio::time::Instant::now() >= limit)
+                    {
+                        walk.finish(stream, &mut admitted, &mut commands, refused())
+                            .await?;
+                        continue;
+                    }
                     match walk
                         .advance(stream, authority, &mut services, &mut admitted)
                         .await?
                     {
                         PodiumTurn::Wait(due) => {
                             queue.set_podium_due(Some(due));
+                            podium = Some(walk);
+                        }
+                        PodiumTurn::Park { earliest, deadline } => {
+                            queue.set_podium_park(earliest, deadline);
                             podium = Some(walk);
                         }
                         PodiumTurn::Finish(dispatch) => {
@@ -385,7 +401,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     podium = Some(walk);
                 }
             }
-            let limited = if buffered_original {
+            let mut limited = if buffered_original {
                 false
             } else {
                 integrity.admit().await
@@ -408,6 +424,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     continue;
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
+            }
+            let expired = park == Some(ParkWake::Expired)
+                || (matches!(park, Some(ParkWake::Turn))
+                    && tokio::time::Instant::now() + PARK_RESERVE >= deadline);
+            if expired {
+                if write != crate::gameplay_transport::WriteState::Absent {
+                    return Err(ServeEnd::Disconnected);
+                }
+                limited = true;
             }
             let retry_until = deadline;
             let deadline = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
@@ -455,6 +480,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             received_at,
                             deadline,
                             holder_waiter,
+                            write,
                             authority.item_move_holder_root(),
                             busy,
                         )?);
@@ -483,6 +509,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             received_at,
                             deadline,
                             holder_waiter,
+                            write,
                             authority.item_move_holder_root(),
                             busy,
                         )?);
@@ -599,6 +626,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 received_at,
                                 deadline,
                                 holder_waiter,
+                                write,
                                 authority.item_move_holder_root(),
                                 busy,
                             )?);
@@ -631,6 +659,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 command_id: command.command_id,
                                 item,
                                 steps: steps.into(),
+                                waiter: None,
+                                busy_deadline: None,
                             });
                             queue.set_podium_due(Some(services.step_due()));
                             continue;
@@ -667,6 +697,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 received_at,
                                 deadline,
                                 holder_waiter,
+                                write,
                                 authority.item_move_holder_root(),
                                 busy,
                             )?);
@@ -829,10 +860,16 @@ struct PodiumWalk {
     command_id: u64,
     item: [u8; 16],
     steps: VecDeque<StepDirection>,
+    waiter: Option<crate::durability::HolderWaiter>,
+    busy_deadline: Option<Instant>,
 }
 
 enum PodiumTurn {
     Wait(Instant),
+    Park {
+        earliest: Instant,
+        deadline: Instant,
+    },
     Finish(Dispatch),
 }
 
@@ -848,9 +885,26 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
-        let Some(permit) = authority.enter_input(admitted.game_session_id).await else {
+        let limit = self.busy_deadline.map(|deadline| deadline - PARK_RESERVE);
+        let permit = match limit {
+            Some(limit) => match crate::gameplay_transport::within_operation(
+                limit,
+                Box::pin(authority.enter_input(admitted.game_session_id)),
+            )
+            .await
+            {
+                Ok(permit) => permit,
+                Err(_) => return Ok(PodiumTurn::Finish(refused())),
+            },
+            None => authority.enter_input(admitted.game_session_id).await,
+        };
+        let Some(permit) = permit else {
             return Ok(PodiumTurn::Finish(refused()));
         };
+        if limit.is_some_and(|limit| tokio::time::Instant::now() >= limit) {
+            drop(permit);
+            return Ok(PodiumTurn::Finish(refused()));
+        }
         let Some(&direction) = self.steps.front() else {
             let dispatch = match authority.house_podium_approach(*admitted, self.item).await {
                 Approach::Ready => {
@@ -875,13 +929,39 @@ impl PodiumWalk {
             command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
             payload: &payload,
         };
-        let outcome = services.step(authority, admitted, command, false).await;
+        // Semantic passes issued by this STEP are clamped to HOLDER_DEADLINE; pre-issue
+        // waits end at the podium limit, while a published move completes normally.
+        let step = services.step(authority, admitted, command, false);
+        let outcome = match limit {
+            Some(limit) => {
+                crate::gameplay_transport::SQL_RETRY_UNTIL
+                    .scope(limit, crate::durability::with_holder_deadline(limit, step))
+                    .await
+            }
+            None => step.await,
+        };
         drop(permit);
         match outcome {
-            route::StepAction::Wait(due) => Ok(PodiumTurn::Wait(due)),
-            route::StepAction::HolderBusy(_) => Ok(PodiumTurn::Wait(
-                tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
-            )),
+            route::StepAction::Wait(due) => {
+                self.waiter = None;
+                self.busy_deadline = None;
+                Ok(PodiumTurn::Wait(due))
+            }
+            route::StepAction::HolderBusy(_) => {
+                let now = tokio::time::Instant::now();
+                let deadline = *self
+                    .busy_deadline
+                    .get_or_insert(now + crate::durability::ROOT_RECOVERY_WINDOW);
+                if self.waiter.is_none() {
+                    self.waiter = authority
+                        .item_move_holder_root()
+                        .and_then(|root| root.holder_waiter_by(deadline - PARK_RESERVE));
+                }
+                Ok(PodiumTurn::Park {
+                    earliest: now + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+                    deadline,
+                })
+            }
             route::StepAction::Dispatch(
                 dispatch @ Dispatch::Step(
                     StepOutcome {
@@ -891,6 +971,8 @@ impl PodiumWalk {
                     _,
                 ),
             ) => {
+                self.waiter = None;
+                self.busy_deadline = None;
                 self.steps.pop_front();
                 services
                     .effects(stream, authority, admitted, dispatch)
@@ -902,7 +984,11 @@ impl PodiumWalk {
                     due
                 }))
             }
-            route::StepAction::Dispatch(_) => Ok(PodiumTurn::Finish(refused())),
+            route::StepAction::Dispatch(_) => {
+                self.waiter = None;
+                self.busy_deadline = None;
+                Ok(PodiumTurn::Finish(refused()))
+            }
         }
     }
 

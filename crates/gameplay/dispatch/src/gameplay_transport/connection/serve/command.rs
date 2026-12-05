@@ -28,17 +28,10 @@ pub(super) fn park_retry(
     received_at: tokio::time::Instant,
     deadline: tokio::time::Instant,
     mut holder_waiter: Option<crate::durability::HolderWaiter>,
+    write: crate::gameplay_transport::WriteState,
     root: Option<&crate::durability::DurabilityRoot>,
     _busy: crate::gameplay_transport::HolderBusy,
 ) -> Result<BufferedStep, ServeEnd> {
-    if tokio::time::Instant::now() >= deadline {
-        if let Some(waiter) = holder_waiter.as_ref() {
-            waiter.stop_waiting();
-        }
-        // The holder still prevents classifying the durable receipt: preserve Unknown by
-        // ending the connection instead of manufacturing a rejection or renewing the timer.
-        return Err(ServeEnd::Disconnected);
-    }
     let command = decode_wire_envelope(&frame)
         .and_then(|envelope| envelope.client_command(generation))
         .map_err(|_| ServeEnd::Disconnected)?;
@@ -53,10 +46,11 @@ pub(super) fn park_retry(
     }
     Ok(BufferedStep {
         frame,
-        due: deadline,
+        due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
         received_at,
         deadline,
         holder_waiter,
+        write,
         paced: false,
         eof_recovery,
     })
@@ -72,6 +66,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let write = input.write;
     let sql_retry_until = input.deadline;
     let budget = decode_wire_envelope(&input.frame)
         .ok()
@@ -87,10 +82,17 @@ where
             _ => None,
         });
     let deadline = budget.map(|budget| input.received_at + budget);
-    let execute = crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
-        sql_retry_until,
-        Box::pin(execute_inner(stream, authority, session, input)),
-    );
+    let execute = async {
+        crate::gameplay_transport::with_command_write(
+            write,
+            crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
+                sql_retry_until,
+                Box::pin(execute_inner(stream, authority, session, input)),
+            ),
+        )
+        .await
+        .0
+    };
     if let Some(deadline) = deadline {
         return crate::gameplay_transport::within_operation(deadline, execute)
             .await
@@ -133,6 +135,8 @@ where
         received_at,
         deadline,
         holder_waiter,
+        park,
+        write,
     } = input;
     // Also fence direct/previously buffered dispatch; this is before integrity,
     // command reservation, replay acknowledgement or any owner invocation.
@@ -177,7 +181,7 @@ where
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.
-    let limited = if buffered_original {
+    let mut limited = if buffered_original {
         false
     } else {
         session.integrity.admit().await
@@ -210,6 +214,14 @@ where
         }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
+    }
+    if park == Some(ParkWake::Expired)
+        && command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+    {
+        if write != crate::gameplay_transport::WriteState::Absent {
+            return Err(ServeEnd::Disconnected);
+        }
+        limited = true;
     }
     if command.command_type == COMMAND_TYPE_CHAT_INTENT {
         session
@@ -306,6 +318,7 @@ where
                     received_at,
                     deadline,
                     holder_waiter,
+                    crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
                     busy,
                 )?);
@@ -332,6 +345,7 @@ where
                     received_at,
                     deadline,
                     holder_waiter,
+                    crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
                     busy,
                 )?);
@@ -533,6 +547,7 @@ where
                     received_at,
                     deadline,
                     holder_waiter,
+                    write: crate::gameplay_transport::WriteState::Absent,
                     paced: true,
                     eof_recovery: true,
                 });
@@ -547,6 +562,7 @@ where
                     received_at,
                     deadline,
                     holder_waiter,
+                    crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
                     busy,
                 )?);
@@ -573,6 +589,7 @@ where
                     received_at,
                     deadline,
                     holder_waiter,
+                    crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
                     busy,
                 )?);
@@ -635,6 +652,7 @@ where
                             received_at,
                             deadline,
                             holder_waiter,
+                            crate::gameplay_transport::current_write(),
                             authority.item_move_holder_root(),
                             busy,
                         )?);
@@ -652,6 +670,7 @@ where
                     received_at,
                     deadline,
                     holder_waiter,
+                    crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
                     busy,
                 )?);
