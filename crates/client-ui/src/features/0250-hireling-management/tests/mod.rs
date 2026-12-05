@@ -128,3 +128,38 @@ fn hireling_configuration_displays_owned_jobs_and_pending_outfit_preview() {
     assert!(text.contains("Jobs: Banker, Cook, Steward, Trader"));
     assert!(text.contains("Preview: Alice (female), outfit 1109, colors [5, 6, 7, 8]"));
 }
+
+#[test]
+fn hireling_management_requires_placement_before_saving_an_outfit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut e = entry();
+    e.position = None;
+    let mut p = Panel {
+        selected: true,
+        ..Default::default()
+    };
+    assert!(request(&mut p, Intent::List).is_some());
+    assert!(apply_result(
+        &mut p,
+        &GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: wire::Reply::State(vec![e]).encode_wire().ok_or("encode")?,
+        },
+    ));
+    assert!(select(&mut p, 0));
+    assert!(
+        request(
+            &mut p,
+            Intent::Outfit {
+                look_type: 1109,
+                colors: [5, 6, 7, 8],
+            },
+        )
+        .is_none()
+    );
+    assert!(p.pending.is_none());
+    assert!(panel_text(&p).contains("Hireling is not placed"));
+    Ok(())
+}

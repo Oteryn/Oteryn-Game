@@ -60,6 +60,10 @@ pub fn request(p: &mut Panel, intent: Intent) -> Option<FeatureCommand> {
                     hireling: entry.hireling,
                 },
                 Intent::Outfit { look_type, colors } => {
+                    if entry.position.is_none() {
+                        p.feedback = Some(tr!("Hireling is not placed"));
+                        return None;
+                    }
                     if !outfits(entry).iter().any(|(_, look)| *look == look_type) {
                         p.feedback = Some(tr!("This outfit is not owned"));
                         return None;
