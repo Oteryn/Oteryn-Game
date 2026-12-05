@@ -16,6 +16,7 @@ struct Peer {
     grow: bool,
     fail_probe: bool,
     open_page: Option<u32>,
+    map_marks: bool,
     carried: Option<oteryn_session::ItemEntry>,
     queries: Option<std::sync::Arc<std::sync::Mutex<Vec<stash::StashFilter>>>>,
 }
@@ -31,14 +32,15 @@ impl Stepper for Peer {
     }
     fn feature_selected(&self, id: u32) -> bool {
         use oteryn_session::{analyser_catalogue, market};
-        self.prices
-            && matches!(
-                id,
-                oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1
-                    | market::CAPABILITY_MARKET_V1
-                    | stash::CAPABILITY_STASH_ACTIONS_V1
-                    | analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1
-            )
+        (self.map_marks && id == oteryn_client_ui::personal_map_marks::request().capability)
+            || self.prices
+                && matches!(
+                    id,
+                    oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1
+                        | market::CAPABILITY_MARKET_V1
+                        | stash::CAPABILITY_STASH_ACTIONS_V1
+                        | analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1
+                )
     }
     async fn feature(
         &mut self,
@@ -53,7 +55,14 @@ impl Stepper for Peer {
                 assert_eq!(intent.row, [7; 16]);
                 if intent.action != stash::StashRowAction::Inspect {
                     assert_eq!(self.open_page, Some(0));
-                    assert_eq!(intent.action, stash::StashRowAction::LootAdd);
+                    assert!(intent.action.changes_loot_list());
+                } else if self.open_page != Some(0) {
+                    return Ok(oteryn_session::GatedCommandResult {
+                        command_id: 1,
+                        server_sequence: 1,
+                        status: CommandStatus::Rejected,
+                        payload: Vec::new(),
+                    });
                 }
                 stash::encode_stash_row_result(
                     std::num::NonZeroU32::new(42).ok_or(SessionError::SessionUnusable)?,
@@ -84,6 +93,20 @@ impl Stepper for Peer {
                 }))
                 .map_err(|_| SessionError::SessionUnusable)?
             }
+            _ if self.map_marks && *command == oteryn_client_ui::personal_map_marks::request() => {
+                self.open_page = None;
+                oteryn_client_ui::personal_map_marks::PersonalMapMarks(vec![
+                    oteryn_client_ui::personal_map_marks::PersonalMapMark {
+                        key: "test".into(),
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                        text: "Test mark".into(),
+                    },
+                ])
+                .encode()
+                .ok_or(SessionError::SessionUnusable)?
+            }
             _ => return Err(SessionError::SessionUnusable),
         };
         Ok(oteryn_session::GatedCommandResult {
@@ -92,6 +115,33 @@ impl Stepper for Peer {
             status: CommandStatus::Accepted,
             payload,
         })
+    }
+    fn server_mechanic_selected(&self, capability: u32) -> bool {
+        self.prices && capability == oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_V1
+    }
+    async fn server_mechanic(
+        &mut self,
+        command: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
+    ) -> Result<oteryn_client_runtime::server_mechanic::ServerMechanicResponse, SessionError> {
+        use oteryn_session::quick_loot::*;
+        assert_eq!(command.capability, CAPABILITY_QUICK_LOOT_V1);
+        let intent = decode_quick_loot_request(&command.payload)
+            .map_err(|_| SessionError::SessionUnusable)?;
+        assert_eq!(intent.filter_mode, Some(QuickLootFilterMode::Skip));
+        assert!(matches!(
+            intent.action,
+            QuickLootAction::FilterSelect | QuickLootAction::FilterAdd
+        ));
+        self.open_page = None;
+        Ok(
+            oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new() })
+                    .map_err(|_| SessionError::SessionUnusable)?,
+            },
+        )
     }
     async fn stash(&mut self, command: &StashCommand) -> Result<StashResponse, SessionError> {
         let (intent, filter) = stash::decode_stash_query(&command.payload)
@@ -197,6 +247,137 @@ impl Stepper for Peer {
         Ok(None)
     }
 }
+#[test]
+fn stash_price_inspection_reopens_page_after_map_marks_refresh() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                use crate::play::PlayEvent;
+                let (link, incoming, outbox) = play_channel();
+                let peer = Peer {
+                    prices: true,
+                    map_marks: true,
+                    ..Default::default()
+                };
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
+                let wait_for_marks = || async {
+                    tokio::time::timeout(Duration::from_secs(8), async {
+                        loop {
+                            if let Some(PlayEvent::Pushed(pushed)) = link.poll()
+                                && pushed
+                                    .personal_map_marks
+                                    .as_ref()
+                                    .is_some_and(|marks| !marks.0.is_empty())
+                            {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .await
+                };
+                wait_for_marks().await?;
+                link.open_stash();
+                ready(&link).await?;
+                wait_for_marks().await?;
+                assert!(link.stash_request_prices(&link.stash_panel(), [7; 16], false));
+                let feedback = tokio::time::timeout(Duration::from_secs(3), async {
+                    loop {
+                        if let Some(feedback) = link.stash_price_feedback([7; 16]) {
+                            break feedback;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                assert!(
+                    feedback.contains("NPC buyback average: 15 gold"),
+                    "{feedback}"
+                );
+                task.abort();
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "stash price test panicked")??
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn stash_loot_remove_updates_confirmed_quick_loot_filter() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                use oteryn_client_ui::quick_loot::{Action, QuickLootFilterMode};
+                let (link, incoming, outbox) = play_channel();
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        prices: true,
+                        ..Default::default()
+                    },
+                    incoming,
+                    outbox,
+                ));
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while !link.stash_panel().selected || !link.quick_loot_panel().selected {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                link.open_stash();
+                ready(&link).await?;
+                for (index, action) in [
+                    Action::Select(QuickLootFilterMode::Skip),
+                    Action::Add {
+                        mode: QuickLootFilterMode::Skip,
+                        definition: 42,
+                    },
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    assert!(link.quick_loot_action(action));
+                    tokio::time::timeout(Duration::from_secs(3), async {
+                        while link.quick_loot_panel().confirmed.len() <= index {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await?;
+                }
+                assert!(link.quick_loot_panel().skipped.contains(&42));
+                link.stash_row_action(
+                    &link.stash_panel(),
+                    stash::StashRowIntent {
+                        row: [7; 16],
+                        action: stash::StashRowAction::LootRemove,
+                    },
+                );
+                ready(&link).await?;
+                assert_eq!(
+                    link.stash_panel().feedback.as_deref(),
+                    Some("Item removed from the quick-loot filter")
+                );
+                assert!(!link.quick_loot_panel().skipped.contains(&42));
+                link.stash_row_action(
+                    &link.stash_panel(),
+                    stash::StashRowIntent {
+                        row: [7; 16],
+                        action: stash::StashRowAction::LootAdd,
+                    },
+                );
+                ready(&link).await?;
+                assert!(link.quick_loot_panel().skipped.contains(&42));
+                assert!(!link.quick_loot_panel().accepted.contains(&42));
+                task.abort();
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "stash loot filter test panicked")??
+}
+
 async fn ready(link: &PlayLink) -> Result<(), Error> {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {

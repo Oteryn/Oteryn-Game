@@ -10,7 +10,7 @@ The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are 
 The held-group packet identifies weighted cells released in a separate shard. Fixed rows
 reviewed in `spawn-reconciliation/held-fixed-review.json` re-enter through the spawn core.
 The fixed review's remaining rows are recorded separately from the weighted release.
-The original Drift Watch Warrens authoring supplies a separate fixed-spawn shard.
+Original Drift Watch Warrens and Quarry Survey authoring supply separate fixed-spawn shards.
 The converter fails closed on a mismatched hash, an unbound name, a point off its source's
 floor, or a position outside the u16 plane.
 
@@ -46,6 +46,8 @@ WARRENS_LAYOUT = (
     ROOT / "tools/content-schema/world-authoring/samples/drift-watch-warrens.json"
 )
 WARRENS_SHARD = "spawns-drift-watch-warrens.json"
+QUARRY = Path(__file__).with_name("quarry-survey-spawns.json")
+QUARRY_SHARD = "spawns-quarry-survey.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
@@ -547,6 +549,13 @@ def release_held_groups(held_records, review, known, boss_keys, encounter_bound)
 
 
 def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[dict]:
+    return original_fixed_spawns(source, known, existing, "drift_watch_warrens", WARRENS)
+
+
+def original_fixed_spawns(
+    source: dict, known: set[str], existing: list[dict], site: str, descriptor: Path
+) -> list[dict]:
+    label = site.replace("_", " ").title()
     cells = source["cells"]
     creature, direction, respawn_ms = (
         source["creature"],
@@ -562,7 +571,7 @@ def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[
         or not 1 <= respawn_ms <= 0xFFFFFFFF
         or len(cells) != 2
     ):
-        raise ValueError("invalid Drift Watch Warrens spawn source")
+        raise ValueError(f"invalid {label} spawn source")
     occupied = {
         (cell["x"], cell["y"], cell["floor"])
         for record in existing
@@ -578,10 +587,10 @@ def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[
             and 0 <= y <= 0xFFFF
             and 0 <= z <= 15
         ):
-            raise ValueError("Drift Watch Warrens spawn is outside the native plane")
-        key = f"oteryn:spawn.drift_watch_warrens.x{x}_y{y}_z{z}"
+            raise ValueError(f"{label} spawn is outside the native plane")
+        key = f"oteryn:spawn.{site}.x{x}_y{y}_z{z}"
         if key in keys or (x, y, z) in occupied:
-            raise ValueError(f"{key}: overlapping Drift Watch Warrens spawn")
+            raise ValueError(f"{key}: overlapping {label} spawn")
         keys.add(key)
         occupied.add((x, y, z))
         cell = {"x": x, "y": y, "floor": z}
@@ -597,7 +606,7 @@ def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[
                 }],
                 "provenance": {
                     "kind": source["basis"],
-                    "path": WARRENS.relative_to(ROOT).as_posix(),
+                    "path": descriptor.relative_to(ROOT).as_posix(),
                 },
             }
         })
@@ -880,6 +889,15 @@ def convert(xml: bytes) -> dict[str, str]:
     )
     shards.append(f"content/world/spawns/{WARRENS_SHARD}")
     all_records.extend(warrens)
+    quarry_bytes = QUARRY.read_bytes()
+    quarry = original_fixed_spawns(
+        json.loads(quarry_bytes), known, all_records, "quarry_survey", QUARRY
+    )
+    files[QUARRY_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": quarry}
+    )
+    shards.append(f"content/world/spawns/{QUARRY_SHARD}")
+    all_records.extend(quarry)
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -952,6 +970,11 @@ def convert(xml: bytes) -> dict[str, str]:
                     "path": WARRENS.relative_to(ROOT).as_posix(),
                     "sha256": hashlib.sha256(warrens_bytes).hexdigest(),
                     "record_count": len(warrens),
+                },
+                {
+                    "path": QUARRY.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(quarry_bytes).hexdigest(),
+                    "record_count": len(quarry),
                 },
             ],
         }

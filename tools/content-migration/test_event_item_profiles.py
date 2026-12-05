@@ -18,6 +18,26 @@ PROFILE = 'content/items/definitions/spell-native-profiles.json'
 
 
 class EventItemProfilePrecedence(unittest.TestCase):
+    def test_client_weight_override_evidence_retains_the_raw_donor(self):
+        evidence = json.loads((ROOT / event_item_profiles.PATH).read_bytes())['client_weight_override']
+        self.assertEqual((evidence['item_ids'], evidence['primary_weight'], evidence['client_weight']),
+                         ([37448, 37452, 37459], 20, 100))
+
+    def test_client_weight_override_is_closed_to_the_three_rockets(self):
+        primary = 'crystal-201189f/data/items/items.xml'
+        for item in (37448, 37452, 37459):
+            with self.subTest(item=item):
+                self.assertEqual(event_item_profiles.client_weight(item, primary, 20), 100)
+        self.assertEqual(event_item_profiles.client_weight(37449, primary, 20), 20)
+
+    def test_client_weight_override_rejects_drifted_primary(self):
+        for item in (37448, 37452, 37459):
+            for donor, weight in (('crystal-201189f/data/items/items.xml', 100),
+                                  ('canary-47dfd51f/data/items/items.xml', 20)):
+                with self.subTest(item=item, donor=donor, weight=weight):
+                    with self.assertRaisesRegex(ValueError, f'EVENT_CLIENT_WEIGHT_PRIMARY:{item}'):
+                        event_item_profiles.client_weight(item, donor, weight)
+
     def test_event_admission_preserves_hireling_and_ranged_profiles(self):
         admit = event_item_profiles.admit
 
@@ -36,6 +56,14 @@ class EventItemProfilePrecedence(unittest.TestCase):
             events = json.loads((root / event_item_profiles.PATH).read_bytes())
             for row in events['records']:
                 self.assertIn(row['production_definition']['production_key'], after)
+            for item in (37448, 37452, 37459):
+                key = f'oteryn:item.tibia.i{item}'
+                self.assertNotIn(key, before)
+                event = next(row for row in events['records']
+                             if row['production_definition']['production_key'] == key)
+                self.assertEqual(after[key], event)
+                self.assertEqual(after[key]['semantics']['physical']['value']['weight'],
+                                 {'state': 'KNOWN', 'value': 100})
 
         with patch.object(event_item_profiles, 'admit', side_effect=checked_admit) as admission:
             register_spell_families.outputs(ROOT)

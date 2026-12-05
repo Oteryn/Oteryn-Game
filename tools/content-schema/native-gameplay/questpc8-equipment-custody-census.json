@@ -5,11 +5,11 @@
   "inputs": [
     {
       "path": "content/items/definitions/spell-native-profiles.json",
-      "sha256": "5bc2647d0659a1070162db23e5570859b9c601bb277856b4febac12d46cd8fca"
+      "sha256": "6bb3e72784288df943be7fcdc676fd0ff7747140ffe3d6149658e0b1a0083bfb"
     },
     {
       "path": "content/items/definitions/srx1-item-updates.json",
-      "sha256": "c104f3c818a9ba3b18b3d444abb46e4408803e32e7afc0d49da42718650be585"
+      "sha256": "e2dcd4c10adf285b96ab71da5ff8990f6c05a890bca1cd605676f9bdd1c351eb"
     },
     {
       "path": "content/items/definitions/starting-loadout-profiles.json",

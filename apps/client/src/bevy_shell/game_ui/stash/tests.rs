@@ -1,4 +1,5 @@
 use super::*;
+mod carried;
 use crate::{
     combat_input::PlayCommand,
     play::{Outbox, PlayView, play_channel},
@@ -672,10 +673,11 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
         events::{Pointer, PointerClick},
         pointer::{Location, PointerButton, PointerId},
     };
-    for (caption, action) in [
-        ("Market", stash::StashRowAction::Market),
-        ("Loot add", stash::StashRowAction::LootAdd),
-        ("Loot remove", stash::StashRowAction::LootRemove),
+    for (caption, action, cached_market) in [
+        ("Market", stash::StashRowAction::Market, false),
+        ("Market", stash::StashRowAction::Market, true),
+        ("Loot add", stash::StashRowAction::LootAdd, false),
+        ("Loot remove", stash::StashRowAction::LootRemove, false),
     ] {
         let (mut app, mut commands, outbox) =
             fixture_with_market(action == stash::StashRowAction::Market)?;
@@ -684,6 +686,87 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
         outbox.bevy_quick_loot_selected(true);
         app.update();
         while commands.try_recv().is_ok() {}
+        if cached_market {
+            use oteryn_session::market_details::{self as wire, Filter, Query, Reply, Ware};
+            let owner = app.world().non_send::<HostOwner>();
+            let play = owner.play.as_ref().ok_or("play")?;
+            play.link.market_set_open(true);
+            let book = |definition| Reply::Book {
+                definition,
+                page: 0,
+                rows: Vec::new(),
+                has_next: false,
+                statistics: wire::Statistics {
+                    definition,
+                    as_of_us: 2_592_000_000_000,
+                    ..Default::default()
+                },
+            };
+            for (query, reply) in [
+                (
+                    Query::Catalogue {
+                        filter: Filter::default(),
+                        page: 0,
+                    },
+                    Reply::Catalogue {
+                        items: [(41, "Berry"), (42, "Apple")]
+                            .into_iter()
+                            .map(|(definition, name)| Ware {
+                                definition,
+                                name: name.into(),
+                                categories: Vec::new(),
+                                vocations: None,
+                                level: None,
+                                forge_class: None,
+                                depot_units: 1,
+                                appearance: None,
+                            })
+                            .collect(),
+                        categories: Vec::new(),
+                        page: 0,
+                        has_next: false,
+                    },
+                ),
+                (
+                    Query::Book {
+                        definition: 41,
+                        page: 0,
+                    },
+                    book(41),
+                ),
+            ] {
+                assert!(play.link.market_query(query));
+                let PlayCommand::Feature(command) = commands
+                    .try_recv()
+                    .map_err(|error| format!("seed Market details query: {error}"))?
+                else {
+                    return Err("expected a Market details query".into());
+                };
+                outbox.bevy_market_reply(
+                    &command,
+                    &oteryn_session::GatedCommandResult {
+                        command_id: 1,
+                        status: CommandStatus::Accepted,
+                        server_sequence: 1,
+                        payload: wire::encode_reply(&reply)
+                            .map_err(|error| format!("{error:?}"))?,
+                    },
+                );
+            }
+            assert_eq!(play.link.market_panel().definition, 41);
+            play.link.market_set_open(false);
+            if !play.link.stash_panel().open {
+                play.link.open_stash();
+            }
+            assert!(matches!(
+                commands
+                    .try_recv()
+                    .map_err(|error| format!("reopen Stash: {error}"))?,
+                PlayCommand::Stash(_)
+            ));
+            outbox.bevy_stash_result(&reply());
+            app.update();
+        }
         let entity = app
             .world_mut()
             .query::<(Entity, &Row)>()
@@ -757,6 +840,9 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             let mut offer = [1; 16];
             offer[6] = 0x70;
             offer[8] = 0x80;
+            if cached_market {
+                app.update();
+            }
             outbox.bevy_market_reply(
                 &book,
                 &oteryn_session::GatedCommandResult {
@@ -789,11 +875,13 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             let play = owner.play.as_ref().ok_or("play")?;
             let market = play.link.market_panel();
             assert!(market.open);
-            assert!(market.details.items.is_empty());
-            assert_eq!(
-                oteryn_client_ui::market::details::shortcut_book(&market),
-                Some(definition.get())
-            );
+            assert_eq!(market.details.items.is_empty(), !cached_market);
+            if !cached_market {
+                assert_eq!(
+                    oteryn_client_ui::market::details::shortcut_book(&market),
+                    Some(definition.get())
+                );
+            }
             assert_eq!(market.rows[0].offer, offer);
             app.update();
             let labels: Vec<_> = app
@@ -802,9 +890,19 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
                 .iter(app.world())
                 .map(|text| text.0.as_str())
                 .collect();
-            assert!(labels.contains(&"Sell Offers"));
-            assert!(labels.contains(&"500"));
-            let PlayCommand::Feature(catalogue) = commands.try_recv()? else {
+            assert!(
+                labels.contains(&"Sell Offers"),
+                "cached Market: {cached_market}"
+            );
+            assert!(labels.contains(&"500"), "cached Market: {cached_market}");
+            if cached_market {
+                assert!(commands.try_recv().is_err());
+                continue;
+            }
+            let PlayCommand::Feature(catalogue) = commands
+                .try_recv()
+                .map_err(|error| format!("Market catalogue query: {error}"))?
+            else {
                 return Err("expected Market catalogue query".into());
             };
             assert_eq!(catalogue.kind, market_details::COMMAND_TYPE_MARKET_DETAILS);
@@ -815,121 +913,5 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
         }
         assert!(commands.try_recv().is_err());
     }
-    Ok(())
-}
-
-#[test]
-fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
-    let source = std::num::NonZeroU64::MIN;
-    for (button, backpack, expected) in [
-        (
-            "Stow quantity",
-            false,
-            stash::StashAction::StowQuantity {
-                handle: source,
-                amount: 2,
-            },
-        ),
-        (
-            "Stow all matching",
-            false,
-            stash::StashAction::StowMatching(source),
-        ),
-        (
-            "Stow contents",
-            true,
-            stash::StashAction::StowContents(source),
-        ),
-    ] {
-        let (mut app, mut commands, outbox) = fixture()?;
-        outbox.bevy_stash_actions_selected();
-        outbox.bevy_stash_carried(source, backpack);
-        app.update();
-        while commands.try_recv().is_ok() {}
-        click(&mut app, Kind::Stow(0))?;
-        assert!(commands.try_recv().is_err());
-        click_label(&mut app, button)?;
-        if !backpack && button == "Stow quantity" {
-            press(&mut app, KeyCode::ArrowRight);
-            click(&mut app, Kind::Confirm)?;
-        }
-        let PlayCommand::Stash(command) = commands.try_recv()? else {
-            return Err("expected a command 79 stash request".into());
-        };
-        assert_eq!(command.intent.action, expected);
-    }
-    Ok(())
-}
-
-#[test]
-fn stash_previews_whole_container_and_confirms_the_displayed_quote() -> TestResult {
-    use oteryn_protocol_oteryn::container_batch::{self, Reply, Request};
-
-    let source = std::num::NonZeroU64::MIN;
-    let preview = std::num::NonZeroU64::new(97).ok_or("preview id")?;
-    let (mut app, mut commands, outbox) = fixture()?;
-    outbox.bevy_stash_container_selected();
-    outbox.bevy_stash_carried(source, true);
-    app.update();
-    while commands.try_recv().is_ok() {}
-
-    click(&mut app, Kind::Stow(0))?;
-    click_label(&mut app, "Preview whole container")?;
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("expected a container preview request".into());
-    };
-    assert_eq!(
-        command.capability,
-        container_batch::CAPABILITY_STASH_CONTAINER_V1
-    );
-    assert_eq!(command.kind, container_batch::COMMAND_TYPE_STASH_CONTAINER);
-    assert_eq!(
-        Request::decode(&command.payload),
-        Some(Request::Preview {
-            source,
-            recursive: true
-        })
-    );
-    assert!(commands.try_recv().is_err());
-    outbox.bevy_stash_container_reply(
-        &command,
-        &oteryn_session::GatedCommandResult {
-            command_id: preview.get(),
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload: Reply::Preview(23).encode().to_vec(),
-        },
-    );
-    app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == "Stow 23 objects from this container?")
-    );
-    assert!(commands.try_recv().is_err());
-    click_label(&mut app, "Confirm stow")?;
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("expected a container confirmation request".into());
-    };
-    assert_eq!(
-        Request::decode(&command.payload),
-        Some(Request::Confirm { preview })
-    );
-    outbox.bevy_stash_container_reply(
-        &command,
-        &oteryn_session::GatedCommandResult {
-            command_id: preview.get() + 1,
-            status: CommandStatus::Accepted,
-            server_sequence: 2,
-            payload: Reply::Committed(23).encode().to_vec(),
-        },
-    );
-    app.update();
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
-        return Err("expected to refresh the stash after commit".into());
-    };
-    assert_eq!(command.intent.action, stash::StashAction::Browse);
-    assert!(commands.try_recv().is_err());
     Ok(())
 }

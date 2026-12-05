@@ -408,6 +408,48 @@ def test_spells_manifest_conflict_on_one_key_fails_closed() -> None:
         assert (root / rc.SPELLS_MANIFEST).read_bytes() == before
 
 
+def test_quarry_recovery_still_merges_the_spells_manifest() -> None:
+    class ReachedBootstrap(Exception):
+        pass
+
+    receipt = "tmp/drift-watch-quarry-recovery.json"
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        spells_merge(
+            root,
+            {"items": {"path": "items/profiles.json"}},
+            {"creatures": {"path": "creatures/profiles.json"}},
+        )
+        git(root, "checkout", "--ours", "--", rc.SPELLS_MANIFEST)
+        stages = git(root, "ls-files", "-u")
+        write(root, receipt, "pending Quarry publication")
+
+        def finish_quarry(command):
+            assert command == [
+                "python3",
+                "tools/content-schema/world-authoring/drift_watch_quarry.py",
+                "--recover",
+            ]
+            (root / receipt).unlink()
+
+        with (
+            patch.multiple(
+                rc, ROOT=root, PIN_TEST=root / rc.PIN_PATH, WORLD=root / "content/world"
+            ),
+            patch.object(sys, "argv", ["regenerate_content.py", "--resolve"]),
+            patch.object(rc, "run", side_effect=finish_quarry) as run,
+            patch.object(rc, "bootstrap_item_index", side_effect=ReachedBootstrap),
+            unittest.TestCase().assertRaises(ReachedBootstrap),
+        ):
+            rc.main()
+        run.assert_called_once()
+        manifest = json.loads((root / rc.SPELLS_MANIFEST).read_bytes())
+        assert sorted(manifest) == ["catalog", "creatures", "items", "schema"], manifest
+        for key in ("creatures", "items"):
+            assert manifest[key]["sha256"] == sha(root, f"content/{manifest[key]['path']}")
+        assert git(root, "ls-files", "-u") == stages
+
+
 def test_no_stage_checks_binary_conflicts_without_decoding() -> None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -425,6 +467,61 @@ def test_no_stage_checks_binary_conflicts_without_decoding() -> None:
             assert rc.unresolved_worktree_paths() == ["quest.json"]
             compressed.unlink()
             assert rc.unresolved_worktree_paths() == ["dialogue.json.gz", "quest.json"]
+
+
+def test_quarry_recovery_preserves_conflict_resolutions_in_the_worktree() -> None:
+    class ReachedBootstrap(Exception):
+        pass
+
+    receipt = "tmp/drift-watch-quarry-recovery.json"
+    expected = [
+        "python3",
+        "tools/content-schema/world-authoring/drift_watch_quarry.py",
+        "--recover",
+    ]
+    for no_stage, conflict in ((True, SOURCES), (False, rc.WORLD_BASE_CAPTURE)):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            stopped_merge(root, [conflict])
+            marked = (root / conflict).read_bytes()
+            stages = git(root, "ls-files", "-u")
+            write(root, receipt, "pending Quarry publication")
+            resolved = {"items": ["already resolved in the worktree"]}
+            recovered = resolved if no_stage else {"items": ["recovered Quarry capture"]}
+            argv = ["regenerate_content.py", "--resolve"]
+            if no_stage:
+                argv.append("--no-stage")
+
+            def finish_quarry(
+                command,
+                target=root / conflict,
+                marker=root / receipt,
+                before=resolved,
+                after=recovered,
+            ):
+                assert command == expected
+                assert json.loads(target.read_bytes()) == before
+                target.write_text(json.dumps(after), encoding="utf-8")
+                marker.unlink()
+
+            with (
+                patch.multiple(
+                    rc, ROOT=root, PIN_TEST=root / rc.PIN_PATH, WORLD=root / "content/world"
+                ),
+                patch.object(sys, "argv", argv),
+                patch.object(rc, "run", side_effect=finish_quarry) as run,
+                patch.object(rc, "bootstrap_item_index", side_effect=ReachedBootstrap),
+            ):
+                with unittest.TestCase().assertRaisesRegex(SystemExit, "conflict-free worktree"):
+                    rc.main()
+                run.assert_not_called()
+                assert (root / conflict).read_bytes() == marked
+                write(root, conflict, resolved)
+                with unittest.TestCase().assertRaises(ReachedBootstrap):
+                    rc.main()
+                run.assert_called_once_with(expected)
+            assert json.loads((root / conflict).read_bytes()) == recovered
+            assert git(root, "ls-files", "-u") == stages
 
 
 def test_callback_proof_refresh_preserves_reviewed_snapshots() -> None:
@@ -1849,6 +1946,7 @@ def main() -> None:
         test_normal_repin_updates_raw_extent_without_rewriting_history_checks,
         test_source_cohort_extent_separates_npc_profiles_and_tracks_successors,
         test_no_stage_checks_binary_conflicts_without_decoding,
+        test_quarry_recovery_preserves_conflict_resolutions_in_the_worktree,
         test_world_regeneration_stages_generated_closure_only,
         test_worker_conflict_scan_accepts_binary_and_rejects_unresolved_paths,
         test_import_conflict_fails_closed_and_keeps_both_sides,
@@ -1860,6 +1958,7 @@ def main() -> None:
         test_git_failure_while_enumerating_conflicts_fails_closed,
         test_spells_manifest_conflict_merges_keys_and_rehashes_pins,
         test_spells_manifest_conflict_on_one_key_fails_closed,
+        test_quarry_recovery_still_merges_the_spells_manifest,
         test_callback_proof_refresh_preserves_reviewed_snapshots,
         test_unstaged_binary_conflict_does_not_require_text_decoding,
     ]

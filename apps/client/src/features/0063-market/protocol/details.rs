@@ -28,6 +28,22 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn market_open_stash_book(&self, definition: u32) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.market_shutdown || mailbox.market_shortcut.is_busy() || self.commands.is_closed() {
+            return false;
+        }
+        let Some(command) = details::request_stash_book(&mut mailbox.market, definition) else {
+            return false;
+        };
+        if !send(&mut mailbox, &self.commands, command) {
+            return false;
+        }
+        super::super::input::show_market(&mut mailbox);
+        true
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn market_open_book(&self, definition: u32) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.market_shutdown || self.commands.is_closed() {

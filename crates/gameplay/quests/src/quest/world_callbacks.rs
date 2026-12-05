@@ -87,6 +87,8 @@ mod paid_step_tests;
 mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
+#[cfg(test)]
+mod quarry_survey_tests;
 mod questpc7_compat;
 #[cfg(test)]
 mod scripted_teleport_tests;
@@ -986,6 +988,10 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse_with_provenance(
         include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
+        true,
+    )?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
         true,
     )?);
     callbacks.extend(parse(include_str!(

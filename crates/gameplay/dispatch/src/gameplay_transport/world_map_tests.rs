@@ -114,9 +114,11 @@ impl MapFacts for Facts {
     fn added_entry(&self, item: &AddedItem) -> Option<EntryFacts> {
         match item {
             AddedItem::Volatile { item, .. } => Some(facts_of(item.id)),
-            AddedItem::Ground(ground) => {
-                (ground.definition.production_key == "item:coin").then(|| facts_of(COIN))
-            }
+            AddedItem::Ground(ground) => match ground.definition.production_key.as_str() {
+                "item:coin" => Some(facts_of(COIN)),
+                "item:bag" => Some(facts_of(BAG)),
+                _ => None,
+            },
         }
     }
 
@@ -564,6 +566,73 @@ fn the_cut_of_a_twelve_entry_stack_sends_entry_0_and_entries_3_to_11() {
         })
         .collect();
     assert_eq!(ordinals, [0, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+}
+
+/// Publish real map snapshots/deltas for one fixture Ground container.
+pub(in crate::gameplay_transport) fn external_container_map(
+    position: ActorPosition,
+) -> impl FnMut(Option<[u8; 16]>, &mut SessionItemView) {
+    let pos = tp(
+        position.x as u16,
+        position.y as u16,
+        -(position.floor as i8),
+    );
+    let mut fixture = Fixture::new(vec![(pos, vec![item(GRASS)])]);
+    let mut previous = None;
+    move |identity, items| {
+        if let Some(entry) = previous.take() {
+            fixture
+                .overlay
+                .remove(pos, entry)
+                .expect("despawn ground container");
+        }
+        if let Some(id) = identity {
+            let spatial_position = [
+                i32::from(pos.x).to_be_bytes().as_slice(),
+                i32::from(pos.y).to_be_bytes().as_slice(),
+                i16::from(pos.floor).to_be_bytes().as_slice(),
+            ]
+            .concat();
+            previous = Some(
+                fixture
+                    .overlay
+                    .add_ground(GroundItemInstance {
+                        item_instance_id: id,
+                        world_id: world(),
+                        runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(
+                            world(),
+                            channel(),
+                        ),
+                        definition: TypedDefinitionRef {
+                            family: "Item".into(),
+                            production_key: "item:bag".into(),
+                            revision_ref: "rev-1".into(),
+                        },
+                        quantity: 1,
+                        runtime_scope_ownership_generation: 1,
+                        ground: GroundPlacement {
+                            spatial_position,
+                            corpse_ref: Vec::new(),
+                            map_revision: map_revision(fixture.overlay.base()),
+                            content_revision: "rev-1".into(),
+                            native_room_placement_context: Vec::new(),
+                        },
+                        minted_transaction_id: uuid(10),
+                    })
+                    .expect("ground container"),
+            );
+        }
+        let source = MapViewSource {
+            overlay: &fixture.overlay,
+            facts: &fixture.facts,
+            content_generation: [7; 32],
+            reset_epoch: fixture.reset_epoch,
+        };
+        fixture
+            .view
+            .update(items, &source, at(pos))
+            .expect("map observation");
+    }
 }
 
 #[test]

@@ -115,6 +115,22 @@ class ClientWeightAdmission(unittest.TestCase):
         ]
         self.assertEqual(stale, [])
 
+    def test_final_registration_preserves_closed_client_weight_overrides(self):
+        import register_spell_families
+
+        path = "content/items/definitions/spell-native-profiles.json"
+        for document in (
+            json.loads(register_spell_families.outputs(ROOT, include_prey=False)[path]),
+            json.loads((ROOT / path).read_bytes()),
+        ):
+            expected = {46626: 10, 37459: 100, 37452: 100, 37448: 100}
+            actual = {
+                identifier: weight["value"]
+                for identifier, weight in cyclopedia._overlay_profiles(document["records"])
+                if identifier in expected
+            }
+            self.assertEqual(actual, expected)
+
     def test_overlay_refresh_preserves_donor_captures(self):
         record = {
             "production_definition": {"production_key": "oteryn:item.tibia.i3031"},
