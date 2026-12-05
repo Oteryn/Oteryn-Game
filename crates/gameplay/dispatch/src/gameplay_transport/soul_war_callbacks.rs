@@ -135,11 +135,15 @@ impl SoulWarCallbacks {
     }
 
     #[cfg(test)]
-    pub(super) fn flood_progress_for_test(&self) -> Option<(
+    pub(super) fn flood_progress_for_test(
+        &self,
+    ) -> Option<(
         Option<ThinkOccurrence>,
         Option<(ThinkOccurrence, &'static str)>,
     )> {
-        self.megalomania.as_ref().map(megalomania::MegalomaniaCallbacks::flood_progress_for_test)
+        self.megalomania
+            .as_ref()
+            .map(megalomania::MegalomaniaCallbacks::flood_progress_for_test)
     }
 
     pub(super) fn take_megalomania_flood_wake(&mut self) -> bool {
