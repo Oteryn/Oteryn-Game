@@ -37,6 +37,8 @@ const RETIRED_KEY: &str = "oteryn:quest-collection/m01c/retired-key";
 #[derive(Clone, Copy)]
 enum Case {
     Pickup,
+    NoProgression,
+    DropReceiptIgnored,
     Successor,
     UnknownKey,
     LiveTail,
@@ -51,6 +53,8 @@ impl Case {
     const fn tag(self) -> &'static str {
         match self {
             Self::Pickup => "qco_pickup",
+            Self::NoProgression => "qco_no_progression",
+            Self::DropReceiptIgnored => "qco_drop_ignored",
             Self::Successor => "qco_successor",
             Self::UnknownKey => "qco_unknown_key",
             Self::LiveTail => "qco_live_tail",
@@ -81,12 +85,28 @@ fn owed_collect_decided_after_pickup_custody_postgres() -> TestResult {
 }
 
 #[test]
+fn character_without_progression_or_applicable_collect_takes_no_failing_probe_postgres(
+) -> TestResult {
+    scenario(Case::NoProgression)
+}
+
+#[test]
+fn drop_receipt_does_not_count_an_already_carried_collect_postgres() -> TestResult {
+    scenario(Case::DropReceiptIgnored)
+}
+
+#[test]
 fn owed_collect_pays_under_successor_fence_postgres() -> TestResult {
     scenario(Case::Successor)
 }
 
 #[test]
 fn owed_collect_unknown_key_lapse_is_fenced_postgres() -> TestResult {
+    scenario(Case::UnknownKey)
+}
+
+#[test]
+fn stale_foreground_collect_never_settles_under_successor_fence_postgres() -> TestResult {
     scenario(Case::UnknownKey)
 }
 
@@ -109,6 +129,11 @@ fn owed_collect_bound_to_origin_occurrence_postgres() -> TestResult {
 
 #[test]
 fn owed_collect_deadline_survives_refresh_postgres() -> TestResult {
+    scenario(Case::Deadline)
+}
+
+#[test]
+fn unrelated_owed_contention_never_fails_a_committed_command_postgres() -> TestResult {
     scenario(Case::Deadline)
 }
 
@@ -276,6 +301,12 @@ async fn execute(admin: String, case: Case) -> TestResult {
     };
     match case {
         Case::Pickup => Box::pin(pickup(&owner, &admitted, &h, &world)).await?,
+        Case::NoProgression => {
+            Box::pin(no_progression(&owner, &admitted, &h, &world)).await?;
+        }
+        Case::DropReceiptIgnored => {
+            Box::pin(drop_receipt_ignored(&owner, &admitted, &h, &world)).await?;
+        }
         Case::Successor => Box::pin(successor(&owner, &admitted, &h)).await?,
         Case::UnknownKey => Box::pin(unknown_key(&owner, &admitted, &h)).await?,
         Case::LiveTail => Box::pin(live_tail(&owner, &admitted, &h, &world)).await?,
@@ -447,6 +478,67 @@ async fn pickup(
     Ok(())
 }
 
+async fn no_progression(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    world: &World,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let item = mint_key(owner, fence, 91050, 5011).await?;
+    sqlx::query("DELETE FROM game_character_progression_state")
+        .execute(&h.pool)
+        .await?;
+    assert_eq!(
+        move_item(
+            owner,
+            world.actor,
+            fence,
+            91051,
+            item,
+            LoopTarget::Ground(own_tile(world.start)),
+        )
+        .await,
+        LoopMoveResult::Committed,
+        "an inapplicable item move does not depend on a progression row"
+    );
+    assert_eq!(outcome_count(h).await?, 0);
+    Ok(())
+}
+
+/// A drop receipt is not an acquisition event.  An already-carried matching
+/// item must not let dropping a second item complete Collect.
+async fn drop_receipt_ignored(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    world: &World,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let carried = mint_key(owner, fence, 91100, 5010).await?;
+    let dropped = mint_key(owner, fence, 91101, 5011).await?;
+    assert_eq!(owed::key_number(h, carried).await?, Some(5010));
+    assert_eq!(
+        move_item(
+            owner,
+            world.actor,
+            fence,
+            91102,
+            dropped,
+            LoopTarget::Ground(own_tile(world.start)),
+        )
+        .await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(
+        outcome(h, 91102, KEY).await?,
+        None,
+        "dropping an unrelated item cannot collect an item already carried"
+    );
+    assert_eq!(track(h, TRACK).await?, 0);
+    Ok(())
+}
+
 /// T2: a row decided under an earlier GameSession pays under the current fence and keeps its
 /// origin cause; the legacy path still refuses that foreign command.
 async fn successor(
@@ -516,6 +608,24 @@ async fn unknown_key(
     .await?;
     let current = gameplay_fence(owner, session).await?;
     let origin = CommandRef::new(session, CommandId::new(94001).map_err(debug)?);
+    assert!(
+        crate::gameplay_transport::quest_collections::after_move(
+            owner,
+            admitted.runtime_actor.ok_or("runtime actor")?,
+            UseCommand {
+                game_session_id: session,
+                command_id: 94001,
+                item_fence: Some(stale.item_fence()),
+            },
+        )
+        .await,
+        "a stale foreground tail is acknowledged without borrowing successor authority"
+    );
+    assert_eq!(
+        outcome(h, 94001, RETIRED_KEY).await?,
+        Some((1, None, 1)),
+        "the stale foreground fence leaves the row owed"
+    );
     let first = owed::pay(owner, stale, origin, RETIRED_KEY).await?;
     assert!(
         matches!(first, Err(CharacterProgressionError::AuthorityRejected)),
@@ -802,6 +912,16 @@ async fn deadline(
         let held =
             crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())
                 .map_err(debug)?;
+        let acknowledged = crate::gameplay_transport::quest_collections::after_move(
+            owner,
+            admitted.runtime_actor.ok_or("runtime actor")?,
+            UseCommand {
+                game_session_id: session,
+                command_id: 97002,
+                item_fence: admitted.item_fence,
+            },
+        )
+        .await;
         let settled =
             crate::gameplay_transport::quest_collections::settle_owed_collects(owner, session)
                 .await;
@@ -810,14 +930,18 @@ async fn deadline(
             .await
             .map_err(debug)?;
         pause.resume.notify_one();
-        Ok::<_, Box<dyn std::error::Error>>((settled, scheduled))
+        Ok::<_, Box<dyn std::error::Error>>((acknowledged, settled, scheduled))
     };
     let ((), contended) = tokio::time::timeout(
         Duration::from_secs(30),
         super::fixture::join_two(refresh, contention),
     )
     .await?;
-    let (settled, scheduled) = contended?;
+    let (acknowledged, settled, scheduled) = contended?;
+    assert!(
+        acknowledged,
+        "older owed contention cannot fail a committed command's tail"
+    );
     assert!(!settled, "a busy holder keeps the row owed");
     assert!(scheduled.is_some(), "the busy drain schedules a retry");
     // The refresh may only bring the deadline forward (its guardian retry), never clear or

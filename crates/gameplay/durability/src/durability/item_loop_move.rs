@@ -2074,6 +2074,18 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         )
         .await?;
     }
+    // Every loop custody path, including inbox retrieval and the specialised
+    // ground writers, converges here.  Decide once from the fresh receipt;
+    // drops retain the historical Collect exclusion.
+    super::quest_state::collect_outcome::decide(
+        tx,
+        fence,
+        command,
+        super::quest_state::collect_outcome::CollectSource::LoopMove,
+        operation != OPERATION_DROP,
+        Some(&definition.production_key),
+    )
+    .await?;
     // Run the deferred proofs inside the attempt, so a violation is a refusal, not a commit error.
     // A quick-loot or depot-search batch proves each exact line before the next child may top
     // it up. Its terminal parent receipt and all other deferred guards still run at batch commit.
@@ -2369,13 +2381,6 @@ impl DurabilityRoot {
                             if !receipt.replayed && !current().await {
                                 return Ok(Ok(Err(LoopMoveRefusal::Stale)));
                             }
-                            super::quest_state::collect_outcome::decide(
-                                &mut tx,
-                                &fence,
-                                command,
-                                super::quest_state::collect_outcome::CollectSource::LoopMove,
-                            )
-                            .await?;
                             // The pass can fail while COMMIT is in flight or while returning
                             // the holder after COMMIT. Only those errors need reconciliation.
                             **commit_possible = true;
@@ -2570,13 +2575,6 @@ impl DurabilityRoot {
                                     .await?;
                                 }
                             }
-                            super::quest_state::collect_outcome::decide(
-                                &mut tx,
-                                &fence,
-                                command,
-                                super::quest_state::collect_outcome::CollectSource::LoopMove,
-                            )
-                            .await?;
                             Ok(Ok(receipt))
                         }
                         .await;

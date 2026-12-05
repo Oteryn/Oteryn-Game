@@ -18,6 +18,43 @@ pub struct OwedCollect {
 }
 
 impl DurabilityRoot {
+    /// Upgrade recovery for a custody receipt committed before the outcome
+    /// table existed.  The immutable command and the caller's original fence
+    /// are re-proved before the missing decision is recorded.
+    pub async fn probe_recovered_quest_collect(
+        &self,
+        authority: &super::ReconciledCharacterAuthority<'_, '_>,
+        node: &super::NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        source: CollectSource,
+    ) -> super::Result<()> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| super::CharacterProgressionError::AuthorityRejected)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    super::assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::lock_admission_relations(&mut tx).await?;
+                    if crate::durability::character_progression::assert_item_only_fence(
+                        &mut tx, &fence, &node,
+                    )
+                    .await?
+                    .is_err()
+                    {
+                        return Ok(Err(super::CharacterProgressionError::AuthorityRejected));
+                    }
+                    decide(&mut tx, &fence, command, source, true, None).await?;
+                    super::commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(()))
+                })
+            })
+            .await?
+    }
+
     pub async fn read_owed_quest_collects(
         &self,
         character: CharacterId,
@@ -46,6 +83,33 @@ impl DurabilityRoot {
                     Ok(owed)
                 })
             }).await
+    }
+
+    /// Read only Collect obligations created by one custody command.  Foreground
+    /// acknowledgement must never be coupled to older work for the Character.
+    pub async fn read_command_owed_quest_collects(
+        &self,
+        character: CharacterId,
+        origin: CommandRef,
+    ) -> StoredResult<Vec<OwedCollect>> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
+                    let rows = sqlx::query("SELECT transition_key FROM game_quest_collect_outcome WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND state=1 ORDER BY transition_key LIMIT 64")
+                        .bind(character.as_bytes().as_slice())
+                        .bind(origin.game_session_id().as_bytes().as_slice())
+                        .bind(origin.command_id().get().to_string())
+                        .fetch_all(&mut *tx).await?;
+                    let owed = rows
+                        .into_iter()
+                        .map(|row| Ok(OwedCollect { origin, transition_key: row.try_get("transition_key")? }))
+                        .collect::<StoredResult<Vec<_>>>()?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(owed)
+                })
+            })
+            .await
     }
 }
 
@@ -240,11 +304,32 @@ pub async fn decide(
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
     source: CollectSource,
+    receipt_can_collect: bool,
+    receipt_item_key: Option<&str>,
 ) -> StoredResult<()> {
+    if !receipt_can_collect {
+        return Ok(());
+    }
     let Ok(probe) = COLLECT_PROBE.try_with(Arc::clone) else {
         return Ok(());
     };
     let character = fence.character_id.as_bytes().as_slice();
+    let stages: Vec<_> = probe
+        .stages
+        .iter()
+        .filter(|stage| {
+            receipt_item_key.is_none_or(|key| {
+                stage
+                    .collection
+                    .items
+                    .iter()
+                    .any(|required| required.item == key)
+            })
+        })
+        .collect();
+    if stages.is_empty() {
+        return Ok(());
+    }
     let track_keys: Vec<_> = probe
         .stages
         .iter()
@@ -257,12 +342,17 @@ pub async fn decide(
     .bind(track_keys)
     .fetch_all(&mut **tx)
     .await?;
-    let level: i64 = sqlx::query_scalar(
+    let Some(level): Option<i64> = sqlx::query_scalar(
         "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
     )
     .bind(character)
-    .fetch_one(&mut **tx)
-    .await?;
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        // Progression rows are not an item-custody admission requirement.  An
+        // admitted legacy Character simply has no applicable Collect stage.
+        return Ok(());
+    };
     let world = fence.runtime_scope.world_id();
     let reset_epoch: Option<String> = sqlx::query_scalar(
         "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
@@ -270,7 +360,7 @@ pub async fn decide(
     .bind(world.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
-    for stage in &probe.stages {
+    for stage in stages {
         let guards_hold = stage.guards.iter().all(|guard| {
             let value = track_rows
                 .iter()

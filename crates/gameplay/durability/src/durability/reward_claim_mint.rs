@@ -1048,6 +1048,8 @@ impl DurabilityRoot {
                         &fence,
                         frozen.request.command,
                         super::quest_state::collect_outcome::CollectSource::RewardMint,
+                        true,
+                        Some(&frozen.request.item.definition.production_key),
                     )
                     .await?;
                     tx.commit(deadline).await?;

@@ -21,7 +21,7 @@ pub(super) fn collect_probe(
     if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
         return None;
     }
-    let stages = bindings
+    let stages: Vec<_> = bindings
         .quests
         .iter()
         .flat_map(|quest| {
@@ -57,7 +57,7 @@ pub(super) fn collect_probe(
             })
         })
         .collect();
-    Some(Arc::new(CollectProbe { stages }))
+    (!stages.is_empty()).then(|| Arc::new(CollectProbe { stages }))
 }
 
 pub(super) async fn after_move(
@@ -93,12 +93,40 @@ pub(super) async fn after_inventory_change(
     _actor: ExactActorRef,
     command: UseCommand,
 ) -> bool {
-    settle_owed_collects(owner, command.game_session_id).await
+    let Some(item_fence) = command.item_fence else {
+        return true;
+    };
+    let origin = crate::foundation::CommandRef::new(
+        command.game_session_id,
+        match crate::foundation::CommandId::new(command.command_id) {
+            Ok(command) => command,
+            Err(_) => return true,
+        },
+    );
+    // The custody transaction is already committed.  Settlement is a
+    // command-scoped, retryable tail and must never turn that success into a
+    // wire failure (nor drain an older command for the Character).
+    if !settle_owed_collects_inner(owner, command.game_session_id, Some((item_fence, origin))).await
+    {
+        owner.schedule_quest_refresh(command.game_session_id);
+    }
+    true
 }
 
 pub(super) async fn settle_owed_collects(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: crate::foundation::GameSessionId,
+) -> bool {
+    settle_owed_collects_inner(owner, session, None).await
+}
+
+async fn settle_owed_collects_inner(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    command: Option<(
+        crate::durability::item_transfer::CurrentCharacterItemFence,
+        crate::foundation::CommandRef,
+    )>,
 ) -> bool {
     let Some(catalogue) = owner.quest_catalogue.as_ref() else {
         return true;
@@ -111,14 +139,29 @@ pub(super) async fn settle_owed_collects(
             return false;
         }
     };
+    if let Some((item_fence, _)) = command
+        && fence.item_fence() != item_fence
+    {
+        return false;
+    }
     if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
         return true;
     }
-    let owed = match owner
-        .root
-        .read_owed_quest_collects(fence.character_id, 64)
-        .await
-    {
+    let owed_result = match command {
+        Some((item_fence, origin)) => {
+            owner
+                .root
+                .read_command_owed_quest_collects(item_fence.character_id, origin)
+                .await
+        }
+        None => {
+            owner
+                .root
+                .read_owed_quest_collects(fence.character_id, 64)
+                .await
+        }
+    };
+    let owed = match owed_result {
         Ok(owed) => owed,
         Err(_) => {
             owner.schedule_quest_refresh(session);
