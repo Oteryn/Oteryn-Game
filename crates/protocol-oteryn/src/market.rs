@@ -135,9 +135,7 @@ pub struct MarketRow {
 
 /// Codes: 1 OK, 2 funds, 3 items, 4 Inbox full, 5 offer limit, 6 gone,
 /// 7 same Account, 8 touched-item limit, 9 rejected, 10 balance limit,
-/// 11 no locker, 12 not Premium, 13 junior, 14 not marketable, 15 book busy,
-/// 16 unavailable (a mutation may have committed).
-pub const CODE_UNAVAILABLE: u8 = 16;
+/// 11 no locker, 12 not Premium, 13 junior, 14 not marketable, 15 book busy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarketReply {
     pub action: u8,
@@ -146,7 +144,7 @@ pub struct MarketReply {
     pub rows: Vec<MarketRow>,
 }
 pub fn encode_reply(r: &MarketReply) -> Result<Vec<u8>, Error> {
-    if !(1..=CODE_UNAVAILABLE).contains(&r.code) || r.action > 8 || r.rows.len() > 32 {
+    if !(1..=15).contains(&r.code) || r.action > 8 || r.rows.len() > 32 {
         return Err(Error::LimitExceeded);
     }
     let mut out = Vec::new();
@@ -297,17 +295,6 @@ mod tests {
                 seller_name: Some("Trader".into()),
                 expires_at_us: Some(123),
             }],
-        };
-        assert_eq!(decode_reply(&encode_reply(&reply)?)?, reply);
-        Ok(())
-    }
-    #[test]
-    fn unavailable_mutation_reply_round_trips() -> Result<(), Error> {
-        let reply = MarketReply {
-            action: 8,
-            code: CODE_UNAVAILABLE,
-            offer: [7; 16],
-            rows: Vec::new(),
         };
         assert_eq!(decode_reply(&encode_reply(&reply)?)?, reply);
         Ok(())

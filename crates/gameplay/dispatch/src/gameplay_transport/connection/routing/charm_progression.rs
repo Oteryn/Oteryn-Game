@@ -23,10 +23,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             transport::guild_intent::GuildReply::Payload(bytes) => Dispatch::Guild(bytes),
             transport::guild_intent::GuildReply::Rejected => Dispatch::Unregistered,
             transport::guild_intent::GuildReply::Unavailable => {
-                Dispatch::Guild(
-                    oteryn_protocol_oteryn::charm_progression::CHARM_PROGRESSION_UNAVAILABLE
-                        .to_vec(),
-                )
+                return None;
             }
         }
     })

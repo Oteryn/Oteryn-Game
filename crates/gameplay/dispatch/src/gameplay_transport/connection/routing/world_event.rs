@@ -26,10 +26,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Some(Err(())) => {
                 Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
             }
-            None => Dispatch::Reply(
-                crate::foundation::CommandStatus::Accepted,
-                oteryn_protocol_oteryn::world_event::WORLD_EVENT_UNAVAILABLE.to_vec(),
-            ),
+            None => return None,
         }
     })
 }

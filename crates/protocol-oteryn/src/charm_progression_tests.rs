@@ -1,11 +1,5 @@
 #![allow(clippy::expect_used)]
 use super::*;
-
-#[test]
-fn unavailable_reply_round_trips() -> WireResult<()> {
-    assert_eq!(CHARM_PROGRESSION_UNAVAILABLE, [0x08, 0x06, 0x10, 0x01]);
-    decode_charm_progression_unavailable(CHARM_PROGRESSION_UNAVAILABLE)
-}
 use crate::charm::{CharmKind, CharmState, MAX_CHARMS};
 
 fn index(value: u32) -> NonZeroU32 {

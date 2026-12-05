@@ -15,8 +15,6 @@ pub const STATUS_NOT_OFFERED: u8 = 11;
 pub const STATUS_OCCUPIED: u8 = 12;
 /// Internal Store delivery result; no entitlement-grant action exists on the wire.
 pub const STATUS_ALREADY_OWNED: u8 = 13;
-/// The reroll write may have committed; its outcome and charge are not confirmed.
-pub const STATUS_UNAVAILABLE: u8 = 14;
 // Native safety budgets: maximum key plus a confirmed i64 gold quote.
 pub const MAX_REQUEST_BYTES: usize = 273;
 pub const MAX_REPLY_BYTES: usize = 65_536;
@@ -274,7 +272,7 @@ fn encode_slot(slot: &Slot) -> Result<Vec<u8>, Error> {
 }
 pub fn encode_reply(reply: &Reply) -> Result<Vec<u8>, Error> {
     // Status codes are native Oteryn wire reservations.
-    if reply.status > STATUS_UNAVAILABLE
+    if reply.status > STATUS_ALREADY_OWNED
         // PREY0 §4.1 / PREY0-RL-05 (Account + World balance).
         || reply.wildcard_balance > 52
         || reply.slots.len() > MAX_SLOTS

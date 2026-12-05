@@ -109,19 +109,16 @@ pub enum NpcIntentDisposition {
     RateLimited = 4,
     Stale = 5,
     Rejected = 6,
-    /// The durable sell may have committed, but its acknowledgement was unavailable.
-    Unavailable = 7,
 }
 
 impl NpcIntentDisposition {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Ok,
         Self::NotInRange,
         Self::NoConversation,
         Self::RateLimited,
         Self::Stale,
         Self::Rejected,
-        Self::Unavailable,
     ];
 }
 
