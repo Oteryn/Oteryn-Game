@@ -81,3 +81,41 @@ fn world_type_selector_uses_the_server_catalogue() -> Result<(), Box<dyn std::er
     );
     Ok(())
 }
+
+#[test]
+fn battleye_catalogue_distinguishes_refusal_from_invalid_data()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::highscores::{Action, HighscoresPanel};
+    use oteryn_client_runtime::highscores::catalogue::CAPABILITY_BATTLEYE;
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+
+    let mut panel = HighscoresPanel::default();
+    panel.selected = true;
+    panel.catalogue_selected = true;
+    panel.battleye_selected = true;
+    for (status, expected) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the World catalogue request",
+        ),
+        (
+            CommandStatus::Accepted,
+            "The server returned an invalid World catalogue",
+        ),
+    ] {
+        let command = super::request(&mut panel, Action::Catalogue).ok_or("catalogue request")?;
+        assert_eq!(command.capability, CAPABILITY_BATTLEYE);
+        super::apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload: Vec::new(),
+            },
+        );
+        assert_eq!(panel.feedback.as_deref(), Some(expected));
+        assert!(!panel.pending && !panel.catalogue_loaded);
+    }
+    Ok(())
+}

@@ -14,6 +14,8 @@ use oteryn_protocol_oteryn::account_achievements::{
 pub enum Response {
     Page(AccountAchievementsResult),
     Refused,
+    PayloadLimitExceeded,
+    AccountDataIntegrity,
 }
 
 impl<S: SessionStream> Session<S> {
@@ -51,7 +53,16 @@ impl<S: SessionStream> Session<S> {
             result.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
         ) {
-            return Ok(Response::Refused);
+            let response = match result.error_code {
+                code if code == FoundationProtocolError::PayloadLimitExceeded.code() => {
+                    Response::PayloadLimitExceeded
+                }
+                code if code == FoundationProtocolError::AccountDataIntegrity.code() => {
+                    Response::AccountDataIntegrity
+                }
+                _ => Response::Refused,
+            };
+            return Ok(response);
         }
         let decoded = decode_account_achievements_result(&result.payload)
             .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))
