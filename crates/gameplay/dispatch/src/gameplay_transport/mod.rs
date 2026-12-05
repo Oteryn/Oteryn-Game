@@ -1719,7 +1719,10 @@ fn fixture_checkout<T>(
 ) -> Result<T, crate::durability::DurabilityError> {
     match checkout.checkout_outcome() {
         CheckoutOutcome::Acquired(value) => Ok(value),
-        CheckoutOutcome::Busy(busy) => Err(crate::durability::DurabilityError::HolderBusy(busy)),
+        // The fixtures read a refused checkout with the legacy ready contract
+        // (`DurabilityRoot::legacy_checkout`): a held live holder is `RootNotReady`. Production
+        // callers that park on contention match `CheckoutOutcome::Busy` themselves.
+        CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
         CheckoutOutcome::Failed(error) => Err(error),
     }
 }
