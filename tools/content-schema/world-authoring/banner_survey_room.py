@@ -182,7 +182,22 @@ def positions(value, field=""):
             yield from positions(child, field)
 
 
-def check_reserved_cells(root, cells, outputs, target, authored_props):
+def check_reserved_cells(root, cells, outputs, target, index):
+    authored_props = index.get("authored_props", [])
+    require(
+        isinstance(authored_props, list)
+        and all(
+            isinstance(row, dict) and isinstance(row.get("path"), str)
+            for row in authored_props
+        ),
+        "invalid authored_props",
+    )
+    authored_paths = [row["path"] for row in authored_props]
+    # The raw converter has not installed the QuestPC7 descriptor yet.
+    if "authored_props" not in index:
+        questpc7_props = (PLACEMENTS / "authored-questpc7.json").as_posix()
+        if questpc7_props in outputs or (root / questpc7_props).exists():
+            authored_paths.append(questpc7_props)
     # Read the accepted placement families and spatial selectors. Held NPCs
     # and spawns do not occupy native cells.
     patterns = (
@@ -195,10 +210,13 @@ def check_reserved_cells(root, cells, outputs, target, authored_props):
         "content/quests/world-callbacks.json",
         "content/quests/world-callbacks/*.json",
         "content/quests/questpc7-world-callbacks.json",
+        "content/quests/native-scene-callbacks.json",
         "content/quests/native-world-callback-bindings.json",
+        "content/quests/shared-access-callbacks.json",
+        "content/quests/shared-outfit-callbacks.json",
         AUTHORED_CALLBACKS,
         "content/encounters/world-changes/layers.json",
-        *(row["path"] for row in authored_props),
+        *authored_paths,
     )
     for pattern in patterns:
         paths = {path.relative_to(root) for path in root.glob(pattern)}
@@ -288,9 +306,7 @@ def _build_room(root, outputs, index):
             tiles.get(cell) == (0, 0, (), [(slots[FLOOR], 0, None)]),
             f"native seam is not inert ground at {cell}",
         )
-    check_reserved_cells(
-        root, clearance | surface, outputs, target.as_posix(), index["authored_props"]
-    )
+    check_reserved_cells(root, clearance | surface, outputs, target.as_posix(), index)
     masks = root / "content/cyclopedia/source-membership-candidate.jsonl"
     with masks.open() as records:
         for line in records:

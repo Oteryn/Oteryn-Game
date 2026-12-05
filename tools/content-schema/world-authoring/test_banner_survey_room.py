@@ -159,6 +159,38 @@ class BannerSurveyOverlayTest(unittest.TestCase):
         overlay_outputs(outputs)
         self.assertEqual(outputs, before)
 
+    def raw_converter_outputs(self):
+        outputs = self.base_outputs()
+        index = json.loads(outputs[INDEX])
+        del index["authored_props"]
+        outputs[INDEX] = canonical(index)
+        return outputs
+
+    def test_raw_converter_index_without_authored_props(self):
+        outputs = self.raw_converter_outputs()
+        overlay_outputs(outputs)
+        self.assertEqual(outputs[self.target], (ROOT / self.target).read_bytes())
+        installed = json.loads((ROOT / INDEX).read_bytes())
+        del installed["authored_props"]
+        self.assertEqual(outputs[INDEX], canonical(installed))
+
+    def test_raw_converter_reserves_questpc7_props(self):
+        outputs = self.raw_converter_outputs()
+        x, y, z = LANDING
+        outputs["content/world/placements/authored-questpc7.json"] = canonical(
+            {"props": [{"position": {"x": x, "y": y, "floor": -z}}]}
+        )
+        self.assert_refusal(outputs, "reserved cells.*authored-questpc7")
+
+    def test_malformed_authored_props_is_rejected(self):
+        for props in (None, [{}]):
+            with self.subTest(props=props):
+                outputs = self.base_outputs()
+                index = json.loads(outputs[INDEX])
+                index["authored_props"] = props
+                outputs[INDEX] = canonical(index)
+                self.assert_refusal(outputs, "invalid authored_props")
+
     def test_unowned_candidate_region_even_with_matching_bytes_is_rejected(self):
         _, raw = build_room()
         self.assert_refusal(
@@ -172,6 +204,9 @@ class BannerSurveyOverlayTest(unittest.TestCase):
         x, y, z = LANDING
         for path in (
             "content/quests/native-world-callback-bindings.json",
+            "content/quests/native-scene-callbacks.json",
+            "content/quests/shared-access-callbacks.json",
+            "content/quests/shared-outfit-callbacks.json",
             "content/quests/questpc7-world-callbacks.json",
             "content/quests/world-callbacks.json",
         ):
