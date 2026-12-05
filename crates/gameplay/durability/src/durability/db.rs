@@ -1795,10 +1795,11 @@ impl DurabilityRoot {
         Self::legacy_checkout(self.checkout_ready())
     }
 
+    /// Preserve the readiness error expected by the legacy `try_*` entry points.
     fn legacy_checkout<T>(checkout: super::CheckoutResult<T>) -> Result<T, DurabilityError> {
         match checkout.checkout_outcome() {
             super::CheckoutOutcome::Acquired(value) => Ok(value),
-            super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+            super::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootNotReady),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
     }
