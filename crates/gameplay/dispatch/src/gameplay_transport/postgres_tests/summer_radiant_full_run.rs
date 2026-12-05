@@ -536,6 +536,7 @@ fn run_radiant_cases(cases: &'static [(&'static str, Option<GutCase>)]) -> TestR
                 &h,
                 settled_corpse.ok_or("settled Radiant corpse")?,
                 expected.len(),
+                &key,
             )
             .await?;
             let carried = collected
@@ -592,6 +593,7 @@ async fn loot_radiant_corpse(
     h: &Harness,
     corpse: [u8; 16],
     planned_entries: usize,
+    creature: &str,
 ) -> TestResult<Vec<(String, String, String, i64)>> {
     let (current, _) = super::FreshAdmissionStore::from_root(h.root.clone())
         .current_session_at(admitted.game_session_id)
@@ -635,7 +637,18 @@ async fn loot_radiant_corpse(
     };
     let result = decode_quick_loot_result(reply).map_err(debug)?;
     assert_eq!(result.items.len(), planned_entries);
-    assert!(result.items.iter().all(|item| item.accepted));
+    if result.items.iter().any(|item| !item.accepted) {
+        let rejected: Vec<String> = sqlx::query_scalar(
+            "SELECT i.definition_production_key
+             FROM game_item_corpse_container_entries e JOIN game_item_instances i USING(item_instance_id)
+             WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY e.placement_ordinal LIMIT $2",
+        )
+        .bind(corpse.as_slice())
+        .bind(i64::try_from(planned_entries)?)
+        .fetch_all(&h.pool)
+        .await?;
+        return Err(format!("{creature}: Quick Loot refused corpse entries {rejected:?}").into());
+    }
     assert_eq!(
         owner.quick_loot(admitted, command, request).await,
         Some((CommandStatus::Accepted, result)),

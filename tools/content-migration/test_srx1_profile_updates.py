@@ -28,19 +28,34 @@ class ComposedItemProviderBoundary(unittest.TestCase):
 
 
 class RadiantLootCustody(unittest.TestCase):
-    def test_exact_profiles_are_shipped_as_portable_creature_products(self):
+    def test_exact_profiles_are_shipped_as_portable_loot(self):
         updates = json.loads((ROOT / PATH).read_bytes())["records"]
-        for record, weight in zip(radiant.records(ROOT), (140, 80), strict=True):
-            with self.subTest(item=record["production_definition"]["production_key"]):
+        expected = {
+            51442: (250, "Documents and Papers", False),
+            51443: (150, "Others", True),
+            54355: (230, "Creature Products", True),
+            54356: (90, "Creature Products", True),
+            54357: (270, "Creature Products", True),
+            54358: (310, "Creature Products", True),
+            54359: (140, "Creature Products", True),
+            54360: (160, "Creature Products", True),
+            54362: (80, "Creature Products", True),
+        }
+        records = {
+            int(row["production_binding"]["external_id"]): row
+            for row in radiant.records(ROOT)
+        }
+        self.assertEqual(records.keys(), expected.keys())
+        for item, (weight, category, stackable) in expected.items():
+            with self.subTest(item=item):
+                record = records[item]
                 self.assertIn(record, updates)
-                self.assertEqual(
-                    record["authoring"]["taxonomy"], {"primary": "Creature Products"}
-                )
+                self.assertEqual(record["authoring"]["taxonomy"], {"primary": category})
                 self.assertEqual(
                     record["admission"],
                     {
                         "materializable": True,
-                        "stack_class": "StackCapable",
+                        "stack_class": "StackCapable" if stackable else "NonStackable",
                         "legal_destinations": ["CharacterInventory", "Ground"],
                     },
                 )
@@ -54,9 +69,11 @@ class RadiantLootCustody(unittest.TestCase):
                     },
                 )
                 self.assertEqual(
-                    semantics["stack"]["value"]["stack_max"], {"state": "KNOWN", "value": 100}
+                    semantics["stack"]["value"]["stack_max"],
+                    {"state": "KNOWN", "value": 100} if stackable else {"state": "NOT_APPLICABLE"},
                 )
                 self.assertEqual(semantics["use_transform"], {"state": "UNKNOWN"})
+                self.assertEqual(semantics["imbuement"], {"state": "UNKNOWN"})
 
 
 class SourceOwnerCoalescing(unittest.TestCase):
