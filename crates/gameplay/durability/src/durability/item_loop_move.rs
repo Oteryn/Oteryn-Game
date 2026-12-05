@@ -1936,17 +1936,10 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 "DELETE FROM game_item_container_entries \
                   WHERE item_instance_id = encode($1,'hex')::uuid"
             }
-            SourceKind::Nested { .. } | SourceKind::CustodyNested { .. } => {
-                "DELETE FROM game_item_nested_entries \
-                  WHERE item_instance_id = encode($1,'hex')::uuid"
-            }
+            SourceKind::Nested { .. } | SourceKind::CustodyNested { .. } => REMOVE_NESTED_LOCATION,
             SourceKind::Inbox => "SELECT game_depot_search_inbox_remove(encode($1,'hex')::uuid)",
-            SourceKind::Corpse if nested_parent.is_some() => {
-                "DELETE FROM game_item_nested_entries WHERE item_instance_id = encode($1,'hex')::uuid"
-            }
-            SourceKind::Corpse => {
-                "DELETE FROM game_item_corpse_container_entries WHERE item_instance_id = encode($1,'hex')::uuid"
-            }
+            SourceKind::Corpse if nested_parent.is_some() => REMOVE_NESTED_LOCATION,
+            SourceKind::Corpse => REMOVE_CORPSE_ENTRY,
             SourceKind::Depot => {
                 "DELETE FROM game_item_character_depot_locations WHERE item_instance_id = encode($1,'hex')::uuid"
             }
@@ -2077,6 +2070,10 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
 
 const REMOVE_GROUND_LOCATION: &str =
     "DELETE FROM game_item_ground_locations WHERE item_instance_id = encode($1,'hex')::uuid";
+const REMOVE_NESTED_LOCATION: &str =
+    "DELETE FROM game_item_nested_entries WHERE item_instance_id = encode($1,'hex')::uuid";
+const REMOVE_CORPSE_ENTRY: &str =
+    "DELETE FROM game_item_corpse_container_entries WHERE item_instance_id = encode($1,'hex')::uuid";
 
 async fn write_loop_item_successor(
     tx: &mut Transaction<'_, Postgres>,

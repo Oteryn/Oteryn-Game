@@ -5,6 +5,7 @@ CREATE TABLE game_monster_item_push_receipts (
     actor_placement bytea NOT NULL CHECK (octet_length(actor_placement) = 16),
     before_item jsonb NOT NULL,
     before_ground jsonb NOT NULL,
+    before_contents jsonb NOT NULL DEFAULT '{}'::jsonb,
     destination bytea CHECK (octet_length(destination) = 10),
     blocks_movement boolean NOT NULL,
     blocks_projectile boolean NOT NULL,
@@ -37,15 +38,54 @@ BEGIN
        OR (NEW.destination IS NULL AND (EXISTS (
            SELECT 1 FROM game_item_mint_receipts m WHERE m.item_instance_id = i.item_instance_id
              AND m.loot_purpose_key = 'CORPSE_MATERIALIZATION'
-       ) OR EXISTS (
-           SELECT 1 FROM game_item_nested_entries e WHERE e.parent_item_instance_id = i.item_instance_id
-       ) OR EXISTS (
-           SELECT 1 FROM game_item_corpse_container_entries e WHERE e.parent_item_instance_id = i.item_instance_id
        ))) THEN
         RAISE EXCEPTION 'monster push requires unchanged adjacent Ground custody' USING ERRCODE = '23514';
     END IF;
+    NEW.before_contents := '{}'::jsonb;
+    IF NEW.destination IS NULL THEN
+        -- Capture actual child items and custody, including nested containers,
+        -- while the scope transaction still owns the live Ground root.
+        WITH RECURSIVE tree(item_id) AS (
+            SELECT i.item_instance_id
+            UNION
+            SELECT edge.item_instance_id FROM tree t CROSS JOIN LATERAL (
+                SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id = t.item_id
+                UNION ALL
+                SELECT item_instance_id FROM game_item_corpse_container_entries WHERE parent_item_instance_id = t.item_id
+            ) edge
+        )
+        SELECT COALESCE(jsonb_object_agg(locked.item_id, locked.snapshot), '{}'::jsonb)
+          INTO NEW.before_contents
+          FROM (
+            SELECT child.item_instance_id AS item_id,
+                   jsonb_build_object('item', to_jsonb(child), 'nested', to_jsonb(n), 'corpse', to_jsonb(c)) AS snapshot
+              FROM tree t JOIN game_item_instances child ON child.item_instance_id = t.item_id
+              LEFT JOIN game_item_nested_entries n USING (item_instance_id)
+              LEFT JOIN game_item_corpse_container_entries c USING (item_instance_id)
+              WHERE t.item_id <> i.item_instance_id
+              ORDER BY child.item_instance_id FOR UPDATE OF child
+          ) locked;
+    END IF;
     RETURN NEW;
 END $$;
+
+CREATE FUNCTION game_monster_item_push_child_proven(r game_monster_item_push_receipts, child uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT r.destination IS NULL AND r.created_xact_id = pg_current_xact_id() AND EXISTS (
+        SELECT 1 FROM game_item_instances i JOIN game_item_transfer_quantity_evidence e USING (item_instance_id)
+        CROSS JOIN LATERAL (SELECT r.before_contents -> child::text -> 'item' AS item) old
+        WHERE i.item_instance_id = child AND i.last_transaction_id = r.transaction_id
+          AND e.transaction_id = r.transaction_id AND e.quantity_before = (old.item->>'quantity')::bigint
+          AND (old.item->>'lifecycle')::smallint = 1 AND i.lifecycle = 2 AND i.quantity = 0
+          AND i.state_revision = (old.item->>'state_revision')::numeric + 1
+          AND (to_jsonb(i) - ARRAY['state_revision','last_transaction_id','quantity','lifecycle'])
+              = (old.item - ARRAY['state_revision','last_transaction_id','quantity','lifecycle'])
+          AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries n
+                          WHERE n.item_instance_id = child OR n.parent_item_instance_id = child)
+          AND NOT EXISTS (SELECT 1 FROM game_item_corpse_container_entries c
+                          WHERE c.item_instance_id = child OR c.parent_item_instance_id = child)
+    )
+$$;
 
 CREATE FUNCTION game_monster_item_push_proven(r game_monster_item_push_receipts) RETURNS boolean
 LANGUAGE sql STABLE AS $$
@@ -59,6 +99,8 @@ LANGUAGE sql STABLE AS $$
           AND (to_jsonb(i) - ARRAY['state_revision','last_transaction_id','quantity','lifecycle'])
               = (r.before_item - ARRAY['state_revision','last_transaction_id','quantity','lifecycle'])
           AND CASE WHEN r.destination IS NULL THEN i.lifecycle = 2 AND i.quantity = 0 AND g.item_instance_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id = r.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_corpse_container_entries WHERE parent_item_instance_id = r.item_instance_id)
               ELSE i.lifecycle = 1 AND i.quantity = e.quantity_before AND g.spatial_position = r.destination
                 AND (to_jsonb(g) - ARRAY['spatial_position','stack_ordinal'])
                     = (r.before_ground - ARRAY['spatial_position','stack_ordinal'])
@@ -69,7 +111,10 @@ $$;
 CREATE FUNCTION game_monster_item_push_receipt_proven() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-    IF NOT game_monster_item_push_proven(NEW) THEN
+    IF NOT game_monster_item_push_proven(NEW) OR EXISTS (
+        SELECT 1 FROM jsonb_object_keys(NEW.before_contents) child(item_id)
+        WHERE NOT game_monster_item_push_child_proven(NEW, child.item_id::uuid)
+    ) THEN
         RAISE EXCEPTION 'monster push requires exact item and location successor' USING ERRCODE = '23514';
     END IF;
     RETURN NULL;
@@ -107,8 +152,23 @@ BEGIN
     FOR edit IN SELECT * FROM (VALUES
       ('game_item_instance_change_proven()', $arm$
         IF EXISTS (SELECT 1 FROM game_monster_item_push_receipts r
-            WHERE r.transaction_id = NEW.last_transaction_id AND r.item_instance_id = NEW.item_instance_id
-              AND game_monster_item_push_proven(r)) THEN RETURN NULL; END IF;
+            WHERE r.transaction_id = NEW.last_transaction_id AND
+                ((r.item_instance_id = NEW.item_instance_id AND game_monster_item_push_proven(r))
+                 OR game_monster_item_push_child_proven(r, NEW.item_instance_id))) THEN RETURN NULL; END IF;
+      $arm$),
+      ('game_item_nested_entry_proven()', $arm$
+        IF TG_OP = 'DELETE' AND EXISTS (SELECT 1 FROM game_item_instances i
+            JOIN game_monster_item_push_receipts r ON r.transaction_id = i.last_transaction_id
+            WHERE i.item_instance_id = OLD.item_instance_id
+              AND r.before_contents -> OLD.item_instance_id::text -> 'nested' = to_jsonb(OLD)
+              AND game_monster_item_push_child_proven(r, OLD.item_instance_id)) THEN RETURN NULL; END IF;
+      $arm$),
+      ('game_item_corpse_entry_removal_proven()', $arm$
+        IF EXISTS (SELECT 1 FROM game_item_instances i
+            JOIN game_monster_item_push_receipts r ON r.transaction_id = i.last_transaction_id
+            WHERE i.item_instance_id = OLD.item_instance_id
+              AND r.before_contents -> OLD.item_instance_id::text -> 'corpse' = to_jsonb(OLD)
+              AND game_monster_item_push_child_proven(r, OLD.item_instance_id)) THEN RETURN NULL; END IF;
       $arm$),
       ('game_item_ground_removal_proven()', $arm$
         IF EXISTS (SELECT 1 FROM game_monster_item_push_receipts r
@@ -130,6 +190,7 @@ BEGIN
     END LOOP;
     FOREACH signature IN ARRAY ARRAY[
       'game_monster_item_push_admit()', 'game_monster_item_push_receipt_proven()',
+      'game_monster_item_push_child_proven(game_monster_item_push_receipts,uuid)',
       'game_monster_item_push_proven(game_monster_item_push_receipts)', 'game_monster_item_push_ground_current(uuid)'
     ] LOOP
         EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp',signature,current_schema());

@@ -14,6 +14,7 @@ const RABBIT: &str = "oteryn:creature.rabbit";
 enum Case {
     MoveItem,
     DestroyItem,
+    DestroyContainer,
     MoveCreature,
     NoFlags,
 }
@@ -26,6 +27,11 @@ fn monster_with_push_items_moves_movable_items_off_its_path() -> TestResult {
 #[test]
 fn monster_with_push_items_destroys_items_when_no_free_tile() -> TestResult {
     run_case(async |harness| scenario(harness, Case::DestroyItem).await)
+}
+
+#[test]
+fn monster_with_push_items_destroys_nonempty_container_when_no_free_tile() -> TestResult {
+    run_case(async |harness| scenario(harness, Case::DestroyContainer).await)
 }
 
 #[test]
@@ -90,7 +96,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     // The dispatch census admits a monster only when a player can see it.
     let entry = match case {
         Case::MoveCreature => (2, 11, -7),
-        Case::DestroyItem => (landing.x, landing.y, landing.floor),
+        Case::DestroyItem | Case::DestroyContainer => (landing.x, landing.y, landing.floor),
         Case::MoveItem | Case::NoFlags => (landing.x, start.y, start.floor),
     };
     let mut profiles: serde_json::Value = serde_json::from_slice(&input.creature_profiles.bytes)?;
@@ -106,7 +112,11 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         let behavior = &mut record["behavior"];
         let movement = &mut behavior["data"]["profile"]["movement"];
         if is_rat {
-            movement["push_items"] = matches!(case, Case::MoveItem | Case::DestroyItem).into();
+            movement["push_items"] = matches!(
+                case,
+                Case::MoveItem | Case::DestroyItem | Case::DestroyContainer
+            )
+            .into();
             movement["push_creatures"] = (case == Case::MoveCreature).into();
         } else {
             // Keep the rabbit's base speed and pushability. Its own Think
@@ -234,6 +244,46 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     } else {
         None
     };
+    let contents = if case == Case::DestroyContainer {
+        use crate::durability::item_fee_burn::test_support::{
+            BACKPACK_KEY, GOLD, item as seed_item,
+        };
+
+        let container = item.as_deref().ok_or("container item")?;
+        let mut tx = harness.pool.begin().await?;
+        // Seed a backpack containing a coin inside the actual authored crate.
+        // Only fixture setup bypasses the normal mint and custody proofs.
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        let mut contents = Vec::new();
+        for (seed, key) in [(72, BACKPACK_KEY), (73, GOLD)] {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(seed_item(
+                seed,
+                key,
+                "definition-r1",
+                1,
+            )))
+            .execute(&mut *tx)
+            .await?;
+            let child = sqlx::query_scalar::<_, String>(
+                "INSERT INTO game_item_nested_entries
+                    (item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+                 VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::uuid,1,encode($1,'hex')::uuid)
+                 RETURNING item_instance_id::text",
+            )
+            .bind(id(seed).as_slice())
+            .bind(id(42).as_slice())
+            .bind(contents.last().map_or(container, String::as_str))
+            .fetch_one(&mut *tx)
+            .await?;
+            contents.push(child);
+        }
+        tx.commit().await?;
+        contents
+    } else {
+        Vec::new()
+    };
     crate::gameplay_transport::monster_profile_cycle::with_native_ai_seed([1; 32], async {
         owner.drain_monster_melee().await;
         assert!(
@@ -271,7 +321,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             "SELECT i.lifecycle,g.spatial_position,i.state_revision::text
                FROM game_item_instances i LEFT JOIN game_item_ground_locations g USING(item_instance_id)
               WHERE i.item_instance_id=$1::uuid",
-        ).bind(item).fetch_one(&harness.pool).await?;
+        ).bind(&item).fetch_one(&harness.pool).await?;
         match case {
             Case::MoveItem => {
                 assert_eq!(row.0, 1);
@@ -284,6 +334,31 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
                 (2, None, "2".into()),
                 "unmovable blocker must be retired"
             ),
+            Case::DestroyContainer => {
+                assert_eq!(
+                    row,
+                    (2, None, "2".into()),
+                    "nonempty blocker must be retired"
+                );
+                for child in contents {
+                    let successor: (i16, i64, String, bool, bool) = sqlx::query_as(
+                        "SELECT i.lifecycle,i.quantity,i.state_revision::text,
+                            EXISTS (SELECT 1 FROM game_item_nested_entries n WHERE n.item_instance_id=i.item_instance_id),
+                            i.last_transaction_id=r.last_transaction_id
+                         FROM game_item_instances i CROSS JOIN game_item_instances r
+                         WHERE i.item_instance_id=$1::uuid AND r.item_instance_id=$2::uuid",
+                    )
+                    .bind(child)
+                    .bind(&item)
+                    .fetch_one(&harness.pool)
+                    .await?;
+                    assert_eq!(
+                        successor,
+                        (2, 0, "2".into(), false, true),
+                        "contents must retire under the same receipt"
+                    );
+                }
+            }
             Case::NoFlags => assert_eq!(row, (1, Some(address(blocked)), "1".into())),
             Case::MoveCreature => unreachable!(),
         }

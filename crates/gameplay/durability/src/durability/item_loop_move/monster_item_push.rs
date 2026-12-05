@@ -53,11 +53,7 @@ pub async fn push_monster_ground_items_in_transaction(
             && sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM game_item_mint_receipts
                    WHERE item_instance_id=encode($1,'hex')::uuid
-                     AND loot_purpose_key='CORPSE_MATERIALIZATION')
-                 OR EXISTS(SELECT 1 FROM game_item_nested_entries
-                   WHERE parent_item_instance_id=encode($1,'hex')::uuid)
-                 OR EXISTS(SELECT 1 FROM game_item_corpse_container_entries
-                   WHERE parent_item_instance_id=encode($1,'hex')::uuid)",
+                     AND loot_purpose_key='CORPSE_MATERIALIZATION')",
             )
             .bind(item.item_instance_id.as_slice())
             .fetch_one(&mut **tx)
@@ -112,11 +108,14 @@ pub async fn push_monster_ground_items_in_transaction(
         .ok_or(SpellItemError::Rejected("monster push Ground changed"))?;
         let transaction = uuid_text(&row.try_get::<String, _>("transaction_id")?)
             .map_err(|_| SpellItemError::Rejected("monster push transaction identity"))?;
+        let moved = push.destination.is_some();
+        if !moved {
+            retire_push_contents(tx, transaction).await?;
+        }
         sqlx::query(REMOVE_GROUND_LOCATION)
             .bind(item.item_instance_id.as_slice())
             .execute(&mut **tx)
             .await?;
-        let moved = push.destination.is_some();
         write_loop_item_successor(
             tx,
             item.item_instance_id,
@@ -142,16 +141,45 @@ pub async fn push_monster_ground_items_in_transaction(
     sqlx::query(
         "SET CONSTRAINTS game_monster_item_push_receipt_proven,
         game_item_instance_change_proven, game_item_ground_removal_proven,
-        game_item_ground_location_insert_proven IMMEDIATE",
+        game_item_ground_location_insert_proven, game_item_nested_entry_proven,
+        game_item_corpse_entry_removal_proven IMMEDIATE",
     )
     .execute(&mut **tx)
     .await?;
     sqlx::query(
         "SET CONSTRAINTS game_monster_item_push_receipt_proven,
         game_item_instance_change_proven, game_item_ground_removal_proven,
-        game_item_ground_location_insert_proven DEFERRED",
+        game_item_ground_location_insert_proven, game_item_nested_entry_proven,
+        game_item_corpse_entry_removal_proven DEFERRED",
     )
     .execute(&mut **tx)
     .await?;
     Ok(changed)
+}
+
+async fn retire_push_contents(
+    tx: &mut Transaction<'_, Postgres>,
+    transaction: [u8; 16],
+) -> Result<(), SpellItemError> {
+    let children = sqlx::query_as::<_, (sqlx::types::Uuid, bool)>(
+        "SELECT child.key::uuid, child.value->'corpse' <> 'null'::jsonb
+         FROM game_monster_item_push_receipts r CROSS JOIN LATERAL jsonb_each(r.before_contents) child
+         WHERE r.transaction_id = encode($1,'hex')::uuid ORDER BY child.key::uuid",
+    )
+    .bind(transaction.as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
+    for (child, corpse_entry) in children {
+        let remove_location = if corpse_entry {
+            REMOVE_CORPSE_ENTRY
+        } else {
+            REMOVE_NESTED_LOCATION
+        };
+        sqlx::query(remove_location)
+            .bind(child.as_bytes().as_slice())
+            .execute(&mut **tx)
+            .await?;
+        write_loop_item_successor(tx, *child.as_bytes(), transaction, 0).await?;
+    }
+    Ok(())
 }
