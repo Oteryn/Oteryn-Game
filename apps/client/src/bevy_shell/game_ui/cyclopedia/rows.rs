@@ -18,6 +18,10 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                     .into_iter()
                     .map(|(name, value)| format!("{name}: {value}")),
             );
+            if tab == Tab::Character(CharacterTab::Offence) && panel.augments.open {
+                rows.push(model::augment_heading(panel));
+                rows.extend(model::augment_rows(panel).into_iter().map(|row| row.detail));
+            }
             rows
         }
         Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
