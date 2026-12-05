@@ -395,3 +395,32 @@ fn bestiary_animus_legacy_request_bytes() -> Result<(), Error> {
         Ok(())
     })
 }
+
+#[test]
+fn bestiary_shows_reported_echo_warden_first_defeat() -> Result<(), Error> {
+    for (completed, expected) in [
+        (None, "Health: 20"),
+        (Some(false), "Echo Warden: 0/1 first defeat (incomplete)"),
+        (Some(true), "Echo Warden: 1/1 first defeat (complete)"),
+    ] {
+        let mut detail = catalogue("Health: 20");
+        detail.cards[0].echo_warden_completed = completed;
+        let mut exchanges = bestiary_opening()?;
+        exchanges.push((
+            84,
+            vec![255, 1, 0, 0, 9, 0, 0, 1],
+            catalogue::encode_page(&detail).map_err(|e| format!("{e:?}"))?,
+        ));
+        scenario(&[67], exchanges, move |app| {
+            open_bestiary(app)?;
+            ready(app, |app| labels(app).contains("Health: 20"))?;
+            let text = labels(app);
+            assert!(text.contains(expected), "Missing {expected} in {text}");
+            if completed.is_none() {
+                assert!(!text.contains("Echo Warden:"));
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}

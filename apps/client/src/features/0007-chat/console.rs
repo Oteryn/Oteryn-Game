@@ -166,15 +166,39 @@ impl PlayLink {
         show_lists(&mut lock(&self.mailbox));
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn chat_export_log(&self) {
-        let result = (|| {
-            let directory = crate::crash_report::user_data_directory().ok_or_else(|| {
-                std::io::Error::other(tr!("Cannot locate the user configuration directory."))
-            })?;
-            std::fs::create_dir_all(&directory)?;
-            write_log(&self.mailbox, &directory.join("chat.log"), true)
-        })();
-        report_log_result(&self.mailbox, &result);
+    pub(crate) fn chat_export_log(
+        &self,
+        destination: Option<(std::path::PathBuf, bool)>,
+    ) -> bevy_tasks::Task<()> {
+        let snapshot = lock(&self.mailbox).chat.clone();
+        let mailbox = self.mailbox.clone();
+        let language = oteryn_client_ui::localization::current();
+        self.local_persistence_notice("Saving channel log…".into());
+        bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+        })
+        .spawn(async move {
+            oteryn_client_ui::localization::with_language(language, || {
+                let result = (|| {
+                    let (path, append) = match destination {
+                        Some(destination) => destination,
+                        None => {
+                            let directory = crate::crash_report::user_data_directory().ok_or_else(
+                                || {
+                                    std::io::Error::other(tr!(
+                                        "Cannot locate the user configuration directory."
+                                    ))
+                                },
+                            )?;
+                            std::fs::create_dir_all(&directory)?;
+                            (directory.join("chat.log"), true)
+                        }
+                    };
+                    write_log(&snapshot, &path, append)
+                })();
+                report_log_result(&mailbox, &result);
+            });
+        })
     }
     #[cfg(bevy_shell)]
     pub(crate) fn local_persistence_notice(&self, message: String) {
@@ -238,13 +262,17 @@ pub(in crate::play) fn save_log(
     path: &Path,
     append: bool,
 ) -> std::io::Result<()> {
-    let result = write_log(shared, path, append);
+    let snapshot = lock(shared).chat.clone();
+    let result = write_log(&snapshot, path, append);
     report_log_result(shared, &result);
     result
 }
 
-fn write_log(shared: &SharedMailbox, path: &Path, append: bool) -> std::io::Result<()> {
-    let snapshot = lock(shared).chat.clone();
+fn write_log(
+    snapshot: &oteryn_client_ui::chat::ChatPanel,
+    path: &Path,
+    append: bool,
+) -> std::io::Result<()> {
     #[cfg(windows)]
     let mut file = export_windows::open(path, append)?;
     #[cfg(not(windows))]
@@ -252,7 +280,7 @@ fn write_log(shared: &SharedMailbox, path: &Path, append: bool) -> std::io::Resu
     if !append {
         file.set_len(0)?;
     }
-    oteryn_client_ui::chat::write_log(&snapshot, &mut file)
+    oteryn_client_ui::chat::write_log(snapshot, &mut file)
 }
 
 #[cfg(not(windows))]

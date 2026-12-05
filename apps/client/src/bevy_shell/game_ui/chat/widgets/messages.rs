@@ -260,17 +260,20 @@ pub(super) enum MessageAction {
     Report,
     Lists,
     Save,
+    SaveAs,
+    SaveTo { editor: Entity, append: bool },
     Mirror,
     CloseMirror,
 }
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(super) struct MessageControl {
     message: MessageRow,
     action: MessageAction,
     tab: ConsoleTab,
     channel: Option<oteryn_client_ui::chat::ChannelTab>,
     scope: u64,
+    position: Vec2,
 }
 
 pub(super) fn message_menu(
@@ -319,6 +322,7 @@ pub(super) fn message_menu(
         (Some(MessageAction::Lists), "Communication Lists".into()),
         (Some(MessageAction::Clear), "Clear Messages".into()),
         (Some(MessageAction::Save), "Save Messages".into()),
+        (Some(MessageAction::SaveAs), "Save Messages As…".into()),
     ]);
     actions.push(
         if owner
@@ -341,12 +345,7 @@ pub(super) fn message_menu(
             None => popup::Item::Separator,
         })
         .collect();
-    let look = popup::Look {
-        font: skins.font.clone(),
-        frame: skins.frame.clone(),
-        checked: Some(skins.checked.clone()),
-        unchecked: Some(skins.unchecked.clone()),
-    };
+    let look = menu_look(&skins);
     let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
         &mut commands,
         &look,
@@ -354,6 +353,7 @@ pub(super) fn message_menu(
         scale.as_deref(),
         &items,
     );
+    commands.init_resource::<LogExport>();
     commands.entity(menu.scrim).observe(message_dismiss);
     for (entity, action) in menu
         .entries
@@ -365,6 +365,7 @@ pub(super) fn message_menu(
             .insert(MessageControl {
                 message: message.clone(),
                 scope,
+                position,
                 tab,
                 channel: channel.clone(),
                 action,
@@ -372,6 +373,91 @@ pub(super) fn message_menu(
             .observe(message_action);
     }
     state.menu = Some(layer);
+}
+
+#[derive(Resource, Default)]
+pub(super) struct LogExport(Option<bevy_tasks::Task<()>>);
+
+impl LogExport {
+    fn submit(
+        &mut self,
+        link: &crate::play::PlayLink,
+        destination: Option<(std::path::PathBuf, bool)>,
+    ) {
+        if let Some(task) = &mut self.0
+            && bevy_tasks::futures::check_ready(task).is_none()
+        {
+            link.local_persistence_notice("A channel log is already being saved".into());
+            return;
+        }
+        self.0 = Some(link.chat_export_log(destination));
+    }
+}
+
+fn menu_look(skins: &Skins) -> popup::Look {
+    popup::Look {
+        font: skins.font.clone(),
+        frame: skins.frame.clone(),
+        checked: Some(skins.checked.clone()),
+        unchecked: Some(skins.unchecked.clone()),
+    }
+}
+
+fn save_as(
+    commands: &mut Commands,
+    skins: &Skins,
+    control: &MessageControl,
+    scale: Option<&UiScale>,
+    focus: &mut InputFocus,
+) -> Entity {
+    let items = [
+        popup::Item::entry("Append"),
+        popup::Item::entry("Overwrite"),
+    ];
+    let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
+        commands,
+        &menu_look(skins),
+        control.position,
+        scale,
+        &items,
+    );
+    commands.entity(menu.scrim).observe(message_dismiss);
+    let label = commands
+        .spawn(source::text(
+            "Log file (absolute path)",
+            source::font(skins.font.clone(), false),
+        ))
+        .id();
+    let editor = commands
+        .spawn((
+            TextInput,
+            EditableText::new(""),
+            source::font(skins.font.clone(), false),
+            TextLayout::no_wrap(),
+            TextCursorStyle::default(),
+            BackgroundColor(Color::srgb_u8(28, 28, 28)),
+            Node {
+                width: px(300.),
+                min_height: px(20.),
+                padding: UiRect::horizontal(px(4.)),
+                ..default()
+            },
+        ))
+        .id();
+    commands
+        .entity(menu.root)
+        .insert_children(0, &[label, editor]);
+    focus.set(editor, bevy::input_focus::FocusCause::Navigated);
+    for (entity, append) in menu.entries.into_iter().zip([true, false]) {
+        commands
+            .entity(entity)
+            .insert(MessageControl {
+                action: MessageAction::SaveTo { editor, append },
+                ..control.clone()
+            })
+            .observe(message_action);
+    }
+    layer
 }
 
 /// A click outside the message menu closes it.
@@ -392,6 +478,11 @@ pub(super) fn message_action(
         ResMut<InputFocus>,
         Query<Entity, With<TranscriptRoot>>,
         Res<Skins>,
+    ),
+    (editors, scale, mut export): (
+        Query<&EditableText>,
+        Option<Res<UiScale>>,
+        ResMut<LogExport>,
     ),
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
@@ -478,7 +569,36 @@ pub(super) fn message_action(
             }
         }
         MessageAction::Lists => play.link.chat_lists_open(name),
-        MessageAction::Save => play.link.chat_export_log(),
+        MessageAction::Save => export.submit(&play.link, None),
+        MessageAction::SaveAs => {
+            if let Some(menu) = state.menu.take() {
+                commands.entity(menu).despawn();
+            }
+            state.menu = Some(save_as(
+                &mut commands,
+                &skins,
+                control,
+                scale.as_deref(),
+                &mut focus,
+            ));
+            return;
+        }
+        MessageAction::SaveTo { editor, append } => {
+            let Ok(text) = editors.get(editor) else {
+                return;
+            };
+            let value = text.value().to_string();
+            let path = std::path::Path::new(&value);
+            if path.is_absolute() {
+                export.submit(&play.link, Some((path.to_path_buf(), append)));
+            } else {
+                play.link
+                    .local_persistence_notice("Enter an absolute log file path".into());
+            }
+            if focus.get() == Some(editor) {
+                focus.clear();
+            }
+        }
         MessageAction::Mirror => {
             let _ = play.link.chat_console_mirror();
         }
