@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - scope: soul-war
-            candidate: '55daa2dd908c05230690dc8878c495e890cab4a3'
+            candidate: '1fd77750378bca54a44556d2673ff519bde59ca5'
     services:
       postgres:
         image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
