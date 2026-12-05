@@ -205,7 +205,11 @@ pub(super) fn products(
                 details,
                 key,
                 Kind::TokenPayment,
-                "Switch coins / tokens",
+                if panel.cosmetic_tokens.is_none() && offer.currency != "COSMETIC_TOKEN" {
+                    "Refresh token balance"
+                } else {
+                    "Switch coins / tokens"
+                },
                 ready,
             );
         }
