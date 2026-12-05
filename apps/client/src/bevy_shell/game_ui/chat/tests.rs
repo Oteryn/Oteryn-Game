@@ -600,20 +600,9 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
     Ok(())
 }
 
-#[test]
-fn transcript_rows_are_selectable_and_offer_sender_actions()
--> Result<(), Box<dyn std::error::Error>> {
+fn message_menu_fixture() -> Result<bevy::prelude::App, Box<dyn std::error::Error>> {
     use super::*;
-    use bevy::{
-        asset::AssetPlugin,
-        picking::{
-            backend::HitData,
-            events::Pointer,
-            pointer::{Location, PointerButton, PointerId},
-        },
-        text::TextReadWriteMode,
-        ui_widgets::Activate,
-    };
+    use bevy::asset::AssetPlugin;
     let (link, _, outbox) = play_channel();
     crate::play::feature_0007_chat::protocol::bevy_chat_fixture(
         &outbox,
@@ -645,6 +634,23 @@ fn transcript_rows_are_selectable_and_offer_sender_actions()
         .query_filtered::<&mut Node, With<super::super::GameRoot>>()
         .single_mut(app.world_mut())?
         .display = Display::Flex;
+    Ok(app)
+}
+
+#[test]
+fn transcript_rows_are_selectable_and_offer_sender_actions()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::*;
+    use bevy::{
+        picking::{
+            backend::HitData,
+            events::Pointer,
+            pointer::{Location, PointerButton, PointerId},
+        },
+        text::TextReadWriteMode,
+        ui_widgets::Activate,
+    };
+    let mut app = message_menu_fixture()?;
     app.insert_resource(UiScale(1.5));
     let action = |app: &mut App, label: &str| -> Result<(), Box<dyn std::error::Error>> {
         let row = app
@@ -810,5 +816,104 @@ fn console_font_size_option_sizes_the_transcript_rows() -> Result<(), Box<dyn st
             .iter()
             .all(|size| *size == bevy::text::FontSize::Px(20.))
     );
+    Ok(())
+}
+
+#[test]
+fn message_menu_exports_to_chosen_path_with_append_or_overwrite()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::*;
+    use bevy::{
+        picking::{
+            backend::HitData,
+            events::Pointer,
+            pointer::{Location, PointerButton, PointerId},
+        },
+        text::TextReadWriteMode,
+        ui_widgets::Activate,
+    };
+
+    let mut app = message_menu_fixture()?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("chosen-channel.txt");
+    let path_text = path.to_str().ok_or("UTF-8 path")?;
+    let activate = |app: &mut App, label: &str| -> Result<(), Box<dyn std::error::Error>> {
+        let entity = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
+            .ok_or_else(|| format!("Missing chat menu action {label}"))?;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        Ok(())
+    };
+
+    for (action, expected_count) in [("Append", 1), ("Append", 2), ("Overwrite", 1)] {
+        let row = app
+            .world_mut()
+            .query::<(Entity, &EditableText, &TextReadWriteMode)>()
+            .iter(app.world())
+            .find_map(|(entity, text, mode)| {
+                (text.value().to_string().contains("select this message")
+                    && *mode == TextReadWriteMode::ReadOnly)
+                    .then_some(entity)
+            })
+            .ok_or("message row")?;
+        app.world_mut().trigger(PointerClick {
+            entity: row,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 1000,
+                        height: 600,
+                    },
+                    position: Vec2::new(200., 100.),
+                },
+            ),
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.update();
+        activate(&mut app, "Save Messages As…")?;
+        let focused = app
+            .world()
+            .resource::<InputFocus>()
+            .get()
+            .ok_or("focused log path")?;
+        let mut editor = app
+            .world_mut()
+            .get_mut::<EditableText>(focused)
+            .ok_or("log path editor")?;
+        set_text(&mut editor, path_text);
+        activate(&mut app, action)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let owner = app.world().non_send::<HostOwner>();
+            let feedback = owner
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .chat_panel()
+                .feedback;
+            if feedback.as_deref() == Some("Channel log written") {
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(format!("Channel log did not finish: {feedback:?}").into());
+            }
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path)?
+                .matches("select this message")
+                .count(),
+            expected_count,
+        );
+    }
     Ok(())
 }
