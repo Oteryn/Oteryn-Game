@@ -95,6 +95,22 @@ fn accepted_payload(result: GatedCommandResult) -> Option<Vec<u8>> {
     .then_some(result.payload)
 }
 
+fn refresh_payload(
+    result: Result<GatedCommandResult, SessionError>,
+    preserve_receipt: bool,
+) -> Result<Option<Vec<u8>>, SessionError> {
+    match result {
+        Ok(result) => Ok(accepted_payload(result)),
+        Err(error @ (SessionError::ActivityScopeChanged | SessionError::ScopeChanged)) => {
+            Err(error)
+        }
+        // A failed read cannot undo a received mutation. The session still owns
+        // transport failure handling and rejects further traffic if poisoned.
+        Err(_) if preserve_receipt => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     request: &WheelCommand,
@@ -147,7 +163,8 @@ pub async fn send<S: SessionStream>(
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
             &[8, 0],
         )
-        .await?;
+        .await;
+    let wheel = refresh_payload(wheel, request.mutation)?;
     // With 483 the live Atelier view is the v2 reply; its commands are gated on 483.
     let atelier = if session.is_selected(atelier::v2::CAPABILITY_GEM_ATELIER_V2) {
         session
@@ -156,7 +173,7 @@ pub async fn send<S: SessionStream>(
                 atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY,
                 &atelier::v2::encode_query(),
             )
-            .await?
+            .await
     } else {
         session
             .gated_command(
@@ -164,18 +181,20 @@ pub async fn send<S: SessionStream>(
                 atelier::COMMAND_TYPE_ATELIER_QUERY,
                 &[],
             )
-            .await?
+            .await
     };
+    let atelier = refresh_payload(atelier, request.mutation)?;
     let resources = if session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) {
-        accepted_payload(
+        refresh_payload(
             session
                 .gated_command(
                     atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
                     atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
                     &atelier::resources::encode_query(),
                 )
-                .await?,
-        )
+                .await,
+            request.mutation,
+        )?
     } else {
         None
     };
@@ -183,8 +202,8 @@ pub async fn send<S: SessionStream>(
         kind: request.kind,
         status: result.status,
         payload: result.payload,
-        wheel: accepted_payload(wheel),
-        atelier: accepted_payload(atelier),
+        wheel,
+        atelier,
         resources,
         gift_activation: None,
     })

@@ -12,25 +12,35 @@ const DEADLINE: Duration = Duration::from_secs(5);
 
 #[test]
 fn unselected_resources_preserve_the_three_command_exchange() -> Result<(), BoxError> {
-    run(false, false, false)
+    run(false, false, false, false)
 }
 
 #[test]
 fn selected_resources_follow_the_operation_and_both_current_queries() -> Result<(), BoxError> {
-    run(true, false, false)
+    run(true, false, false, false)
 }
 
 #[test]
 fn delayed_duplicate_receipt_keeps_the_latest_resource_projection() -> Result<(), BoxError> {
-    run(true, true, false)
+    run(true, true, false, false)
 }
 
 #[test]
 fn rejected_resource_query_preserves_the_operation_and_current_views() -> Result<(), BoxError> {
-    run(true, false, true)
+    run(true, false, true, false)
 }
 
-fn run(selected: bool, replay: bool, reject_resources: bool) -> Result<(), BoxError> {
+#[test]
+fn interrupted_resource_read_preserves_the_mutation_receipt() -> Result<(), BoxError> {
+    run(true, false, false, true)
+}
+
+fn run(
+    selected: bool,
+    replay: bool,
+    reject_resources: bool,
+    interrupt_resources: bool,
+) -> Result<(), BoxError> {
     std::thread::Builder::new()
         .name("atelier-resource-session".into())
         .stack_size(64 << 20)
@@ -38,13 +48,23 @@ fn run(selected: bool, replay: bool, reject_resources: bool) -> Result<(), BoxEr
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?
-                .block_on(exchange(selected, replay, reject_resources))
+                .block_on(exchange(
+                    selected,
+                    replay,
+                    reject_resources,
+                    interrupt_resources,
+                ))
         })?
         .join()
         .map_err(|_| std::io::Error::other("Atelier session test thread panicked"))?
 }
 
-async fn exchange(selected: bool, replay: bool, reject_resources: bool) -> Result<(), BoxError> {
+async fn exchange(
+    selected: bool,
+    replay: bool,
+    reject_resources: bool,
+    interrupt_resources: bool,
+) -> Result<(), BoxError> {
     let request = WheelCommand::new(
         atelier::COMMAND_TYPE_ATELIER_MUTATE,
         atelier::encode_mutate(&atelier::MutateRequest {
@@ -143,6 +163,9 @@ async fn exchange(selected: bool, replay: bool, reject_resources: bool) -> Resul
                 *command,
                 "unexpected command at position {index}",
             );
+            if interrupt_resources && index == 3 {
+                return Ok(());
+            }
             for frame in answers {
                 write_frame(&mut server, frame).await?;
             }
@@ -183,7 +206,7 @@ async fn exchange(selected: bool, replay: bool, reject_resources: bool) -> Resul
             response.atelier.as_deref(),
             Some(current_atelier.as_slice())
         );
-        if selected && !reject_resources {
+        if selected && !reject_resources && !interrupt_resources {
             assert_eq!(
                 response.resources.as_deref(),
                 Some(current_resources.as_slice())
@@ -201,7 +224,7 @@ async fn exchange(selected: bool, replay: bool, reject_resources: bool) -> Resul
         assert_eq!(session.next_command_id(), 7 + command_count);
         assert_eq!(
             session.last_server_sequence(),
-            40 + command_count + u64::from(replay)
+            40 + command_count + u64::from(replay) - u64::from(interrupt_resources)
         );
         let duplicates = session.take_duplicate_outcomes();
         assert_eq!(duplicates.len(), usize::from(replay));
