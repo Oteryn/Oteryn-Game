@@ -638,7 +638,7 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
                     } else {
                         tokio::time::advance(
                             deadline - PARK_RESERVE - tokio::time::Instant::now()
-                                + Duration::from_millis(1),
+                                + std::time::Duration::from_millis(1),
                         )
                         .await;
                     }

@@ -301,6 +301,7 @@ impl Queue {
                 .await
             };
             drop(due);
+            drop(podium);
             let (
                 frame,
                 arrived_while_buffered,

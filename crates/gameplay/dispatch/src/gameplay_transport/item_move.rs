@@ -627,7 +627,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
 }
 
 pub(super) fn retry_sql_step() -> ItemMoveStep {
-    if current_write() == WriteState::Absent {
+    if crate::gameplay_transport::current_write() == crate::gameplay_transport::WriteState::Absent {
         ItemMoveStep::RetryPrecommitSql
     } else {
         ItemMoveStep::RetryReceiptSql

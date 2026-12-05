@@ -122,7 +122,9 @@ pub(super) async fn move_map_item(
     {
         super::super::CheckoutOutcome::Acquired(receipt) => {
             if receipt.is_some() {
-                advance_write(WriteState::Committed);
+                crate::gameplay_transport::advance_write(
+                    crate::gameplay_transport::WriteState::Committed,
+                );
             }
             receipt
         }
@@ -160,7 +162,9 @@ pub(super) async fn move_map_item(
             .checkout_outcome()
         {
             super::super::CheckoutOutcome::Acquired(Some(_)) => {
-                advance_write(WriteState::Committed);
+                crate::gameplay_transport::advance_write(
+                    crate::gameplay_transport::WriteState::Committed,
+                );
             }
             super::super::CheckoutOutcome::Acquired(None) => {
                 // A prior unknown attempt may have reserved but not committed its MINT.
@@ -298,7 +302,7 @@ pub(super) async fn move_map_item(
             )),
             destination,
         };
-        advance_write(WriteState::Unresolved);
+        crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Unresolved);
         let result = admission
             .root
             .commit_map_item_loop_drop(
@@ -323,7 +327,9 @@ pub(super) async fn move_map_item(
         pending_origin(ground_cache, placement_key, None);
         return match result {
             Ok(Ok(_)) => {
-                advance_write(WriteState::Committed);
+                crate::gameplay_transport::advance_write(
+                    crate::gameplay_transport::WriteState::Committed,
+                );
                 admission
                     .states
                     .attack
@@ -353,7 +359,7 @@ pub(super) async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
-        advance_write(WriteState::Unresolved);
+        crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Unresolved);
         let result = admission
             .root
             .commit_map_item_mint(
@@ -381,7 +387,9 @@ pub(super) async fn move_map_item(
                 MapItemMintOutcome::Committed(minted)
                 | MapItemMintOutcome::AlreadyCommitted(minted),
             ) => {
-                advance_write(WriteState::Committed);
+                crate::gameplay_transport::advance_write(
+                    crate::gameplay_transport::WriteState::Committed,
+                );
                 super::super::CheckoutOutcome::Acquired(Some(minted))
             }
             Err(MapItemMintError::Unavailable(error))
@@ -428,7 +436,9 @@ pub(super) async fn move_map_item(
     };
     let minted = match committed {
         super::super::CheckoutOutcome::Acquired(Some(minted)) => {
-            advance_write(WriteState::Committed);
+            crate::gameplay_transport::advance_write(
+                crate::gameplay_transport::WriteState::Committed,
+            );
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
