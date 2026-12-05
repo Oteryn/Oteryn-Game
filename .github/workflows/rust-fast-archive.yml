@@ -161,7 +161,7 @@ jobs:
           if sudo mkdir -p "$cgroup" \
             && sudo test -f "$cgroup/memory.max" && sudo test -f "$cgroup/memory.swap.max" \
             && echo 13G | sudo tee "$cgroup/memory.max" > /dev/null \
-            && echo 6G | sudo tee "$cgroup/memory.swap.max" > /dev/null; then
+            && echo 12G | sudo tee "$cgroup/memory.swap.max" > /dev/null; then
             echo "OTERYN_BUILD_CGROUP=$cgroup" >> "$GITHUB_ENV"
             echo "Capped $cgroup: memory.max=$(cat "$cgroup/memory.max") memory.swap.max=$(cat "$cgroup/memory.swap.max")"
           else

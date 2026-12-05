@@ -634,6 +634,12 @@ async fn migration_reapplication(h: &Harness) -> TestResult {
     )))
     .execute(&mut *tx)
     .await?;
+    sqlx::raw_sql(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/3607_gem_reshape_pending_guard.sql"
+    )))
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     assert_eq!(definitions(h.pool.clone()).await?, before);
     assert_eq!(stored(h).await?, state);

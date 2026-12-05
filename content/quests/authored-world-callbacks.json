@@ -47,6 +47,48 @@
       ]
     },
     {
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "key": "oteryn:quest-callback/authored-make-believe-pocaro-approach",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 34066,
+          "y": 32483,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 486,
+        "ordinal": 0
+      },
+      "teleport": {
+        "x": 34072,
+        "y": 32504,
+        "floor": -6
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/make-believe/story",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/make-believe/story": 0
+      },
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The passage opens after the warehouse briefing.",
+      "sources": [
+        "oteryn-authored:make-believe:pocaro-approach"
+      ]
+    },
+    {
       "quest": "oteryn:quest.authored.braindeath_quest",
       "lever": null,
       "reversible": false,

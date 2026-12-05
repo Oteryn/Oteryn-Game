@@ -67,6 +67,17 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(sorted(covered), [i for i in self.indices if start <= i < start + length])
         self.assertEqual(len(shards), 7)
 
+    def test_repeat_runs_every_shard_again_on_its_own_machine(self):
+        once = matrix.plan("pr")
+        three = matrix.plan("pr", repeat="3")
+        self.assertEqual(three[:len(once)], once)
+        self.assertEqual([s["name"] for s in three[len(once):]],
+                         [f"{s['name']}-r{copy}" for copy in (2, 3) for s in once])
+        self.assertTrue(all(a["env"] == b["env"] for a, b in zip(three[len(once):], once * 2)))
+        for bad in ("0", "6", "x", ""):
+            with self.assertRaises(matrix.PlanError):
+                matrix.plan("reference", repeat=bad)
+
     def test_reference_is_one_unchanged_machine(self):
         self.assertEqual(matrix.plan("reference"), [matrix.shard(
             "reference", "node_boot", matrix.pinned_sha(ROOT, matrix.NODE_BOOT_RUN, "PLATFORM_SHA"), True, {})])
