@@ -11,6 +11,41 @@ def item(kind, value="4", spell="fierce berserk"):
 
 
 class ItemSpellAugments(unittest.TestCase):
+    def test_pinned_sanguine_legs_uses_accepted_spell_name(self):
+        self.assertEqual(pinned_item_spell_augments(qualify_spell_names=True)[43876], [
+            {"spell": "avatar of steel", "kind": "cooldown", "value": 900000},
+            {"spell": "fierce berserk", "kind": "critical_extra_damage", "value": 800},
+        ])
+
+        self.assertEqual(pinned_item_spell_augments()[43876][1]["spell"], "fierce beserk")
+
+    def test_sanguine_legs_conversion_refuses_drift_and_duplicates(self):
+        from item_spell_augments import project_item_spell_augments
+
+        revision = "47dfd51f45280a59a1d3e50ba7edd573d7234446"
+        augment = {"spell": "fierce beserk", "kind": "critical_extra_damage", "value": 800}
+        for source_revision, augments in (
+            ("other revision", [augment]),
+            (revision, [{**augment, "value": 801}]),
+            (revision, [{**augment, "spell": "fierce berserk"}]),
+            (revision, [augment, augment]),
+            (revision, []),
+        ):
+            with self.subTest(revision=source_revision, augments=augments):
+                with self.assertRaisesRegex(ValueError, "item augment conversion"):
+                    project_item_spell_augments(source_revision, [
+                        {"item_id": 43876, "augments": augments},
+                    ])
+
+        records = [
+            {"item_id": 43876, "augments": [augment]},
+            {"item_id": 43877, "augments": [augment]},
+        ]
+        self.assertEqual(project_item_spell_augments(revision, records)[43877], [augment])
+        self.assertEqual(records[0]["augments"], [augment])
+        with self.assertRaisesRegex(ValueError, "duplicate item augment source record"):
+            project_item_spell_augments(revision, [records[0], records[0]])
+
     def test_pinned_sanguine_blade_units(self):
         # Canary 47dfd51f items.xml 43864; Crystal 201189f items.xml 43864.
         canary = parse_item_spell_augments(item("base damage"))
@@ -31,7 +66,7 @@ class ItemSpellAugments(unittest.TestCase):
             if entry["bundle"]["spell"]["name"] == "Fierce Berserk"
         ]
         self.assertEqual(spell["carrier"], "instant")
-        facts = pinned_item_spell_augments()
+        facts = pinned_item_spell_augments(qualify_spell_names=True)
         self.assertEqual(
             [a["value"] for a in facts[43876]
              if a["kind"] == "critical_extra_damage" and a["spell"].lower() == spell["name"].lower()],
