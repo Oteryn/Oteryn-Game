@@ -526,7 +526,7 @@ where
     }
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
-    if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
+    if matches!(dispatch, Dispatch::House(None)) {
         return Err(ServeEnd::Disconnected);
     }
     if matches!(dispatch, Dispatch::Vip(None)) {
@@ -568,7 +568,7 @@ where
                 None,
             ),
             oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
-                Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+                Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Busy)
             }
             oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
             | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {

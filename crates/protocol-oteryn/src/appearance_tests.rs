@@ -33,7 +33,7 @@ fn appearance_change_roundtrip_requires_explicit_zero_scalars() {
         vec![8, 0],
         vec![8, 1],
         vec![8, 2, 16, 1],
-        vec![8, 3],
+        vec![8, 4],
         vec![8, 1, 16, 0],
         vec![8, 2, 8, 2],
         vec![8, 2, 24, 0],
@@ -46,7 +46,11 @@ fn appearance_change_roundtrip_requires_explicit_zero_scalars() {
             .expect("valid appearance fixture"),
         vec![8, 2]
     );
-    for result in [ChangeResult::Committed(u64::MAX), ChangeResult::Rejected] {
+    for result in [
+        ChangeResult::Committed(u64::MAX),
+        ChangeResult::Rejected,
+        ChangeResult::OutcomeUnknown,
+    ] {
         assert_eq!(
             ChangeResult::decode(&result.encode().expect("valid appearance fixture"))
                 .expect("valid appearance fixture"),

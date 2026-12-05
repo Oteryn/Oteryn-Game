@@ -1104,6 +1104,11 @@ pub fn encode_liveness_probe(
 
 /// Payload on a rejected retryable command whose execution was deferred by a busy guard.
 pub const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
+/// A selected command could not reach its durable owner; retrying is safe.
+pub const COMMAND_UNAVAILABLE_REFUSAL: &[u8] = b"unavailable";
+/// A durable command lost its terminal receipt and therefore may have committed.
+pub const COMMAND_OUTCOME_UNCERTAIN_REFUSAL: &[u8] =
+    b"outcome uncertain; the write may have committed";
 
 /// `CommandStatus` values of FND-02 `CommandResult`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

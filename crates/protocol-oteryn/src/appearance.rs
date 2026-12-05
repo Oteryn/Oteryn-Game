@@ -47,6 +47,8 @@ pub struct Change {
 pub enum ChangeResult {
     Committed(u64),
     Rejected,
+    /// The durable write or its receipt was unavailable, so it may have committed.
+    OutcomeUnknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutfitOption {

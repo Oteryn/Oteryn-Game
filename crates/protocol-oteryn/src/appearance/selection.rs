@@ -96,6 +96,7 @@ impl ChangeResult {
                 uint(&mut out, 2, *revision);
             }
             Self::Rejected => uint(&mut out, 1, 2),
+            Self::OutcomeUnknown => uint(&mut out, 1, 3),
         }
         bound(out, 16)
     }
@@ -104,6 +105,7 @@ impl ChangeResult {
         match f.u(1)? {
             1 => Ok(Self::Committed(nonzero(f.u(2)?)?)),
             2 if !f.has(2) => Ok(Self::Rejected),
+            3 if !f.has(2) => Ok(Self::OutcomeUnknown),
             _ => malformed(),
         }
     }
