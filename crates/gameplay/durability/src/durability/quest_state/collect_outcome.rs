@@ -39,11 +39,23 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| super::CharacterProgressionError::AuthorityRejected)?;
+        let Some(probe) = active_collect_probe() else {
+            return Ok(());
+        };
         let node = node.clone();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    // The receipt is immutable. Only eligible legacy receipts need
+                    // the writer fence for a decision from current character state.
+                    let Some(source) =
+                        eligible_source(&mut tx, &fence, command, CollectReceipt::Recovered(receipt))
+                            .await?
+                    else {
+                        super::super::db::commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(()));
+                    };
                     super::assert_recovery_fence(&mut tx, &recovery).await?;
                     super::lock_admission_relations(&mut tx).await?;
                     if crate::durability::character_progression::assert_item_only_fence(
@@ -54,7 +66,7 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(super::CharacterProgressionError::AuthorityRejected));
                     }
-                    decide(&mut tx, &fence, command, CollectReceipt::Recovered(receipt)).await?;
+                    record_outcomes(&mut tx, &fence, command, source, &probe).await?;
                     super::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(()))
                 })
@@ -144,6 +156,13 @@ pub struct CollectProbe {
 tokio::task_local! {
     static COLLECT_PROBE: Arc<CollectProbe>;
     static OWED_REQUEST: OwedRequest;
+}
+
+fn active_collect_probe() -> Option<Arc<CollectProbe>> {
+    COLLECT_PROBE
+        .try_with(|probe| (!probe.stages.is_empty()).then(|| Arc::clone(probe)))
+        .ok()
+        .flatten()
 }
 
 #[derive(Clone)]
@@ -392,15 +411,22 @@ pub(in crate::durability) async fn decide(
     command: CommandRef,
     receipt: CollectReceipt,
 ) -> StoredResult<()> {
-    let Ok(probe) = COLLECT_PROBE.try_with(Arc::clone) else {
+    let Some(probe) = active_collect_probe() else {
         return Ok(());
     };
-    if probe.stages.is_empty() {
-        return Ok(());
-    }
     let Some(source) = eligible_source(tx, fence, command, receipt).await? else {
         return Ok(());
     };
+    record_outcomes(tx, fence, command, source, &probe).await
+}
+
+async fn record_outcomes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    source: CollectSource,
+    probe: &CollectProbe,
+) -> StoredResult<()> {
     let character = fence.character_id.as_bytes().as_slice();
     let track_keys: Vec<_> = probe
         .stages

@@ -42,6 +42,7 @@ enum Case {
     RecoveredDrop,
     RecoveredModernPickup,
     RecoveredInbox,
+    ContendedModernInbox,
     ReplayedInbox,
     ContainerPickup,
     AdditionalMintOutput,
@@ -65,6 +66,7 @@ impl Case {
             Self::RecoveredDrop => "qco_recovered_drop",
             Self::RecoveredModernPickup => "qco_recovered_modern",
             Self::RecoveredInbox => "qco_recovered_inbox",
+            Self::ContendedModernInbox => "qco_contended_inbox",
             Self::ReplayedInbox => "qco_replayed_inbox",
             Self::ContainerPickup => "qco_container",
             Self::AdditionalMintOutput => "qco_extra_mint",
@@ -121,6 +123,11 @@ fn recovery_excludes_post_3598_pickup_receipts_postgres() -> TestResult {
 #[test]
 fn recovery_collects_pre_3598_inbox_withdrawal_postgres() -> TestResult {
     scenario(Case::RecoveredInbox)
+}
+
+#[test]
+fn resume_replays_post_3598_inbox_withdrawal_under_root_lock_postgres() -> TestResult {
+    scenario(Case::ContendedModernInbox)
 }
 
 #[test]
@@ -196,7 +203,14 @@ fn scenario(case: Case) -> TestResult {
 
 async fn execute(admin: String, case: Case) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, case.tag(), true, false).await?;
-    prepare_current_session(&h).await?;
+    let recovery = if matches!(case, Case::ContendedModernInbox) {
+        let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+        Some(source)
+    } else {
+        prepare_current_session(&h).await?;
+        None
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -264,6 +278,9 @@ async fn execute(admin: String, case: Case) -> TestResult {
         None
     };
     let mut owner = deps.owner(&h, &authority);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.active_generation = controller.active();
     owner.movement_cells = (&cells).into();
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -355,7 +372,7 @@ async fn execute(admin: String, case: Case) -> TestResult {
         Case::RecoveredDrop | Case::RecoveredModernPickup => {
             Box::pin(ineligible_recovery(&mut owner, admitted, &h, &world, case)).await?;
         }
-        Case::RecoveredInbox | Case::ReplayedInbox => {
+        Case::RecoveredInbox | Case::ContendedModernInbox | Case::ReplayedInbox => {
             Box::pin(inbox_recovery(&owner, admitted, &h, case)).await?;
         }
         Case::ContainerPickup | Case::AdditionalMintOutput => {
@@ -1233,7 +1250,10 @@ async fn inbox_recovery(
     ).bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
 
-    owed::remove_collect_schema(h).await?;
+    let modern = matches!(case, Case::ContendedModernInbox);
+    if !modern {
+        owed::remove_collect_schema(h).await?;
+    }
     let (stream, reference) = reserve_move(owner, &admitted, ItemMoveDestination::MainBackpack)?;
     owner.mark_item_mutation(reference, ItemMutationReceipt::InboxWithdrawal(parcel));
     {
@@ -1246,11 +1266,17 @@ async fn inbox_recovery(
         ).await?.map_err(debug)?;
         assert_eq!(withdrawal, DepotSearchRetrieval::Retrieved(1));
     }
-    owed::install_collect_schema(h).await?;
+    if !modern {
+        owed::install_collect_schema(h).await?;
+    }
     assert_eq!(outcome_count(h).await?, 0);
     drop(stream);
 
-    if matches!(case, Case::ReplayedInbox) {
+    if modern {
+        assert_contended_inbox_resume(owner, admitted, h, reference, parcel).await?;
+        assert_eq!(outcome_count(h).await?, 0);
+        return Ok(());
+    } else if matches!(case, Case::ReplayedInbox) {
         use crate::gameplay_transport::connection::FreshAdmissionAuthority;
         let replay = owner.committed_loop_move(
             admitted.runtime_actor.ok_or("actor")?,
@@ -1267,5 +1293,81 @@ async fn inbox_recovery(
     let command = reference.command_id().get();
     assert_eq!(outcome(h, command, KEY).await?, Some((2, None, 1)));
     assert_eq!(receipts(h, KEY, Some(command)).await?, 1);
+    Ok(())
+}
+
+async fn assert_contended_inbox_resume(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    h: &Harness,
+    reference: CommandRef,
+    parcel: [u8; 16],
+) -> TestResult {
+    use crate::durability::item_loop_move::DepotSearchRetrieval;
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use crate::gameplay_transport::resume::{PREPARE_TEST_BARRIER, PrepareTestBarrier};
+    use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, decode_item_move_result};
+
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner.lose_control_for_cause(admitted, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let fence = admitted.item_fence.ok_or("original Inbox fence")?;
+    let ingress = &owner.states.command_ingress;
+    let (pending, wire, _) = ingress
+        .pending_use_receipt(admitted.game_session_id)
+        .flatten()
+        .ok_or("pending Inbox move")?;
+    assert_eq!(pending, reference);
+
+    let barrier = Arc::new(PrepareTestBarrier {
+        pause_before_house_placement: true,
+        ..Default::default()
+    });
+    let mut resume = std::pin::pin!(PREPARE_TEST_BARRIER.scope(
+        Arc::clone(&barrier),
+        super::item_mutation_receipt::resume_replay_move(
+            owner, admitted, reference, &wire, admitted.continuity.server_sequence,
+        ),
+    ));
+    // Let resume finish its staff fence check before contending with the
+    // pending receipt recovery on a second PostgreSQL connection.
+    tokio::select! {
+        () = barrier.ready.notified() => {}
+        early = &mut resume => return Err(format!("resume ended before receipt recovery: {early:?}").into()),
+    }
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut *blocker)
+        .await?;
+    assert_eq!(
+        owner.root.read_mail_withdrawal_receipt(owner.character, fence, reference, parcel).await?,
+        Some(DepotSearchRetrieval::Retrieved(1))
+    );
+    barrier.release.notify_one();
+    let recovered = async {
+        let mut poll = tokio::time::interval(Duration::from_millis(10));
+        while ingress.pending_reconciliation(reference) {
+            poll.tick().await;
+        }
+    };
+    let result = tokio::select! {
+        result = &mut resume => {
+            blocker.rollback().await?;
+            result
+        }
+        () = recovered => {
+            blocker.rollback().await?;
+            resume.await
+        }
+    };
+    let (_, reply) = result.map_err(|error| format!(
+        "Inbox resume with root lock (command pending: {}): {error}",
+        ingress.pending_reconciliation(reference),
+    ))?;
+    assert_eq!(decode_item_move_result(&reply).map_err(debug)?, ItemMoveOutcome::Moved);
+    assert!(!ingress.pending_reconciliation(reference));
     Ok(())
 }
