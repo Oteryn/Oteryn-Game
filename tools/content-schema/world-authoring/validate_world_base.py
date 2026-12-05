@@ -1014,9 +1014,8 @@ def validate(
         errors.append(f"{SUMMARY}: map floors must be [0, {codec.MAX_FLOOR}]")
     fill = summary.get("fill", {})
     try:
-        from qready1_clock_landmarks import validate_installed
-
         import authored_teleport_placements as authored
+        from qready1_clock_landmarks import validate_installed
 
         validate_installed(root, index, summary)
         authored_proof = authored.placement_proof(root)
