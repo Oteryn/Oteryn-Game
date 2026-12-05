@@ -28,6 +28,7 @@ INDEX = (PLACEMENTS / "index.json").as_posix()
 SUMMARY = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
 SOURCE = "banner_survey_room"
 AUTHORED_CALLBACKS = "content/quests/authored-world-callbacks.json"
+SURVEY_CALLBACKS = "content/quests/world-callbacks/windward-survey.json"
 CALLBACK_PREFIX = "oteryn:quest-callback/authored-windward-survey-"
 ENTRY = (32429, 32489, 5)
 RETURN_DESTINATION = (32429, 32490, 5)
@@ -49,6 +50,7 @@ ROOM = {
     for x, mark in enumerate(row)
 }
 (LANDING,) = (cell for cell, mark in ROOM.items() if mark == "L")
+INSPECT = (LANDING[0], LANDING[1] - 1, LANDING[2])
 (RETURN,) = (cell for cell, mark in ROOM.items() if mark == "R")
 FLOOR = 416
 WALL = 1451
@@ -92,6 +94,7 @@ def validate_topology(room):
                 reached.add(cell)
                 pending.append(cell)
     require(reached == walkable, "disconnected survey floor")
+    require(room.get(INSPECT) == ".", "inspection must use an existing walkable floor")
     require(
         len(reached.intersection(neighbours(RETURN))) == 1, "ambiguous return stance"
     )
@@ -230,6 +233,18 @@ def check_reserved_cells(root, cells, outputs, target, index):
                 owned = {CALLBACK_PREFIX + "entry", CALLBACK_PREFIX + "return"}
                 document = [
                     row for row in document["callbacks"] if row["key"] not in owned
+                ]
+            if path.as_posix() == SURVEY_CALLBACKS:
+                # The survey owns one STEP on the floor, without a destination.
+                document = [
+                    row for row in document["callbacks"]
+                    if not (
+                        row["key"] == CALLBACK_PREFIX + "inspect"
+                        and row["trigger"] == "step_in"
+                        and row["teleport"] is None
+                        and not row["passages"]
+                        and set(positions(row)) == {INSPECT}
+                    )
                 ]
             overlap = cells.intersection(positions(document))
             require(not overlap, f"reserved cells {sorted(overlap)} in {path.name}")

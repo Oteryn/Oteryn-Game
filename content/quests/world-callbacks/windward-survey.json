@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-windward-survey-inspect",
+      "quest": "oteryn:quest.authored.windward_survey",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32518,
+          "y": 32489,
+          "floor": -1
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/windward-survey/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You check the join between the floor stones. Return to Onfroi to file your report.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:content/quests/authored-recipes/windward-survey.json"
+      ]
+    }
+  ]
+}
