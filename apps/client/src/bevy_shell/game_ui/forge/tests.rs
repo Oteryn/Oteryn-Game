@@ -523,3 +523,205 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn forge_queries_and_displays_current_dust() -> Result<(), Error> {
+    let mut p = panel()?;
+    p.open = true;
+    p.preview.selected = false;
+    p.preview.quote = None;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click_label(&mut app, "Check dust")?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::ServerMechanic(c)
+            if c.command_type == oteryn_client_runtime::cui3::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
+                && c.payload.is_empty()
+    ));
+    outbox.bevy_forge_test_result(
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: br#"{"current_dust":37,"dust_limit":110}"#.to_vec(),
+        },
+    );
+    app.update();
+    assert!(has_text(&mut app, "Dust: 37 / 110"));
+    Ok(())
+}
+
+fn click_label(app: &mut App, label: &str) -> Result<(), Error> {
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
+        .ok_or_else(|| format!("Missing Forge control: {label}"))?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
+fn has_text(app: &mut App, expected: &str) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0.contains(expected))
+}
+
+#[test]
+fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
+    let mut p = panel()?;
+    p.open = true;
+    let mut quote = p.preview.quote.take().ok_or("quote")?;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click(&mut app, Kind::Refresh)?;
+    let resources = wire::Resources {
+        carried_gold: 101,
+        bank_gold: 202,
+        bank_spendable: false,
+        dust: 33,
+        dust_limit: 144,
+        cores: 5,
+        slivers: 6,
+    };
+    apply_preview(
+        &outbox,
+        commands.try_recv()?,
+        wire::Payload::Page(wire::Page {
+            after: 0,
+            next: None,
+            items: vec![item(2, 1)?, item(3, 1)?],
+            resources,
+        }),
+    )?;
+    app.update();
+    assert!(has_text(
+        &mut app,
+        "Available: 101 carried gold; 202 bank gold (unavailable); 33 / 144 dust; 5 cores; 6 slivers"
+    ));
+
+    click(&mut app, Kind::Quote)?;
+    quote.resources = wire::Resources {
+        bank_spendable: true,
+        slivers: 7,
+        ..resources
+    };
+    apply_preview(&outbox, commands.try_recv()?, wire::Payload::Quote(quote))?;
+    app.update();
+    assert!(has_text(
+        &mut app,
+        "Available: 101 carried gold; 202 bank gold; 33 / 144 dust; 5 cores; 7 slivers"
+    ));
+    Ok(())
+}
+
+fn apply_preview(
+    outbox: &Outbox,
+    command: PlayCommand,
+    payload: wire::Payload,
+) -> Result<(), Error> {
+    let PlayCommand::Feature(command) = command else {
+        return Err("expected Forge preview command".into());
+    };
+    let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
+    let payload = wire::Reply {
+        nonce: request.nonce,
+        payload,
+    }
+    .encode()
+    .ok_or("preview response")?;
+    outbox.bevy_forge_test_preview_result(
+        &command,
+        &oteryn_client_runtime::raw_feature::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload,
+        },
+    );
+    Ok(())
+}
+
+#[test]
+fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Error> {
+    use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
+    use oteryn_session::CommandStatus;
+
+    let mut p = panel()?;
+    p.open = true;
+    let mut quote = p.preview.quote.clone().ok_or("quote")?;
+    quote.resources.dust_limit = 100;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click(&mut app, Kind::Submit)?;
+    let PlayCommand::ServerMechanic(first) = commands.try_recv()? else {
+        return Err("paid Forge attempt".into());
+    };
+    outbox.bevy_forge_test_result(&ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: Vec::new(),
+    });
+    app.update();
+    click(&mut app, Kind::Submit)?;
+    assert!(commands.try_recv().is_err());
+
+    click_label(&mut app, "Retry")?;
+    let PlayCommand::ServerMechanic(retry) = commands.try_recv()? else {
+        return Err("Forge retry".into());
+    };
+    assert_eq!(retry.capability, first.capability);
+    assert_eq!(retry.command_type, first.command_type);
+    assert_eq!(retry.payload, first.payload);
+    click_label(&mut app, "Retry")?;
+    assert!(commands.try_recv().is_err());
+
+    outbox.bevy_forge_test_result(&ServerMechanicResponse {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload:
+            br#"{"operation":"fusion","succeeded":true,"applied":true,"bonus":0,"result":null}"#
+                .to_vec(),
+    });
+    app.update();
+    assert!(current(&app)?.retry.is_none());
+    assert!(!has_text(&mut app, "Retry"));
+
+    // A settled pair still requires current candidates and a fresh quote.
+    click(&mut app, Kind::Refresh)?;
+    quote.first = item(4, 1)?;
+    quote.second = item(5, 1)?;
+    apply_preview(
+        &outbox,
+        commands.try_recv()?,
+        wire::Payload::Page(wire::Page {
+            after: 0,
+            next: None,
+            items: vec![quote.first.clone(), quote.second.clone()],
+            resources: quote.resources,
+        }),
+    )?;
+    app.update();
+    click(&mut app, Kind::First(4))?;
+    click(&mut app, Kind::Second(5))?;
+    click(&mut app, Kind::Quote)?;
+    quote.selection = current(&app)?.selection().ok_or("new pair")?;
+    apply_preview(&outbox, commands.try_recv()?, wire::Payload::Quote(quote))?;
+    app.update();
+    click(&mut app, Kind::Submit)?;
+    let PlayCommand::ServerMechanic(next) = commands.try_recv()? else {
+        return Err("new Forge attempt".into());
+    };
+    assert_ne!(
+        Request::decode(&next.payload)
+            .ok_or("new request")?
+            .occurrence,
+        Request::decode(&first.payload)
+            .ok_or("original request")?
+            .occurrence
+    );
+    Ok(())
+}
