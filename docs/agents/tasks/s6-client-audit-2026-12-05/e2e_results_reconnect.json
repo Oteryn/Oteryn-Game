@@ -1,0 +1,86 @@
+[
+    {
+        "id": "L11-091",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:63-70,87-111; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:86-104",
+        "test": null,
+        "scenario": "Open the Bestiary tracker, track the maximum supported number of creatures, and record the admitted tracker snapshot. Disconnect after the server accepts the final track command but before its command-result/tracker update reaches the client, then reconnect the same character. Fault: drop the final command result and all remaining old-generation frames. Expected frames: the new generation's admission snapshot contains exactly the authoritative retained entries (bounded by the supported maximum), followed by no duplicate old-generation update; Bevy reopens the saved tracker and renders the same set once."
+    },
+    {
+        "id": "L11-092",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:274-330; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_tracker.rs:86-111",
+        "test": null,
+        "scenario": "With one eligible boss and one boss with zero credited kills, toggle tracking for the eligible boss and disconnect after acceptance but before the reply is delivered. Fault: drop the toggle result and disconnect, then reconnect the same character. Expected frames: the new admission publishes one authoritative Bosstiary tracker snapshot containing the eligible boss only; no old-generation reply is applied, the eligible toggle is checked, and the zero-kill toggle remains disabled/refused."
+    },
+    {
+        "id": "L11-093",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser/widgets.rs:268-289; crates/gameplay/dispatch/src/gameplay_transport/boss_encounter.rs:9-51",
+        "test": null,
+        "scenario": "Open the boss cooldown widget, settle a boss reward that changes its cooldown, and disconnect after settlement commits but before the cooldown/reward result reaches Bevy. Fault: drop the settlement reply and subsequent old-generation pushes. Expected frames: reconnect admission is followed by a current boss-cooldown query result/snapshot on the new generation showing the settled cooldown and reward state exactly once; delayed old-generation cooldown frames are rejected and the widget shows the authoritative value."
+    },
+    {
+        "id": "L11-137",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:111-113; crates/gameplay/dispatch/src/gameplay_transport/daily_reward/returner.rs:4-60",
+        "test": null,
+        "scenario": "Enter with an eligible returner, open Welcome Back, submit Claim, and disconnect after the durable claim commits but before its result is delivered. Fault: drop the claim result and close the connection; reconnect the same character and reopen the form. Expected frames: new-generation admission/returner presentation reports the already-claimed authoritative eligibility and reward state, no second reward is granted, and replaying Claim returns the settled/idempotent disposition rather than another award."
+    },
+    {
+        "id": "L12-177",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/owner.rs:430-470; crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1167-1205",
+        "test": null,
+        "scenario": "Sign in, select a character whose channel is full, receive a queue refusal, cancel the wait, then make capacity available and select the same character again while transitioning to the live world. Fault: disconnect once while queued and once immediately after ServerAccepted but before the first snapshot. Expected frames: each queued attempt yields one queue-refusal frame and closes cleanly; cancellation causes no later admission to install; re-entry yields one new-generation ServerAccepted plus a complete fresh snapshot, after which Bevy installs exactly one play instance for the selected character."
+    },
+    {
+        "id": "L12-180",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:254-260; apps/client/src/bevy_shell/game_ui/actions/dragdrop.rs:20-55; apps/client/src/play/session_loop.rs:575-580",
+        "test": null,
+        "scenario": "Create a prioritized multi-action containing a targeted spell and item action, activate it, invalidate the target as the first action is processed, and disconnect after one action commits but before its result/cooldown frames arrive. Fault: drop the command result and cooldown update, then reconnect. Expected frames: the new admission snapshots restore the saved bar assignment, authoritative inventory/resources, and cooldowns; only the permitted priority action is reflected, no stale target is reused, and delayed old-generation frames do not mutate the new bar."
+    },
+    {
+        "id": "L12-206",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/rule_violation.rs:148-175; apps/client/src/bevy_shell/game_ui/rule_violation.rs:404-418; crates/gameplay/dispatch/mechanics/0285-player_report.mechanic:2",
+        "test": null,
+        "scenario": "Open a target-bound report with applicable conversation content, submit it, and disconnect after server acceptance but before the result reaches the client; reconnect and attempt the same report again. Fault: drop the report result and any old-generation status push. Expected frames: the new session receives only new-generation report state/status, the old modal is cleared, and the repeated submission returns the authoritative duplicate/already-submitted or accepted disposition without creating a second report conversation."
+    },
+    {
+        "id": "L12-215",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/vip/presentation.rs:321-339; apps/client/src/play/session_loop.rs:502-507; crates/gameplay/dispatch/mechanics/0150-vip.mechanic:2",
+        "test": null,
+        "scenario": "Keep two clients online, rapidly change VIP presence visibility/consent and group membership, then disconnect the observing client between the server commit and its presence delta; relog both clients. Fault: delay the old presence delta until after reconnect and reorder it behind the new snapshot. Expected frames: the reconnect generation first establishes an authoritative VIP snapshot/revision with the final group, consent, and presence; the delayed old-generation delta is rejected, and both clients converge on the same final visibility without a transient stale context menu."
+    },
+    {
+        "id": "L12-217",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/wheel.rs:160-180; apps/client/src/features/0148-wheel-allocation/shared.rs:261-273; crates/gameplay/dispatch/mechanics/6210-atelier_v2.mechanic:2",
+        "test": null,
+        "scenario": "Create an Atelier reshape offer, leave it pending, choose Take, and disconnect after the resolution commits but before the command result/presentation arrives. Fault: drop the resolution result and disconnect, then reconnect and inject the delayed old-generation presentation. Expected frames: new-generation Wheel/Gem admission presentation contains the settled gem/resources and no pending offer (or the still-pending offer if the commit did not occur); retrying resolution is idempotent, and the delayed old-generation offer cannot reopen or resolve it twice."
+    },
+    {
+        "id": "L03-007",
+        "verdict": "NEEDS_E2E",
+        "evidence": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/spell.rs:37-44; apps/client/src/play/session_loop.rs:575-580",
+        "test": null,
+        "scenario": "Cast a resource-consuming spell (and repeat with an item action) whose server-side completion commits, then sever the connection before the correlated command result and cooldown/item deltas reach Bevy. Fault: drop those frames and disconnect; reconnect the same character. Expected frames: the new admission's resource, cooldown, and inventory snapshots reflect the committed action exactly once; no command is automatically paid or rolled again, and any delayed old-generation result/delta is rejected."
+    },
+    {
+        "id": "L05-011",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/play/session_loop.rs:494-500; crates/gameplay/dispatch/src/gameplay_transport/player_trade/command.rs:44-63; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/player_trade.rs:45-71",
+        "test": null,
+        "scenario": "Have two players offer items and both issue final Accept. After the durable exchange commits, drop the final Accept result and inventory/trade frames to player A and disconnect A while player B remains connected; then reconnect A. Fault: lose A's terminal reply and reorder a delayed old-generation trade frame after re-entry. Expected frames: B receives one terminal trade disposition and inventory deltas; A's new admission receives no live trade plus authoritative post-trade inventory snapshots/deltas; the delayed frame is rejected and both inventories show the same single exchange."
+    },
+    {
+        "id": "L09-018",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/play/activity_scope.rs:56-73; crates/gameplay/durability/src/durability/house_transfer/recovery.rs:104-130; crates/session/src/property_services/house_handoff.rs:48-65",
+        "test": null,
+        "scenario": "Initiate a house transfer and let the destination commit, then reconnect the same character after each cut. Fault: first drop the transfer acknowledgement; separately deliver the acknowledgement but drop the first destination SnapshotBegin/snapshot body before disconnecting. Expected frames: recovery/admission selects the authoritative destination scope, emits one new-generation ServerAccepted and complete destination SnapshotBegin/body/end sequence, resets the old activity scope, and places Bevy at the committed destination; delayed source-generation acknowledgement or snapshot frames are rejected."
+    }
+]

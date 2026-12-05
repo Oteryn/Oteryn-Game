@@ -1,0 +1,163 @@
+[
+    {
+        "id": "L11-020",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as reconnect: apps/client/src/bevy_shell/owner/play_end.rs:14-31; crates/gameplay/dispatch/src/gameplay_transport/logout.rs:77",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-042",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as edge: apps/client/src/bevy_shell/game_ui/inventory.rs:222-240; crates/gameplay/dispatch/src/gameplay_transport/item_move.rs:156",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-147",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as edge: apps/client/src/bevy_shell/game_ui/feature_dialogs/build.rs:144-173; crates/gameplay/dispatch/src/gameplay_transport/server_modal.rs:24",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L12-191",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/imbuing.rs:190-235; crates/client-ui/src/features/0447-imbuement-details/protocol.rs:130",
+        "test": null,
+        "scenario": "Open Imbuing on an eligible item, submit a protected apply (and separately a removal), let the server commit it, then drop the corresponding gated command-result frame before it reaches the client and disconnect. Re-enter the same character and reopen Imbuing. The admission/item snapshot and imbuement-details reply must show exactly one committed mutation and its authoritative resources/cost; no second charge or stale pending confirmation may appear."
+    },
+    {
+        "id": "L12-194",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/market/purchase.rs:176-210; apps/client/src/bevy_shell/game_ui/market/mod.rs:234",
+        "test": null,
+        "scenario": "Accept part of a market offer, allow the server to commit the partial fill, and drop the acceptance command-result frame. Disconnect before any following market push, then re-enter and request the order book, own offers, and history. Those reply frames must agree on one fill, the reduced remaining amount, one balance/inventory transfer, and no still-pending purchase."
+    },
+    {
+        "id": "L12-200",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/local-death-respawn/protocol.rs:280-371; apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:235",
+        "test": null,
+        "scenario": "Cause two distinct death occurrences, drop the first death-report/protection reply, disconnect between the deaths, and coalesce delivery of the respawn/admission state on re-entry. Opening the death overlay must issue the retained death-report and occurrence queries; their replies must identify the latest death without merging its occurrence/protection receipt with the earlier death or leaving the overlay pending."
+    },
+    {
+        "id": "L12-201",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/trade/widgets.rs:399-414; apps/client/src/bevy_shell/game_ui/trade.rs:122",
+        "test": null,
+        "scenario": "Have both players accept the same retained trade offer simultaneously, commit the transfer, drop one player's acceptance acknowledgement, and disconnect that player before the trade-closed push. Re-enter both players. The fresh snapshots/trade-state frames must show the transfer exactly once, close the stale agreement for both sides, and prevent a replayed accept from transferring again."
+    },
+    {
+        "id": "L12-205",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/reward_wall.rs:200-222; apps/client/src/features/0182-daily-reward/view.rs:23",
+        "test": null,
+        "scenario": "Claim the current daily reward, let the server commit it, drop the claim result, then disconnect across the reward-window reset. Re-enter and open Reward Wall (also repeat through remote access). The reward-state reply must show the claim exactly once, the new window/streak and authoritative delivery, with no retryable old claim or duplicate item."
+    },
+    {
+        "id": "L12-208",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:414-435; crates/client-ui/src/features/0287-actor-spell-catalog/book.rs:173",
+        "test": null,
+        "scenario": "Open Spellbook details, request page A, immediately change filters and request page B, delay A, drop B, then deliver A after the selection changed. The client must not paint A into B; its retry/refresh must request B and the eventual details frame must populate only B while clearing pending state."
+    },
+    {
+        "id": "L12-210",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/store.rs:240-252; apps/client/src/bevy_shell/game_ui/store/actions.rs:95-113",
+        "test": null,
+        "scenario": "For each purchase variant (self, gift, cosmetic/token-backed), commit the purchase and drop its result frame, then switch characters before any balance/history push. On the target character and after returning to the buyer, store-home, balance, transaction-history, and inventory/cosmetic entitlement frames must attribute one delivery to the correct character/account and clear the old pending quote without duplicating delivery."
+    },
+    {
+        "id": "L12-211",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/task_board.rs:450-522; crates/gameplay/quests/src/quest/task_board_full.rs:663",
+        "test": null,
+        "scenario": "Confirm a paid Task Shop reward, let the server debit points and grant it, then drop the result frame and disconnect. Re-enter and request the full Task Board state. The reply must show one debit, the reward bought/granted once, the authoritative Weekly/Bounty state, and no stale confirmation that permits another purchase."
+    },
+    {
+        "id": "L12-219",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/bestiary.rs:246-259; apps/client/src/features/0067-bestiary-charm-progression/input/catalogue.rs:236",
+        "test": null,
+        "scenario": "Kill the creature that crosses each Bestiary reveal threshold, drop the resulting progress update, and disconnect before another catalogue push. Re-enter and query the category, creature detail, drops, and charm progress. The replies must contain the authoritative kill count and reveal tier, and the UI must advance without requiring another kill or showing data beyond the reached threshold."
+    },
+    {
+        "id": "L12-221",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:408-429; crates/client-ui/src/features/0117-boss-encounter/protocol/auxiliary.rs:60",
+        "test": null,
+        "scenario": "Perform a same-day Bosstiary slot swap, let the server commit it, drop the swap result, and disconnect before the updated slot push. Re-enter and request boss encounter/slot state. The reply must identify the selected boss, consumed free swap or exact increased fee, and next fee; retrying the old action must not charge or swap twice."
+    },
+    {
+        "id": "L12-223",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as edge: apps/client/src/bevy_shell/game_ui/cyclopedia_items.rs:245-262; crates/client-ui/src/features/0132-inspection/protocol/catalogue.rs:104",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L12-225",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/houses.rs:434-441; crates/client-ui/src/features/0049-house/state.rs:55",
+        "test": null,
+        "scenario": "Submit a house bid that wins or triggers an ownership handoff, let the server commit it, drop the bid result, and disconnect before the auction/ownership push. Re-enter and request ordered auction pages plus ownership detail. The replies must show one authoritative bid/handoff, consistent page ordering and balances, and a replay must not create a second debit or ownership transition."
+    },
+    {
+        "id": "L13-277",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as edge: apps/client/src/bevy_shell/game_ui/forge.rs:99-119; crates/gameplay/dispatch/mechanics/5116-forge_preview.mechanic:2",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L13-278",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as edge: apps/client/src/bevy_shell/game_ui/forge.rs:99-119; crates/gameplay/dispatch/mechanics/5116-forge_preview.mechanic:2",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L13-279",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as edge: apps/client/src/bevy_shell/game_ui/forge.rs:99-119; crates/gameplay/dispatch/mechanics/5116-forge_preview.mechanic:2",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L04-009",
+        "verdict": "NEEDS_E2E",
+        "evidence": "crates/client-ui/src/features/0512-channel-switch/protocol.rs:105-123; crates/gameplay/dispatch/src/gameplay_transport/channel_switch.rs:227",
+        "test": null,
+        "scenario": "Request a channel switch, let the server commit release of the old channel, and drop the accepted switch reply before closing the old transport. Reconnect through fresh admission. The admission/routing frames must select the committed destination (or provide an authoritative recoverable destination choice), never restore two live sessions, and the client must leave the Changing Channel state."
+    },
+    {
+        "id": "L05-010",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/play/session_loop.rs:576-586; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:481; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc_trade.rs:96",
+        "test": null,
+        "scenario": "Buy a paid NPC service, let the durable mutation commit, drop its NPC reply, and sever the transport. Re-enter the same character. The fresh character snapshot and any recovered NPC result must show one debit and one service effect, distinguish that commit from refusal, clear old NPC focus, and make replay idempotent."
+    },
+    {
+        "id": "L05-012",
+        "verdict": "NEEDS_E2E",
+        "evidence": "crates/client-ui/src/features/0063-market/state/coins.rs:242-264; crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs:47-61",
+        "test": null,
+        "scenario": "Submit a confirmed Coin Market transaction, let it commit, drop the command-result receipt, and disconnect before balance/book updates. Re-enter with the same character and operation key and query balances/history. The receipt/result frames must report accepted or duplicate-replay for exactly the original transaction and the authoritative balances, without a second transfer."
+    },
+    {
+        "id": "L07-014",
+        "verdict": "MISFILED",
+        "evidence": "MISFILED as render: crates/session/src/appearance_state.rs:114-126; apps/client/src/features/0006-world-spatial-entities/scene.rs:296",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L10-019",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/store/actions.rs:107-113; crates/client-ui/src/features/0154-store/protocol.rs:215; crates/gameplay/dispatch/src/gameplay_transport/server_modal/store.rs:67",
+        "test": null,
+        "scenario": "Start hireling purchase command 6196, receive the owner-bound server modal, submit its answer, then drop the answer result while replacing the play scope (disconnect or character switch). On re-entry, the authoritative store/modal frames must either show the committed purchase once or a refusal, clear the old Store lock/dialog ID, and reject an answer replay from the old scope."
+    }
+]

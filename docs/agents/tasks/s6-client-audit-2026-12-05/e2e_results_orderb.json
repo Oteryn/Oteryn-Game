@@ -1,0 +1,359 @@
+[
+    {
+        "id": "L13-269",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/play/mailbox/events.rs:150; apps/client/src/bevy_shell/text_messages.rs:87; apps/client/src/bevy_shell/text_messages.rs:273; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:121",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, trigger status, warning, advance, combat and loot-stat text in that order. Fault: delay the warning frame until after advance, then reconnect before combat text. Expected frames: StatusText, Warning, Advance, combat-message, and loot-stat message are each delivered once; the UI orders them by arrival without relabelling their category."
+    },
+    {
+        "id": "L13-270",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/status_icons.rs:137; apps/client/src/bevy_shell/game_ui/hud.rs:386; crates/gameplay/dispatch/mechanics/0636-condition_status.mechanic:2; crates/gameplay/dispatch/mechanics/0632-rest_status.mechanic:2; crates/gameplay/dispatch/mechanics/0633-battle_instinct_status.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, apply and clear one condition, rest status and battle instinct in successive ticks. Fault: reorder the three state pushes and drop the first clear push. Expected frames: the next authoritative condition/rest/battle-instinct snapshot supersedes stale pushes and the HUD retains only the final states."
+    },
+    {
+        "id": "L13-271",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:369; apps/client/src/bevy_shell/game_ui/analyser/tracker.rs:97; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, record one loot, supply, impact and experience occurrence from distinct actors. Fault: delay the loot-stat frame past the three occurrence frames. Expected frames: catalogue/party analyser frames retain actor attribution and raw/final experience fields, and each occurrence appears once after convergence."
+    },
+    {
+        "id": "L13-273",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/owner.rs:448; apps/client/src/bevy_shell/controls.rs:135; apps/client/src/bevy_shell/login/bulletin.rs:270",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, publish a new operator bulletin while the character is admitted. Fault: drop the first bulletin/open notification and reconnect. Expected frames: admission/bulletin state is resent and the bulletin opens or highlights exactly once for the current bulletin."
+    },
+    {
+        "id": "L13-274",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/market/actions.rs:116; apps/client/src/bevy_shell/game_ui/task_board/extras.rs:104; apps/client/src/bevy_shell/game_ui/forge.rs:139; crates/gameplay/dispatch/mechanics/0192-npc_shop.mechanic:2; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2; crates/gameplay/dispatch/mechanics/0345-prey.mechanic:2; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2; crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, change each NPC-shop, market, prey, task-board and forge balance while all panels are open. Fault: reorder unsolicited balance updates around one panel refresh. Expected frames: each resource-balance frame carries its resource kind; refreshed panels converge to the newest balance and never apply an older value."
+    },
+    {
+        "id": "L13-275",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/task_board.rs:526; apps/client/src/bevy_shell/game_ui/task_board.rs:559; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, open the Task Board reward shop and purchase one offered reward. Fault: drop the purchase acknowledgement while allowing the catalogue refresh through. Expected frames: shop-data/catalogue then purchase-result and authoritative currency/reward refresh converge to one purchase without a duplicate charge."
+    },
+    {
+        "id": "L13-276",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/market/mod.rs:127; apps/client/src/bevy_shell/game_ui/coin_market.rs:112; crates/gameplay/dispatch/mechanics/0524-store.mechanic:2; crates/gameplay/dispatch/mechanics/5118-coin-transfer.mechanic:2; crates/gameplay/dispatch/mechanics/5117-coin-market.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, credit transferable and restricted coin buckets, then convert once. Fault: reorder the coin-balance push ahead of the conversion reply and reconnect. Expected frames: coin-balance frames preserve bucket identity; the final market/store views show the authoritative totals once."
+    },
+    {
+        "id": "L13-281",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/scene.rs:57; apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, observe another actor, change its speed twice, and open its Cyclopedia statistic. Fault: deliver the second speed change before the first. Expected frames: actor-speed frames are revision/order safe so world motion and Cyclopedia retain the second speed."
+    },
+    {
+        "id": "L13-283",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/owner.rs:348",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, admit a session and send a heartbeat ping. Fault: drop the first ping response and delay the second. Expected frames: ping/pong frames keep the session alive within timeout and the latency sample is produced only for the matching round trip."
+    },
+    {
+        "id": "L13-284",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/owner.rs:348",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, admit a session and receive a server heartbeat request. Fault: delay the ping-back beyond a second heartbeat. Expected frames: each ping-back correlates with its heartbeat; no stale reply resets health for the newer heartbeat."
+    },
+    {
+        "id": "L13-285",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/party.rs:139; apps/client/src/bevy_shell/game_ui/hud/battle/live_status.rs:111; apps/client/src/bevy_shell/creature_bars.rs:40; crates/gameplay/dispatch/mechanics/0160-party.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0635-party_effects.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, form a party and change a remote member mana and vocation while visible. Fault: reorder party-member state updates around a party refresh. Expected frames: party-creature update/refresh frames retain member identity and the final remote mana/vocation state."
+    },
+    {
+        "id": "L13-286",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/party.rs:139; apps/client/src/bevy_shell/game_ui/hud/battle/live_status.rs:111; apps/client/src/bevy_shell/creature_bars.rs:40; crates/gameplay/dispatch/mechanics/0160-party.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0635-party_effects.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, form a party and change one remote member shield twice. Fault: deliver the newer shield frame before the older frame. Expected frames: party shield state converges to the newest authoritative shield and is not rolled back."
+    },
+    {
+        "id": "L13-287",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/party.rs:139; apps/client/src/bevy_shell/game_ui/hud/battle/live_status.rs:111; apps/client/src/bevy_shell/creature_bars.rs:40; crates/gameplay/dispatch/mechanics/0160-party.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0635-party_effects.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, form a party and change one remote member skull twice. Fault: deliver the newer skull frame before the older frame. Expected frames: party skull state converges to the newest authoritative skull and is not rolled back."
+    },
+    {
+        "id": "L13-288",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/party.rs:139; apps/client/src/bevy_shell/game_ui/hud/battle/live_status.rs:111; apps/client/src/bevy_shell/creature_bars.rs:40; crates/gameplay/dispatch/mechanics/0160-party.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0635-party_effects.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, form a party and damage then heal one remote member. Fault: deliver the heal/health frame before the damage/health frame. Expected frames: party health converges to the newest authoritative health and is not rolled back."
+    },
+    {
+        "id": "L13-289",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/party.rs:139; apps/client/src/bevy_shell/game_ui/hud/battle/live_status.rs:111; apps/client/src/bevy_shell/creature_bars.rs:40; crates/gameplay/dispatch/mechanics/0160-party.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0635-party_effects.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, form a party, hide then show one remote member status. Fault: drop the hide-status frame and reconnect. Expected frames: party show-status state is reconstructed by refresh and does not leak hidden fields while hidden."
+    },
+    {
+        "id": "L13-290",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; apps/client/src/bevy_shell/game_ui/hud/battle/live_status.rs:111; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, observe a remote player whose vocation changes while remaining visible. Fault: delay the old vocation state until after the change. Expected frames: player-vocation/live-state frames leave the HUD and Cyclopedia on the new vocation."
+    },
+    {
+        "id": "L13-292",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/inventory/view.rs:96; apps/client/src/bevy_shell/game_ui/actions/projection.rs:186; crates/gameplay/dispatch/mechanics/0080-item_move.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, place two tiers of one item definition in inventory and consume/move one stack. Fault: reorder the per-definition inventory-id aggregate around the item delta. Expected frames: inventory item frames and aggregate-id/count frames converge to the same per-tier counts used by hotkeys."
+    },
+    {
+        "id": "L13-293",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:256; apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:39; crates/gameplay/dispatch/mechanics/0488-house_podium.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, open a house podium owned by the player with character, monster and boss artwork available. Fault: drop the first podium-window catalogue and retry open. Expected frames: podium-window frame contains only owned choices and includes separate character/monster/boss catalogues exactly once."
+    },
+    {
+        "id": "L13-294",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/play/tick.rs:143; apps/client/src/features/local-spell-action-bar/protocol.rs:96; crates/gameplay/dispatch/mechanics/0463-action_bar_cooldowns.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, use the same item once from the action bar and once from inventory. Fault: drop each use acknowledgement in turn while preserving cooldown pushes. Expected frames: use-result and item-cooldown frames produce the same cooldown for both entry points and recovery does not duplicate use."
+    },
+    {
+        "id": "L13-296",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/stash.rs:334; apps/client/src/bevy_shell/game_ui/stash.rs:340; crates/gameplay/dispatch/mechanics/0065-stash.mechanic:2; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, walk into and out of depot access while stash and market views are open. Fault: delay the enable frame until after the disable frame. Expected frames: special-container-availability frames leave both tools disabled outside and enabled inside, with stale availability ignored."
+    },
+    {
+        "id": "L13-297",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:369; apps/client/src/bevy_shell/game_ui/analyser/tracker.rs:97; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, kill a tracked creature with two party contributors. Fault: reorder kill-tracker update and analyser refresh. Expected frames: kill-tracker/analyser frames attribute the kill once and the refreshed totals equal the event stream."
+    },
+    {
+        "id": "L13-298",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:369; apps/client/src/bevy_shell/game_ui/analyser/tracker.rs:97; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, consume two supplies with different owners in a party. Fault: reorder supply-tracker updates and then disconnect. Expected frames: supply occurrence/refresh frames preserve owner and item attribution and recovery totals count each use once."
+    },
+    {
+        "id": "L13-299",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:369; apps/client/src/bevy_shell/game_ui/analyser/tracker.rs:97; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, deal and receive damage from two actors. Fault: reorder impact-tracker updates and then refresh. Expected frames: impact occurrence/refresh frames preserve source/target attribution and final totals count each impact once."
+    },
+    {
+        "id": "L13-300",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:369; apps/client/src/bevy_shell/game_ui/analyser/tracker.rs:97; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, receive healing and damage inputs in the same tick. Fault: reverse the input-analyser frames. Expected frames: input occurrence/refresh frames preserve kind and actor attribution and final totals match authoritative order-independent totals."
+    },
+    {
+        "id": "L13-301",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:369; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, open the analyser price view, then change the server NPC price table. Fault: delay the old items-price frame until after the new frame. Expected frames: items-price/catalogue frames leave every analyser consumer on the newest buy/sell price table."
+    },
+    {
+        "id": "L13-302",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/install.rs:265; apps/client/src/play/activity_scope.rs:217",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, open depot search and revoke depot access server-side. Fault: drop the server close frame and reconnect. Expected frames: close-depot-search or admission activity-state frame closes the tool; it cannot remain actionable after recovery."
+    },
+    {
+        "id": "L13-303",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:85; apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:164; crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, progress a boss once while Bosstiary and tracker are open. Fault: drop the immediate bosstiary-data update and request a refresh. Expected frames: bosstiary-data/tracker frames converge to the new entry and cooldown without double-counting progress."
+    },
+    {
+        "id": "L13-304",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:256; apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:39; crates/gameplay/dispatch/mechanics/0488-house_podium.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, open an existing podium and change its selected artwork externally. Fault: reorder podium-details frames for old and new selections. Expected frames: podium-details state retains the newest selection, direction and visibility flags."
+    },
+    {
+        "id": "L13-305",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:256; apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:39; crates/gameplay/dispatch/mechanics/0488-house_podium.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, open the monster podium picker with owned and unowned monsters. Fault: drop the first monster-podium-window frame and retry. Expected frames: monster-podium-window frame contains only owned monsters and exactly one current selection after retry."
+    },
+    {
+        "id": "L13-306",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:256; apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:39; crates/gameplay/dispatch/mechanics/0488-house_podium.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, select a monster, direction and both visibility flags, then submit the podium form. Fault: drop the request acknowledgement and reconnect before retry. Expected frames: set-monster-podium request is applied at most once and podium-details refresh returns the chosen monster, direction and both flags."
+    },
+    {
+        "id": "L13-307",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:85; apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:164; crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, defeat a boss and start its Bosstiary cooldown. Fault: delay the old cooldown timer beyond the new timer. Expected frames: bosstiary-cooldown frames leave the newest expiry and never lengthen/shorten it from a stale frame."
+    },
+    {
+        "id": "L13-308",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:85; apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:164; crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, advance one Bosstiary entry twice rapidly. Fault: deliver the second entry-changed frame before the first. Expected frames: entry-changed/data frames leave the second progress value and tracker count it once."
+    },
+    {
+        "id": "L13-309",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/audio.rs:14; apps/client/src/bevy_shell/audio.rs:41",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, emit one local and one spatial single sound cue while moving the listener. Fault: delay the spatial cue past the next presentation batch. Expected frames: single-sound presentation frames preserve local/spatial source and cue identity and are consumed once."
+    },
+    {
+        "id": "L13-310",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/audio.rs:14; apps/client/src/bevy_shell/audio.rs:41",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, emit a paired local and spatial sound cue. Fault: split and reorder adjacent presentation batches. Expected frames: the double-sound event remains one paired frame with both source/cue fields and plays neither half twice."
+    },
+    {
+        "id": "L13-311",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/audio.rs:14; apps/client/src/bevy_shell/audio.rs:41; apps/client/src/bevy_shell/audio/title.rs:25",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, enter, switch between, and exit two ambient areas. Fault: drop the first explicit-silence update. Expected frames: ambient-sound frames resend current area state; recovery produces cue A, cue B, then silence without retaining A."
+    },
+    {
+        "id": "L13-312",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/audio.rs:14; apps/client/src/bevy_shell/audio.rs:41; apps/client/src/bevy_shell/audio/title.rs:25",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, start server-driven music, replace it, then stop it. Fault: delay the first music frame until after replacement. Expected frames: music-sound frames leave replacement music active and explicit stop silent; stale music does not restart."
+    },
+    {
+        "id": "L13-313",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/audio.rs:14; apps/client/src/bevy_shell/audio.rs:41; apps/client/src/bevy_shell/audio/title.rs:25",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, start login music, admit the character, and receive disable-login-music. Fault: drop disable once and reconnect. Expected frames: admission/music state resends disable-login-music and login music stops exactly once."
+    },
+    {
+        "id": "L13-314",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs:60; apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:253",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, trigger promotion, death and weekly completion banners consecutively. Fault: reorder the three banner frames. Expected frames: typed banner frames retain subtype and queue order by accepted arrival; each notice is displayed once."
+    },
+    {
+        "id": "L13-315",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0025-appearance/protocol.rs:205; apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs:60",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, unlock one cosmetic of each supported kind. Fault: drop the first unlock banner while allowing owned-gallery refresh. Expected frames: unlock/banner and owned-gallery frames converge; each cosmetic has the correct artwork and at most one automatic capture."
+    },
+    {
+        "id": "L13-316",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/local-reference-preferences/screenshot_backlog.rs:351; apps/client/src/bevy_shell/screenshots/automatic.rs:133; crates/gameplay/dispatch/mechanics/0634-skill_progress.mechanic:2; crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, gain a level while automatic progress capture is enabled. Fault: drop the level-up banner frame and reconnect. Expected frames: skill-progress plus typed level-up banner/capture event is recovered once with the final level."
+    },
+    {
+        "id": "L13-317",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/local-reference-preferences/screenshot_backlog.rs:351; apps/client/src/bevy_shell/screenshots/automatic.rs:133; crates/gameplay/dispatch/mechanics/0634-skill_progress.mechanic:2; crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, gain one skill level while automatic progress capture is enabled. Fault: reorder skill-progress and skill-up banner frames. Expected frames: skill-progress plus typed skill-up banner/capture event identifies the skill and final level once."
+    },
+    {
+        "id": "L13-318",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/local-reference-preferences/screenshot_backlog.rs:351; apps/client/src/bevy_shell/screenshots/automatic.rs:133; crates/gameplay/dispatch/mechanics/0634-skill_progress.mechanic:2; crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, advance and finish a timed race while automatic progress capture is enabled. Fault: drop the intermediate race-progress banner. Expected frames: race progress/completion frames converge to final progress and emit only the configured captures/banners."
+    },
+    {
+        "id": "L13-319",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0016-quest-log/protocol.rs:170; apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs:60; crates/gameplay/dispatch/mechanics/0140-quest_log.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, advance then complete a quest while automatic capture is enabled. Fault: deliver completion before delayed intermediate progress. Expected frames: quest-log/progress frames keep final completion; intermediate progress cannot roll it back and configured notices/captures occur once."
+    },
+    {
+        "id": "L13-320",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0195-weapon-proficiency/protocol.rs:43; apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs:60; crates/gameplay/dispatch/mechanics/0705-weapon_proficiency_state.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, cross two weapon-proficiency thresholds rapidly. Fault: reorder proficiency-state and banner frames. Expected frames: weapon-proficiency state retains the higher threshold and each crossed-threshold notice/capture occurs once."
+    },
+    {
+        "id": "L13-321",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/houses.rs:381; apps/client/src/bevy_shell/game_ui/houses.rs:427; crates/gameplay/dispatch/mechanics/0250-house.mechanic:2; crates/gameplay/dispatch/mechanics/5119-house_sale.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, win, lose and cancel three house auctions using distinct houses. Fault: reorder auction-result messages around house-list refresh. Expected frames: house-auction result frames preserve every donor result index/house identity and final ownership readback."
+    },
+    {
+        "id": "L13-322",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:147; crates/client-runtime/src/features/local-spell-action-bar/protocol.rs:57; crates/gameplay/dispatch/mechanics/0040-spell.mechanic:2; crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, assign two slots for the same spell with different aim modes and cast both. Fault: drop the first cast reply and reconnect between casts. Expected frames: cast frames carry the per-slot chosen aim; recovery does not turn the selection into a shared per-spell setting or duplicate a cast."
+    },
+    {
+        "id": "L13-323",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:249; crates/gameplay/dispatch/mechanics/0571-boss_difficulty.mechanic:2",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, open boss difficulty selection with multiple offered choices and choose one. Fault: drop the first selection payload and retry open. Expected frames: boss-difficulty selection frame returns the complete offered set and current choice exactly once."
+    },
+    {
+        "id": "L01-002",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/audio/driver.rs:60; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:975",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, enter ambient area A, hand off in place to area B, then leave both. Fault: delay area A ambience until after the B replacement and drop the first silence. Expected frames: AmbientSound presentation frames converge to B then explicit silence; no stale A loop resumes and no overlapping loop survives."
+    },
+    {
+        "id": "L02-005",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0004-item-view-move/protocol.rs:96; apps/client/src/play/session_loop.rs:575; apps/client/src/play/session_initialize.rs:61; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:36; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:187; crates/session/src/recovery.rs:83",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, equip an item, withhold its move reply after the server commits, disconnect, then re-enter. Fault: drop the equipment move acknowledgement after commit. Expected frames: recovery receipt followed by equipment/inventory snapshot shows the authoritative equipped location once; no replay duplicates or returns the item."
+    },
+    {
+        "id": "L04-008",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0040-guild/protocol.rs:21; apps/client/src/features/0040-guild/protocol.rs:57; apps/client/src/play/session_loop.rs:509; apps/client/src/play/session_loop.rs:576; crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:231; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/guild.rs:32",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, accept a guild membership mutation and begin Own, Invitations and Roster refreshes. Fault: disconnect after the accepted mutation frame but before the first refresh reply, then recover. Expected frames: recovery publishes a distinguishable accepted mutation result followed by Own, Invitations and Roster frames for the authoritative guild state."
+    },
+    {
+        "id": "L05-013",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:36; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:295; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:75; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:185; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:289; crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:508",
+        "test": null,
+        "scenario": "Steps: connect a real client to a live node, use every charged and timed coin converter variant with inventory open. Fault: drop the committed Use acknowledgement, preserve inventory updates, then re-enter. Expected frames: Use recovery/result plus authoritative inventory snapshot shows converted denominations and remaining charges exactly once for every variant."
+    }
+]

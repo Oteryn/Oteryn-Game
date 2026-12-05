@@ -1,0 +1,359 @@
+[
+    {
+        "id": "L11-039",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/skills.rs:173; crates/gameplay/dispatch/src/gameplay_transport/skill_progress.rs:9; crates/gameplay/dispatch/mechanics/0628-loyalty_skills.mechanic:2; crates/gameplay/dispatch/mechanics/0634-skill_progress.mechanic:2; crates/gameplay/dispatch/mechanics/0637-skill_display.mechanic:2",
+        "test": null,
+        "scenario": "Connect with loyalty and skill-progress capabilities; deliver baseline skill and loyalty projections, then a progression event while delaying the loyalty-refusal frame until after it. Expect one progression/loyalty response frame per server revision, the newer revision to remain displayed, and the late refusal to attach only to its originating action without rolling progress back."
+    },
+    {
+        "id": "L11-045",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/install.rs:333; apps/client/src/features/0146-container-sort/protocol.rs:25; crates/gameplay/dispatch/src/gameplay_transport/container_sort.rs:82; crates/gameplay/dispatch/mechanics/0370-container_sort.mechanic:2",
+        "test": null,
+        "scenario": "Open a nested container, send nonrecursive sort and then recursive sort after changing one child; reorder the two sort replies and drop the first tree refresh. Expect two distinct sort command frames, a refusal or acknowledgement for each, and the final container-tree frame to win without replaying the stale ordering."
+    },
+    {
+        "id": "L11-046",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/quick_loot/widgets.rs:146; crates/gameplay/dispatch/src/gameplay_transport/managed_container_move.rs:26; crates/gameplay/dispatch/mechanics/0331-quick_loot.mechanic:2; crates/gameplay/dispatch/mechanics/6365-managed_container_move.mechanic:2",
+        "test": null,
+        "scenario": "Load managed destinations, issue move-all, replace the destination server-side, and delay the old destination projection until after the replacement. Expect the move command to name the negotiated destination, a typed refusal if it is stale, and the replacement destination projection to remain authoritative."
+    },
+    {
+        "id": "L11-051",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/keys.rs:18",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L11-053",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/language.rs:9",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L11-082",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:281; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": null,
+        "scenario": "Open Cyclopedia Misc, send its resource query, switch tabs, then delay the Misc reply until after a newer character-panel reply. Expect separate query and projection frames; the late Misc frame may update retained Misc state but must not replace the active tab or newer panel revision."
+    },
+    {
+        "id": "L11-102",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser/tracker.rs:30; crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2; crates/gameplay/dispatch/mechanics/6355-wheel_gift_activation.mechanic:2",
+        "test": null,
+        "scenario": "Start Loot Tracker, deliver two loot occurrences around a delayed catalogue/statistics snapshot, then reconnect before the delayed frame arrives. Expect each occurrence frame to be consumed once, the post-reconnect baseline to establish the new generation, and the old-generation delayed frame to be discarded."
+    },
+    {
+        "id": "L11-103",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/task_tracker.rs:38; crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:8; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2; crates/gameplay/dispatch/mechanics/6355-wheel_gift_activation.mechanic:2",
+        "test": null,
+        "scenario": "Track a hunting task, deliver a qualifying kill occurrence before the corresponding board-progress frame, then reverse their order on a second kill and duplicate neither. Expect kill and progress frames to attribute the same task exactly once and completion to appear only at the authoritative completed revision."
+    },
+    {
+        "id": "L11-107",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/task_board/extras.rs:234; apps/client/src/bevy_shell/game_ui/task_board.rs:278; apps/client/src/bevy_shell/game_ui/task_board/extras.rs:242; crates/gameplay/dispatch/src/gameplay_transport/task_board/soulseals.rs:115; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2",
+        "test": null,
+        "scenario": "Open Soul Seals, request the fight catalogue, confirm entry, then test accepted, insufficient-currency, stale-catalogue, and already-in-fight replies while delaying the catalogue refresh. Expect one entry command per confirmation and a typed result/refusal frame that closes or preserves the confirmation consistently."
+    },
+    {
+        "id": "L11-117",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/market/mod.rs:64; crates/gameplay/dispatch/src/gameplay_transport/market.rs:32; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2; crates/gameplay/dispatch/mechanics/5117-coin-market.mechanic:2",
+        "test": null,
+        "scenario": "Browse Market, place buy and sell offers, cancel one, and request history; reorder receipt, order-book, funds, and history frames and disconnect after submission. Expect each command once, typed receipts keyed to the action, monotonic book/history projections, and reconnect reconciliation without a duplicate order."
+    },
+    {
+        "id": "L11-122",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/trade.rs:122; crates/gameplay/dispatch/src/gameplay_transport/player_trade.rs:337; crates/gameplay/dispatch/mechanics/0195-player_trade.mechanic:2",
+        "test": null,
+        "scenario": "Open player trade, change the partner offer, send look and accept, then deliver an older offer after the newer revision and disconnect before completion. Expect offer/look/accept command frames, stale offers ignored, a typed cancel/refusal on invalidation, and no accepted UI until the terminal completion frame."
+    },
+    {
+        "id": "L12-178",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/language.rs:22; apps/client/src/bevy_shell/game_ui/feature_dialogs/guide.rs:115",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L12-195",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/minimap.rs:72; apps/client/src/bevy_shell/game_ui/minimap.rs:423; apps/client/src/play/session_loop.rs:136; crates/gameplay/dispatch/mechanics/0717-personal_map_marks.mechanic:2",
+        "test": null,
+        "scenario": "Request personal map marks during an area handoff, refuse the first refresh, and delay its baseline until after the new-area baseline. Expect distinct marks query/refusal/projection frames, only the new-area generation to populate markers, and navigation commands to use the current area."
+    },
+    {
+        "id": "L12-204",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/quick_loot.rs:126; apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:1; apps/client/src/bevy_shell/game_ui/bestiary.rs:259; crates/gameplay/dispatch/mechanics/0331-quick_loot.mechanic:2",
+        "test": null,
+        "scenario": "Open Quick Loot, change an item filter and destination while the server replaces the underlying container, then reorder the destination and container projections. Expect bound filter/destination command frames, a typed stale-destination refusal where applicable, and the newest negotiated destination to remain selected."
+    },
+    {
+        "id": "L12-212",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/gameplay_dialogs.rs:185; apps/client/src/bevy_shell/game_ui/inventory/dialogs.rs:1; apps/client/src/bevy_shell/game_ui/inventory/expiry.rs:1; crates/gameplay/dispatch/mechanics/0030-use_item.mechanic:2; crates/gameplay/dispatch/mechanics/6246-item_inscription.mechanic:2",
+        "test": null,
+        "scenario": "Open a writable inscription, have another session save a new revision, then submit the old edit while delaying the new projection. Expect a write command carrying the bound item/revision, a conflict/refusal frame, and the later authoritative inscription frame to show the other writer without claiming the stale save succeeded."
+    },
+    {
+        "id": "L12-216",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:1; apps/client/src/bevy_shell/game_ui/minimap.rs:423; crates/client-ui/src/features/0605-actor-live-state/protocol.rs:4; crates/gameplay/dispatch/mechanics/0310-target_move.mechanic:2; crates/gameplay/dispatch/mechanics/0315-creature_push.mechanic:2; crates/gameplay/dispatch/mechanics/0311-follow_state.mechanic:2",
+        "test": null,
+        "scenario": "Begin path walking and following, inject a server correction, issue manual stop, then disconnect/re-enter while delaying the pre-disconnect follow frame. Expect ordered move/follow/cancel command frames, corrected actor-state frames, cancellation to win, and every old-session frame to be discarded."
+    },
+    {
+        "id": "L12-226",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_navigation.rs:165; apps/client/src/bevy_shell/game_ui/journal.rs:117; apps/client/src/features/0287-actor-spell-catalog/archive.rs:255; crates/gameplay/dispatch/mechanics/0706-spellbook_details.mechanic:2",
+        "test": null,
+        "scenario": "Open Magical Archive, request spell details, assign a spell, then change the server catalogue and delay the pre-change assignment reply. Expect detail/assignment command and projection frames keyed to spell identity; removed spells must not be restored by the late reply and surviving assignments must reconcile."
+    },
+    {
+        "id": "L13-230",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/vip/presentation.rs:335; apps/client/src/bevy_shell/game_ui/chat/channels.rs:105; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
+        "test": null,
+        "scenario": "Open the channel dialog and create a private channel from a VIP entry; delay the create result until after a channel-list refresh, then test refusal. Expect the private-channel command frame, a typed created/refused frame, and exactly one retained conversation whose participants match the newest membership revision."
+    },
+    {
+        "id": "L13-231",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/npc_shop/conversation.rs:90; apps/client/src/bevy_shell/game_ui/npc_shop.rs:97; crates/gameplay/dispatch/mechanics/0180-npc.mechanic:2",
+        "test": null,
+        "scenario": "Open NPC dialogue/shop, close it, and delay the prior focus/shop projection until after close; repeat with a disconnect. Expect one close command, a server focus-cleanup/closed projection, no late reopen, and old-session NPC frames discarded after reconnect."
+    },
+    {
+        "id": "L13-232",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/play/session_loop.rs:531",
+        "test": null,
+        "scenario": "Connect to a live node, allow one heartbeat request/reply, drop the next reply, delay a third beyond the timeout, and reconnect. Expect the Oteryn heartbeat request and matching reply frames, timeout/disconnect at the configured bound, and no old-generation reply accepted after reconnect."
+    },
+    {
+        "id": "L13-233",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/store/actions.rs:41; apps/client/src/bevy_shell/game_ui/store/widgets/browse.rs:64; apps/client/src/bevy_shell/game_ui/coin_market.rs:65; crates/gameplay/dispatch/mechanics/0524-store.mechanic:2; crates/gameplay/dispatch/mechanics/5118-coin-transfer.mechanic:2",
+        "test": null,
+        "scenario": "Open Store, request offers/history, purchase, and transfer coins; reorder catalogue, receipt, balance, and history frames and disconnect after purchase. Expect separate typed command/result frames for each control, one terminal purchase receipt, and reconnect reconciliation without duplicate purchase or transfer."
+    },
+    {
+        "id": "L13-234",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/gameplay_dialogs/context.rs:55; apps/client/src/bevy_shell/game_ui/hud.rs:233; crates/gameplay/dispatch/mechanics/0367-inspection.mechanic:2; crates/gameplay/dispatch/mechanics/0330-character-info.mechanic:2",
+        "test": null,
+        "scenario": "Use Look/Inspect on player, monster, NPC, and item battle rows; delay each result past a newer selection and inject a refusal. Expect a target-specific inspect command and typed result/refusal frame; a late result must not overwrite the currently selected row dialog."
+    },
+    {
+        "id": "L13-235",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/gameplay_dialogs.rs:288; apps/client/src/bevy_shell/owner.rs:348; crates/gameplay/dispatch/mechanics/0220-logout.mechanic:2",
+        "test": null,
+        "scenario": "Request logout, exercise each live-node session-end reason, delay the final end frame across local re-entry, and reconnect. Expect one logout command, a typed terminal session-end frame/reason, local transition to closed/re-entry once, and rejection of the old-generation delayed end frame."
+    },
+    {
+        "id": "L13-236",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/highscores.rs:95; apps/client/src/bevy_shell/game_ui/highscores.rs:249; crates/gameplay/dispatch/mechanics/0280-highscores.mechanic:2",
+        "test": null,
+        "scenario": "Request a populated Highscores filter and an empty filter, then delay the no-data reply until after a populated reply for a newer filter. Expect filter-keyed query and highscores/no-data result frames; no-data must be distinguished from unavailable and must not clear the newer filter."
+    },
+    {
+        "id": "L13-237",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/highscores.rs:95; apps/client/src/bevy_shell/game_ui/highscores.rs:249; crates/gameplay/dispatch/mechanics/0280-highscores.mechanic:2",
+        "test": null,
+        "scenario": "Request two Highscores filters and reorder their populated replies, then drop a third reply. Expect filter/page-keyed query and highscores result frames, the current filter to retain only its matching newest page, and a typed timeout or unavailable state rather than borrowed rows."
+    },
+    {
+        "id": "L13-238",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:164; apps/client/src/bevy_shell/game_ui/bestiary.rs:178; crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+        "test": null,
+        "scenario": "Open Bestiary and tracker, deliver an unsolicited entry-changed frame between catalogue and detail replies, and delay the old detail. Expect catalogue/detail/tracker plus entry-changed frames keyed to entry and revision; the changed state must remain until a newer authoritative detail arrives."
+    },
+    {
+        "id": "L13-239",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:214; apps/client/src/bevy_shell/game_ui/analyser.rs:369; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": null,
+        "scenario": "Open party analyser as leader and member; issue reset, pricing-mode, and item-valuation actions, reorder their replies, and revoke ownership mid-flight. Expect owner-authorized command frames, typed refusals for unauthorized actions, and event/statistics projections applied once in server revision order."
+    },
+    {
+        "id": "L13-240",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/store.rs:135; crates/gameplay/dispatch/mechanics/0524-store.mechanic:2",
+        "test": null,
+        "scenario": "Open Store and request one offer description while a catalogue refresh removes that offer; delay the description beyond refresh. Expect an offer-specific request and typed description/not-found result frame; the late description must not resurrect the removed offer."
+    },
+    {
+        "id": "L13-241",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/market/actions.rs:116; apps/client/src/features/0063-market/protocol/details.rs:14; crates/gameplay/dispatch/mechanics/0192-npc_shop.mechanic:2; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2",
+        "test": null,
+        "scenario": "Open NPC shop and Market, request authoritative resources in both, and reorder replies with a balance push. Expect feature-specific resource query/projection frames, the unsolicited newer balance to win, and neither feature to consume the other feature\u2019s resource projection."
+    },
+    {
+        "id": "L13-242",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/market/actions.rs:116; apps/client/src/bevy_shell/game_ui/task_board/extras.rs:104; apps/client/src/bevy_shell/game_ui/forge.rs:139; crates/gameplay/dispatch/mechanics/0192-npc_shop.mechanic:2; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2; crates/gameplay/dispatch/mechanics/0345-prey.mechanic:2; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2; crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2",
+        "test": null,
+        "scenario": "Open NPC shop, Market, Prey, Task Board, and Forge; inject each donor resource kind and reorder unsolicited balance pushes around explicit queries. Expect a typed projection for each owning feature, newest revisions to win, and no balance to leak into a different panel."
+    },
+    {
+        "id": "L13-243",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:250; crates/gameplay/dispatch/mechanics/0568-boss_rewards.mechanic:2",
+        "test": null,
+        "scenario": "Open a reward chest through positional input, move away before the collect reply, and test accepted, empty, and ineligible outcomes with a delayed chest-state frame. Expect one bound collect command, a typed result/refusal, and the authoritative chest projection to prevent duplicate collection."
+    },
+    {
+        "id": "L13-244",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:369; apps/client/src/bevy_shell/game_ui/analyser/tracker.rs:97; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": null,
+        "scenario": "Start analyser, deliver raw experience/combat occurrences followed by a corrected final-experience snapshot, then reverse that order and reconnect. Expect occurrence and statistics frames with stable attribution, each occurrence counted once, and the final authoritative total to win without old-session replay."
+    },
+    {
+        "id": "L13-245",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/chat/channels.rs:93; apps/client/src/bevy_shell/game_ui/chat/widgets/transcript.rs:3; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
+        "test": null,
+        "scenario": "Open a public channel, inject join, leave, invite, and exclude events while delaying the participant baseline and reordering transcript messages. Expect typed membership/event and chat-message frames; participant state must follow server revision order while transcript order follows message sequence."
+    },
+    {
+        "id": "L13-247",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle/marks.rs:58; apps/client/src/bevy_shell/game_ui/hud/battle/row_widget.rs:23",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L13-248",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:321; apps/client/src/bevy_shell/controls.rs:395; docs/contracts/protocol-oteryn/v1/registry/command_types/0001-world-actor-step-intent.json:2",
+        "test": null,
+        "scenario": "Walk toward a creature whose collision passability changes mid-session; delay the passability update until after a rejected step, then repeat in reverse order. Expect step-intent and corrected actor/spatial-state frames plus an equivalent passability update; prediction must reconcile without walking through a blocked actor."
+    },
+    {
+        "id": "L13-249",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle/marks.rs:58; apps/client/src/bevy_shell/game_ui/hud/battle/row_widget.rs:23",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L13-250",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle/marks.rs:58; apps/client/src/bevy_shell/game_ui/hud/battle/row_widget.rs:23",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L13-251",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle.rs:212; apps/client/src/bevy_shell/scene.rs:57",
+        "test": null,
+        "scenario": "Observe an actor, change its creature type mid-session, and delay the type change until after a newer spatial observation. Expect an actor observation/type frame keyed to the entity and revision; Battle and scene must agree on the newest type and ignore the stale change."
+    },
+    {
+        "id": "L13-252",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle/marks.rs:58",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L13-253",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/minimap/markers.rs:90; crates/gameplay/dispatch/mechanics/0717-personal_map_marks.mechanic:2",
+        "test": null,
+        "scenario": "Request personal map marks, inject a server add-marker event before the baseline, then after it; drop one refresh and reconnect. Expect query, baseline, and add-marker frames with stable marker identity, no duplicate marker, and old-generation events discarded."
+    },
+    {
+        "id": "L13-254",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:147; apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:212; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2; crates/gameplay/dispatch/mechanics/0326-subarea.mechanic:2",
+        "test": null,
+        "scenario": "Open the Cyclopedia map and move into another area while delaying the prior current-area frame. Expect a current-area projection keyed to the atlas revision; the autonomous newer area change must select the new area and the delayed frame must not move the widget back."
+    },
+    {
+        "id": "L13-255",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:147; apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:212; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2; crates/gameplay/dispatch/mechanics/0326-subarea.mechanic:2",
+        "test": null,
+        "scenario": "Open the Cyclopedia map, request discovery data for area A, switch to B, and reorder the two discovery projections. Expect area-keyed discovery frames; each updates only its area and the visible B panel must not display A data."
+    },
+    {
+        "id": "L13-256",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:147; apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:212; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2; crates/gameplay/dispatch/mechanics/0326-subarea.mechanic:2",
+        "test": null,
+        "scenario": "Start exploring area A, hand off to area B, and delay A\u2019s exploring-area frame beyond B\u2019s. Expect revisioned exploring-area projections and the newer B state to remain active without stale progress attribution."
+    },
+    {
+        "id": "L13-257",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:147; apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:212; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2; crates/gameplay/dispatch/mechanics/0326-subarea.mechanic:2",
+        "test": null,
+        "scenario": "Open donations, submit a donation, and reorder its receipt/balance projection around an unsolicited donation update. Expect one donation command plus typed result and donation-state frames; the highest server revision must determine totals without double counting."
+    },
+    {
+        "id": "L13-258",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:147; apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:212; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2; crates/gameplay/dispatch/mechanics/0326-subarea.mechanic:2",
+        "test": null,
+        "scenario": "Open discovery area A, switch to B, and delay A\u2019s set-discovery-area frame. Expect area/revision-keyed discovery selection frames; the late A frame must not replace B or its exploration state."
+    },
+    {
+        "id": "L13-259",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; crates/client-ui/src/features/0199-cyclopedia-character/protocol/decode.rs:1; crates/gameplay/dispatch/mechanics/0330-character-info.mechanic:2; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": null,
+        "scenario": "Request Cyclopedia character panels that produce each no-data/refusal code, then switch tabs and reorder refusals with successful replies. Expect code-specific typed result frames; only the originating request/tab shows its visible refusal and a stale refusal cannot erase newer data."
+    },
+    {
+        "id": "L13-260",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:23; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2; crates/gameplay/dispatch/mechanics/6331-death_report.mechanic:2; crates/gameplay/dispatch/mechanics/6352-combat_occurrences.mechanic:2",
+        "test": null,
+        "scenario": "Request two pages of recent deaths and one detail, reorder page/detail replies, and inject a new death between pages. Expect page/cursor and detail frames with stable record IDs; rows remain deduplicated and the detail binds to the selected death."
+    },
+    {
+        "id": "L13-261",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:23; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2; crates/gameplay/dispatch/mechanics/6331-death_report.mechanic:2; crates/gameplay/dispatch/mechanics/6352-combat_occurrences.mechanic:2",
+        "test": null,
+        "scenario": "Request two pages of recent PvP kills and one detail, reorder page/detail replies, and inject a new kill between pages. Expect page/cursor and detail frames with stable record IDs; rows remain deduplicated and the detail binds to the selected kill."
+    },
+    {
+        "id": "L13-262",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:399; apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2; crates/gameplay/dispatch/mechanics/0524-store.mechanic:2",
+        "test": null,
+        "scenario": "Open Cyclopedia character Store summary, change an entitlement server-side, and delay the old service summary until after the new one. Expect summary/entitlement projection frames keyed to revision; navigation opens Store from the newest summary and the old entitlement cannot return."
+    },
+    {
+        "id": "L13-267",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/blessings.rs:249; apps/client/src/bevy_shell/game_ui/hud/blessings.rs:279",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    },
+    {
+        "id": "L13-268",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:262; apps/client/src/bevy_shell/game_ui/reward_wall/widgets.rs:262",
+        "test": null,
+        "scenario": "This is a rendering row, not ordera: it asks about visual/control coverage rather than frame ordering or transport-fault behavior."
+    }
+]

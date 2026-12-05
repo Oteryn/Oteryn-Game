@@ -1,0 +1,492 @@
+[
+    {
+        "id": "L11-021",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/updater.rs:107 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-022",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/input.rs:27; server crates/gameplay/dispatch/src/gameplay_transport/world_map.rs:520; crates/gameplay/dispatch/mechanics/0020-bed.mechanic:2; crates/gameplay/dispatch/mechanics/0060-depot.mechanic:2; crates/gameplay/dispatch/mechanics/0310-target_move.mechanic:2; crates/gameplay/dispatch/mechanics/6242-mount.mechanic:2",
+        "test": "replacement_snapshot_discards_overlapping_old_tiles_before_later_deltas",
+        "scenario": null
+    },
+    {
+        "id": "L11-025",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/feature_dialogs/death_controls.rs:11; server crates/gameplay/dispatch/src/gameplay_transport/source_death.rs:20; crates/gameplay/dispatch/mechanics/6330-blessings_holdings.mechanic:2; crates/gameplay/dispatch/mechanics/6331-death_report.mechanic:2",
+        "test": "queued_world_actions_are_discarded_while_logout_remains_available",
+        "scenario": null
+    },
+    {
+        "id": "L11-026",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/hud/battle.rs:101; server crates/gameplay/dispatch/src/gameplay_transport/attack.rs:1253; crates/gameplay/dispatch/mechanics/0200-attack.mechanic:2; crates/gameplay/dispatch/mechanics/0210-fight_modes.mechanic:2; crates/gameplay/dispatch/mechanics/0710-battle_metadata.mechanic:2",
+        "test": "combat_hud_rejects_pvp_changes_without_negotiated_state",
+        "scenario": null
+    },
+    {
+        "id": "L11-027",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/hud/battle.rs:519; server crates/gameplay/dispatch/src/gameplay_transport/pvp_expert.rs:20; crates/gameplay/dispatch/mechanics/0200-attack.mechanic:2; crates/gameplay/dispatch/mechanics/0210-fight_modes.mechanic:2; crates/gameplay/dispatch/mechanics/0320-pvp_expert.mechanic:2; crates/gameplay/dispatch/mechanics/0710-battle_metadata.mechanic:2",
+        "test": "secure_toggle_and_all_expert_modes_follow_confirmed_state",
+        "scenario": null
+    },
+    {
+        "id": "L11-029",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/chat/commands.rs:10; server crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:1222; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
+        "test": "local_chat_input_reaches_session_and_received_private_message_is_visible",
+        "scenario": null
+    },
+    {
+        "id": "L11-030",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/chat/channels.rs:122; server crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:1222; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
+        "test": "saved_channels_request_public_membership_and_restore_conversations",
+        "scenario": null
+    },
+    {
+        "id": "L11-031",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/hud/vip/presentation.rs:355; server crates/gameplay/dispatch/src/gameplay_transport/private_channel_world.rs:55; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
+        "test": "activity_handoff_restarts_chat_extension_cursors",
+        "scenario": null
+    },
+    {
+        "id": "L11-032",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/chat/channels.rs:78; server crates/gameplay/dispatch/src/gameplay_transport/guild_chat.rs:28; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
+        "test": "session_end_and_logout_clear_guild_chat_membership",
+        "scenario": null
+    },
+    {
+        "id": "L11-034",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/ui/toolbar/grid.rs:447; crates/client-ui/src/features/0043-vip/protocol.rs:165; server crates/gameplay/dispatch/src/gameplay_transport/vip.rs:90; crates/gameplay/dispatch/mechanics/0150-vip.mechanic:2",
+        "test": "account_friends_form_sends_group_public_and_block_commands",
+        "scenario": null
+    },
+    {
+        "id": "L11-035",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia.rs:369; server crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": "native_badge_controls_route_public_filters_and_confirmed_visibility_changes",
+        "scenario": null
+    },
+    {
+        "id": "L11-036",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/party.rs:232; server crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:152; crates/gameplay/dispatch/mechanics/0160-party.mechanic:2; crates/gameplay/dispatch/mechanics/0635-party_effects.mechanic:2",
+        "test": "party_member_effects_server_result_reaches_native_panel_and_removes",
+        "scenario": null
+    },
+    {
+        "id": "L11-037",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/team_finder.rs:308; server crates/gameplay/dispatch/src/gameplay_transport/team_finder_members.rs:32; crates/gameplay/dispatch/mechanics/0523-team_finder_leader.mechanic:2; crates/gameplay/dispatch/mechanics/0584-team_finder_members.mechanic:2",
+        "test": "cp02_team_finder_native_session_scenario",
+        "scenario": null
+    },
+    {
+        "id": "L11-038",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/controls.rs:248; apps/client/src/features/0040-guild/view.rs:106; apps/client/src/features/0115-mail/form.rs:72; server crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:24; crates/gameplay/dispatch/mechanics/0120-guild.mechanic:2",
+        "test": "guild_form_chat_button_routes_the_composer_to_guild",
+        "scenario": null
+    },
+    {
+        "id": "L11-041",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia_navigation.rs:165; apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:51; server crates/gameplay/dispatch/src/gameplay_transport/spell_catalog.rs:11; crates/gameplay/dispatch/mechanics/0706-spellbook_details.mechanic:2",
+        "test": "magical_archive_assignments_persist_and_resolve_current_server_indices",
+        "scenario": null
+    },
+    {
+        "id": "L11-043",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/install.rs:284; server crates/gameplay/dispatch/src/gameplay_transport/browse_field.rs:12; crates/gameplay/dispatch/mechanics/0030-use_item.mechanic:2; crates/gameplay/dispatch/mechanics/0580-browse_field.mechanic:2",
+        "test": "ground_container_up_opens_its_browse_field_and_shows_the_server_view",
+        "scenario": null
+    },
+    {
+        "id": "L11-044",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/controls/container.rs:3; server crates/gameplay/dispatch/src/gameplay_transport/container_view.rs:404; crates/gameplay/dispatch/mechanics/0050-container_view.mechanic:2; crates/gameplay/dispatch/mechanics/0051-container_pages.mechanic:2; crates/gameplay/dispatch/mechanics/0080-item_move.mechanic:2",
+        "test": "shared_frontend_bound_container_actions_reject_reused_view_ids",
+        "scenario": null
+    },
+    {
+        "id": "L11-047",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:74; server crates/gameplay/dispatch/src/gameplay_transport/hotkey_equip.rs:143; crates/gameplay/dispatch/mechanics/0460-hotkey_equip.mechanic:2",
+        "test": "saved_multiaction_dispatches_ready_equip_after_unsupported_tier_on_reconnect",
+        "scenario": null
+    },
+    {
+        "id": "L11-049",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:225 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-050",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/dragdrop.rs:6 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-052",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hotkeys.rs:120 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-054",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/hud.rs:6; server crates/gameplay/dispatch/src/gameplay_transport/battle_metadata.rs:12; crates/gameplay/dispatch/mechanics/0311-follow_state.mechanic:2; crates/gameplay/dispatch/mechanics/0312-mana_shield_remaining.mechanic:2; crates/gameplay/dispatch/mechanics/0637-skill_display.mechanic:2",
+        "test": "top_status_bar_shows_vitals_level_xp_and_conditions_above_the_game_window",
+        "scenario": null
+    },
+    {
+        "id": "L11-055",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/metadata/interface.rs:94 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-056",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/interface.rs:161; server crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher.rs:32",
+        "test": "general_message_switch_only_hides_game_window_text",
+        "scenario": null
+    },
+    {
+        "id": "L11-057",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/interface.rs:161; server crates/gameplay/dispatch/src/gameplay_transport/pvp_live.rs:26; crates/gameplay/dispatch/mechanics/0320-pvp_expert.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2",
+        "test": "t057_pvp_frames_follow_exact_server_entity_generation",
+        "scenario": null
+    },
+    {
+        "id": "L11-059",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/metadata/graphics.rs:77 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-060",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/graphics.rs:165; server crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:24",
+        "test": "graphics_preferences_reach_live_scene_lighting_and_gpu_floor_separation",
+        "scenario": null
+    },
+    {
+        "id": "L11-061",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/graphics.rs:170; server crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher.rs:32",
+        "test": "t012_visual_preferences_control_live_effect_projection",
+        "scenario": null
+    },
+    {
+        "id": "L11-062",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/sound.rs:6; server crates/gameplay/dispatch/src/gameplay_transport/ambient_sounds.rs:6",
+        "test": "audio_synthetic_flow_keeps_sources_secondary_cues_and_bounds_pending_events",
+        "scenario": null
+    },
+    {
+        "id": "L11-063",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/sound.rs:127; server crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher.rs:32",
+        "test": "audio_synthetic_flow_keeps_sources_secondary_cues_and_bounds_pending_events",
+        "scenario": null
+    },
+    {
+        "id": "L11-064",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/audio_feedback.rs:6 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-065",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/metadata/miscellaneous.rs:6 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    },
+    {
+        "id": "L11-066",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/native_entry.rs:269; apps/client/src/bevy_shell/game_ui/options/metadata/miscellaneous.rs:65; server crates/gameplay/dispatch/src/gameplay_transport/resume.rs:114",
+        "test": "admission_reads_session_options_from_selected_preference_path",
+        "scenario": null
+    },
+    {
+        "id": "L11-067",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/options/metadata/miscellaneous.rs:107; server crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:41; crates/gameplay/dispatch/mechanics/0200-attack.mechanic:2; crates/gameplay/dispatch/mechanics/0210-fight_modes.mechanic:2; crates/gameplay/dispatch/mechanics/0331-quick_loot.mechanic:2; crates/gameplay/dispatch/mechanics/0710-battle_metadata.mechanic:2",
+        "test": "gameplay_mouse_loot_uses_negotiated_caller_and_saved_choices",
+        "scenario": null
+    },
+    {
+        "id": "L11-068",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/screenshots.rs:30; server crates/gameplay/dispatch/src/gameplay_transport/boss_reward_settlement.rs:355",
+        "test": "screenshot_backlog_saves_preceding_frames_on_confirmed_death_and_persists_policy",
+        "scenario": null
+    },
+    {
+        "id": "L11-069",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/feature_dialogs/guide.rs:201; server crates/gameplay/dispatch/src/gameplay_transport/support_intake.rs:12; crates/gameplay/dispatch/mechanics/0285-player_report.mechanic:2; crates/gameplay/dispatch/mechanics/5132-support_intake.mechanic:2",
+        "test": "guide_categories_open_articles_and_the_support_destination",
+        "scenario": null
+    },
+    {
+        "id": "L11-070",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/minimap.rs:45; server crates/gameplay/dispatch/src/gameplay_transport/connection/serve/autowalk.rs:30; crates/gameplay/dispatch/mechanics/0310-target_move.mechanic:2",
+        "test": "a_jump_a_floor_change_and_a_refusal_snap_with_no_scroll",
+        "scenario": null
+    },
+    {
+        "id": "L11-071",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/minimap.rs:45; server crates/gameplay/dispatch/src/gameplay_transport/personal_map_marks.rs:27; crates/gameplay/dispatch/mechanics/0717-personal_map_marks.mechanic:2",
+        "test": "live_minimap_reopens_exploration_edits_markers_and_isolates_invalid_world_binding",
+        "scenario": null
+    },
+    {
+        "id": "L11-072",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia_items.rs:245; server crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:46; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2; crates/gameplay/dispatch/mechanics/0367-inspection.mechanic:2; crates/gameplay/dispatch/mechanics/5117-coin-market.mechanic:2",
+        "test": "item_catalogue_search_drops_and_market_use_production_queues",
+        "scenario": null
+    },
+    {
+        "id": "L11-073",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:62; server crates/gameplay/dispatch/src/gameplay_transport/cyclopedia.rs:60; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2; crates/gameplay/dispatch/mechanics/0326-subarea.mechanic:2; crates/gameplay/dispatch/mechanics/0717-personal_map_marks.mechanic:2",
+        "test": "atlas_real_playlink_projects_regions_markers_and_navigation",
+        "scenario": null
+    },
+    {
+        "id": "L11-074",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/bestiary.rs:334; server crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs:34; crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2; crates/gameplay/dispatch/mechanics/6389-bestiary_animus_xp.mechanic:2",
+        "test": "t080_bestiary_catalogue_caller_keeps_confirmed_art_combat_and_loot",
+        "scenario": null
+    },
+    {
+        "id": "L11-075",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/bestiary.rs:334; server crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs:34; crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2",
+        "test": "t081_named_selector_uses_confirmed_descriptions_and_routes_all_operations",
+        "scenario": null
+    },
+    {
+        "id": "L11-076",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/bosstiary.rs:408; server crates/gameplay/dispatch/src/gameplay_transport/boss_encounter.rs:9; crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/0371-hazard.mechanic:2; crates/gameplay/dispatch/mechanics/0630-bosstiary_slots.mechanic:2",
+        "test": "confirmed_catalogue_selection_requests_pity_on_bosstiary_update",
+        "scenario": null
+    },
+    {
+        "id": "L11-077",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/bosstiary.rs:408; server crates/gameplay/dispatch/src/gameplay_transport/boss_encounter.rs:9; crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/0371-hazard.mechanic:2; crates/gameplay/dispatch/mechanics/0630-bosstiary_slots.mechanic:2",
+        "test": "boss_slots_real_caller_selects_named_eligible_bosses_and_confirms_equipment_bonuses",
+        "scenario": null
+    },
+    {
+        "id": "L11-078",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/houses.rs:43; server crates/gameplay/dispatch/src/gameplay_transport/house_query.rs:125; crates/gameplay/dispatch/mechanics/0250-house.mechanic:2; crates/gameplay/dispatch/mechanics/5119-house_sale.mechanic:2; crates/gameplay/dispatch/mechanics/6390-house_auction_list.mechanic:2",
+        "test": "house_browser_bid_sends_existing_auction_intent",
+        "scenario": null
+    },
+    {
+        "id": "L11-079",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser.rs:270; server crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": "analyser_selector_projects_session_facts_without_resetting_other_tools",
+        "scenario": null
+    },
+    {
+        "id": "L11-080",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:7; server crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": "native_general_stats_controls_include_confirmed_vocation",
+        "scenario": null
+    },
+    {
+        "id": "L11-084",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia.rs:23; server crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2; crates/gameplay/dispatch/mechanics/6352-combat_occurrences.mechanic:2",
+        "test": "character_histories_use_real_requests_results_and_local_status_filters",
+        "scenario": null
+    },
+    {
+        "id": "L11-085",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia.rs:285; server crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2; crates/gameplay/dispatch/mechanics/6387-achievement_completion_filter.mechanic:2",
+        "test": "achievements_shell_input_pages_refusal_retry_and_logout",
+        "scenario": null
+    },
+    {
+        "id": "L11-087",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:82; server crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": "coin_shop_store_launcher_uses_services_scope_character_context_and_refresh_callback",
+        "scenario": null
+    },
+    {
+        "id": "L11-088",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia.rs:51; server crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": "srvcat_holdings_search_location_and_pages_use_named_server_results",
+        "scenario": null
+    },
+    {
+        "id": "L11-089",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/feature_forms.rs:332; server crates/gameplay/dispatch/src/gameplay_transport/character_info.rs:101; crates/gameplay/dispatch/mechanics/0330-character-info.mechanic:2",
+        "test": "cyclopedia_titles_tab_shows_form_and_sends_select_request",
+        "scenario": null
+    },
+    {
+        "id": "L11-090",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/cyclopedia.rs:49; server crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:46; crates/gameplay/dispatch/mechanics/0367-inspection.mechanic:2; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2",
+        "test": "unavailable_and_refused_inspection_never_display_unconfirmed_attributes",
+        "scenario": null
+    },
+    {
+        "id": "L11-094",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/imbuement_tracker.rs:36; server crates/gameplay/dispatch/src/gameplay_transport/imbuement_clock.rs:36; crates/gameplay/dispatch/mechanics/0070-timed_item.mechanic:2; crates/gameplay/dispatch/mechanics/0095-imbuement.mechanic:2; crates/gameplay/dispatch/mechanics/0704-imbuement_details.mechanic:2",
+        "test": "timed_item_menu_retries_expired_boots_once_with_the_server_revision",
+        "scenario": null
+    },
+    {
+        "id": "L11-095",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser/widgets.rs:113; server crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2; crates/gameplay/dispatch/mechanics/6355-wheel_gift_activation.mechanic:2",
+        "test": "parity_a_analyser_windows_and_resets_are_independent",
+        "scenario": null
+    },
+    {
+        "id": "L11-096",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser/widgets.rs:64; server crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2; crates/gameplay/dispatch/mechanics/6355-wheel_gift_activation.mechanic:2",
+        "test": "loot_rate_expires_confirmed_receipts_at_one_hour_and_resets_independently",
+        "scenario": null
+    },
+    {
+        "id": "L11-097",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser/widgets.rs:100; server crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2; crates/gameplay/dispatch/mechanics/6355-wheel_gift_activation.mechanic:2",
+        "test": "merged_analyser_controls_keep_selectors_prices_resolve_and_reset_distinct",
+        "scenario": null
+    },
+    {
+        "id": "L11-098",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser/widgets.rs:237; server crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": "failed_high_reset_is_retried_even_without_another_impact",
+        "scenario": null
+    },
+    {
+        "id": "L11-099",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser.rs:12; server crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": "outgoing_and_incoming_metrics_reach_real_selectors_through_wire_facts_and_mailbox",
+        "scenario": null
+    },
+    {
+        "id": "L11-100",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser.rs:199; server crates/gameplay/dispatch/src/gameplay_transport/analyser.rs:30; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2; crates/gameplay/dispatch/mechanics/6355-wheel_gift_activation.mechanic:2",
+        "test": "parity_a_analyser_windows_and_resets_are_independent",
+        "scenario": null
+    },
+    {
+        "id": "L11-101",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/analyser.rs:112; server crates/gameplay/dispatch/src/gameplay_transport/analyser_party.rs:27; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+        "test": "party_roster_changes_emit_one_membership_tone",
+        "scenario": null
+    },
+    {
+        "id": "L11-104",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/prey.rs:227; server crates/gameplay/dispatch/src/gameplay_transport/prey.rs:37; crates/gameplay/dispatch/mechanics/0345-prey.mechanic:2",
+        "test": "prey_three_slots_states",
+        "scenario": null
+    },
+    {
+        "id": "L11-105",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/task_board.rs:124; server crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:8; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2",
+        "test": "taskboard_weekly_tab",
+        "scenario": null
+    },
+    {
+        "id": "L11-106",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/task_board.rs:97; server crates/gameplay/dispatch/src/gameplay_transport/bounty_talisman.rs:17; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2",
+        "test": "soulseal_dialog_refreshes_confirmed_balance_without_inventing_fight_offers",
+        "scenario": null
+    },
+    {
+        "id": "L11-108",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/imbuing.rs:73; server crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:340; crates/gameplay/dispatch/mechanics/0095-imbuement.mechanic:2; crates/gameplay/dispatch/mechanics/0704-imbuement_details.mechanic:2; crates/gameplay/dispatch/mechanics/6327-imbuement_affordability.mechanic:2",
+        "test": "parity_a_apply_waits_for_exact_cost_confirmation",
+        "scenario": null
+    },
+    {
+        "id": "L11-109",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/forge.rs:264; server crates/gameplay/dispatch/src/gameplay_transport/item_forge.rs:43; crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2; crates/gameplay/dispatch/mechanics/5116-forge_preview.mechanic:2; crates/gameplay/dispatch/mechanics/6391-forge_world_open.mechanic:2",
+        "test": "forge_native_flow_decodes_result_and_history",
+        "scenario": null
+    },
+    {
+        "id": "L11-110",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/forge.rs:242; server crates/gameplay/dispatch/src/gameplay_transport/item_forge.rs:43; crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2; crates/gameplay/dispatch/mechanics/5116-forge_preview.mechanic:2",
+        "test": "forge_resource_actual_session_requires_confirm_and_displays_receipt_history",
+        "scenario": null
+    },
+    {
+        "id": "L11-111",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/forge.rs:131; server crates/gameplay/dispatch/src/gameplay_transport/item_forge.rs:43; crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2; crates/gameplay/dispatch/mechanics/5116-forge_preview.mechanic:2",
+        "test": "exaltation_actual_session_effects_and_receipt_reach_native_dialog",
+        "scenario": null
+    },
+    {
+        "id": "L11-112",
+        "verdict": "PASS",
+        "evidence": "client apps/client/src/bevy_shell/game_ui/wheel.rs:170; server crates/gameplay/dispatch/src/gameplay_transport/wheel_allocation.rs:25; crates/gameplay/dispatch/mechanics/0295-wheel_allocation.mechanic:2; crates/gameplay/dispatch/mechanics/0447-atelier.mechanic:2; crates/gameplay/dispatch/mechanics/0713-gem_presentation.mechanic:2; crates/gameplay/dispatch/mechanics/0716-wheel_presentation.mechanic:2",
+        "test": "wheel_allocate_rules",
+        "scenario": null
+    },
+    {
+        "id": "L11-113",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/wheel/presets.rs:13 (client-local rendering/preferences surface; server_ref is empty, so this is rendering rather than edgea)",
+        "test": null,
+        "scenario": null
+    }
+]
