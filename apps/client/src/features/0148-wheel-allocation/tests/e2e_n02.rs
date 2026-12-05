@@ -117,7 +117,7 @@ fn response(frames: &Frames) -> WheelResponse {
         wheel: Some(frames.wheel.clone()),
         atelier: Some(frames.atelier.clone()),
         gift_activation: None,
-        resources: frames.resources.clone(),
+        resources: frames.resources.clone().map(Ok),
     }
 }
 

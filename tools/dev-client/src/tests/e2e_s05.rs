@@ -170,7 +170,10 @@ fn e2e_s05_house_catalogue_and_guildhall_refusal_replay() -> Result<(), Error> {
     let price = panel.page.rows[panel.index].price;
     let command = request(&mut panel, Some(&Action::Bid(price.max(1))), false)?;
     panel.apply(&command, &reply(refusal));
-    assert_eq!(panel.feedback, "The server refused the action");
+    assert_eq!(
+        panel.feedback,
+        "The bid was refused: only the guild leader can bid"
+    );
     assert_eq!(panel.page, before);
 
     // A malformed catalogue payload is refused and leaves the page unchanged.

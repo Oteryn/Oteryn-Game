@@ -160,3 +160,37 @@ fn typing_initialization_resets_the_composer_start_gate() -> Result<(), Error> {
     ));
     Ok(())
 }
+
+#[test]
+fn rejected_chat_composer_update_reaches_the_player() -> Result<(), Error> {
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.player_typing_initialize(true);
+    link.chat_composer(true, "hello".into());
+    let crate::combat_input::PlayCommand::PlayerTyping(command) = incoming.try_recv()? else {
+        return Err("expected a typing update".into());
+    };
+    assert!(command.typing);
+    assert!(!link.player_typing_panel().open);
+    outbox.player_typing_result(
+        command,
+        PlayerTypingResponse {
+            status: CommandStatus::Rejected,
+        },
+    );
+
+    let panel = link.player_typing_panel();
+    assert!(!panel.own_typing);
+    let feedback = tr!("The server refused the typing state");
+    assert!(oteryn_client_ui::player_typing::panel_text(&panel).contains(feedback));
+    #[cfg(bevy_shell)]
+    {
+        let notices = link.take_window_notices();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].text, feedback);
+        assert_eq!(
+            notices[0].kind,
+            crate::play::feature_local_text_messages::view::NoticeKind::System
+        );
+    }
+    Ok(())
+}

@@ -94,4 +94,12 @@ impl crate::play::Outbox {
     ) {
         super::protocol::apply_to_mailbox(&mut lock(&self.0), command, result);
     }
+    pub(crate) fn bevy_pvp_attacker_selected(
+        &self,
+        entities: Vec<oteryn_session::WorldSpatialEntity>,
+    ) {
+        self.entities(entities);
+        self.bevy_pvp_id_selected();
+        lock(&self.0).properties.party_skull.situation_attacker = true;
+    }
 }

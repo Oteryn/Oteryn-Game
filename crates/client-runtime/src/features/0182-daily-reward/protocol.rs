@@ -88,6 +88,10 @@ pub fn decode_reply(
     bytes: &[u8],
 ) -> Result<DailyRewardReply, SessionError> {
     match command {
+        // A local query can carry the unavailable result envelope on a failed wall read.
+        DailyRewardCommand::Query if bytes == [8, 5] => {
+            decode_result(bytes).map(DailyRewardReply::Result)
+        }
         DailyRewardCommand::Query => DailyRewardWall::decode(bytes)
             .map(DailyRewardReply::Wall)
             .map_err(|_| SessionError::SessionUnusable),

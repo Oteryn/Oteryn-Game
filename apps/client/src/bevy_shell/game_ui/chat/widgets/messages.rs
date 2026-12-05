@@ -1,11 +1,15 @@
 //! Chat message rows and their context menu.
 use super::*;
 use bevy::{
+    clipboard::{Clipboard, ClipboardRead},
     picking::{
         events::{PointerDragStart, PointerPress},
         pointer::PointerButton,
     },
-    text::{ComputedTextBlock, LineHeight, TextLayoutInfo},
+    text::{
+        ComputedTextBlock, EditableTextSystems, FontCx, LayoutCx, LineHeight, TextEdit,
+        TextLayoutInfo,
+    },
     ui::{ComputedUiRenderTargetInfo, UiGlobalTransform},
 };
 
@@ -260,17 +264,20 @@ pub(super) enum MessageAction {
     Report,
     Lists,
     Save,
+    SaveAs,
+    SaveTo { editor: Entity, append: bool },
     Mirror,
     CloseMirror,
 }
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(super) struct MessageControl {
     message: MessageRow,
     action: MessageAction,
     tab: ConsoleTab,
     channel: Option<oteryn_client_ui::chat::ChannelTab>,
     scope: u64,
+    position: Vec2,
 }
 
 pub(super) fn message_menu(
@@ -319,6 +326,7 @@ pub(super) fn message_menu(
         (Some(MessageAction::Lists), "Communication Lists".into()),
         (Some(MessageAction::Clear), "Clear Messages".into()),
         (Some(MessageAction::Save), "Save Messages".into()),
+        (Some(MessageAction::SaveAs), "Save Messages As…".into()),
     ]);
     actions.push(
         if owner
@@ -341,12 +349,7 @@ pub(super) fn message_menu(
             None => popup::Item::Separator,
         })
         .collect();
-    let look = popup::Look {
-        font: skins.font.clone(),
-        frame: skins.frame.clone(),
-        checked: Some(skins.checked.clone()),
-        unchecked: Some(skins.unchecked.clone()),
-    };
+    let look = menu_look(&skins);
     let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
         &mut commands,
         &look,
@@ -365,6 +368,7 @@ pub(super) fn message_menu(
             .insert(MessageControl {
                 message: message.clone(),
                 scope,
+                position,
                 tab,
                 channel: channel.clone(),
                 action,
@@ -372,6 +376,237 @@ pub(super) fn message_menu(
             .observe(message_action);
     }
     state.menu = Some(layer);
+}
+
+#[derive(Resource, Default)]
+struct LogExport {
+    task: Option<bevy_tasks::Task<()>>,
+    pending: Option<(Entity, Entity)>,
+    deferred_paste: Option<DeferredPathPaste>,
+}
+
+struct DeferredPathPaste {
+    editor: Entity,
+    read: ClipboardRead,
+    edits: Vec<TextEdit>,
+}
+
+pub(in crate::bevy_shell::game_ui::chat) fn install(app: &mut App) {
+    app.init_resource::<LogExport>().add_systems(
+        PostUpdate,
+        (
+            check_export_paste
+                .run_if(|export: Res<LogExport>| export.pending.is_some())
+                .before(EditableTextSystems),
+            finish_export.after(EditableTextSystems),
+        ),
+    );
+}
+
+fn check_export_paste(
+    owner: NonSend<HostOwner>,
+    controls: Query<&MessageControl>,
+    mut editors: Query<&mut EditableText>,
+    mut export: ResMut<LogExport>,
+    mut clipboard: ResMut<Clipboard>,
+    (mut fonts, mut layout): (ResMut<FontCx>, ResMut<LayoutCx>),
+) {
+    let Some((_, button)) = export.pending else {
+        return;
+    };
+    let Ok(control) = controls.get(button) else {
+        return;
+    };
+    let MessageAction::SaveTo { editor, .. } = control.action else {
+        return;
+    };
+    let Ok(mut text) = editors.get_mut(editor) else {
+        return;
+    };
+    loop {
+        // Bevy clears a failed paste like a successful edit. Check the clipboard result
+        // before the normal edit system can consume it and leave the old path in place.
+        if let Some(mut read) = text.pending_paste.take() {
+            match read.poll_result() {
+                Some(Ok(value)) => text.pending_paste = Some(ClipboardRead::Ready(Ok(value))),
+                Some(Err(_)) => {
+                    export.pending = None;
+                    if let Some(play) = &owner.play {
+                        play.link
+                            .local_persistence_notice("Could not paste the log file path".into());
+                    }
+                    return;
+                }
+                None => {
+                    // Keep Bevy from racing this check if the read completes during PostUpdate.
+                    export.deferred_paste = Some(DeferredPathPaste {
+                        editor,
+                        read,
+                        edits: std::mem::take(&mut text.pending_edits),
+                    });
+                    return;
+                }
+            }
+        }
+        let Some(paste) = text
+            .pending_edits
+            .iter()
+            .position(|edit| matches!(edit, TextEdit::Paste))
+        else {
+            return;
+        };
+        // Apply the prefix first so selection changes and clipboard writes keep their order.
+        let remaining = text.pending_edits.split_off(paste + 1);
+        text.pending_edits.pop();
+        text.apply_pending_edits(&mut fonts, &mut layout.0, &mut clipboard, |_| true);
+        text.pending_paste = Some(clipboard.fetch_text());
+        text.pending_edits = remaining;
+    }
+}
+
+impl LogExport {
+    fn submit(
+        &mut self,
+        link: &crate::play::PlayLink,
+        control: &MessageControl,
+        destination: Option<(std::path::PathBuf, bool)>,
+    ) {
+        if let Some(task) = &mut self.task
+            && bevy_tasks::futures::check_ready(task).is_none()
+        {
+            link.local_persistence_notice("A channel log is already being saved".into());
+            return;
+        }
+        self.task = link.chat_export_log(
+            control.scope,
+            control.tab,
+            control.channel.as_ref(),
+            destination,
+        );
+    }
+}
+
+fn finish_export(
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    (controls, mut editors): (Query<&MessageControl>, Query<&mut EditableText>),
+    mut state: ResMut<ChatState>,
+    mut export: ResMut<LogExport>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    if let Some(deferred) = export.deferred_paste.take()
+        && let Ok(mut text) = editors.get_mut(deferred.editor)
+    {
+        text.pending_paste = Some(deferred.read);
+        text.pending_edits.splice(..0, deferred.edits);
+    }
+    let Some((menu, button)) = export.pending.take() else {
+        return;
+    };
+    let (Some(play), Ok(control)) = (&owner.play, controls.get(button)) else {
+        return;
+    };
+    let MessageAction::SaveTo { editor, append } = control.action else {
+        return;
+    };
+    if state.menu != Some(menu)
+        || owner.modal_active()
+        || !guard.allows(button)
+        || !guard.allows(editor)
+        || control.message.generation != owner.generation()
+        || state.source.as_ref().is_none_or(|(scope, tab, channel)| {
+            *scope != control.scope || *tab != control.tab || channel != &control.channel
+        })
+    {
+        return;
+    }
+    let Ok(text) = editors.get(editor) else {
+        return;
+    };
+    if text.pending_paste.is_some() || !text.pending_edits.is_empty() {
+        export.pending = Some((menu, button));
+        return;
+    }
+
+    let path = std::path::PathBuf::from(text.value().to_string());
+    if path.is_absolute() {
+        export.submit(&play.link, control, Some((path, append)));
+    } else {
+        play.link
+            .local_persistence_notice("Enter an absolute log file path".into());
+    }
+    if focus.get() == Some(editor) {
+        focus.clear();
+    }
+    state.menu = None;
+    commands.entity(menu).despawn();
+}
+
+fn menu_look(skins: &Skins) -> popup::Look {
+    popup::Look {
+        font: skins.font.clone(),
+        frame: skins.frame.clone(),
+        checked: Some(skins.checked.clone()),
+        unchecked: Some(skins.unchecked.clone()),
+    }
+}
+
+fn save_as(
+    commands: &mut Commands,
+    skins: &Skins,
+    control: &MessageControl,
+    scale: Option<&UiScale>,
+    focus: &mut InputFocus,
+) -> Entity {
+    let items = [
+        popup::Item::entry("Append"),
+        popup::Item::entry("Overwrite"),
+    ];
+    let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
+        commands,
+        &menu_look(skins),
+        control.position,
+        scale,
+        &items,
+    );
+    commands.entity(menu.scrim).observe(message_dismiss);
+    let label = commands
+        .spawn(source::text(
+            "Log file (absolute path)",
+            source::font(skins.font.clone(), false),
+        ))
+        .id();
+    let editor = commands
+        .spawn((
+            TextInput,
+            EditableText::new(""),
+            source::font(skins.font.clone(), false),
+            TextLayout::no_wrap(),
+            TextCursorStyle::default(),
+            BackgroundColor(Color::srgb_u8(28, 28, 28)),
+            Node {
+                width: px(300.),
+                min_height: px(20.),
+                padding: UiRect::horizontal(px(4.)),
+                ..default()
+            },
+        ))
+        .id();
+    commands
+        .entity(menu.root)
+        .insert_children(0, &[label, editor]);
+    focus.set(editor, bevy::input_focus::FocusCause::Navigated);
+    for (entity, append) in menu.entries.into_iter().zip([true, false]) {
+        commands
+            .entity(entity)
+            .insert(MessageControl {
+                action: MessageAction::SaveTo { editor, append },
+                ..control.clone()
+            })
+            .observe(message_action);
+    }
+    layer
 }
 
 /// A click outside the message menu closes it.
@@ -385,7 +620,7 @@ pub(super) fn message_dismiss(
     }
 }
 
-pub(super) fn message_action(
+fn message_action(
     event: On<bevy::ui_widgets::Activate>,
     controls: Query<&MessageControl>,
     (mut focus, transcripts, skins): (
@@ -393,8 +628,8 @@ pub(super) fn message_action(
         Query<Entity, With<TranscriptRoot>>,
         Res<Skins>,
     ),
-    owner: NonSend<HostOwner>,
-    guard: ModalGuard,
+    (scale, mut export): (Option<Res<UiScale>>, ResMut<LogExport>),
+    (owner, guard): (NonSend<HostOwner>, ModalGuard),
     mut commands: Commands,
     mut state: ResMut<ChatState>,
 ) {
@@ -478,7 +713,28 @@ pub(super) fn message_action(
             }
         }
         MessageAction::Lists => play.link.chat_lists_open(name),
-        MessageAction::Save => play.link.chat_export_log(),
+        MessageAction::Save => export.submit(&play.link, control, None),
+        MessageAction::SaveAs => {
+            if let Some(menu) = state.menu.take() {
+                commands.entity(menu).despawn();
+            }
+            state.menu = Some(save_as(
+                &mut commands,
+                &skins,
+                control,
+                scale.as_deref(),
+                &mut focus,
+            ));
+            return;
+        }
+        MessageAction::SaveTo { .. } => {
+            if let Some(menu) = state.menu
+                && export.pending.is_none_or(|(previous, _)| previous != menu)
+            {
+                export.pending = Some((menu, event.entity));
+            }
+            return;
+        }
         MessageAction::Mirror => {
             let _ = play.link.chat_console_mirror();
         }

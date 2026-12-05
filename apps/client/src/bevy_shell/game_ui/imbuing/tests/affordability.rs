@@ -93,7 +93,7 @@ async fn shrine(affordability: bool) -> Result<(), Error> {
         assert!(
             app.world()
                 .get::<bevy::ui::InteractionDisabled>(apply)
-                .is_some()
+                .is_none()
         );
         let protection = app
             .world_mut()

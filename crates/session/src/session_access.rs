@@ -161,7 +161,13 @@ impl<S: SessionStream> Session<S> {
         .await
         .map_err(|error| AdmissionError::after_acceptance(accepted_session, error))?;
         session.bulletin = bulletin;
+        session.admission_connection_trace = accepted_fields.connection_trace;
         Ok(session)
+    }
+
+    /// The server trace attached to fresh admission, if one was sent.
+    pub fn admission_connection_trace(&self) -> Option<[u8; 16]> {
+        self.admission_connection_trace
     }
 
     pub fn bulletin(&self) -> Option<&str> {

@@ -250,8 +250,8 @@ impl PlayLink {
         clear_extra(&mut lock(&self.mailbox), slot);
     }
 }
-// The live catalogue does not expose targeting flags. These ordinary position spells
-// also accept self origin when the session has selected capability 724.
+// These ordinary position spells also accept self origin when the session has selected
+// capability 724.
 fn ordinary_position_spell(entry: &SpellCatalogEntry) -> bool {
     entry.rune_item.is_none()
         && [
@@ -263,6 +263,17 @@ fn ordinary_position_spell(entry: &SpellCatalogEntry) -> bool {
         ]
         .iter()
         .any(|words| words.eq_ignore_ascii_case(&entry.words))
+}
+
+fn cursor_aim_supported(entry: &SpellCatalogEntry) -> bool {
+    // The live catalogue omits target_or_direction. Use the shipped spell definitions for it.
+    const TARGET_OR_DIRECTION_WORDS: &[&str] =
+        include!(concat!(env!("OUT_DIR"), "/spell_target_or_direction.rs"));
+    entry.needs_direction == Some(true)
+        || (entry.rune_item.is_none()
+            && TARGET_OR_DIRECTION_WORDS
+                .iter()
+                .any(|words| words.eq_ignore_ascii_case(&entry.words)))
 }
 
 fn aim_supported(mailbox: &Mailbox, aim: SpellAim, entry: &SpellCatalogEntry) -> bool {
@@ -407,13 +418,22 @@ fn activate_action(
                         let Some(actor) = mailbox.bar_actions.own_actor else {
                             return;
                         };
-                        crate::combat_input::CombatCommand::CastCursor {
-                            spell: index,
-                            position,
-                            direction: cursor_direction(
-                                (actor.position.x, actor.position.y),
-                                (position.x, position.y),
-                            ),
+                        let direction = cursor_direction(
+                            (actor.position.x, actor.position.y),
+                            (position.x, position.y),
+                        );
+                        if cursor_aim_supported(entry) {
+                            crate::combat_input::CombatCommand::CastCursor {
+                                spell: index,
+                                position,
+                                direction,
+                            }
+                        } else {
+                            // Keep the legacy turn-and-cast for other spells and older catalogues.
+                            crate::combat_input::CombatCommand::CastFacing {
+                                spell: index,
+                                direction,
+                            }
                         }
                     }
                 } else {

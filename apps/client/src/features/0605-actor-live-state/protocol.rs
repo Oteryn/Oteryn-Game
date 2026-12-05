@@ -125,18 +125,43 @@ impl Outbox {
 
     fn live_status_result(&self, command: &FeatureCommand, result: Option<&GatedCommandResult>) {
         let mut mailbox = lock(&self.0);
+        let blocked = mailbox.world_input_blocked();
         let payload = result
-            .filter(|result| {
-                !mailbox.world_input_blocked() && result.status == CommandStatus::Accepted
-            })
+            .filter(|result| !blocked && result.status == CommandStatus::Accepted)
             .map(|result| result.payload.as_slice());
         match command.kind {
             COMMAND_TYPE_PLAYER_STATUS_QUERY => {
                 if let Some(target) = decode_player_status_query(&command.payload) {
-                    let value = payload
-                        .filter(|_| visible(&mailbox.entities_wire, target, true))
-                        .and_then(PlayerStatus::decode);
+                    let current = !blocked
+                        && mailbox.player_status.is_current(target)
+                        && visible(&mailbox.entities_wire, target, true);
+                    let value = result
+                        .filter(|result| {
+                            current
+                                && matches!(
+                                    result.status,
+                                    CommandStatus::Accepted | CommandStatus::DuplicateReplay
+                                )
+                        })
+                        .and_then(|result| PlayerStatus::decode(&result.payload));
                     mailbox.player_status.finish(target, value);
+                    if current && let Some(result) = result {
+                        const REFUSED: &str = "Player status query was refused.";
+                        const INVALID: &str = "Invalid player status reply.";
+                        const EXPIRED: &str = "Player status query result expired.";
+                        let feedback = match result.status {
+                            CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                                value.is_none().then_some(INVALID)
+                            }
+                            CommandStatus::Rejected => Some(REFUSED),
+                            CommandStatus::DuplicateOutcomeExpired => Some(EXPIRED),
+                        };
+                        if feedback.is_some()
+                            || matches!(mailbox.battle.feedback, Some(REFUSED | INVALID | EXPIRED))
+                        {
+                            mailbox.battle.feedback = feedback;
+                        }
+                    }
                 }
             }
             COMMAND_TYPE_FOLLOW_STATE => {

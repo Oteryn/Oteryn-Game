@@ -277,10 +277,19 @@ pub(super) fn project(
     } else {
         ""
     };
-    let feedback_text = match (combat_feedback, pvp_feedback) {
+    let mut feedback_text = match (combat_feedback, pvp_feedback) {
         (line, "") | ("", line) => Cow::Borrowed(line),
         (combat, expert) => Cow::Owned(format!("{combat}\n{expert}")),
     };
+    if let Some(details) = panel.metadata.error
+        && lists.iter().any(BattleListPreferences::needs_metadata)
+    {
+        feedback_text = if feedback_text.is_empty() {
+            Cow::Borrowed(details)
+        } else {
+            Cow::Owned(format!("{feedback_text}\n{details}"))
+        };
+    }
     for mut text in &mut feedback {
         if text.0 != feedback_text {
             text.0 = feedback_text.to_string();

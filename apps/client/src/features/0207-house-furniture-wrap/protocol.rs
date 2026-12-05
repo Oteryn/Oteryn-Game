@@ -87,6 +87,10 @@ pub(in crate::play) fn apply(
             panel.catalogue = None;
             refusal_feedback(reason).into()
         }
+        None if result.status == CommandStatus::Rejected && result.payload.is_empty() => {
+            panel.catalogue = None;
+            tr!("The server refused the request").into()
+        }
         _ => tr!("Invalid furniture response").into(),
     };
 }

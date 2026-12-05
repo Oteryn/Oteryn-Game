@@ -1,6 +1,10 @@
 use oteryn_client_runtime::{party_skull::PvpStatus, raw_feature::GatedCommandResult};
 use oteryn_client_ui::party_skull::{FragWindow, Panel, SkullTimer, UnjustifiedSnapshot};
-pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
+pub(in crate::play) fn apply(
+    panel: &mut Panel,
+    result: &GatedCommandResult,
+    entities: &[oteryn_session::WorldSpatialEntity],
+) {
     panel.incoming_situations = None;
     panel.incoming_ids = None;
     panel.incoming_attackers.clear();
@@ -62,11 +66,21 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
                 .situations
                 .iter()
                 .map(|s| {
-                    format!(
-                        "{} attack: {}s at observation",
-                        if s.incoming { "Incoming" } else { "Outgoing" },
-                        s.remaining_ms.div_ceil(1000)
-                    )
+                    let seconds = s.remaining_ms.div_ceil(1000);
+                    let name = s.attacker_placement.and_then(|placement| {
+                        entities
+                            .iter()
+                            .find(|entity| entity.entity.identity == placement)
+                            .and_then(|entity| entity.display_name.as_ref())
+                            .and_then(|name| name.as_str().ok())
+                    });
+                    match (s.incoming, name) {
+                        (true, Some(name)) => {
+                            format!("Incoming attack from {name}: {seconds}s at observation")
+                        }
+                        (true, None) => format!("Incoming attack: {seconds}s at observation"),
+                        (false, _) => format!("Outgoing attack: {seconds}s at observation"),
+                    }
                 })
                 .collect(),
         ),
@@ -111,6 +125,7 @@ fn pvp_status_rejects_identity_selection_mismatch() -> Result<(), String> {
                     status: oteryn_session::CommandStatus::Accepted,
                     payload: status.encode().map_err(|e| format!("{e:?}"))?,
                 },
+                &[],
             );
             assert_eq!(panel.feedback, "Invalid PvP status reply");
             assert!(panel.status_received_at.is_none());
@@ -152,6 +167,7 @@ fn pvp_status_requires_attacker_placement_only_when_negotiated() -> Result<(), S
                     status: oteryn_session::CommandStatus::Accepted,
                     payload: status.encode().map_err(|e| format!("{e:?}"))?,
                 },
+                &[],
             );
             assert_eq!(panel.status_received_at.is_some(), selected == placement.is_some());
             if selected && placement.is_some() {

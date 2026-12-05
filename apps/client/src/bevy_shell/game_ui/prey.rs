@@ -57,13 +57,15 @@ impl RerollPrice {
         link: &crate::play::PlayLink,
         server_time: Option<Duration>,
     ) -> Self {
-        if panel.slot(slot).is_some_and(|slot| {
-            reroll_remaining(slot.free_reroll_at, server_time) == Some(Duration::ZERO)
-        }) {
-            Self::Free
-        } else {
-            link.spellbook_actor_level()
-                .map_or(Self::Unknown, Self::Paid)
+        match panel
+            .slot(slot)
+            .and_then(|slot| reroll_remaining(slot.free_reroll_at, server_time))
+        {
+            Some(remaining) if remaining.is_zero() => Self::Free,
+            Some(_) => link
+                .spellbook_actor_level()
+                .map_or(Self::Unknown, Self::Paid),
+            None => Self::Unknown,
         }
     }
 }

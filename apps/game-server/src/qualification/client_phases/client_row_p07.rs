@@ -29,11 +29,17 @@ async fn send(
     ) {
         return Err(format!("{name} status={:?}", response.status).into());
     }
+    let resources = response
+        .resources
+        .as_ref()
+        .map(Result::as_deref)
+        .transpose()
+        .map_err(|status| format!("{name} resource frame status={status:?}"))?;
     capture(&format!("p07-{name}-receipt.bin"), &response.payload);
     for (suffix, frame) in [
-        ("wheel", &response.wheel),
-        ("atelier", &response.atelier),
-        ("resources", &response.resources),
+        ("wheel", response.wheel.as_deref()),
+        ("atelier", response.atelier.as_deref()),
+        ("resources", resources),
     ] {
         if let Some(bytes) = frame {
             capture(&format!("p07-{name}-{suffix}.bin"), bytes);
@@ -69,9 +75,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let balances = query
         .resources
-        .as_deref()
-        .and_then(|bytes| atelier::resources::decode_reply(bytes).ok())
-        .ok_or("resource balance frame absent or malformed")?;
+        .ok_or("resource balance frame absent")?
+        .map_err(|status| format!("query resource frame status={status:?}"))?;
+    let balances = atelier::resources::decode_reply(&balances)
+        .map_err(|error| format!("query resource balance frame malformed: {error:?}"))?;
     let mut occurrence = [0x29; 16];
     occurrence[6] = 0x70;
     occurrence[8] = 0x80;

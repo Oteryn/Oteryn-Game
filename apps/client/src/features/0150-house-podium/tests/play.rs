@@ -239,6 +239,23 @@ fn cp01_house_podium_scenario() -> Result<(), Error> {
                     .checked()?;
                     assert!(link.house_podium_panel().projection.contains("citizen"));
                     assert!(link.house_podium_panel().projection.contains("facing 2"));
+                    send(
+                        &link,
+                        &exchanges,
+                        Intent::Refresh,
+                        174,
+                        ITEM.to_vec(),
+                        CommandStatus::Rejected,
+                        vec![],
+                    )
+                    .await?;
+                    let panel = link.house_podium_panel();
+                    assert!(panel.projection.is_empty());
+                    assert!(panel.summary.is_empty());
+                    assert!(panel.loaded_item.is_empty());
+                    assert_eq!(panel.revision, None);
+                    assert_eq!(panel.flags, wire::DisplayFlags::default());
+                    assert!(panel.feedback.contains("No path to that tile"));
                     link.house_podium_edit(0, "00000000-0000-7000-8000-000000000002".into());
                     link.house_podium_request(Intent::Set);
                     assert!(!link.house_podium_panel().pending);

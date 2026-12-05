@@ -256,3 +256,63 @@ fn c0512_full_refusal_removes_the_destination_from_recommendations() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn c0512_load_refusal_explains_missing_counts() -> Result<(), &'static str> {
+    let mut p = panel();
+    let command = request_load(&p).ok_or("a load query")?;
+    assert_eq!(command.kind, 6251);
+    apply_load(
+        &mut p,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    assert_eq!(panel_rows(&p, 0)[1].0[3], "—");
+    assert_eq!(
+        p.error.as_deref(),
+        Some("The server refused to provide channel population counts.")
+    );
+    Ok(())
+}
+
+#[test]
+fn c0512_failed_status_refresh_clears_stale_lock_and_explains_failure() -> Result<(), &'static str>
+{
+    for (status, message) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the channel status query.",
+        ),
+        (
+            CommandStatus::Accepted,
+            "The server sent an invalid channel status reply.",
+        ),
+    ] {
+        let mut p = panel();
+        let combat = SwitchStatus {
+            lock: SwitchLock::Combat,
+            cooldown_left_ms: 0,
+        };
+        apply_status(&mut p, &result(CommandStatus::Accepted, combat)?, 0);
+        assert!(panel_rows(&p, 0)[2].1);
+        request_status(&mut p).ok_or("a status refresh")?;
+        apply_status(
+            &mut p,
+            &GatedCommandResult {
+                command_id: 2,
+                server_sequence: 2,
+                status,
+                payload: Vec::new(),
+            },
+            1,
+        );
+        assert!(!p.pending);
+        assert_eq!(p.error.as_deref(), Some(message));
+        assert!(!panel_rows(&p, 1)[2].1);
+    }
+    Ok(())
+}

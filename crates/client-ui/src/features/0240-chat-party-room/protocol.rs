@@ -1,5 +1,5 @@
 use super::ChatPartyRoomPanel;
-use oteryn_client_runtime::chat_public_channels::ChatIntent;
+use oteryn_client_runtime::chat_public_channels::{ChatDisposition, ChatIntent, ChatOutcome};
 
 pub fn request(panel: &mut ChatPartyRoomPanel) -> Option<ChatIntent> {
     if !panel.selected {
@@ -21,19 +21,14 @@ pub fn request(panel: &mut ChatPartyRoomPanel) -> Option<ChatIntent> {
     })
 }
 
-pub fn apply_result(
-    panel: &mut ChatPartyRoomPanel,
-    outcome: &oteryn_client_runtime::chat_public_channels::ChatOutcome,
-) {
+pub fn apply_result(panel: &mut ChatPartyRoomPanel, outcome: &ChatOutcome) {
     panel.pending = false;
-    panel.feedback = (outcome.disposition
-        != oteryn_client_runtime::chat_public_channels::ChatDisposition::Ok)
-        .then(|| {
-            format!(
-                "{:?}: wait {} seconds",
-                outcome.disposition, outcome.wait_seconds
-            )
-        });
+    // The app adds the shared chat result text, including any retry delay.
+    panel.feedback = match outcome.disposition {
+        ChatDisposition::Muted => Some(tr!("Muted").into()),
+        ChatDisposition::NotAllowed => Some(tr!("No party").into()),
+        _ => None,
+    };
 }
 
 pub fn replace_rooms(

@@ -17,6 +17,7 @@ pub struct PlayerTypingPanel {
     pub(crate) last_start: Option<std::time::Instant>,
     pub indicators: Vec<TypingIndicator>,
     pub feedback: Option<&'static str>,
+    pub composer_feedback: Option<&'static str>,
 }
 
 impl PlayerTypingPanel {
@@ -26,5 +27,6 @@ impl PlayerTypingPanel {
         self.composer_typing = false;
         self.start_wanted = false;
         self.last_start = None;
+        self.composer_feedback = None;
     }
 }
