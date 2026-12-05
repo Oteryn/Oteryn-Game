@@ -91,6 +91,85 @@ fn any_session_error_returns_to_login_with_its_public_class() {
     assert_eq!(public_class(&error), PublicClass::SessionUnavailable);
 }
 
+#[test]
+fn authoritative_condition_rest_and_battle_instinct_snapshots_supersede_stale_pushes()
+-> Result<(), &'static str> {
+    // audit row L13-270
+    use oteryn_session::{
+        battle_instinct_status::BattleInstinctStatus,
+        condition_status::{ActiveCondition, ConditionStatus},
+        rest_status::RestStatus,
+    };
+    let (link, _commands, outbox) = play_channel();
+    outbox.condition_status_initialize(true);
+    outbox.rest_status_initialize(true);
+    outbox.battle_instinct_status_initialize(true);
+    let result = |sequence, payload| oteryn_session::GatedCommandResult {
+        command_id: sequence,
+        server_sequence: sequence,
+        status: CommandStatus::Accepted,
+        payload,
+    };
+    outbox.condition_status_result(&result(
+        1,
+        ConditionStatus {
+            conditions: vec![ActiveCondition {
+                icon: 1,
+                sub_id: 0,
+                remaining_ms: 10,
+            }],
+        }
+        .encode()
+        .ok_or("condition encode")?,
+    ));
+    outbox.condition_status_result(&result(
+        4,
+        ConditionStatus { conditions: vec![] }
+            .encode()
+            .ok_or("condition encode")?,
+    ));
+    outbox.rest_status_result(&result(
+        3,
+        RestStatus {
+            inside_resting_area: false,
+            streak: 0,
+            food_remaining_ms: 0,
+            health_multiplier: 0,
+            mana_multiplier: 0,
+            stamina: false,
+            soul: false,
+        }
+        .encode()
+        .ok_or("rest encode")?,
+    ));
+    outbox.battle_instinct_status_result(&result(
+        2,
+        BattleInstinctStatus {
+            active: false,
+            melee: 0,
+            shielding: 0,
+        }
+        .encode()
+        .ok_or("battle encode")?,
+    ));
+    assert!(
+        link.condition_status_panel()
+            .snapshot
+            .is_some_and(|status| status.conditions.is_empty())
+    );
+    assert!(
+        link.rest_status_panel()
+            .snapshot
+            .is_some_and(|status| !status.inside_resting_area)
+    );
+    assert!(
+        link.battle_instinct_status_panel()
+            .snapshot
+            .is_some_and(|status| !status.active)
+    );
+    Ok(())
+}
+
 struct Fake {
     serves: Arc<AtomicUsize>,
     fail_step: bool,
@@ -100,6 +179,7 @@ struct Fake {
     combats: Arc<Mutex<Vec<CombatCommand>>>,
     /// The answer to each logout in turn; empty answers `None`.
     logouts: Arc<Mutex<VecDeque<Option<LogoutResult>>>>,
+    resources: Option<oteryn_client_runtime::npc_shop::resources::ResourceBalances>,
 }
 
 fn lock_logouts(
@@ -133,6 +213,17 @@ impl Stepper for Fake {
 
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
         Ok(lock_logouts(&self.logouts).pop_front().flatten())
+    }
+
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == 272
+    }
+
+    async fn npc_resources(
+        &mut self,
+    ) -> Result<Option<oteryn_client_runtime::npc_shop::resources::ResourceBalances>, SessionError>
+    {
+        Ok(self.resources.take())
     }
 
     async fn step(&mut self, _direction: StepDirection) -> Result<StepOutcome, SessionError> {
@@ -171,11 +262,63 @@ fn task(fail_step: bool, fail_serve_after: usize) -> Result<Task, String> {
         drained: Arc::new(AtomicUsize::new(0)),
         combats: Arc::new(Mutex::new(Vec::new())),
         logouts: Arc::default(),
+        resources: None,
     };
     runtime
         .spawn(run_session(fake, commands, events))
         .map_err(|error| error.to_string())?;
     Ok((link, serves, runtime))
+}
+
+#[test]
+fn resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values() -> Result<(), String>
+{
+    // audit row L13-274
+    use oteryn_client_runtime::npc_shop::resources;
+    let (link, _commands, outbox) = play_channel();
+    let newest = resources::ResourceBalances {
+        bank_gold: 900,
+        carried_gold: 90,
+        lesser_gems: 9,
+        regular_gems: 8,
+        greater_gems: 7,
+        basic_fragments: 6,
+        supreme_fragments: 5,
+    };
+    let mut stale = newest;
+    stale.bank_gold = 100;
+    let decode = |value| {
+        resources::decode_reply(&resources::encode_reply(&value))
+            .map_err(|error| format!("{error:?}"))
+    };
+    let mut fake = Fake {
+        serves: Arc::new(AtomicUsize::new(0)),
+        fail_step: false,
+        fail_serve_after: usize::MAX,
+        queued: vec![],
+        drained: Arc::new(AtomicUsize::new(0)),
+        combats: Arc::new(Mutex::new(vec![])),
+        logouts: Arc::default(),
+        resources: Some(decode(newest)?),
+    };
+    let runtime = ClientRuntime::new().map_err(|error| error.to_string())?;
+    runtime
+        .block_on(outbox.npc_shop_balances(&mut fake))
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    fake.resources = Some(decode(stale)?);
+    runtime
+        .block_on(outbox.npc_shop_balances(&mut fake))
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    assert_eq!(
+        link.npc_shop_panel()
+            .live
+            .balances
+            .map(|value| value.bank_gold),
+        Some(100)
+    );
+    Ok(())
 }
 
 fn wait_for(link: &PlayLink) -> Option<PlayEvent> {
@@ -213,6 +356,7 @@ fn a_hotkey_reaches_the_session_task_in_press_order_and_its_answer_reaches_the_v
         drained: Arc::new(AtomicUsize::new(0)),
         combats: Arc::clone(&combats),
         logouts: Arc::default(),
+        resources: None,
     };
     runtime
         .spawn(run_session(fake, commands, events))
@@ -348,6 +492,9 @@ mod additional;
 #[path = "tests_marker_scope.rs"]
 mod marker_scope;
 
+#[path = "audit_c02.rs"]
+mod audit_c02;
+
 #[test]
 fn owner_drop_stops_session_with_auxiliary_sender_alive() -> Result<(), String> {
     on_session_test_thread(|| {
@@ -366,6 +513,7 @@ fn owner_drop_stops_session_with_auxiliary_sender_alive() -> Result<(), String> 
                 drained: Arc::default(),
                 combats: Arc::default(),
                 logouts: Arc::default(),
+                resources: None,
             };
             drop(link);
             let completed = tokio::time::timeout(

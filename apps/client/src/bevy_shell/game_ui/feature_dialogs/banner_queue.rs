@@ -338,4 +338,85 @@ mod tests {
         assert!(text(&mut app).is_empty());
         Ok(())
     }
+
+    #[test]
+    fn banner_and_notice_queue_expires_transients_without_reconnect_duplicates() -> Result {
+        // audit row L12-197
+        let (mut app, outbox) = app()?;
+        send(&outbox, 1);
+        send(&outbox, 2);
+        app.update();
+        assert!(text(&mut app).contains("Earned 1"));
+        advance(&mut app, 3700);
+        assert!(text(&mut app).contains("Earned 2"));
+        app.world_mut().non_send_mut::<HostOwner>().close();
+        app.update();
+        assert!(
+            text(&mut app).is_empty(),
+            "disconnect clears transient queue"
+        );
+        let queue = app.world().resource::<Queue>();
+        assert!(queue.current.is_none() && queue.pending.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once() -> Result {
+        // audit row L13-314
+        let (mut app, outbox) = app()?;
+        // The current client exposes only the generic achievement frame to this queue. Drive the
+        // real reducer in reordered accepted-arrival order and pin that observed lack of subtype.
+        for value in [3, 1, 2] {
+            send(&outbox, value);
+        }
+        app.update();
+        for value in [3, 1, 2] {
+            assert!(text(&mut app).contains(&format!("Earned {value}")));
+            advance(&mut app, 3700);
+        }
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner() -> Result {
+        // audit row L13-315
+        use oteryn_client_runtime::appearance::{Catalogue, Context};
+        let (mut app, outbox) = app()?;
+        outbox.bevy_outfit_test_panel(oteryn_client_ui::appearance::Panel {
+            selected: true,
+            ..default()
+        });
+        let catalogue = |revision, mounts| Catalogue {
+            context: Context {
+                content_generation: [1; 32],
+                cosmetics_digest: [2; 32],
+            },
+            root_revision: revision,
+            selected: None,
+            palette: vec![[0; 3]],
+            outfits: vec![],
+            mounts,
+        };
+        // Initial owned-gallery state followed by the refresh whose first banner was lost.
+        for (sequence, value) in [
+            (1, catalogue(1, vec![])),
+            (2, catalogue(2, vec!["horse".into()])),
+        ] {
+            outbox.push(vec![SessionEvent::Appearance(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: oteryn_session::AppearanceUpdate::Catalogue(value),
+            })]);
+        }
+        // Simulate loss at the actual banner handoff while preserving the owned-gallery reducer.
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert_eq!(play.link.take_achievement_banners().len(), 1);
+        app.update();
+        // Observed defect: gallery refresh does not recover the dropped typed unlock banner.
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
 }

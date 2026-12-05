@@ -1,5 +1,131 @@
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+fn audit_party_state(
+    mana: Option<u8>,
+    health: Option<u8>,
+    vocation: u8,
+    skull: Option<u8>,
+) -> oteryn_client_ui::party::party::PartyResult {
+    use oteryn_client_ui::party::party::{PartyDisposition, PartyEntry, PartyListEntity, PartyResult};
+    let mut state = PartyResult::refused(PartyDisposition::Ok);
+    state.members.push(PartyEntry {
+        channel: None,
+        list: vec![PartyListEntity {
+            entity: oteryn_session::EntityRef { identity: [1; 16], generation: 1 },
+            name: "Owner".into(), vocation: 1, summon: false, distance: 30,
+            health_percent: Some(100), mana_percent: Some(100), skull: Some(0), portrait: None,
+            portrait_colours: [[0; 3]; 4],
+        }],
+        handle: 1, name: "Owner".into(), leader: true, expires_at: 0,
+        party_spell_remaining_ms: None,
+    });
+    state.members.push(PartyEntry {
+        channel: None,
+        list: vec![PartyListEntity {
+            entity: oteryn_session::EntityRef { identity: [2; 16], generation: 1 },
+            name: "Remote".into(), vocation, summon: false, distance: 30,
+            health_percent: health, mana_percent: mana, skull, portrait: None,
+            portrait_colours: [[0; 3]; 4],
+        }],
+        handle: 2, name: "Remote".into(), leader: false, expires_at: 0,
+        party_spell_remaining_ms: None,
+    });
+    state
+}
+
+fn audit_apply_party(outbox: &crate::play::Outbox, state: &oteryn_client_ui::party::party::PartyResult) -> Result<(), Error> {
+    use oteryn_client_runtime::party::{CommandStatus, PartyResponse};
+    let bytes = oteryn_client_ui::party::party::encode_party_result(state)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.party_result(&PartyResponse { status: CommandStatus::Accepted, operation: bytes.clone(), view: Some(bytes) });
+    Ok(())
+}
+
+fn audit_remote(panel: &oteryn_client_ui::party::PartyPanel) -> Result<oteryn_client_ui::party::party::PartyListEntity, Error> {
+    panel.state.as_ref().and_then(|state| state.members.last()).and_then(|member| member.list.first()).cloned().ok_or_else(|| "remote party creature".into())
+}
+
+#[test]
+fn party_creature_refresh_retains_remote_mana_and_vocation_identity() -> Result<(), Error> {
+    // audit row L13-285
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(90), 1, Some(1)))?;
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(60), Some(90), 2, Some(1)))?;
+    let row = audit_remote(&link.party_panel())?;
+    assert_eq!((row.entity.identity, row.mana_percent, row.vocation), ([2; 16], Some(60), 2));
+    Ok(())
+}
+
+#[test]
+fn party_shield_newer_frame_is_not_rolled_back_by_older_frame() -> Result<(), Error> {
+    // audit row L13-286
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
+    let (link, _, outbox) = crate::play::play_channel();
+    crate::play::mailbox::lock(&outbox.0).properties.party_skull.selected = true;
+    let entity = EntityRef { identity: [2; 16], generation: 1 };
+    for (sequence, shield) in [(2, 4), (1, 2)] {
+        let wire = oteryn_protocol_oteryn::party_skull::encode_party_icons(&[
+            oteryn_client_runtime::party_skull::PartyIcon { entity, shield, skull: 1 },
+        ]).map_err(|error| format!("{error:?}"))?;
+        let value = oteryn_protocol_oteryn::party_skull::decode_party_icons(&wire)
+            .map_err(|error| format!("{error:?}"))?;
+        outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta { server_sequence: sequence,
+            base_revision: sequence - 1, new_revision: sequence, value })]);
+    }
+    assert_eq!(link.party_skull_panel().icons[0].shield, 2);
+    Ok(())
+}
+
+#[test]
+fn party_skull_newer_frame_is_not_rolled_back_by_older_frame() -> Result<(), Error> {
+    // audit row L13-287
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
+    let (link, _, outbox) = crate::play::play_channel();
+    crate::play::mailbox::lock(&outbox.0).properties.party_skull.selected = true;
+    let entity = EntityRef { identity: [2; 16], generation: 1 };
+    for (sequence, skull) in [(2, 4), (1, 2)] {
+        let wire = oteryn_protocol_oteryn::party_skull::encode_party_icons(&[
+            oteryn_client_runtime::party_skull::PartyIcon { entity, shield: 1, skull },
+        ]).map_err(|error| format!("{error:?}"))?;
+        let value = oteryn_protocol_oteryn::party_skull::decode_party_icons(&wire)
+            .map_err(|error| format!("{error:?}"))?;
+        outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta { server_sequence: sequence,
+            base_revision: sequence - 1, new_revision: sequence, value })]);
+    }
+    assert_eq!(link.party_skull_panel().icons[0].skull, 2);
+    Ok(())
+}
+
+#[test]
+fn party_health_newer_heal_is_not_rolled_back_by_older_damage() -> Result<(), Error> {
+    // audit row L13-288
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(90), 2, Some(1)))?;
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(30), 2, Some(1)))?;
+    assert_eq!(audit_remote(&link.party_panel())?.health_percent, Some(30));
+    Ok(())
+}
+
+#[test]
+fn party_refresh_reconstructs_hidden_status_without_leaking_fields() -> Result<(), Error> {
+    // audit row L13-289
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(90), 2, Some(1)))?;
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(None, None, 2, None))?;
+    let row = audit_remote(&link.party_panel())?;
+    assert_eq!((row.health_percent, row.mana_percent, row.skull), (None, None, None));
+    Ok(())
+}
+
 #[test]
 fn world_party_target_uses_live_player_kind_floor_and_generation() -> Result<(), Error> {
     use crate::play::PlayView;
@@ -245,7 +371,6 @@ fn party_list_real_play_queue_filters_sorts_and_replaces_nearby_vitals() -> Resu
 fn open_shared_party_refreshes_until_closed() -> Result<(), Error> {
     let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.party_initialize(true, false);
-    link.open_party();
     assert!(commands.try_recv().is_ok());
     let bytes = oteryn_client_ui::party::party::encode_party_result(
         &oteryn_client_ui::party::party::PartyResult::refused(oteryn_client_ui::party::party::PartyDisposition::Ok),

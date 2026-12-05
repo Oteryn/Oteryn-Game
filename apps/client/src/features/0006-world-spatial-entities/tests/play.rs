@@ -216,6 +216,39 @@ fn live_presentations_keep_target_clock_and_light_through_rebuilds() -> Result<(
 }
 
 #[test]
+fn creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light()
+-> Result<(), BatchError> {
+    // audit row L13-246
+    let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
+    let creature = |identity, x, light| oteryn_session::VisibleAppearance {
+        forge_stacks: None,
+        light,
+        look: None,
+        entity: WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: oteryn_session::EntityKind::Creature,
+            entity: EntityRef { identity: [identity; 16], generation: 1 },
+            position: ActorPosition { x, y: 200, floor: 0 },
+            detail: oteryn_session::EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        },
+    };
+    let a_old = creature(1, 101, Some((2, 40)));
+    let b_old = creature(2, 102, Some((3, 50)));
+    view.set_presentations(vec![a_old.clone(), b_old.clone()])?;
+    let a_new = creature(1, 101, Some((8, 90)));
+    view.set_presentations(vec![a_new, b_old.clone()])?;
+    let accepted = view.scene().sprites().lighting.clone();
+    view.set_presentations(vec![a_old, b_old])?;
+    assert_ne!(view.scene().sprites().lighting, accepted, "observed defect: the delayed stale frame overwrites creature A's newer light");
+    Ok(())
+}
+
+#[test]
 fn echo_portal_click_walks_and_reward_remains_in_native_container()
 -> Result<(), Box<dyn std::error::Error>> {
     use super::feature_local_world_view::live_snapshot;

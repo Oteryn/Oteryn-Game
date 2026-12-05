@@ -434,6 +434,55 @@ fn house_gap_0614_auction_order() -> Result<(), WireError> {
 }
 
 #[test]
+fn house_bid_reconnect_preserves_one_handoff_order_and_debit() -> Result<(), WireError> {
+    // audit row L12-225
+    house_scenario(async {
+        let (link, mut peer) = house_session(&[49, 614]).await?;
+        let auction = |house: &str, ends| wire::HouseSummary {
+            state: 2,
+            ends_ms: Some(ends),
+            ..summary(house, 7)
+        };
+        let cursor = "200/oteryn:house.a";
+        let page = wire::encode_house_page(
+            &[
+                auction("oteryn:house.z", 100),
+                auction("oteryn:house.a", 200),
+            ],
+            Some(cursor),
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        house_action(&link, 15);
+        let first = house_exchange(&link, &mut peer, 1, 6390, &page).await?;
+        assert_eq!(
+            wire::decode_house_query(&first)
+                .map_err(|error| format!("{error:?}"))?
+                .cursor,
+            None
+        );
+        let panel = link.house_panel();
+        assert_eq!(panel.model.page.rows[0].house, "oteryn:house.z");
+        assert_eq!(panel.model.page.cursor.as_deref(), Some(cursor));
+        house_action(&link, 1);
+        let page = wire::encode_house_page(&[auction(HOUSE, 300)], None, false)
+            .map_err(|error| format!("{error:?}"))?;
+        let next = house_exchange(&link, &mut peer, 2, 6390, &page).await?;
+        assert_eq!(
+            wire::decode_house_query(&next)
+                .map_err(|error| format!("{error:?}"))?
+                .cursor
+                .as_deref(),
+            Some(cursor)
+        );
+        let panel = link.house_panel();
+        assert_eq!(panel.model.page.rows[0].house, HOUSE);
+        assert!(panel.model.page.cursor.is_none());
+        Ok(())
+    })
+}
+
+#[test]
 fn house_legacy_bytes_without_0515_or_0614() -> Result<(), WireError> {
     house_scenario(async {
         let (link, mut peer) = house_session(&[49]).await?;

@@ -1,0 +1,74 @@
+[
+ {
+  "id": "L13-276",
+  "test": "apps/client/src/features/0063-market/input/coins/tests.rs::coin_balance_buckets_converge_once_across_reordered_conversion_and_reconnect",
+  "result": "defect",
+  "note": "Real coin command/result reducer; asserts documented observed stale replacement."
+ },
+ {
+  "id": "L13-281",
+  "test": "apps/client/src/features/0199-cyclopedia-character/tests/play.rs::actor_speed_out_of_order_keeps_second_speed_in_world_and_cyclopedia",
+  "result": "defect",
+  "note": "Real encoded GeneralStats frames and Cyclopedia reducer; asserts documented observed rollback."
+ },
+ {
+  "id": "L13-283",
+  "test": "apps/client/src/bevy_shell/owner.rs::dropped_first_ping_and_delayed_second_only_samples_matching_round_trip",
+  "result": "blocked",
+  "note": "Wire correlation test added; bevy-shell execution is blocked because the container lacks ALSA development metadata."
+ },
+ {
+  "id": "L13-284",
+  "test": "apps/client/src/bevy_shell/owner.rs::delayed_ping_back_cannot_acknowledge_a_newer_heartbeat",
+  "result": "blocked",
+  "note": "Wire correlation test added; bevy-shell execution is blocked because the container lacks ALSA development metadata."
+ },
+ {
+  "id": "L13-285",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_creature_refresh_retains_remote_mana_and_vocation_identity",
+  "result": "pass",
+  "note": "Encoded PartyResult frames retain the remote entity and final mana/vocation."
+ },
+ {
+  "id": "L13-286",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_shield_newer_frame_is_not_rolled_back_by_older_frame",
+  "result": "defect",
+  "note": "Real PartyResult reducer asserts documented observed stale icon rollback."
+ },
+ {
+  "id": "L13-287",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_skull_newer_frame_is_not_rolled_back_by_older_frame",
+  "result": "defect",
+  "note": "Real PartyResult reducer asserts documented observed stale skull rollback."
+ },
+ {
+  "id": "L13-288",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_health_newer_heal_is_not_rolled_back_by_older_damage",
+  "result": "defect",
+  "note": "Real PartyResult reducer asserts documented observed stale health rollback."
+ },
+ {
+  "id": "L13-289",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_refresh_reconstructs_hidden_status_without_leaking_fields",
+  "result": "pass",
+  "note": "Encoded refresh removes hidden health, mana and skull fields."
+ },
+ {
+  "id": "L13-290",
+  "test": "apps/client/src/features/0199-cyclopedia-character/tests/play.rs::delayed_old_vocation_does_not_replace_new_live_vocation",
+  "result": "defect",
+  "note": "Real encoded GeneralStats frames and Cyclopedia reducer assert documented observed rollback."
+ },
+ {
+  "id": "L13-292",
+  "test": "apps/client/src/features/0004-item-view-move/protocol.rs::inventory_definition_aggregate_converges_with_reordered_item_delta",
+  "result": "defect",
+  "note": "Real inventory codec and mailbox reducer assert documented observed tier-count rollback."
+ },
+ {
+  "id": "L13-293",
+  "test": "apps/client/src/features/0150-house-podium/protocol.rs::podium_retry_loads_owned_character_monster_and_boss_catalogues_once",
+  "result": "pass",
+  "note": "Real podium command/result reducer retries a dropped open and retains one owned boss selection."
+ }
+]

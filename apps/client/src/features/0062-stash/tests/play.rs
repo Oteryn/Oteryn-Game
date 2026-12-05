@@ -186,6 +186,18 @@ async fn ready(link: &PlayLink) -> Result<(), Error> {
     .await?;
     Ok(())
 }
+
+#[test]
+fn special_container_delayed_enable_observably_reenables_stash_outside_depot() {
+    // audit row L13-296
+    let (link, _, outbox) = play_channel();
+    outbox.stash_initialize(false);
+    assert!(!link.stash_panel().selected);
+    // A delayed older availability frame is applied through the real stash session reducer.
+    outbox.stash_initialize(true);
+    // DEFECT: availability has no revision/sequence fence, so the stale enable wins.
+    assert!(link.stash_panel().selected);
+}
 #[test]
 fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Error> {
     std::thread::Builder::new()

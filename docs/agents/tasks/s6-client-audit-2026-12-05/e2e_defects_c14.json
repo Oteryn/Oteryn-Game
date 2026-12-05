@@ -1,0 +1,8 @@
+[
+ {
+  "id": "L08-016",
+  "test": "oteryn_client::play::tests::feature_0170_arena::hazard_play::active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_polling",
+  "observed": "After reconnect publishes the fresh phase-2 snapshot and starts its resumed status poll, the delayed phase-1 pre-disconnect reply consumes that pending intent and replaces the fresh hazard indicators.",
+  "expected": "A delayed reply from the disconnected session must be rejected; the first re-entry projection must retain the fresh phase-2 hazard indicators and subsequent status polling must continue from that resumed phase."
+ }
+]

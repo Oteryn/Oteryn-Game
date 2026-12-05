@@ -237,6 +237,28 @@ fn status_icons_include_rest_and_battle_instinct() -> TestResult {
 }
 
 #[test]
+fn activity_scope_handoff_clears_delayed_supplemental_status() -> TestResult {
+    // audit row L12-188
+    let (mut app, _commands, _outbox) = super::super::tests::app()?;
+    publish(
+        &app,
+        conditions(&[(1, 0), (17, 0)]),
+        default(),
+        default(),
+        default(),
+    )?;
+    app.update();
+    assert_eq!(keys(&mut app)?, ["Poison", "Mana Shield"]);
+    app.world_mut().non_send_mut::<HostOwner>().close();
+    app.update();
+    assert!(
+        keys(&mut app)?.is_empty(),
+        "old-scope icons cannot survive handoff"
+    );
+    Ok(())
+}
+
+#[test]
 fn status_icon_badge_only_above_one() -> TestResult {
     let (mut app, _commands, _outbox) = super::super::tests::app()?;
     for (entries, expected) in [

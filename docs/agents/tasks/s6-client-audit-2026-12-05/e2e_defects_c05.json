@@ -1,0 +1,20 @@
+[
+ {
+  "id": "L13-296",
+  "test": "special_container_delayed_enable_observably_reenables_stash_outside_depot",
+  "observed": "A delayed enable is accepted after disable and the stash is selected outside depot access.",
+  "expected": "Stash and market remain disabled outside depot access and ignore stale availability."
+ },
+ {
+  "id": "L13-302",
+  "test": "depot_search_observed_remains_actionable_after_dropped_close_and_reconnect",
+  "observed": "Logout/recovery leaves depot search selected and open when the close frame was lost.",
+  "expected": "Recovery closes depot search and prevents further actions without fresh admission."
+ },
+ {
+  "id": "L13-304",
+  "test": "podium_details_reordering_retains_the_observed_stale_selection",
+  "observed": "A delayed revision-1 projection replaces revision 2, including selection, direction, and flags.",
+  "expected": "The newest podium selection, direction, and visibility flags are retained."
+ }
+]

@@ -1,0 +1,56 @@
+[
+ {
+  "id": "L13-307",
+  "test": "bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed",
+  "observed": "No client Bosstiary frame carries or retains a cooldown expiry.",
+  "expected": "A stale cooldown frame cannot change the newest expiry."
+ },
+ {
+  "id": "L13-308",
+  "test": "bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once",
+  "observed": "The delayed older command result replaces kills 2 with kills 1.",
+  "expected": "Progress remains 2 and its tracker notification is counted once."
+ },
+ {
+  "id": "L13-312",
+  "test": "music_replacement_and_stop_do_not_accept_a_delayed_stale_frame",
+  "observed": "The client has no music-specific frame or order fence; delayed cue 51 becomes active after stop.",
+  "expected": "Replacement remains authoritative and explicit stop remains silent."
+ },
+ {
+  "id": "L13-313",
+  "test": "reconnect_cannot_recover_a_dropped_disable_login_music_frame",
+  "observed": "A fresh connection receives no durable disable-login-music state.",
+  "expected": "Admission resends disable and title music stops exactly once."
+ },
+ {
+  "id": "L13-314",
+  "test": "typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once",
+  "observed": "The queue receives untyped display strings, although it preserves their arrival order and consumes them once.",
+  "expected": "Promotion, death, and weekly frames retain typed subtype and queue by accepted arrival."
+ },
+ {
+  "id": "L13-315",
+  "test": "cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner",
+  "observed": "The owned catalogue contains the mount but a lost transient unlock string is not recreated.",
+  "expected": "Owned-gallery refresh recovers the typed unlock with correct artwork and at most one capture."
+ },
+ {
+  "id": "L13-316",
+  "test": "level_progress_and_typed_level_up_capture_recover_once_after_reconnect",
+  "observed": "An in-session level delta captures, but a reconnect beginning at the final level emits nothing.",
+  "expected": "The final typed level-up banner/capture is recovered once."
+ },
+ {
+  "id": "L13-317",
+  "test": "reordered_skill_progress_and_skill_up_banner_capture_final_skill_once",
+  "observed": "Only state comparison drives capture; there is no typed skill-up frame identifying the skill and final level.",
+  "expected": "Reordered state and typed banner converge to one identified skill capture."
+ },
+ {
+  "id": "L13-318",
+  "test": "race_progress_completion_converges_when_intermediate_banner_is_dropped",
+  "observed": "No encoded race progress/completion input reaches the screenshot reducer, so it captures nothing.",
+  "expected": "Completion converges to final race progress and emits only configured captures/banners."
+ }
+]

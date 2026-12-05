@@ -115,3 +115,40 @@ fn tracker_widgets_round_trip_admitted_commands_and_keep_independent_state()
     );
     Ok(())
 }
+
+#[test]
+fn bosstiary_refresh_converges_after_dropped_immediate_update_without_double_counting()
+-> Result<(), &'static str> {
+    // audit row L13-303
+    use crate::play::play_channel;
+    let (link, _, outbox) = play_channel();
+    outbox.cyclopedia_tracker_initialize(true);
+    let snapshot = TrackerSnapshot {
+        boss: true,
+        entries: vec![TrackerEntry {
+            creature_key: "oteryn:boss".into(),
+            kill_count: 1,
+            thresholds: [1, 3, 5],
+            completed: false,
+        }],
+    };
+    // The immediate push was dropped; the refresh reply traverses the real result reducer.
+    crate::play::mailbox::lock(&link.mailbox).cyclopedia_tracker.boss = true;
+    crate::play::mailbox::lock(&link.mailbox).cyclopedia_tracker.pending = true;
+    outbox.cyclopedia_tracker_result(&GatedCommandResult {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_snapshot(&snapshot).ok_or("snapshot")?,
+    });
+    // A duplicate recovery push replaces rather than increments the authoritative snapshot.
+    outbox.cyclopedia_tracker_push(encode_snapshot(&snapshot).ok_or("snapshot")?);
+    let panel = link.cyclopedia_tracker_panel();
+    let entry = panel
+        .bosstiary_snapshot
+        .as_ref()
+        .and_then(|value| value.entries.first())
+        .ok_or("boss entry")?;
+    assert_eq!(entry.kill_count, 1);
+    Ok(())
+}

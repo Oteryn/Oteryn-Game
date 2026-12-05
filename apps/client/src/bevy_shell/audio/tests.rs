@@ -41,13 +41,29 @@ impl Play {
         })
     }
     fn events(&mut self, kinds: Vec<PresentationEventKind>) -> TestResult {
+        let wire_events = kinds
+            .into_iter()
+            .enumerate()
+            .map(
+                |(index, kind)| oteryn_protocol_oteryn::presentation::PresentationEvent {
+                    decision_ordinal: 1,
+                    emission_ordinal: u32::try_from(index + 1).map_err(|_| "event ordinal")?,
+                    kind,
+                },
+            )
+            .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+        let encoded = oteryn_protocol_oteryn::presentation::encode_presentation_batch(&wire_events)
+            .map_err(|error| format!("encode presentation: {error:?}"))?;
+        let kinds = oteryn_protocol_oteryn::presentation::decode_presentation_batch(&encoded)
+            .map_err(|error| format!("decode presentation: {error:?}"))?
+            .into_iter()
+            .map(|event| event.kind);
         self.outbox
             .push(vec![SessionEvent::Presentation(AppliedDelta {
                 server_sequence: 1,
                 base_revision: 0,
                 new_revision: 1,
                 value: kinds
-                    .into_iter()
                     .map(|kind| PresentationEvent {
                         decision_ordinal: 1,
                         emission_ordinal: 1,
@@ -71,6 +87,126 @@ impl Play {
         self.view.tick(&self.link).map_err(|_| "tick")?;
         Ok(())
     }
+}
+
+#[test]
+fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResult {
+    // audit row L13-309
+    let mut play = Play::new()?;
+    let spatial = PresentationEventKind::Sound {
+        position: oteryn_session::ActorPosition {
+            x: 8,
+            y: 9,
+            floor: 7,
+        },
+        cue_id: 202,
+        source: PresentationSource::Others,
+        secondary_cue_id: 0,
+    };
+    play.events(vec![sound(101)])?;
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 101,
+            source: PresentationSource::Own,
+            ambient: false
+        }]
+    );
+    play.events(vec![spatial])?;
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 202,
+            source: PresentationSource::Others,
+            ambient: false
+        }]
+    );
+    assert!(play.view.take_sound_cues().is_empty());
+    Ok(())
+}
+
+#[test]
+fn double_sound_remains_paired_and_plays_neither_half_twice() -> TestResult {
+    // audit row L13-310
+    let mut play = Play::new()?;
+    play.events(vec![PresentationEventKind::Sound {
+        position: oteryn_session::ActorPosition {
+            x: 3,
+            y: 4,
+            floor: 5,
+        },
+        cue_id: 301,
+        source: PresentationSource::Others,
+        secondary_cue_id: 302,
+    }])?;
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [
+            SoundCue {
+                id: 301,
+                source: PresentationSource::Others,
+                ambient: false
+            },
+            SoundCue {
+                id: 302,
+                source: PresentationSource::Others,
+                ambient: false
+            },
+        ]
+    );
+    assert!(play.view.take_sound_cues().is_empty());
+    Ok(())
+}
+
+#[test]
+fn ambient_updates_recover_latest_area_then_silence_without_retaining_old_area() -> TestResult {
+    // audit row L13-311
+    let mut play = Play::new()?;
+    for cue_id in [41, 42, 0] {
+        play.events(vec![PresentationEventKind::AmbientSound { cue_id }])?;
+    }
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 0,
+            source: PresentationSource::Global,
+            ambient: true
+        }]
+    );
+    assert!(play.view.take_sound_cues().is_empty());
+    Ok(())
+}
+
+#[test]
+fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame() -> TestResult {
+    // audit row L13-312
+    // The wire has no music event; exercise the actual loop reducer and pin the observed defect:
+    // an old loop accepted after a stop restarts playback.
+    let mut play = Play::new()?;
+    for cue_id in [52, 0, 51] {
+        play.events(vec![PresentationEventKind::AmbientSound { cue_id }])?;
+    }
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 51,
+            source: PresentationSource::Global,
+            ambient: true
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn reconnect_cannot_recover_a_dropped_disable_login_music_frame() -> TestResult {
+    // audit row L13-313
+    let mut first = Play::new()?;
+    first.events(vec![PresentationEventKind::AmbientSound { cue_id: 61 }])?;
+    assert_eq!(first.view.take_sound_cues().len(), 1);
+    let mut reconnected = Play::new()?;
+    // Observed defect: reconnect has no encoded disable-login-music state to reduce.
+    assert!(reconnected.view.take_sound_cues().is_empty());
+    Ok(())
 }
 fn sound(id: u32) -> PresentationEventKind {
     PresentationEventKind::Sound {

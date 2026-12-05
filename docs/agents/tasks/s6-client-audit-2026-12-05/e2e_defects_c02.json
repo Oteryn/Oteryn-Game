@@ -1,0 +1,74 @@
+[
+ {
+  "id": "L13-240",
+  "test": "oteryn_client::play::tests::audit_c02::late_store_description_does_not_resurrect_removed_offer",
+  "observed": "The Store reducer has no offer-description frame and treats the delayed payload as an invalid generic store result.",
+  "expected": "Offer-keyed description/not-found projection that cannot recreate an offer removed by a newer catalogue."
+ },
+ {
+  "id": "L13-241",
+  "test": "oteryn_client::play::tests::audit_c02::npc_shop_and_market_resource_projections_do_not_cross_consume",
+  "observed": "The Market funds reducer accepts the NPC-shop resource codec and has no revision or feature-owner discriminator.",
+  "expected": "Distinct revisioned NPC-shop and Market resource projections; a newer balance push wins."
+ },
+ {
+  "id": "L13-242",
+  "test": "oteryn_client::play::tests::audit_c02::donor_resource_projections_remain_owned_by_their_feature",
+  "observed": "The available Market resource reducer has no donor-kind or owner revision and ignores the frame unless a local pending bit is set.",
+  "expected": "Typed, revisioned projections for NPC shop, Market, Prey, Task Board, and Forge without cross-panel leakage."
+ },
+ {
+  "id": "L13-243",
+  "test": "oteryn_client::play::tests::audit_c02::delayed_chest_state_prevents_duplicate_collection",
+  "observed": "Boss rewards initialization exposes no bound positional collect command or authoritative chest-state revision.",
+  "expected": "One chest-bound collect command plus typed accepted/empty/ineligible result and deduplicating chest projection."
+ },
+ {
+  "id": "L13-244",
+  "test": "oteryn_client::play::tests::audit_c02::analyser_occurrences_count_once_and_final_snapshot_wins",
+  "observed": "Analyser initialization selects the feature, but the client path has no final-experience snapshot/generation fence paired with occurrence identity.",
+  "expected": "Deduplicated attributed occurrences and a final authoritative total fenced across reconnect."
+ },
+ {
+  "id": "L13-245",
+  "test": "oteryn_client::play::tests::audit_c02::public_channel_membership_uses_revision_and_transcript_uses_sequence",
+  "observed": "Public-chat initialization exposes selection only; no independently ordered membership revision and transcript sequence projection exists.",
+  "expected": "Typed membership/event and message frames ordered by their respective revision and sequence."
+ },
+ {
+  "id": "L13-248",
+  "test": "oteryn_client::play::tests::audit_c02::rejected_step_reconciles_prediction_with_passability_update",
+  "observed": "The tested client path starts without an actor projection and exposes no revisioned passability frame to reconcile with rejected prediction.",
+  "expected": "Step intent, corrected actor/spatial frame, and equivalent revisioned passability projection."
+ },
+ {
+  "id": "L13-251",
+  "test": "oteryn_client::play::tests::audit_c02::stale_actor_type_change_cannot_override_newer_observation",
+  "observed": "Battle begins without an entity-keyed, revisioned actor-type projection shared with the scene.",
+  "expected": "Entity-keyed actor observation/type frames whose newest revision is shared by Battle and scene."
+ },
+ {
+  "id": "L13-253",
+  "test": "oteryn_client::play::tests::audit_c02::personal_map_markers_deduplicate_and_discard_old_generation_events",
+  "observed": "The event reducer accepts an empty batch, but no query/baseline/add-marker generation protocol is represented.",
+  "expected": "Stable marker IDs with baseline/event deduplication and reconnect-generation fencing."
+ },
+ {
+  "id": "L13-254",
+  "test": "oteryn_client::play::tests::audit_c02::newer_current_area_projection_survives_delayed_prior_area",
+  "observed": "The Cyclopedia reducer applies the delayed revision 1 after revision 2 and moves the single panel summary backward.",
+  "expected": "Atlas-revision-keyed current-area projection that retains the newer area."
+ },
+ {
+  "id": "L13-255",
+  "test": "oteryn_client::play::tests::audit_c02::area_keyed_discovery_updates_only_the_visible_area",
+  "observed": "The Cyclopedia reducer stores one unkeyed summary; replies are not retained by area identity.",
+  "expected": "Area-keyed discovery projections with visible area B isolated from area A."
+ },
+ {
+  "id": "L13-256",
+  "test": "oteryn_client::play::tests::audit_c02::newer_exploring_area_remains_active_after_stale_progress",
+  "observed": "The Cyclopedia reducer applies revision 19 after revision 20 and attributes the stale progress to the active summary.",
+  "expected": "Revisioned exploring-area projection that keeps newer area B active."
+ }
+]

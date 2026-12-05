@@ -366,3 +366,30 @@ fn activity_transition_cancels_pending_and_deferred_item_reads()
     ));
     Ok(())
 }
+
+#[test]
+fn action_bar_and_inventory_use_share_cooldown_when_acknowledgements_are_lost()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-294
+    let (link, mut commands, outbox, mut view, original) = fixture()?;
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "bar query")?;
+    let crate::combat_input::PlayCommand::Feature(first_query) = commands.try_recv()? else {
+        return Err("missing action-bar cooldown query".into());
+    };
+    assert_eq!(wire::decode_query(&first_query.payload), Some(vec![256]));
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(750)?);
+    view.tick(&link).map_err(|_| "bar cooldown")?;
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Combat(_)));
+    assert!(commands.try_recv().is_err(), "a lost use acknowledgement must not replay the use");
+
+    crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = Some((
+        Target::Position(original),
+        Selection { position: original, binding: None },
+    ));
+    link.pump_bar_item_cooldowns(true);
+    let cooldown = crate::play::mailbox::lock(&link.mailbox).bar_actions.item_cooldowns[&256].1;
+    assert_eq!(cooldown, 750);
+    assert!(commands.try_recv().is_err(), "inventory recovery cannot duplicate the use");
+    Ok(())
+}
