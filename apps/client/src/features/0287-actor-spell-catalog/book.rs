@@ -1,6 +1,6 @@
 pub use super::preferences::SpellbookFilter;
 use crate::play::{Outbox, PlayLink, mailbox::lock};
-use oteryn_client_runtime::spell_catalog::spellbook_details::{PAGE_SIZE, Page, Query};
+use oteryn_client_runtime::spell_catalog::spellbook_details::{DetailedSpell, PAGE_SIZE, Page, Query};
 #[derive(Debug, Clone, Default)]
 pub struct SpellbookState {
     pub info: std::collections::BTreeMap<u32, oteryn_session::server_info::SpellInfo>,
@@ -11,6 +11,7 @@ pub struct SpellbookState {
     pub native_open: bool,
     pub pending: Option<Query>,
     pub filter: SpellbookFilter,
+    pub learned_only: bool,
     pub page: Option<Page>,
     pub confirmed_filter: Option<SpellbookFilter>,
     pub feedback: String,
@@ -41,6 +42,22 @@ impl SpellbookState {
         });
         self.feedback.clear();
     }
+    pub(crate) fn visible_entries(&self) -> impl Iterator<Item = (usize, &DetailedSpell)> + Clone {
+        self.page
+            .iter()
+            .flat_map(|page| page.entries.iter().enumerate())
+            .filter(|(_, entry)| !self.learned_only || entry.spell.learned)
+    }
+
+    pub(crate) fn learned_page_caption(&self, page: &Page) -> String {
+        format!(
+            "{} learned on this page · Page {} / {}",
+            self.visible_entries().count(),
+            page.page + 1,
+            usize::from(page.total).div_ceil(PAGE_SIZE).max(1)
+        )
+    }
+
     pub fn text(&self, row: usize) -> String {
         let Some(page) = &self.page else {
             return if self.pending.is_some() {
@@ -49,20 +66,24 @@ impl SpellbookState {
                 self.feedback.clone()
             };
         };
-        let mut text = format!(
-            "{} matching spells. Page {} of {}.\r\n{}",
-            page.total,
-            page.page + 1,
-            usize::from(page.total).div_ceil(PAGE_SIZE).max(1),
-            self.feedback
-        );
+        let mut text = if self.learned_only {
+            format!("{}\r\n{}", self.learned_page_caption(page), self.feedback)
+        } else {
+            format!(
+                "{} matching spells. Page {} of {}.\r\n{}",
+                page.total,
+                page.page + 1,
+                usize::from(page.total).div_ceil(PAGE_SIZE).max(1),
+                self.feedback
+            )
+        };
         if self.pending.is_some() {
             text.push_str("\r\nLoading; showing the previous confirmed page.");
         }
         if self.confirmed_filter.as_ref() != Some(&self.filter) {
             text.push_str("\r\nThe displayed page belongs to the previous confirmed filters.");
         }
-        if let Some(entry) = page.entries.get(row) {
+        if let Some((_, entry)) = self.visible_entries().find(|(index, _)| *index == row) {
             use std::fmt::Write;
             let spell = &entry.spell;
             if let Some(info) = self.info.get(&spell.cast_index) {
@@ -132,6 +153,16 @@ pub const VOCATIONS: &[&str] = &[
 impl PlayLink {
     pub fn spellbook_state(&self) -> SpellbookState {
         lock(&self.mailbox).spellbook_details.clone()
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn spellbook_toggle_learned_only(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let book = &mut mailbox.spellbook_details;
+        if !book.selected {
+            return false;
+        }
+        book.learned_only = !book.learned_only;
+        true
     }
     pub fn spellbook_request(&self, filter: SpellbookFilter, page: u16) -> bool {
         request(&self.commands, &self.mailbox, filter, page)

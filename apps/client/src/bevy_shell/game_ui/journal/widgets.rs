@@ -132,7 +132,13 @@ pub(super) fn build(
             "My vocation",
             320.,
         );
-        for kind in [Kind::Vocation, Kind::Premium, Kind::Group, Kind::Castable] {
+        for kind in [
+            Kind::Vocation,
+            Kind::Premium,
+            Kind::Group,
+            Kind::LearnedOnly,
+            Kind::Castable,
+        ] {
             let button = action(commands, skin, left, key, kind, "", 320.);
             let caption = commands
                 .spawn((

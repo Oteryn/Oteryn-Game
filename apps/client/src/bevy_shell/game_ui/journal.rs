@@ -40,6 +40,7 @@ enum Kind {
     Spells,
     Cast,
     Castable,
+    LearnedOnly,
     Close,
     ClearTracker,
     CleanTracker,
@@ -450,6 +451,10 @@ fn refresh_labels(
                     .unwrap_or("Any vocation")
                     .into()
             }
+            Kind::LearnedOnly => format!(
+                "Learned only: {}",
+                if book.learned_only { "on" } else { "off" }
+            ),
             Kind::Premium => ["All accounts", "Free spells", "Premium spells"]
                 .get(usize::from(book.filter.premium))
                 .copied()
