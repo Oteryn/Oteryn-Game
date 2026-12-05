@@ -1,5 +1,6 @@
 //! Catalogue and completed prices are server projections, separate from loaded quotes.
 use oteryn_client_runtime::market::CommandStatus;
+use oteryn_client_runtime::market::market_details::STATISTICS_RATE_LIMITED;
 pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, Statistics, Ware};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -237,6 +238,16 @@ pub fn apply(
             if definition == statistics.definition =>
         {
             panel.details.statistics = Some(statistics);
+        }
+        (query, Reply::Refused { code }) => {
+            panel.details.feedback = Some(match (query, code) {
+                (Query::Catalogue { .. }, 9) => "Market metadata is unavailable",
+                (Query::Statistics { .. }, STATISTICS_RATE_LIMITED) => {
+                    "Too many market statistics requests. Please wait and try again."
+                }
+                _ => super::protocol::refusal(code),
+            });
+            return false;
         }
         _ => {
             panel.details.feedback = Some("Market query refused or mismatched");

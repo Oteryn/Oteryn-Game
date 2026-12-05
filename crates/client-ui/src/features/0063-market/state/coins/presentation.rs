@@ -123,6 +123,9 @@ pub(super) fn render(v: &Value) -> String {
                 "complete"
             }
         ));
+        if let Some(error) = v["error"].as_str().filter(|error| !error.is_empty()) {
+            text.push_str(&format!("Last error: {error}\r\n"));
+        }
     }
     let receipt = if v["receipt"]["receipt"].is_object() {
         &v["receipt"]["receipt"]

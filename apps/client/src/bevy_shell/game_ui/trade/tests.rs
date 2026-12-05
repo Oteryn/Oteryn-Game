@@ -639,3 +639,30 @@ fn partner_caption_tracks_the_named_spatial_generation() -> TestResult {
 
 #[path = "artwork_tests.rs"]
 mod artwork_tests;
+
+#[test]
+fn terminal_trade_message_stays_visible_until_closed() -> TestResult {
+    let (mut app, mut commands, outbox) = app()?;
+    let mut terminal = panel();
+    let state = terminal.state.as_mut().ok_or("state")?;
+    state.phase = 4;
+    state.reason = 2;
+    let message = player_trade::ResultCode::Cancelled.message();
+    state.message = message.into();
+    update(&outbox, terminal);
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.contains(message))
+    );
+    assert!(control(&mut app, Kind::Accept).is_err());
+    assert!(control(&mut app, Kind::Offer).is_err());
+    let close = control(&mut app, Kind::Close)?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(control(&mut app, Kind::Close).is_err());
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

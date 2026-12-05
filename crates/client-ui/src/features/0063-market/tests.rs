@@ -246,3 +246,75 @@ fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn market_detail_book_shows_typed_depot_refusal() -> Result<(), String> {
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let command = details::request(
+        &mut panel,
+        details::Query::Book {
+            definition: 42,
+            page: 0,
+        },
+    )
+    .ok_or("book request")?;
+    let payload =
+        oteryn_client_runtime::market::market_details::encode_reply(&details::Reply::Refused {
+            code: 11,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(!details::apply(
+        &mut panel,
+        &command,
+        CommandStatus::Accepted,
+        &payload
+    ));
+    assert!(panel.details.pending.is_none());
+    assert_eq!(
+        panel.details.feedback,
+        Some("Market refused: no depot locker")
+    );
+    Ok(())
+}
+
+#[test]
+fn market_detail_queries_distinguish_metadata_refusal_and_statistics_throttle() -> Result<(), String>
+{
+    use oteryn_client_runtime::market::market_details::{STATISTICS_RATE_LIMITED, encode_reply};
+
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    for (query, code, feedback) in [
+        (
+            details::Query::Catalogue {
+                filter: Default::default(),
+                page: 0,
+            },
+            9,
+            "Market metadata is unavailable",
+        ),
+        (
+            details::Query::Statistics { definition: 42 },
+            STATISTICS_RATE_LIMITED,
+            "Too many market statistics requests. Please wait and try again.",
+        ),
+    ] {
+        let command = details::request(&mut panel, query).ok_or("detail request")?;
+        let payload = encode_reply(&details::Reply::Refused { code })
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(!details::apply(
+            &mut panel,
+            &command,
+            CommandStatus::Accepted,
+            &payload
+        ));
+        assert_eq!(panel.details.feedback, Some(feedback));
+        assert!(panel.details.pending.is_none());
+    }
+    Ok(())
+}
