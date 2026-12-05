@@ -1263,6 +1263,9 @@ def build(
         import drift_watch_warrens
 
         drift_watch_warrens.overlay_outputs(out, ROOT)
+        import authored_teleport_placements
+
+        authored_teleport_placements.overlay_outputs(out, ROOT)
         import banner_survey_room
 
         banner_survey_room.overlay_outputs(out, ROOT)
@@ -1350,6 +1353,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
         - count(fathers_burden, "items_added")
         - count(survey_room, "items_added")
+        - count(summary.get("source", {}).get("authored_teleports", {}), "items_added")
         - count(drafted, "replaced_items_added")
         + count(replace, "items_removed")
         + count(rework, "replaced_items_removed")
