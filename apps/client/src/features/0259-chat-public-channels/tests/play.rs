@@ -156,3 +156,38 @@ fn public_channel_commands_leave_the_outbox_and_server_state_updates_the_panel()
         .join()
         .map_err(|_| "public chat UI test thread panicked")?
 }
+
+#[test]
+fn refused_public_channel_open_shows_reason_in_chat_console() -> Result<(), Error> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_ui::chat::ChannelEntry;
+
+    let (link, mut commands, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    outbox.chat_public_initialize(true, Some((ChatRoomSet::default(), Vec::new())));
+
+    link.chat_open_entry(&ChannelEntry::Room(ChatRoom::Tutor));
+    let PlayCommand::ChatPublic(intent) = commands.try_recv()? else {
+        return Err("expected public channel open command".into());
+    };
+    assert_eq!(intent, ChatIntent::OpenRoom(ChatRoom::Tutor));
+    outbox.chat_public_result(
+        &intent,
+        &ChatOutcome {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            disposition: ChatDisposition::NotAllowed,
+            wait_seconds: 0,
+            result_server_sequence: 1,
+        },
+    );
+
+    let chat = link.chat_panel();
+    assert!(chat.console.focus.is_none());
+    assert!(chat.console.current.is_none());
+    assert_eq!(
+        chat.feedback.as_deref(),
+        Some("You are not allowed in this room")
+    );
+    Ok(())
+}

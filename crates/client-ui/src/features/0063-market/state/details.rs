@@ -239,6 +239,10 @@ pub fn apply(
         {
             panel.details.statistics = Some(statistics);
         }
+        (_, Reply::Refused { code }) => {
+            panel.details.feedback = Some(super::protocol::refusal(code));
+            return false;
+        }
         (query, Reply::Refused { code }) => {
             panel.details.feedback = Some(match (query, code) {
                 (Query::Catalogue { .. }, 9) => "Market metadata is unavailable",
