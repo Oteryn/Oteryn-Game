@@ -1,0 +1,126 @@
+name: Oteryn Soul War Flood repair qualification
+
+on:
+  push:
+    branches: [codex/soul-war-repair-hosted-20261205]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soul-war-repair-hosted-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    name: Runtime / ${{ matrix.scope }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: soul-war
+            candidate: '854542100e03d6fb86327a342048975d3b85652c'
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
+        env:
+          POSTGRES_USER: oteryn_test_admin
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oteryn_test_admin -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      EXPECTED_SHA: ${{ matrix.candidate }}
+      QUALIFICATION_SCOPE: ${{ matrix.scope }}
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      OTERYN_DISPATCH_TEST_ARCHIVE: dedicated
+      OTERYN_DISPATCH_PG_UNITS: separate
+    steps:
+      - name: Check out the exact gameplay source without the qualification workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.candidate }}
+          persist-credentials: false
+
+      - name: Verify the exact candidate and format
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --check HEAD
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt
+          cargo +1.100.0 fmt --all -- --check
+
+      - name: Restore the existing PostgreSQL Cargo dependency cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: pg-cargo-deps-linux-v1-${{ hashFiles('Cargo.lock') }}
+
+      - name: Prepare memory headroom for the dedicated archive
+        run: |
+          set -euo pipefail
+          if (( $(awk '/SwapTotal:/ {print $2}' /proc/meminfo) < 12 * 1024 * 1024 )); then
+            swap=/mnt/oteryn-qualification.swap
+            sudo fallocate -l 12G "$swap"
+            sudo chmod 0600 "$swap"
+            sudo mkswap "$swap" >/dev/null
+            sudo swapon "$swap"
+          fi
+
+      - name: Mask temporary test service credential
+        run: printf '::add-mask::ci-%s-%s\n' '${{ github.run_id }}' '${{ github.run_attempt }}'
+
+      - name: Run exact native cases and require execution evidence
+        env:
+          OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
+        run: |
+          set +x
+          set -euo pipefail
+          prefix=gameplay_transport::monk_save::postgres_tests
+          count=398
+          cases=(
+            "$prefix::srx3_megalomania_step::flood::srx3_megalomania_flood_remains_postgres"
+            "$prefix::srx3_megalomania_step::flood::srx3_megalomania_flood_does_not_strand_victory_postgres"
+          )
+          markers=(SRX3_MEGALOMANIA_FLOOD_POSTGRES_CASE_EXECUTED SRX3_MEGALOMANIA_FLOOD_VICTORY_POSTGRES_CASE_EXECUTED)
+          shard=$(python3 tools/repository/check_dispatch_pg_shards.py "$count" --units-separate --test "${cases[0]}" 2>"$RUNNER_TEMP/dispatch-inventory.log")
+          [[ "$shard" =~ ^[0-9]+/${count}$ ]]
+          for test_case in "${cases[@]}"; do
+            printf '%s %s\n' "$shard" "$test_case"
+          done
+          export OTERYN_DISPATCH_PG_SHARD="$shard"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          if ! cargo +1.100.0 rustc --locked -p oteryn-gameplay-dispatch --test oteryn-gameplay-dispatch \
+              --message-format=json-render-diagnostics -- -C debuginfo=0 -C codegen-units=256 \
+              > "$RUNNER_TEMP/dispatch-build.jsonl"; then
+            jq -r 'select(.reason=="compiler-message" and .message.level=="error")|.message.rendered' \
+              "$RUNNER_TEMP/dispatch-build.jsonl" | tail -80
+            exit 1
+          fi
+          jq -er 'select(.reason=="compiler-artifact" and .target.name=="oteryn-gameplay-dispatch" and .target.kind==["test"] and .executable!=null)|.executable' \
+            "$RUNNER_TEMP/dispatch-build.jsonl" > "$RUNNER_TEMP/dispatch-executable.txt"
+          test "$(wc -l < "$RUNNER_TEMP/dispatch-executable.txt")" = 1
+          binary=$(cat "$RUNNER_TEMP/dispatch-executable.txt")
+          for index in "${!cases[@]}"; do
+            log="$RUNNER_TEMP/${QUALIFICATION_SCOPE}-${index}.log"
+            "$binary" "${cases[$index]}" --exact --test-threads=1 --nocapture > "$log" 2>&1 || { tail -100 "$log" | sed -E 's#postgresql://[^[:space:]]+#postgresql://[redacted]#g'; exit 1; }
+            grep -Fx "${markers[$index]}" "$log"
+            grep '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log"
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          printf 'QUALIFIED_SCOPE=%s SOURCE_SHA=%s\n' "$QUALIFICATION_SCOPE" "$EXPECTED_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
