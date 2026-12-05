@@ -153,9 +153,7 @@ pub(super) fn refusal(code: u8) -> &'static str {
         6 => tr!("Market refused: offer is no longer available"),
         7 => tr!("Market refused: this is your offer"),
         8 => tr!("Market refused: touched-item limit reached"),
-        9 => {
-            "Market unavailable right now. If you are trading, close the trade and try again."
-        }
+        9 => "Market unavailable right now. If you are trading, close the trade and try again.",
         10 => tr!("Market refused: balance limit reached"),
         11 => tr!("Market refused: no depot locker"),
         12 => tr!("Market refused: Premium required"),
