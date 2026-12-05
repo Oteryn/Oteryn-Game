@@ -69,6 +69,14 @@ pub(super) fn initialize<T: Stepper>(
     outbox.diagonal_movement_initialize(session.feature_selected(371));
     // Publish sources only after their equipment, movement and targeting routes are ready.
     outbox.inventory_initialize(session.inventory(), session.item_count_selected());
+    #[cfg(bevy_shell)]
+    outbox.managed_move_initialize(session.feature_selected(
+        oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+    ));
+    #[cfg(bevy_shell)]
+    outbox.item_rotate_initialize(
+        session.feature_selected(oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1),
+    );
     outbox.container_manual_sort_initialize(session.feature_selected(510));
     outbox.container_initialize_with_house_capacity(
         session.container_views(),

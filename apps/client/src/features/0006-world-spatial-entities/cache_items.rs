@@ -5,6 +5,17 @@ impl PresentationCache {
         assets.index.get(u32::from(appearance)).map(|item| item.container)
     }
 
+    pub(super) fn item_rotatable(&self, appearance: u16) -> bool {
+        self.assets.as_ref().is_some_and(|assets| {
+            assets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .index
+                .get(u32::from(appearance))
+                .is_some_and(|item| item.rotate)
+        })
+    }
+
     pub(super) fn prepare_item(&mut self, key: (u16, u32, u32)) {
         let (appearance_id, count, sub_type) = key;
         if self.items.contains_key(&key) {

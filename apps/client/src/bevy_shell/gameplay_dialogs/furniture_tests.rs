@@ -221,3 +221,126 @@ fn wrap_on_clicked_item_lists_house_furniture_and_wraps_the_chosen_one() -> Resu
     assert!(text.contains("Furniture updated (revision 2)"), "{text}");
     Ok(())
 }
+
+#[test]
+fn generic_rotate_on_world_item_sends_live_handle() -> Result {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> std::result::Result<(), String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(rotate_world_item())
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "generic rotate test panicked")??;
+    Ok(())
+}
+
+async fn rotate_world_item() -> Result {
+    use oteryn_protocol_oteryn::{item_rotate as wire, world_object::UseTarget};
+    use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
+    use std::time::Duration;
+    use tokio::sync::{mpsc, oneshot};
+
+    struct Peer {
+        ready: Option<oneshot::Sender<()>>,
+        requests: mpsc::UnboundedSender<FeatureCommand>,
+    }
+
+    impl crate::play::Stepper for Peer {
+        fn feature_selected(&self, capability: u32) -> bool {
+            matches!(capability, 4 | 11 | 14 | wire::CAPABILITY_ITEM_ROTATE_V1)
+        }
+
+        async fn feature(
+            &mut self,
+            command: &FeatureCommand,
+        ) -> std::result::Result<GatedCommandResult, SessionError> {
+            self.requests
+                .send(command.clone())
+                .map_err(|_| SessionError::SessionUnusable)?;
+            Ok(accepted(
+                wire::encode_use_result(wire::UseDisposition::Committed)
+                    .map_err(|_| SessionError::SessionUnusable)?,
+            ))
+        }
+
+        async fn serve(&mut self, duration: Duration) -> std::result::Result<(), SessionError> {
+            if let Some(ready) = self.ready.take() {
+                let _ = ready.send(());
+            }
+            tokio::time::sleep(duration).await;
+            Ok(())
+        }
+
+        fn drain(&mut self) -> Vec<SessionEvent> {
+            Vec::new()
+        }
+
+        async fn step(
+            &mut self,
+            _: StepDirection,
+        ) -> std::result::Result<StepOutcome, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+
+        async fn combat(
+            &mut self,
+            _: crate::combat_input::CombatCommand,
+        ) -> std::result::Result<crate::combat_input::CombatReport, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+
+        async fn logout(&mut self) -> std::result::Result<Option<LogoutResult>, SessionError> {
+            Ok(None)
+        }
+    }
+
+    let (mut app, commands, outbox) = app()?;
+    let mut item = furniture()?;
+    let handle = 7.try_into()?;
+    item.detail = EntityDetail::ObjectWithAppearance {
+        item_definition_ref: 42,
+        quantity: 1,
+        item_handle: Some(handle),
+        // Object 2025 in the pinned appearances has the rotate flag.
+        appearance_id: 2025.try_into()?,
+    };
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![item])?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    view.prime_icon_assets(root);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view = view;
+
+    let (ready, initialized) = oneshot::channel();
+    let (requests, mut received) = mpsc::unbounded_channel();
+    let peer = Peer {
+        ready: Some(ready),
+        requests,
+    };
+    let task = tokio::spawn(crate::play::run_session(peer, commands, outbox));
+    let timeout = Duration::from_secs(3);
+    tokio::time::timeout(timeout, initialized).await??;
+    open_context(&mut app);
+    choose(&mut app, "Rotate")?;
+    let command = tokio::time::timeout(timeout, received.recv())
+        .await?
+        .ok_or("Rotate command")?;
+    assert_eq!(
+        (command.capability, command.kind),
+        (
+            wire::CAPABILITY_ITEM_ROTATE_V1,
+            wire::COMMAND_TYPE_ITEM_ROTATE
+        )
+    );
+    assert_eq!(wire::decode(&command.payload), Ok(UseTarget::Item(handle)));
+    task.abort();
+    Ok(())
+}

@@ -239,6 +239,13 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             *id != oteryn_session::world_context::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1
         });
         #[cfg(not(bevy_shell))]
+        capabilities.retain(|id| {
+            *id != oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1
+        });
+        #[cfg(not(bevy_shell))]
+        capabilities
+            .retain(|id| *id != oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1);
+        #[cfg(not(bevy_shell))]
         capabilities
             .retain(|id| *id != oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);
         capabilities.extend([
