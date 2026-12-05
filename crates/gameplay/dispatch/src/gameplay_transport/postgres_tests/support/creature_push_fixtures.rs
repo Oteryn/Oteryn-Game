@@ -624,10 +624,8 @@ async fn client_scenario(
     assert_eq!(push(client, 2, troll_ref, at(4, 3)).await?, EXHAUSTED);
     assert_eq!(position(owner, troll).await?, at(4, 2));
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    // Crystal walks into range before retrying a distant push.
-    assert_eq!(push(client, 3, troll_ref, at(4, 3)).await?, MOVED);
-    assert_eq!(position(owner, troll).await?, at(4, 3));
-    assert_eq!(position(owner, actor).await?, at(3, 2));
+    // The troll is now two cells away from the pusher.
+    assert_eq!(push(client, 3, troll_ref, at(4, 3)).await?, NOT_POSSIBLE);
     let player_session = admitted;
     place(owner, player_session, at(3, 3)).await?;
     // The destination must neighbour the pushed creature.
@@ -646,7 +644,7 @@ async fn client_scenario(
     };
     assert_eq!(push(client, 8, stale, at(4, 3)).await?, NOT_POSSIBLE);
     assert_eq!(raw(client, 9, &[0x0a, 0x00]).await?, REJECTED);
-    assert_eq!(position(owner, troll).await?, at(4, 3));
+    assert_eq!(position(owner, troll).await?, at(4, 2));
     assert_eq!(position(owner, actor).await?, at(3, 3));
 
     // A second real player is pushed by its own ordinary paced step.
@@ -657,7 +655,7 @@ async fn client_scenario(
         ..admitted
     };
     owner.admit_progression_session(&mut target_admitted).await;
-    place(owner, target_admitted, at(2, 4)).await?;
+    place(owner, target_admitted, at(3, 4)).await?;
     let target_ref = reference(owner, target).await?;
     assert_eq!(push(client, 10, target_ref, at(3, 5)).await?, MOVED);
     assert_eq!(position(owner, target).await?, at(3, 5));

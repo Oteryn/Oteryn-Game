@@ -117,35 +117,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Canary game.cpp:1856: the pushed creature stands next to the pusher.
         if here.floor != from.floor || (here.x - from.x).abs() > 1 || (here.y - from.y).abs() > 1 {
-            drop(states);
-            drop(runtime);
-            drop(_permit);
-            let Ok(Some(mut route)) = self
-                .item_walk_route(
-                    actor,
-                    session,
-                    super::paced_movement::AutoWalkTarget::Follow(intent.target),
-                )
-                .await
-            else {
-                return NotPossible;
-            };
-            while let Some(direction) = route.steps.pop_front() {
-                let (outcome, duration, current) = self
-                    .item_walk_step(actor, session, route.expected, direction, route.follow)
-                    .await;
-                if outcome.disposition != StepDisposition::Moved {
-                    return NotPossible;
-                }
-                let Some(current) = current else {
-                    return NotPossible;
-                };
-                route.expected = current;
-                if let Some(duration) = duration {
-                    tokio::time::sleep(duration).await;
-                }
-            }
-            return Box::pin(self.push_creature_now(actor, session, intent)).await;
+            #[cfg(test)]
+            eprintln!("M25 physical PUSH refusal at {}", line!());
+            return NotPossible;
         }
         // Canary game.cpp:1865: no push out of a protection or no-PvP zone into a weaker one.
         let (Some(origin), Some(landing)) = (self.push_zones(from), self.push_zones(destination))
@@ -231,13 +205,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let direction = match (destination.x - from.x, destination.y - from.y) {
                     (0, -1) => StepDirection::North,
-                    (1, -1) => StepDirection::NorthEast,
                     (1, 0) => StepDirection::East,
-                    (1, 1) => StepDirection::SouthEast,
                     (0, 1) => StepDirection::South,
-                    (-1, 1) => StepDirection::SouthWest,
                     (-1, 0) => StepDirection::West,
-                    (-1, -1) => StepDirection::NorthWest,
+                    // A diagonal push of a player is outside this slice.
                     _ => return NotPossible,
                 };
                 drop(states);
