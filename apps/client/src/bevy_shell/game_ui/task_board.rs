@@ -12,6 +12,7 @@ use super::{
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::task_board::{self as model, FullIntent, TaskBoardPanel};
 use oteryn_client_ui_bevy as source;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Tab {
     #[default]
@@ -78,6 +79,28 @@ fn completed(panel: &TaskBoardPanel) -> bool {
 /// so a board with no offers and no active task needs it.
 fn unopened(b: &model::task_board::full::Bounty) -> bool {
     b.selected == 0 && b.offers.is_empty() && b.active.is_none()
+}
+fn daily_claim_blocker(
+    panel: &TaskBoardPanel,
+    link: &crate::play::PlayLink,
+) -> Option<&'static str> {
+    if !panel.daily_bounty_selected {
+        return None;
+    }
+    let bounty = &panel.weekly.as_ref()?.bounty;
+    if bounty.rerolls >= model::REROLL_TOKEN_CAP {
+        return Some("Daily token claim unavailable: reroll token limit reached");
+    }
+    if bounty.daily_reroll_at == 0 {
+        return Some("Daily token claim unavailable: waiting for the World reset");
+    }
+    let now = super::prey::server_time_at(link, Instant::now()).unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+    });
+    (bounty.daily_reroll_at > now.as_secs())
+        .then_some("The daily reroll token is unavailable until the World resets")
 }
 include!("task_board/entries.rs");
 fn intent(panel: &TaskBoardPanel, confirm: &mut bool, kind: &Kind) -> Option<FullIntent> {
@@ -163,6 +186,7 @@ struct State {
     shop_selection: Option<u16>,
     extra: Option<extras::Action>,
     seen: Option<TaskBoardPanel>,
+    daily_claim_blocker: Option<&'static str>,
     generation: u64,
     revision: u64,
     dirty: bool,
@@ -185,7 +209,15 @@ fn project(
         .as_ref()
         .map(|p| p.link.task_board_panel())
         .filter(|p| p.open);
-    if state.seen == panel && state.generation == owner.generation() && !state.dirty {
+    let daily_claim_blocker = panel
+        .as_ref()
+        .zip(owner.play.as_ref())
+        .and_then(|(panel, play)| daily_claim_blocker(panel, &play.link));
+    if state.seen == panel
+        && (state.tab != Tab::Bounty || state.daily_claim_blocker == daily_claim_blocker)
+        && state.generation == owner.generation()
+        && !state.dirty
+    {
         return;
     }
     let draft = edits
@@ -222,6 +254,7 @@ fn project(
     state.revision = state.revision.wrapping_add(1);
     state.dirty = false;
     state.seen = panel;
+    state.daily_claim_blocker = daily_claim_blocker;
     let Some(panel) = &state.seen else {
         return;
     };
@@ -360,7 +393,13 @@ fn project(
     } else {
         entries(panel, state.tab, state.confirm)
     };
-    for row in rows {
+    for mut row in rows {
+        if matches!(row.action, Some(Kind::ClaimDailyBountyToken))
+            && let Some(reason) = daily_claim_blocker
+        {
+            row.text = reason.into();
+            row.action = None;
+        }
         let entity = widget(
             &mut commands,
             &skins,
@@ -516,7 +555,9 @@ fn activate(
             play.link
                 .task_board_action_bound(&panel, FullIntent::Elite(enabled));
         }
-        Kind::ClaimDailyBountyToken if state.tab == Tab::Bounty => {
+        Kind::ClaimDailyBountyToken
+            if state.tab == Tab::Bounty && daily_claim_blocker(&panel, &play.link).is_none() =>
+        {
             play.link
                 .task_board_action_bound(&panel, FullIntent::ClaimDailyBountyToken);
         }

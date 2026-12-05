@@ -63,11 +63,7 @@ async fn daily_bounty_session(
     reply.bounty.offers.clear();
     reply.bounty.current = 0;
     reply.bounty.selected = 0;
-    reply.bounty.daily_reroll_at = if refused {
-        4_102_444_800
-    } else {
-        u64::from(negotiated)
-    };
+    reply.bounty.daily_reroll_at = u64::from(negotiated);
     let server = tokio::spawn(async move {
         use oteryn_session::{read_frame, write_frame};
         let bootstrap = read_frame(&mut peer).await?;
@@ -140,6 +136,7 @@ async fn daily_bounty_session(
             assert_eq!(command.command_id, i as u64 + 1);
             if kind == COMMAND_CLAIM_DAILY_BOUNTY_TOKEN && refused {
                 reply.refusal = 6;
+                reply.bounty.rerolls = model::REROLL_TOKEN_CAP;
             } else if kind == COMMAND_CLAIM_DAILY_BOUNTY_TOKEN {
                 reply.bounty.rerolls += 1;
                 reply.bounty.daily_reroll_at = std::time::SystemTime::now()
@@ -246,7 +243,7 @@ async fn daily_bounty_session(
                     .any(|text| text.0 == "Reroll Tokens: 3 / 10")
             );
         }
-        assert!(claim_button(app).is_some());
+        assert!(claim_button(app).is_none());
     } else {
         assert!(claim_button(app).is_none());
         assert!(
@@ -259,5 +256,64 @@ async fn daily_bounty_session(
     app.world_mut().non_send_mut::<HostOwner>().play = None;
     task.await?;
     server.await??;
+    Ok(())
+}
+
+#[test]
+fn daily_claim_button_tracks_server_cooldown_and_token_cap()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut value = panel();
+    value.daily_bounty_selected = true;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    let mut reply = value.weekly.take().ok_or("Task Board fixture")?;
+    reply.weekly_results = None;
+    reply.weekly.kills[0].race = "oteryn:creature.rat".into();
+    reply.bounty.state = 0;
+    reply.bounty.selected = 0;
+    reply.bounty.current = 0;
+    reply.bounty.offers.clear();
+    let (mut app, mut commands, outbox) = extra_fixture(value)?;
+    for (rerolls, claim_at, enabled) in [
+        (0, now + 86_400, false),
+        (0, 0, false),
+        (model::REROLL_TOKEN_CAP, now, false),
+        (model::REROLL_TOKEN_CAP + 1, now, false),
+        (model::REROLL_TOKEN_CAP - 1, now, true),
+    ] {
+        reply.bounty.rerolls = rerolls;
+        reply.bounty.daily_reroll_at = claim_at;
+        outbox.bevy_task_board_full_result(
+            &oteryn_client_runtime::raw_feature::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload: encode_reply(&reply).map_err(|error| format!("{error:?}"))?,
+            },
+        );
+        app.update();
+        let button = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| {
+                matches!(action.kind, Kind::ClaimDailyBountyToken).then_some(entity)
+            });
+        assert_eq!(
+            button.is_some(),
+            enabled,
+            "{rerolls} tokens, claim at {claim_at}"
+        );
+        if let Some(entity) = button {
+            app.world_mut().trigger(Activate { entity });
+            assert!(matches!(
+                commands.try_recv()?,
+                crate::combat_input::PlayCommand::Feature(command)
+                    if command.kind == COMMAND_CLAIM_DAILY_BOUNTY_TOKEN
+            ));
+        }
+        assert!(commands.try_recv().is_err());
+    }
     Ok(())
 }
