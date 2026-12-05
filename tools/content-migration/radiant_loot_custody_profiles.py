@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+from house_decoration_actions import PROFILES as HOUSE_PROFILES
+from house_decoration_actions import apply_top_order
 from itemcap_portable_profiles import BINDINGS, definitions, profile, source
 from quest_reward_item_semantics import CLIENT, CLIENT_BYTES, CLIENT_SHA
 from summer_corpse_items import LOOT_IDS, UTILITY_IDS
@@ -107,4 +109,5 @@ def records(root):
             raise ValueError(f"RADIANT_LOOT_CUSTODY_REFUSED:{key}:{reason}")
         record["authoring"]["taxonomy"] = taxonomy[key]
         qualified.append(record)
+    apply_top_order(qualified, json.loads((root / HOUSE_PROFILES).read_bytes()))
     return qualified
