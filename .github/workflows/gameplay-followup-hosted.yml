@@ -1,0 +1,178 @@
+name: Oteryn gameplay follow-up qualification
+
+on:
+  push:
+    branches: [codex/gameplay-followup-hosted-20261205]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gameplay-followup-hosted-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    name: Runtime / ${{ matrix.scope }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: cistern
+            candidate: 'f3dc0a72ae1add4bad8bbe53c1b0fca2d0601d72'
+          - scope: radiant
+            candidate: 'ff4f15fac3e6589b3e1bcdcd777e09875ba50b13'
+          - scope: windward
+            candidate: '538418d80e7e282a495865c471b87398460c94a2'
+          - scope: soul-war
+            candidate: '1e27d40eee2441368de67ea31484a7ffc45acbd5'
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
+        env:
+          POSTGRES_USER: oteryn_test_admin
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oteryn_test_admin -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      EXPECTED_SHA: ${{ matrix.candidate }}
+      QUALIFICATION_SCOPE: ${{ matrix.scope }}
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      OTERYN_DISPATCH_TEST_ARCHIVE: dedicated
+      OTERYN_DISPATCH_PG_UNITS: separate
+    steps:
+      - name: Check out the exact gameplay source without the qualification workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.candidate }}
+          persist-credentials: false
+
+      - name: Verify the exact candidate and format
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --check HEAD
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt
+          cargo +1.100.0 fmt --all -- --check
+
+      - name: Restore the existing PostgreSQL Cargo dependency cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: pg-cargo-deps-linux-v1-${{ hashFiles('Cargo.lock') }}
+
+      - name: Prepare memory headroom for the dedicated archive
+        run: |
+          set -euo pipefail
+          if (( $(awk '/SwapTotal:/ {print $2}' /proc/meminfo) < 12 * 1024 * 1024 )); then
+            swap=/mnt/oteryn-qualification.swap
+            sudo fallocate -l 12G "$swap"
+            sudo chmod 0600 "$swap"
+            sudo mkswap "$swap" >/dev/null
+            sudo swapon "$swap"
+          fi
+
+      - name: Mask temporary test service credential
+        run: printf '::add-mask::ci-%s-%s\n' '${{ github.run_id }}' '${{ github.run_attempt }}'
+
+      - name: Run exact native cases and require execution evidence
+        env:
+          OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
+        run: |
+          set +x
+          set -euo pipefail
+          prefix=gameplay_transport::monk_save::postgres_tests
+          count=398
+          marker=
+          case "$QUALIFICATION_SCOPE" in
+            cistern)
+              cases=("$prefix::siltglass_cistern::native_step_crosses_the_cistern_seam_walks_both_circuits_and_returns")
+              unset OTERYN_TEST_POSTGRES_ADMIN_URL
+              ;;
+            radiant)
+              cases=(
+                "$prefix::summer_radiant_full_run::summer_population_radiant_inquisitor_gut_widens_native_product_loot"
+                "$prefix::summer_radiant_full_run::summer_population_radiant_spawn_kill_claim_each"
+              )
+              ;;
+            windward)
+              cases=("$prefix::windward_survey_room::windward_survey_room_native_route_and_optional_report")
+              marker='POSTGRES_CASE_COMPLETED windward_survey_room'
+              ;;
+            soul-war)
+              cases=("$prefix::srx3_megalomania_step::flood::srx3_megalomania_flood_remains_postgres")
+              marker=SRX3_MEGALOMANIA_FLOOD_POSTGRES_CASE_EXECUTED
+              ;;
+            *) exit 2 ;;
+          esac
+          shard=$(python3 tools/repository/check_dispatch_pg_shards.py "$count" --units-separate --test "${cases[0]}" 2>"$RUNNER_TEMP/dispatch-inventory.log")
+          [[ "$shard" =~ ^[0-9]+/${count}$ ]]
+          for test_case in "${cases[@]}"; do
+            printf '%s %s\n' "$shard" "$test_case"
+          done
+          export OTERYN_DISPATCH_PG_SHARD="$shard"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          if ! cargo +1.100.0 rustc --locked -p oteryn-gameplay-dispatch --test oteryn-gameplay-dispatch \
+              --message-format=json-render-diagnostics -- -C debuginfo=0 -C codegen-units=256 \
+              > "$RUNNER_TEMP/dispatch-build.jsonl"; then
+            jq -r 'select(.reason=="compiler-message" and .message.level=="error")|.message.rendered' \
+              "$RUNNER_TEMP/dispatch-build.jsonl" | tail -80
+            exit 1
+          fi
+          jq -er 'select(.reason=="compiler-artifact" and .target.name=="oteryn-gameplay-dispatch" and .target.kind==["test"] and .executable!=null)|.executable' \
+            "$RUNNER_TEMP/dispatch-build.jsonl" > "$RUNNER_TEMP/dispatch-executable.txt"
+          test "$(wc -l < "$RUNNER_TEMP/dispatch-executable.txt")" = 1
+          binary=$(cat "$RUNNER_TEMP/dispatch-executable.txt")
+          for index in "${!cases[@]}"; do
+            log="$RUNNER_TEMP/${QUALIFICATION_SCOPE}-${index}.log"
+            "$binary" "${cases[$index]}" --exact --test-threads=1 --nocapture > "$log" 2>&1 || { tail -100 "$log" | sed -E 's#postgresql://[^[:space:]]+#postgresql://[redacted]#g'; exit 1; }
+            if [[ -n "$marker" ]]; then
+              grep -Fx "$marker" "$log"
+            fi
+            grep '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log"
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          printf 'QUALIFIED_SCOPE=%s SOURCE_SHA=%s\n' "$QUALIFICATION_SCOPE" "$EXPECTED_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  windward-quest:
+    name: Windward canonical Quest verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the exact Windward source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: '538418d80e7e282a495865c471b87398460c94a2'
+          persist-credentials: false
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          check-latest: false
+      - name: Install the pinned schema dependencies
+        run: python -m pip install -r tools/content-schema/monster-authoring/requirements.txt
+      - name: Check authored Quest scope
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '538418d80e7e282a495865c471b87398460c94a2'
+          python tools/content-schema/quest-authoring/run_checks.py --part checks --skip-donor-source
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          printf 'QUALIFIED_WINDWARD_QUEST_SOURCE=%s\n' "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
