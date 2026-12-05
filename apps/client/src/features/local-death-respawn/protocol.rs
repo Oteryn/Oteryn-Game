@@ -72,6 +72,7 @@ pub(crate) struct DeathState {
     occurrence: Option<DeathOccurrence>,
     pending: bool,
     refresh: bool,
+    pub(super) protection_refused: bool,
     pub(in crate::play) protection: Option<oteryn_client_ui::death_protection::DeathProtection>,
 }
 
@@ -98,6 +99,7 @@ impl DeathState {
                 self.occurrence_failure = None;
             }
         }
+        self.protection_refused = false;
         self.protection = protection;
         self.report = report;
     }
@@ -199,6 +201,7 @@ impl Mailbox {
                 self.death.receipt_before =
                     self.death.protection.as_ref().map(|value| value.occurrence);
                 self.death.details_death = None;
+                self.death.protection_refused = false;
                 self.death.report_finished = false;
                 self.death.occurrence_query = None;
                 self.death.occurrence_failure = None;
@@ -280,6 +283,7 @@ impl Outbox {
     pub(in crate::play) fn death_protection_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.death.protection = None;
+        mailbox.death.protection_refused = false;
         mailbox.death.selected = selected;
         mailbox.death.refresh = selected;
         mailbox.death.pending = false;
@@ -355,6 +359,11 @@ impl Outbox {
                 death.loss_notice = None;
             }
             death.accept_protection(reply.0, report);
+        } else if result.status == CommandStatus::Rejected
+            && death.query_death == death.deaths
+            && !death.dead
+        {
+            death.protection_refused = true;
         }
     }
     /// Discard pending world actions on death, even if respawn arrived before the next poll.
