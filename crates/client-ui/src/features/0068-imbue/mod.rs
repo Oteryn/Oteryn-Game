@@ -7,7 +7,6 @@ pub mod details;
 pub mod equipment_tracker;
 #[path = "../0470-imbuement-scroll-catalogue/view.rs"]
 mod family_names;
-pub use catalogue_protocol::apply_result;
 mod input;
 mod view;
 pub use family_names::{family_name, panel_text};
@@ -50,6 +49,21 @@ pub struct ImbuePanel {
     pub offer: usize,
     pub window: Option<imbuement::ImbuementWindow>,
     pub feedback: Option<&'static str>,
+}
+
+pub fn apply_result(panel: &mut ImbuePanel, response: &ImbueResponse) {
+    if response.reply.is_none() {
+        panel.window = None;
+        panel.success.clear();
+        panel.details = None;
+        panel.details_affordable.clear();
+        panel.details_pending = None;
+        panel.details_attempted = false;
+        panel.details_feedback = None;
+        panel.slot = 0;
+        panel.offer = 0;
+    }
+    catalogue_protocol::apply_result(panel, response);
 }
 
 impl ImbuePanel {

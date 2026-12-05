@@ -99,3 +99,25 @@ fn imbuement_parity_rejects_conflicting_families_in_different_slots() {
     assert!(panel.select_offer(1));
     assert!(request(&mut panel, Intent::Apply).is_some());
 }
+
+#[test]
+fn imbuement_parity_clears_stale_window_on_transport_refusal() {
+    let mut panel = panel();
+    panel.pending = true;
+    panel.success = vec![75, 100];
+    panel.details_affordable = vec![true, false];
+    apply_result(
+        &mut panel,
+        &ImbueResponse {
+            status: oteryn_client_runtime::imbue::CommandStatus::Rejected,
+            reply: None,
+            success: vec![],
+        },
+    );
+    assert!(!panel.pending);
+    assert!(panel.window.is_none());
+    assert!(panel.success.is_empty());
+    assert!(panel.details_affordable.is_empty());
+    assert!(panel.feedback.is_some());
+    assert!(request(&mut panel, Intent::Apply).is_none());
+}
