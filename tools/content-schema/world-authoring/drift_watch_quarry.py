@@ -1,8 +1,12 @@
 """Generate the original Drift Watch quarry terrain from its bounded layout."""
 
 import argparse
+import base64
 import hashlib
 import json
+import os
+import stat
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -14,6 +18,9 @@ INDEX = f"{PLACEMENTS}/index.json"
 REGION = f"{PLACEMENTS}/region-z10-x127-y121.b3"
 SUMMARY = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
 DESCRIPTOR = "tools/content-schema/world-authoring/samples/drift-watch-quarry.json"
+OUTPUTS = (REGION, INDEX, SUMMARY)
+RECOVERY_INPUTS = (DESCRIPTOR,)
+RECOVERY = "tmp/drift-watch-quarry-recovery.json"
 SOURCE = "drift_watch_quarry"
 SCHEMA = "OTERYN_DRIFT_WATCH_QUARRY/v1"
 AREA = (32514, 31020, 32537, 31039)
@@ -35,6 +42,18 @@ def digest(raw):
 def in_area(x, y):
     west, north, east, south = AREA
     return west <= x <= east and north <= y <= south
+
+
+def validate_return_portal(document: dict) -> None:
+    pads = document.get("pads")
+    if (
+        not isinstance(pads, dict)
+        or pads.get("departure") != list(PORTAL_SOURCE[:2])
+        or document.get("portal_item") != PORTAL_ITEM
+        or document.get("portals")
+        != [{"from": list(PORTAL_SOURCE), "to": list(PORTAL_DESTINATION)}]
+    ):
+        raise ValueError("Drift Watch quarry requires its independent return portal")
 
 
 def layout(document):
@@ -79,13 +98,7 @@ def layout(document):
     pads = [tuple(at) for at in document["pads"].values()]
     if len(set(pads)) != len(pads) or not set(pads) <= walkable:
         raise ValueError("Drift Watch quarry requires distinct walkable pads")
-    if (
-        tuple(document["pads"]["departure"]) != PORTAL_SOURCE[:2]
-        or document.get("portal_item") != PORTAL_ITEM
-        or document.get("portals")
-        != [{"from": list(PORTAL_SOURCE), "to": list(PORTAL_DESTINATION)}]
-    ):
-        raise ValueError("Drift Watch quarry requires its independent return portal")
+    validate_return_portal(document)
 
     ground = document["ground"]
     return {at: [ground] for at in walkable} | {
@@ -189,14 +202,99 @@ def overlay_outputs(outputs, root=ROOT):
     )
 
 
+def replace_bytes(path, data):
+    # Stage beside the destination so the replacement stays atomic.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged:
+        staged_path = Path(staged.name)
+        try:
+            staged.write(data)
+            staged.close()
+            if path.exists():
+                staged_path.chmod(stat.S_IMODE(path.stat().st_mode))
+            os.replace(staged_path, path)
+        finally:
+            staged_path.unlink(missing_ok=True)
+
+
+def publish(root, check, recover_only):
+    import fcntl
+
+    receipt = root / RECOVERY
+    if recover_only and not receipt.exists():
+        return
+    # Both standalone retries and the early regeneration step take this lock.
+    lock = os.open(root / PLACEMENTS, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_SH if check else fcntl.LOCK_EX)
+        if receipt.exists():
+            if check:
+                raise ValueError("Drift Watch quarry terrain publication is pending")
+            recover_publication(root, receipt)
+        elif not recover_only:
+            before = {path: (root / path).read_bytes() for path in OUTPUTS}
+            inputs = {path: (root / path).read_bytes() for path in RECOVERY_INPUTS}
+            outputs = {**before, **inputs}
+            overlay_outputs(outputs, root)
+            if outputs.keys() != before.keys() | inputs.keys():
+                raise ValueError(
+                    "Drift Watch quarry publication has unexpected outputs"
+                )
+            if all(outputs[path] == before[path] for path in OUTPUTS):
+                return
+            if check:
+                raise ValueError("Drift Watch quarry terrain overlay missing")
+
+            pending = canonical(
+                {
+                    "inputs": {path: digest(data) for path, data in inputs.items()},
+                    "before": {path: digest(before[path]) for path in OUTPUTS},
+                    "after": {
+                        path: base64.b64encode(outputs[path]).decode("ascii")
+                        for path in OUTPUTS
+                    },
+                }
+            )
+            receipt.parent.mkdir(exist_ok=True)
+            replace_bytes(receipt, digest(pending).encode("ascii") + b"\n" + pending)
+            recover_publication(root, receipt)
+    finally:
+        os.close(lock)
+
+
+def recover_publication(root, receipt):
+    checksum, _, raw = receipt.read_bytes().partition(b"\n")
+    if checksum != digest(raw).encode("ascii"):
+        raise ValueError("Drift Watch quarry recovery receipt digest differs")
+    pending = json.loads(raw)
+    inputs = {path: digest((root / path).read_bytes()) for path in RECOVERY_INPUTS}
+    if inputs != pending["inputs"]:
+        raise ValueError("Source input set differs during Drift Watch quarry recovery")
+    # Verify the full set before repairing anything. A partially replaced
+    # file, an edit outside this producer, or an unexpected receipt is fatal.
+    replacements = {}
+    for path in OUTPUTS:
+        current = (root / path).read_bytes()
+        desired = base64.b64decode(pending["after"][path], validate=True)
+        if current == desired:
+            continue
+        if digest(current) != pending["before"][path]:
+            raise ValueError(f"{path} differs during Drift Watch quarry recovery")
+        replacements[path] = desired
+    for path, data in replacements.items():
+        replace_bytes(root / path, data)
+    receipt.unlink()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument(
+        "--recover", action="store_true", help="finish a pending publication"
+    )
     args = parser.parse_args()
-    outputs = {}
-    overlay_outputs(outputs, args.root)
-    if args.check and outputs:
-        raise SystemExit("Drift Watch quarry terrain overlay missing")
-    for path, data in outputs.items():
-        (args.root / path).write_bytes(data)
+    try:
+        publish(args.root, args.check, args.recover)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"FAIL {error}") from error

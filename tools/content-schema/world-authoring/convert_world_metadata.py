@@ -23,6 +23,7 @@ import hashlib
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import otbm_reader
@@ -398,6 +399,8 @@ def authored_portals(
     schema: str,
     namespace: str,
     portal_floors: tuple[tuple[int, int], ...],
+    *,
+    validate: Callable[[dict], None] | None = None,
 ) -> tuple[list[dict], dict | None]:
     """Read first-party transitions from a bounded terrain descriptor."""
     path = root / descriptor
@@ -417,6 +420,11 @@ def authored_portals(
         or len(document["portals"]) != len(portal_floors)
     ):
         raise ConvertError(f"{descriptor}: wrong scope or count for original portals")
+    if validate is not None:
+        try:
+            validate(document)
+        except ValueError as error:
+            raise ConvertError(f"{descriptor}: {error}") from error
     revision = hashlib.sha256(raw).hexdigest()
     rows = []
     cells = set()
@@ -468,7 +476,7 @@ def authored_portals(
 
 
 def authored_portal_sources(root: Path, extent: dict):
-    from drift_watch_quarry import DESCRIPTOR, SCHEMA
+    from drift_watch_quarry import DESCRIPTOR, SCHEMA, validate_return_portal
 
     return {
         "drift_watch_warrens_teleports": authored_portals(
@@ -486,6 +494,7 @@ def authored_portal_sources(root: Path, extent: dict):
             SCHEMA,
             QUARRY_PORTAL_NAMESPACE,
             ((10, 9),),
+            validate=validate_return_portal,
         ),
     }
 

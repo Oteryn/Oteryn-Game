@@ -1208,6 +1208,19 @@ def main() -> int:
         return 0
     if args.no_stage and unresolved_worktree_paths():
         raise SystemExit("--no-stage requires a conflict-free worktree")
+    # Earlier placement producers also read the index and base capture.
+    if (ROOT / "tmp/drift-watch-quarry-recovery.json").exists():
+        if args.resolve and git("diff", "--name-only", "--diff-filter=U").strip():
+            raise SystemExit(
+                "Finish the pending Drift Watch quarry publication before resolving the merge"
+            )
+        run(
+            [
+                "python3",
+                "tools/content-schema/world-authoring/drift_watch_quarry.py",
+                "--recover",
+            ]
+        )
     conflicted = resolve_conflicts() if args.resolve and not args.no_stage else []
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
