@@ -618,11 +618,19 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
         LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
-        LoopMoveResult::Retry => ItemMoveStep::RetryPrecommitSql,
+        LoopMoveResult::Retry => retry_sql_step(),
         LoopMoveResult::Refused(refusal) => refused(
             admitted(loop_outcome(refusal), selection),
             loop_detail(refusal),
         ),
+    }
+}
+
+pub(super) fn retry_sql_step() -> ItemMoveStep {
+    if current_write() == WriteState::Absent {
+        ItemMoveStep::RetryPrecommitSql
+    } else {
+        ItemMoveStep::RetryReceiptSql
     }
 }
 

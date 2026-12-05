@@ -120,7 +120,12 @@ pub(super) async fn move_map_item(
         .await
         .checkout_outcome()
     {
-        super::super::CheckoutOutcome::Acquired(receipt) => receipt,
+        super::super::CheckoutOutcome::Acquired(receipt) => {
+            if receipt.is_some() {
+                advance_write(WriteState::Committed);
+            }
+            receipt
+        }
         super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
         super::super::CheckoutOutcome::Failed(error) => return precommit_mint_error(error),
     };
@@ -154,7 +159,9 @@ pub(super) async fn move_map_item(
             .await
             .checkout_outcome()
         {
-            super::super::CheckoutOutcome::Acquired(Some(_)) => {}
+            super::super::CheckoutOutcome::Acquired(Some(_)) => {
+                advance_write(WriteState::Committed);
+            }
             super::super::CheckoutOutcome::Acquired(None) => {
                 // A prior unknown attempt may have reserved but not committed its MINT.
                 // Only that pending command may reconcile it; other commands remain stale.
@@ -291,6 +298,7 @@ pub(super) async fn move_map_item(
             )),
             destination,
         };
+        advance_write(WriteState::Unresolved);
         let result = admission
             .root
             .commit_map_item_loop_drop(
@@ -315,6 +323,7 @@ pub(super) async fn move_map_item(
         pending_origin(ground_cache, placement_key, None);
         return match result {
             Ok(Ok(_)) => {
+                advance_write(WriteState::Committed);
                 admission
                     .states
                     .attack
@@ -344,6 +353,7 @@ pub(super) async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
+        advance_write(WriteState::Unresolved);
         let result = admission
             .root
             .commit_map_item_mint(
@@ -370,7 +380,10 @@ pub(super) async fn move_map_item(
             Ok(
                 MapItemMintOutcome::Committed(minted)
                 | MapItemMintOutcome::AlreadyCommitted(minted),
-            ) => super::super::CheckoutOutcome::Acquired(Some(minted)),
+            ) => {
+                advance_write(WriteState::Committed);
+                super::super::CheckoutOutcome::Acquired(Some(minted))
+            }
             Err(MapItemMintError::Unavailable(error))
                 if super::super::checkout_outcome(&error).is_some() =>
             {
@@ -415,6 +428,7 @@ pub(super) async fn move_map_item(
     };
     let minted = match committed {
         super::super::CheckoutOutcome::Acquired(Some(minted)) => {
+            advance_write(WriteState::Committed);
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
