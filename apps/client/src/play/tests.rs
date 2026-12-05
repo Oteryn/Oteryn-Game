@@ -647,3 +647,72 @@ fn legacy_house_handoff_keeps_the_negotiated_spell_parameters_flag() {
             .parameters_selected
     );
 }
+
+#[test]
+fn staff_audit_link_is_visible_in_the_signed_action_form() -> Result<(), Box<dyn std::error::Error>>
+{
+    check_staff_audit_link(false)
+}
+
+fn check_staff_audit_link(tools: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_0115_mail::view::form::FeatureForm;
+    use oteryn_protocol_oteryn::{staff, staff_tools};
+
+    let (link, mut commands, outbox) = play_channel();
+    {
+        let mut mailbox = mailbox::lock(&link.mailbox);
+        mailbox.properties.staff.selected = true;
+        mailbox.properties.staff.tools = tools;
+    }
+    let form = FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Staff authorized actions")
+        .ok_or("staff form")?;
+    link.staff_open();
+    link.feature_form_submit(form, 0, vec!["operator".into(), "{}".into(), "ab".into()]);
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("staff request".into());
+    };
+    assert_eq!(command.capability, if tools { 330 } else { 51 });
+    let reply = staff::StaffResult {
+        code: staff::StaffCode::Ok,
+        disposition: 1,
+        control_seq: 42,
+        link_sha256: (0..32).collect(),
+        mute_until_ms: 123,
+    };
+    let info = "Staff inspection";
+    let payload = if tools {
+        staff_tools::encode_reply(&staff_tools::StaffToolsReply {
+            result: reply,
+            info: info.into(),
+        })
+    } else {
+        staff::encode_result(&reply)
+    }
+    .map_err(|_| "staff reply encoding")?;
+    outbox.properties_result(
+        &command,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    );
+    let view = link.feature_form_view(form);
+    assert!(view.open);
+    assert!(!view.pending);
+    assert!(view.fields.iter().all(String::is_empty));
+    assert!(view.text.contains("Control sequence 42; mute until 123 ms"));
+    assert!(view.text.contains(if tools {
+        info
+    } else {
+        "Audited action confirmed"
+    }));
+    assert!(view.text.contains(
+        "Audit link (SHA-256): 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    ));
+    Ok(())
+}
