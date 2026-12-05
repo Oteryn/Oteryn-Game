@@ -142,3 +142,24 @@ fn imbuement_parity_allows_apply_after_material_details_refusal() -> Result<(), 
     assert!(request(&mut panel, Intent::Apply).is_some());
     Ok(())
 }
+
+#[test]
+fn imbuement_parity_sends_apply_despite_an_old_unaffordable_quote() {
+    let mut panel = panel();
+    panel.affordability_selected = true;
+    panel.details_affordable = vec![false];
+    panel.details = Some(oteryn_client_runtime::imbuement_details::Reply {
+        item: ItemHandle::MIN,
+        quotes: vec![oteryn_client_runtime::imbuement_details::Quote {
+            family: 4,
+            tier: 2,
+            gold: 90,
+            requires_premium: false,
+            recipe_available: true,
+            success_percent: 100,
+            materials: vec![],
+        }],
+    });
+    assert_eq!(details::gold_affordable(&panel, 0), Some(false));
+    assert!(request(&mut panel, Intent::Apply).is_some());
+}

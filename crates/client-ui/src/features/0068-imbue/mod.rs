@@ -126,7 +126,7 @@ impl ImbuePanel {
         true
     }
     pub fn can_apply(&self) -> bool {
-        self.apply_offer_available() && details::gold_affordable(self, self.offer) != Some(false)
+        self.apply_offer_available()
     }
 
     pub fn can_request_protection(&self) -> bool {
