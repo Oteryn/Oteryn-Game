@@ -76,7 +76,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
 }
 
 #[test]
-fn nested_food_hotkey_and_potion_handle_commit_through_wire_dispatch_on_postgres() -> TestResult {
+fn beer_poison_and_water_apply_donor_conditions_through_real_use_handler() -> TestResult {
     run_scenario(None)
 }
 
@@ -554,6 +554,73 @@ async fn drink_from_a_vial(
     assert_eq!(drink(8).await.disposition, UseDisposition::Committed);
     assert_eq!(harness.count("game_item_fluid_states").await?, 0);
     assert_eq!(harness.count("game_item_fluid_transitions").await?, 1);
+    // Crystal fluids.lua: beer installs the donor's 60-second drunk condition, poison installs
+    // its delayed 5/50..120/4000 condition, and water installs neither.
+    for (seed, subtype, command_id) in [(140_u8, 3_i16, 30_u64), (144, 6, 31), (148, 1, 32)] {
+        let mut tx = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+            .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(vial).bind(index.revision(vial).expect("vial revision")).bind(id(seed + 1).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,encode($6,'hex')::uuid)")
+            .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).bind(id(70).as_slice()).bind(i64::from(seed)).bind(id(seed + 2).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_fluid_states(item_instance_id,world_id,fluid_subtype,last_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid)")
+            .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(subtype).bind(id(seed + 3).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        assert_eq!(
+            owner
+                .use_item(actor, command(command_id), ItemKey::Instance(id(seed)))
+                .await
+                .disposition,
+            UseDisposition::Committed
+        );
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .read_owned_player_state_test_snapshot(
+                &runtime,
+                actor,
+                command(command_id).game_session_id,
+            )
+            .ok_or("player state after fluid drink")?;
+        let conditions = state.owned_conditions();
+        match subtype {
+            3 => {
+                let drunk = conditions
+                    .get(crate::domain::condition::ConflictKey::Status(
+                        crate::domain::condition::StatusKind::Drunk,
+                    ))
+                    .ok_or("beer drunk condition")?;
+                assert_eq!(
+                    drunk.remaining_duration_ms(drunk.started_at()),
+                    Some(60_000)
+                );
+            }
+            6 => {
+                let poison = conditions
+                    .get(crate::domain::condition::ConflictKey::Element(
+                        crate::domain::condition::DotElement::Poison,
+                    ))
+                    .ok_or("fluid poison condition")?;
+                assert!(matches!(
+                    poison.definition().values(),
+                    crate::domain::condition::ConditionValues::DamageOverTime {
+                        element: crate::domain::condition::DotElement::Poison,
+                        total_min: 50,
+                        total_max: 120,
+                        per_tick: 5,
+                        interval_ms: 4_000,
+                        delayed: true,
+                    }
+                ));
+            }
+            1 => {
+                assert_eq!(conditions.instances().len(), 2, "water adds no condition");
+            }
+            _ => return Err("unexpected fluid fixture".into()),
+        }
+    }
     let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid AND lifecycle = 1")
         .bind(id(130).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(quantity, 1);

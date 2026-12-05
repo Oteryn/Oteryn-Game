@@ -49,6 +49,7 @@ use crate::durability::item_use::promotion_scroll::{
 use crate::durability::item_use::{
     ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseOutcome, ItemUseRequest,
 };
+use crate::foundation::{ApplicationFacts, ConditionDefinition, ConditionSourceKind};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::interaction_chest_use::entry_chest;
 use crate::spell::Vocation;
@@ -385,6 +386,11 @@ pub(super) fn hireling_refusal(
 enum Effect {
     Food(u16),
     Potion(Vec<ReferencePotionRestore>),
+}
+
+struct DrinkEffect {
+    restore: Option<ReferencePotionRestore>,
+    condition: Option<ConditionDefinition>,
 }
 
 enum UseSource {
@@ -1043,7 +1049,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             other: None,
         };
-        self.commit_fluid(actor, command, fence, request, drink_restore(fluid))
+        self.commit_fluid(actor, command, fence, request, Some(drink_effect(fluid)))
             .await
     }
 
@@ -1311,9 +1317,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: &UseCommand,
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
-        restore: Option<ReferencePotionRestore>,
+        effect: Option<DrinkEffect>,
     ) -> Result<UseDisposition, UseDisposition> {
-        self.commit_fluid_at(actor, command, fence, request, None, restore)
+        self.commit_fluid_at(actor, command, fence, request, None, effect)
             .await
     }
 
@@ -1324,7 +1330,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
         splash: Option<ItemFluidSplash>,
-        restore: Option<ReferencePotionRestore>,
+        effect: Option<DrinkEffect>,
     ) -> Result<UseDisposition, UseDisposition> {
         let session = command.game_session_id;
         let reserved: Vec<[u8; 16]> = std::iter::once(request.change.item_instance_id)
@@ -1340,7 +1346,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             gate.start_drink(self.owner_ms())?;
         }
-        let analyser_supply = restore.as_ref().map(|_| request.change.definition.clone());
+        let analyser_supply = effect
+            .as_ref()
+            .and_then(|effect| effect.restore.as_ref())
+            .map(|_| request.change.definition.clone());
         let commit =
             self.root
                 .commit_item_fluid_at(self.character, self.holder, fence, request, splash);
@@ -1357,7 +1366,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        if known_commit && let Some(restore) = restore {
+        if known_commit
+            && let Some(restore) = effect.as_ref().and_then(|effect| effect.restore.clone())
+        {
             if let Some(definition) = &analyser_supply {
                 states.analyser.supply(actor, session, definition, 1);
             }
@@ -1369,6 +1380,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command.command_id,
                 &Effect::Potion(vec![restore]),
                 self.owner_ms(),
+            );
+        }
+        if known_commit && let Some(condition) = effect.and_then(|effect| effect.condition) {
+            apply_drink_condition(
+                &runtime,
+                &mut states,
+                actor,
+                session,
+                command.command_id,
+                &condition,
+                self.owner_now().get(),
             );
         }
         if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
@@ -1460,10 +1482,7 @@ fn fluid_source_subtype(id: u32) -> Option<u8> {
     }
 }
 
-/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135`: mana fluid (10)
-/// restores `math.random(50, 150)` mana and life fluid (11) `addHealth(60)`.
-/// The drunk (2, 3, 13, 16) and poison (6) conditions are not modelled
-/// (`PARITY_PENDING`); every other fluid is only drunk.
+/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` drink effects.
 fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
     let (resource, min, max) = match fluid {
         10 => (ReferenceRestoreResource::Mana, 50, 150),
@@ -1471,6 +1490,79 @@ fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
         _ => return None,
     };
     Some(ReferencePotionRestore { resource, min, max })
+}
+
+fn drink_effect(fluid: u8) -> DrinkEffect {
+    let condition = match fluid {
+        2 | 3 | 13 | 16 => ConditionDefinition::new(
+            "crystal:fluid.drunk",
+            1,
+            crate::domain::condition::ConditionValues::TimedStatus {
+                kind: crate::domain::condition::StatusKind::Drunk,
+                duration_ms: 60_000,
+            },
+        ),
+        6 => ConditionDefinition::new(
+            "crystal:fluid.poison",
+            1,
+            crate::domain::condition::ConditionValues::DamageOverTime {
+                element: crate::domain::condition::DotElement::Poison,
+                total_min: 50,
+                total_max: 120,
+                per_tick: 5,
+                interval_ms: 4_000,
+                delayed: true,
+            },
+        ),
+        _ => None,
+    };
+    DrinkEffect {
+        restore: drink_restore(fluid),
+        condition,
+    }
+}
+
+fn apply_drink_condition(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    command_id: u64,
+    definition: &ConditionDefinition,
+    now_us: u64,
+) {
+    let Some(current) = states.get(runtime, actor, session) else {
+        return;
+    };
+    let mut next = current.clone();
+    let mut conditions = current.owned_conditions().clone();
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    if conditions
+        .apply(
+            definition,
+            None,
+            ConditionSourceKind::SelfUse,
+            &[],
+            &ApplicationFacts {
+                now: now_us,
+                base_speed: u16::try_from(current.owned_base_speed()).unwrap_or(u16::MAX),
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: true,
+                decision_root: &root,
+                occurrence: DecisionOccurrenceId::from_bytes(occurrence(
+                    actor, session, command_id,
+                )),
+            },
+        )
+        .is_ok()
+        && next
+            .apply_batch_conditions(current.owned_conditions(), &conditions)
+            .is_ok()
+    {
+        let _ = states.commit(runtime, actor, session, next);
+    }
 }
 
 fn unix_ms() -> Result<i64, ()> {
