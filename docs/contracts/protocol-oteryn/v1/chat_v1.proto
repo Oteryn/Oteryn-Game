@@ -112,6 +112,7 @@ enum ChatLineKind {
   CHAT_LINE_KIND_PARTY = 7; // capability 240: fields 4, 7 only
   CHAT_LINE_KIND_CHANNEL_NOTICE = 8; // capability 495: fields 4, 11, 14 only (WU26)
   CHAT_LINE_KIND_SYSTEM = 9; // capability 617 (requires 7): field 7 only, plus field 13 if selected
+  CHAT_LINE_KIND_GUILD_MEMBERSHIP = 10; // capability 36: fields 9 and 15 only
 }
 
 // WU26 capability 495, field 14 of line kind 8.
@@ -120,6 +121,11 @@ enum ChatChannelNoticeKind {
   CHAT_CHANNEL_NOTICE_KIND_JOINED = 1;
   CHAT_CHANNEL_NOTICE_KIND_LEFT = 2;     // left, or its session ended or dropped capability 80
   CHAT_CHANNEL_NOTICE_KIND_EXCLUDED = 3; // the owner excluded it while its session continued
+}
+
+enum ChatGuildMembershipChange {
+  CHAT_GUILD_MEMBERSHIP_CHANGE_UNSPECIFIED = 0; // rejected
+  CHAT_GUILD_MEMBERSHIP_CHANGE_REMOVED = 1;
 }
 
 // Same encoding as world_spatial ActorPositionV1; floor 0..=15.
@@ -141,12 +147,13 @@ message ChatLineV1 {
   ChatRoom room = 6;
   string text = 7;
   ChatPositionV1 position = 8;   // where the line was spoken; always present on a local line
-  bytes guild_id = 9; // capability 36, kind 5 only; 16-byte UUIDv7
+  bytes guild_id = 9; // capability 36, kinds 5 and 10 only; 16-byte UUIDv7
   uint32 guild_rank = 10; // capability 36, kind 5 only; send-time rank 1..20
   uint32 channel_id = 11; // capability 80, kind 6 only; capability 495, kind 8 only; 1..=65535
   string recipient_name = 12; // capability 493, kind 2 only, the sender's own echo; 1..=120 bytes
   uint64 line_sequence = 13; // capability 496, every kind; never 0, strictly increasing per GameSession
   ChatChannelNoticeKind notice_kind = 14; // capability 495, kind 8 only
+  ChatGuildMembershipChange guild_membership_change = 15; // capability 36, kind 10 only
 }
 
 // System feedback is local to the recipient and created by the Game owner.
@@ -178,6 +185,8 @@ message ChatLineV1 {
 // NOT_ALLOWED is common CommandStatus ACCEPTED, wait_seconds=0; no new ErrorCode.
 // Line acceptance under fresh Guild/session custody is the delivery boundary:
 // an accepted line may finish socket I/O after exclusion commits. No receipts/history.
+// If final dequeue instead observes that the session was removed remotely, kind 10 names the
+// removed Guild and closes the client's Guild room without waiting for another snapshot.
 message ChatGuildSendV1 { string text = 1; } // no client destination, rank or name
 
 // Domain 12 snapshot type 2 replaces type 1 only for capability 36. At most 1050

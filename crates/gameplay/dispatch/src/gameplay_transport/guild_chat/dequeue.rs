@@ -1,6 +1,7 @@
 use super::super::ComposedFreshAdmission;
 use super::*;
 use crate::domain::guild::GuildId;
+use oteryn_protocol_oteryn::chat::guild_room::{GuildMembershipChange, GuildMembershipNotice};
 use oteryn_protocol_oteryn::chat::{CAPABILITY_CHAT_SYSTEM_MESSAGE_V1, ChatLine};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -80,19 +81,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     Some(guild),
                     |membership, _| {
-                        self.states.chat.accept_guild_line(
-                            &admitted,
-                            &candidate,
-                            membership.is_some(),
-                        )
+                        if membership.is_some() {
+                            self.states.chat.accept_guild_line(&admitted, &candidate)
+                        } else if self.states.chat.discard_guild_line(&admitted, &candidate) {
+                            Some(ChatLine::GuildMembership(GuildMembershipNotice {
+                                guild_id: line.guild_id,
+                                change: GuildMembershipChange::Removed,
+                            }))
+                        } else {
+                            None
+                        }
                     },
                 )
                 .await;
             match accepted {
+                Ok(Some(line @ ChatLine::GuildMembership(_))) => {
+                    self.states.chat.guild.forget(admitted.game_session_id);
+                    return Some(line);
+                }
                 Ok(Some(line)) => return Some(line),
                 Ok(None) => self.states.chat.guild.dropped(),
                 Err(_) => {
-                    self.states.chat.discard_guild_line(&admitted, &candidate);
+                    let _ = self.states.chat.discard_guild_line(&admitted, &candidate);
                     self.states.chat.guild.dropped();
                 }
             }

@@ -252,6 +252,8 @@ pub enum ChatLine {
         text: String,
     },
     Guild(guild_room::GuildChatLine),
+    /// Line kind 10: the current session's durable Guild membership changed remotely.
+    GuildMembership(guild_room::GuildMembershipNotice),
     Party {
         speaker_name: String,
         text: String,
@@ -491,6 +493,9 @@ pub fn encode_chat_line(line: &ChatLine) -> WireResult<Vec<u8>> {
     let mut output = Vec::with_capacity(MAX_CHAT_LINE_BYTES);
     match line {
         ChatLine::Guild(line) => return guild_room::encode_line(line),
+        ChatLine::GuildMembership(notice) => {
+            return guild_room::encode_membership_notice(notice);
+        }
         ChatLine::Party { speaker_name, text } => {
             return party_room::encode_line(speaker_name, text);
         }
@@ -560,6 +565,9 @@ pub fn decode_chat_line(payload: &[u8]) -> WireResult<ChatLine> {
     }
     if let Some(line) = guild_room::decode_line_if_guild(payload)? {
         return Ok(ChatLine::Guild(line));
+    }
+    if let Some(notice) = guild_room::decode_membership_notice(payload)? {
+        return Ok(ChatLine::GuildMembership(notice));
     }
     if let Some(line) = private_channel::decode_line_if_private_channel(payload)? {
         return Ok(ChatLine::PrivateChannel(line));

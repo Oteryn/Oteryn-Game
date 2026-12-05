@@ -14,6 +14,17 @@ pub struct GuildChatLine {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuildMembershipChange {
+    Removed = 1,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuildMembershipNotice {
+    pub guild_id: [u8; 16],
+    pub change: GuildMembershipChange,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum GuildRoomState {
     #[default]
@@ -123,6 +134,61 @@ pub(super) fn decode_line_if_guild(input: &[u8]) -> WireResult<Option<GuildChatL
     };
     check_destination(&line.guild_id, line.rank)?;
     Ok(Some(line))
+}
+
+pub(super) fn encode_membership_notice(notice: &GuildMembershipNotice) -> WireResult<Vec<u8>> {
+    crate::CharacterId::decode(&notice.guild_id).map_err(|_| ChatWireError::Malformed)?;
+    let mut out = Vec::new();
+    push_varint_field(&mut out, 1, 10);
+    push_message_field(&mut out, 9, &notice.guild_id);
+    push_varint_field(&mut out, 15, notice.change as u64);
+    Ok(out)
+}
+
+pub(super) fn decode_membership_notice(input: &[u8]) -> WireResult<Option<GuildMembershipNotice>> {
+    let mut kind = None;
+    read_fields(input, |field, wire, input, cursor| {
+        if (field, wire) == (1, 0) {
+            set_once(&mut kind, read_uint32(input, cursor)?)
+        } else {
+            match wire {
+                0 => {
+                    read_varint(input, cursor)?;
+                }
+                2 => {
+                    read_bytes(input, cursor)?;
+                }
+                _ => return Err(ChatWireError::Malformed),
+            }
+            Ok(())
+        }
+    })?;
+    if kind != Some(10) {
+        return Ok(None);
+    }
+    let mut guild_id: Option<[u8; 16]> = None;
+    let mut change = None;
+    read_fields(input, |field, wire, input, cursor| match (field, wire) {
+        (1, 0) => {
+            read_uint32(input, cursor)?;
+            Ok(())
+        }
+        (9, 2) => set_once(
+            &mut guild_id,
+            read_bytes(input, cursor)?
+                .try_into()
+                .map_err(|_| ChatWireError::Malformed)?,
+        ),
+        (15, 0) => set_once(&mut change, read_uint32(input, cursor)?),
+        _ => Err(ChatWireError::Malformed),
+    })?;
+    let guild_id = guild_id.ok_or(ChatWireError::Malformed)?;
+    crate::CharacterId::decode(&guild_id).map_err(|_| ChatWireError::Malformed)?;
+    let change = match change {
+        Some(1) => GuildMembershipChange::Removed,
+        _ => return Err(ChatWireError::Malformed),
+    };
+    Ok(Some(GuildMembershipNotice { guild_id, change }))
 }
 
 #[path = "guild_snapshot.rs"]
