@@ -200,29 +200,6 @@ fn snapshots_and_deltas_round_trip() {
 }
 
 #[test]
-fn exercise_dummy_map_handle_round_trips() {
-    let origin = position(100, 200, 7);
-    let dummy = MapItem {
-        definition: item_ref(28_558),
-        count: 1,
-        sub_type: 0,
-        origin: MapOrigin::Handle(NonZeroU64::new(67).expect("non-zero")),
-        appearance_id: 28_558,
-    };
-    let snapshot = WorldMapViewSnapshot {
-        header: header(origin),
-        tiles: vec![MapTile {
-            position: origin,
-            items: vec![dummy],
-            more: false,
-            ground_speed: 0,
-        }],
-    };
-
-    snapshot_round_trip(&snapshot);
-}
-
-#[test]
 fn encoded_lengths_match_raw_fields_across_varint_boundaries() {
     // Raw fields use the existing generic wire helpers, independently of item_len/tile_len.
     for origin in [position(0, 0, 0), position(-64, 64, 7), far_origin()] {

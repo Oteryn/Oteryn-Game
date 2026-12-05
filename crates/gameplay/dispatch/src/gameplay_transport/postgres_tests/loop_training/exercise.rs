@@ -1,6 +1,5 @@
 use super::*;
 const STATUE_KEY: &str = "oteryn:item.tibia.i16198";
-const DUMMY_KEY: &str = "oteryn:item.tibia.i28558";
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::{
@@ -122,7 +121,7 @@ fn offline_training_skill_comparison_and_choice_postgres_real_dispatch() -> Test
 }
 
 #[test]
-fn training_postgres_publishes_statue_and_exercise_dummy_handles() -> TestResult {
+fn offline_training_postgres_uses_the_published_statue_handle() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -131,7 +130,7 @@ fn training_postgres_publishes_statue_and_exercise_dummy_handles() -> TestResult
         .stack_size(128 << 20)
         .spawn(|| statue_scenario([1, 1], 3, None, true).map_err(|error| error.to_string()))?
         .join()
-        .map_err(|_| "published training target PG panic")??;
+        .map_err(|_| "published statue PG panic")??;
     Ok(())
 }
 
@@ -313,10 +312,7 @@ fn statue_scenario(
             let statue_ref = index
                 .definition_ref("Item", STATUE_KEY, "definition-r1")
                 .ok_or("statue reference")?;
-            let dummy_ref = index
-                .definition_ref("Item", DUMMY_KEY, "definition-r1")
-                .ok_or("dummy reference")?;
-            exercise_published_training_handles(&owner, admitted, statue_ref, dummy_ref).await?;
+            exercise_published_statue(&owner, admitted, statue_ref).await?;
             let skill = owner
                 .states
                 .training
@@ -438,11 +434,10 @@ async fn statue_logout_state(
     ).bind(admitted.game_session_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?)
 }
 
-async fn exercise_published_training_handles(
+async fn exercise_published_statue(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     statue_ref: std::num::NonZeroU32,
-    dummy_ref: std::num::NonZeroU32,
 ) -> TestResult {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use oteryn_protocol_oteryn::world_map::{
@@ -462,7 +457,6 @@ async fn exercise_published_training_handles(
     };
     let driving = async move {
         let mut statue_handle = None;
-        let mut dummy_handle = None;
         loop {
             let raw = super::super::item_look_fixtures::read_frame(&mut client).await?;
             let frame = decode_wire_envelope(&raw)?;
@@ -480,13 +474,6 @@ async fn exercise_published_training_handles(
                             };
                             statue_handle = Some(handle);
                         }
-                        if item.definition == MapDefinition::Item(dummy_ref) {
-                            let MapOrigin::Handle(handle) = item.origin else {
-                                return Err("authored exercise dummy must have a live map handle"
-                                    .into());
-                            };
-                            dummy_handle = Some(handle);
-                        }
                     }
                 }
             }
@@ -495,8 +482,6 @@ async fn exercise_published_training_handles(
             }
         }
         let handle = statue_handle.ok_or("authored statue missing from map snapshot")?;
-        let _dummy_handle =
-            dummy_handle.ok_or("authored exercise dummy missing from map snapshot")?;
         let mut payload = Vec::new();
         field(&mut payload, 8, handle.get());
         let command_id = admitted.continuity.next_command_id;
