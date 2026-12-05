@@ -139,7 +139,7 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
             p.preview.invalidate();
         }
         p.feedback = Some(
-            oteryn_protocol_oteryn::item_forge::RefusalReason::decode(&r.payload).map_or_else(
+            oteryn_client_runtime::cui3::item_forge::RefusalReason::decode(&r.payload).map_or_else(
                 || lfmt!("Server refused forge action: {:?}", r.status),
                 |reason| lfmt!("Server refused forge action: {:?}", reason),
             ),

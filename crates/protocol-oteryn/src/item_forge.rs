@@ -211,9 +211,31 @@ mod tests {
 
     #[test]
     fn every_forge_refusal_reason_round_trips() {
-        for value in 1..=22 {
-            let bytes = [REFUSAL_PREFIX, value];
-            let reason = RefusalReason::decode(&bytes).expect("assigned refusal reason");
+        let reasons = [
+            RefusalReason::InvalidRequest,
+            RefusalReason::CapabilityUnavailable,
+            RefusalReason::SessionStale,
+            RefusalReason::Busy,
+            RefusalReason::CharacterDead,
+            RefusalReason::ControlUnavailable,
+            RefusalReason::NotAtForge,
+            RefusalReason::InvalidItemHandle,
+            RefusalReason::UnsupportedItem,
+            RefusalReason::WrongTier,
+            RefusalReason::WrongClassification,
+            RefusalReason::ItemsNotMatching,
+            RefusalReason::ConvergenceRules,
+            RefusalReason::InsufficientDust,
+            RefusalReason::InsufficientGold,
+            RefusalReason::InsufficientCores,
+            RefusalReason::InsufficientSlivers,
+            RefusalReason::NoRoom,
+            RefusalReason::Overweight,
+            RefusalReason::MaximumDustLimit,
+            RefusalReason::DustLimitChanged,
+            RefusalReason::Uncertain,
+        ];
+        for reason in reasons {
             assert_eq!(RefusalReason::decode(&reason.encode()), Some(reason));
         }
         assert_eq!(RefusalReason::decode(&[]), None);

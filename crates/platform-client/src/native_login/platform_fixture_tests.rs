@@ -152,6 +152,7 @@ fn gateway_login_maps_every_platform_error_vector() -> TestResult {
                 PublicClass::SessionUnavailable => "SESSION_UNAVAILABLE",
                 PublicClass::ClientUpdateRequired => "CLIENT_UPDATE_REQUIRED",
                 PublicClass::CharacterAlreadyActive => "CHARACTER_ALREADY_ACTIVE",
+                PublicClass::PremiumRequired => "PREMIUM_REQUIRED",
             };
             assert_eq!(public_class, expected["error"]["public_class"]);
             assert_eq!(code.http_status(), vector.status);

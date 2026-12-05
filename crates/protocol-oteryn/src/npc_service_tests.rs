@@ -105,7 +105,7 @@ fn the_results_round_trip_and_refuse_anything_else() {
         assert!(encoded.len() <= MAX_NPC_INTENT_RESULT_BYTES);
         assert_eq!(decode_npc_intent_result(&encoded), Ok(disposition));
     }
-    for payload in [&[][..], &[0x08, 0x00], &[0x08, 0x07], &[0x10, 0x01]] {
+    for payload in [&[][..], &[0x08, 0x00], &[0x08, 0x09], &[0x10, 0x01]] {
         assert_eq!(
             decode_npc_intent_result(payload),
             Err(NpcServiceWireError::Malformed)

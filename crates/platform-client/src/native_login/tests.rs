@@ -111,6 +111,7 @@ fn every_contract_error_row_decodes() -> TestResult {
             PublicClass::SessionUnavailable => "SESSION_UNAVAILABLE",
             PublicClass::ClientUpdateRequired => "CLIENT_UPDATE_REQUIRED",
             PublicClass::CharacterAlreadyActive => "CHARACTER_ALREADY_ACTIVE",
+            PublicClass::PremiumRequired => "PREMIUM_REQUIRED",
         };
         for echo in [Some(ATTEMPT), None] {
             let mut body = error_body(wire, class_text, echo);

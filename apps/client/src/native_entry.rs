@@ -78,6 +78,7 @@ const fn admission_class(class: AdmissionPublicClass) -> PublicClass {
         AdmissionPublicClass::SessionUnavailable => PublicClass::SessionUnavailable,
         AdmissionPublicClass::ClientUpdateRequired => PublicClass::ClientUpdateRequired,
         AdmissionPublicClass::CharacterAlreadyActive => PublicClass::CharacterAlreadyActive,
+        AdmissionPublicClass::PremiumRequired => PublicClass::PremiumRequired,
     }
 }
 

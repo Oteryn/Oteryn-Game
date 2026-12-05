@@ -17,6 +17,7 @@ pub enum PublicClass {
     SessionUnavailable,
     ClientUpdateRequired,
     CharacterAlreadyActive,
+    PremiumRequired,
 }
 
 impl PublicClass {
@@ -28,6 +29,7 @@ impl PublicClass {
             "SESSION_UNAVAILABLE" => Self::SessionUnavailable,
             "CLIENT_UPDATE_REQUIRED" => Self::ClientUpdateRequired,
             "CHARACTER_ALREADY_ACTIVE" => Self::CharacterAlreadyActive,
+            "PREMIUM_REQUIRED" => Self::PremiumRequired,
             _ => return None,
         })
     }

@@ -518,7 +518,7 @@ fn run_mechanical_sewer_shock(committed: bool, expect_shock: bool) -> TestResult
     let started = std::time::Instant::now();
     std::thread::Builder::new().stack_size(256 << 20).spawn(move || {
         gathering_scenario(9306, 4597, committed.then_some(4609), committed.then_some(9307),
-            committed, true, SculptureSetup::Base, Some(expect_shock)).map_err(|e| e.to_string())
+            committed, true, SculptureSetup::Base).map_err(|e| e.to_string())
     })?.join().map_err(|_| "mechanical fishing shock e2e panic")??;
     eprintln!("FISHING_PG_CASE_EXECUTED committed={committed} shock={expect_shock} elapsed_ms={}", started.elapsed().as_millis());
     Ok(())
@@ -540,9 +540,7 @@ fn run_gathering_at(
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
-            gathering_scenario(
-                tool, target, after, yield_item, committed, in_sewers, setup, None,
-            )
+            gathering_scenario(tool, target, after, yield_item, committed, in_sewers, setup)
             .map_err(|e| e.to_string())
         })?
         .join()
@@ -562,8 +560,8 @@ fn gathering_scenario(
     committed: bool,
     in_sewers: bool,
     setup: SculptureSetup,
-    expect_shock: Option<bool>,
 ) -> TestResult {
+    let expect_shock = (tool == 9306).then_some(!committed);
     let full_nested = matches!(
         setup,
         SculptureSetup::FullBackpackNestedMaterial
