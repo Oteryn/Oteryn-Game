@@ -455,6 +455,70 @@ fn saved_public_channel_survives_a_session_without_its_capability()
 }
 
 #[test]
+fn guild_channel_opens_automatically_on_login_and_can_be_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("prefs.json");
+    let mut settings = crate::play::SettingsState::new(Some(path));
+    let (link, _, outbox) = play_channel();
+    outbox.chat_initialize(true);
+
+    let member = |link: &crate::play::PlayLink| {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        oteryn_client_ui::chat_guild_room::replace_state(
+            &mut mailbox.chat,
+            true,
+            oteryn_session::GuildRoomState::Member {
+                guild_id: [1; 16],
+                rank: 1,
+                motd: "Welcome".into(),
+            },
+        );
+    };
+    settings.sync_chat_context(&link);
+    assert!(
+        !link
+            .chat_panel()
+            .console
+            .channels
+            .contains(&ChannelTab::Guild)
+    );
+
+    member(&link);
+    settings.sync_chat_context(&link);
+    assert!(
+        link.chat_panel()
+            .console
+            .channels
+            .contains(&ChannelTab::Guild)
+    );
+
+    link.chat_open_entry(&ChannelEntry::Local(ChannelTab::Guild));
+    link.chat_close_current();
+    settings.sync_chat_context(&link);
+    assert!(
+        !link
+            .chat_panel()
+            .console
+            .channels
+            .contains(&ChannelTab::Guild)
+    );
+
+    let (next, _, next_outbox) = play_channel();
+    next_outbox.chat_initialize(true);
+    member(&next);
+    settings.sync_chat_context(&next);
+    assert!(
+        next.chat_panel()
+            .console
+            .channels
+            .contains(&ChannelTab::Guild)
+    );
+    Ok(())
+}
+
+#[test]
 fn guild_channel_restore_requires_confirmed_membership() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
     let dir = tempfile::tempdir()?;

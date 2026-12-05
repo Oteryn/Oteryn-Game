@@ -237,6 +237,7 @@ impl SettingsState {
             unconfirmed_rooms: [None; 8],
             restore_closed_rooms: false,
             restore_guild_channel: false,
+            guild_channel_session: None,
             chat_context: None,
             help_report_pending: false,
             control_input: super::super::controls::ControlInput::default(),
