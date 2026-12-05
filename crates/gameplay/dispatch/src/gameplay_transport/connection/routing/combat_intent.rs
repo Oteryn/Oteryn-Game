@@ -23,7 +23,7 @@ pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
         {
             Ok(disposition) => Dispatch::Attack(disposition),
             Err(
-                crate::durability::DurabilityError::RootUnavailable
+                crate::durability::DurabilityError::RootNotReady
                 | crate::durability::DurabilityError::RootPassDeadlineExceeded,
             ) => {
                 // An unexecuted command has no combat changes to refresh.

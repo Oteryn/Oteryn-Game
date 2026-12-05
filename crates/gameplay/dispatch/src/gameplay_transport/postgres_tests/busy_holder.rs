@@ -147,7 +147,7 @@ fn trade_open_retains_foreground_demand_until_its_name_reads_complete_postgres()
                 for _ in 0..16 {
                     assert!(matches!(
                         crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
-                        Err(crate::durability::DurabilityError::RootUnavailable)
+                        Err(crate::durability::DurabilityError::RootNotReady)
                     ));
                 }
                 assert_eq!(opening.await, Some(()));
@@ -404,7 +404,7 @@ fn activity_input_waits_for_a_busy_holder_postgres() -> TestResult {
             let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             assert!(matches!(
                 owner.activity_transfer_input(admitted).await,
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ));
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             drop(owner);
@@ -430,7 +430,7 @@ async fn priority_handoff(
     for _ in 0..16 {
         assert!(matches!(
             crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()),
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ));
     }
     let result = operation.await;

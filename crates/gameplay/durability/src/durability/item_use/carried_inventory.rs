@@ -160,8 +160,8 @@ impl DurabilityRoot {
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(inventory) => Ok(inventory),
-            CheckoutOutcome::Busy(_) => {
-                Err(ItemUseError::Unavailable(DurabilityError::RootUnavailable))
+            CheckoutOutcome::Busy(busy) => {
+                Err(ItemUseError::Unavailable(DurabilityError::HolderBusy(busy)))
             }
             CheckoutOutcome::Failed(error) => Err(error),
         }

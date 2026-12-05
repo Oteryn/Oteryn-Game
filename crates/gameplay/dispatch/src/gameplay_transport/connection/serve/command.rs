@@ -876,47 +876,47 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     use crate::gameplay_transport::charm_progression::observe_guard;
 
     let house_input = match admitted.continuity.house_input_pending {
-        Some(false) => (Ok(()), None),
+        Some(false) => Ok(()),
         pending => {
-            let result = crate::durability::observe_checkout_refusal(observe_guard(
+            let result = observe_guard(
                 command.command_type,
                 "house_transfer_input",
                 authority.house_transfer_input(*admitted),
-            ))
+            )
             .await;
-            if pending == Some(true) && result.0.is_ok() {
+            if pending == Some(true) && result.is_ok() {
                 admitted.continuity.house_input_pending = Some(false);
             }
             result
         }
     };
-    let (guard, error, checkout_refused) = match house_input {
-        (Err(error), checkout_refused) => ("house_transfer_input", error, checkout_refused),
-        (Ok(()), _) => {
-            let (result, checkout_refused) =
-                crate::durability::observe_checkout_refusal(observe_guard(
-                    command.command_type,
-                    "activity_transfer_input",
-                    authority.activity_transfer_input(*admitted),
-                ))
-                .await;
+    let (guard, error) = match house_input {
+        Err(error) => ("house_transfer_input", error),
+        Ok(()) => {
+            let result = observe_guard(
+                command.command_type,
+                "activity_transfer_input",
+                authority.activity_transfer_input(*admitted),
+            )
+            .await;
             match result {
                 Ok(()) => return Ok(true),
-                Err(error) => ("activity_transfer_input", error, checkout_refused),
+                Err(error) => ("activity_transfer_input", error),
             }
         }
     };
-    let kind = if matches!(error, crate::durability::DurabilityError::RootUnavailable) {
-        if let Some(busy) = checkout_refused
-            && (command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-                || decode_step_intent_selected(
-                    admitted.continuity.selected_capabilities.as_slice(),
-                    command.payload,
-                )
-                .is_ok())
+    let kind = if let Some(busy) = error.holder_busy() {
+        if command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            || decode_step_intent_selected(
+                admitted.continuity.selected_capabilities.as_slice(),
+                command.payload,
+            )
+            .is_ok()
         {
             crate::gameplay_transport::park_command(busy);
         }
+        "holder_busy"
+    } else if matches!(error, crate::durability::DurabilityError::RootNotReady) {
         "holder_busy"
     } else if matches!(
         error,

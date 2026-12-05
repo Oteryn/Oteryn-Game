@@ -105,12 +105,12 @@ pub(super) async fn refresh(
                         let mut runtime = owner
                             .runtime
                             .try_lock()
-                            .map_err(|_| DurabilityError::RootUnavailable)?;
+                            .map_err(|_| DurabilityError::RootNotReady)?;
                         let states = owner
                             .states
                             .spell_states
                             .try_lock()
-                            .map_err(|_| DurabilityError::RootUnavailable)?;
+                            .map_err(|_| DurabilityError::RootNotReady)?;
                         if runtime.read_house_movement(actor, session).as_ref() != Ok(&expected)
                             || !states.current_cooldown_transport(
                                 actor,

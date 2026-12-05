@@ -84,7 +84,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .map_err(|error| match error {
                             crate::durability::guild::GuildError::Unavailable(
-                                crate::durability::DurabilityError::RootUnavailable,
+                                crate::durability::DurabilityError::RootNotReady,
                             ) => AdmissionRefusal::Unavailable,
                             _ => AdmissionRefusal::Rejected,
                         })

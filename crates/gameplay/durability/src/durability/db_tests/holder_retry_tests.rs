@@ -189,7 +189,7 @@ fn foreground_admission_recovers_a_holder_retired_after_a_successful_pass() -> T
         root.try_acquire_ready()?.close().await?;
         assert!(!root.is_ready());
         assert!(matches!(root.try_issue_semantic_pass(),
-            Err(crate::durability::DurabilityError::RootUnavailable)));
+            Err(crate::durability::DurabilityError::RootNotReady)));
         let value: i32 = root.issue_ready_semantic_pass().await?.run(|holder, _| {
             Box::pin(async move { Ok(sqlx::query_scalar("SELECT 1").fetch_one(&mut **holder).await?) })
         }).await?;
@@ -232,7 +232,7 @@ fn foreground_admission_is_bounded_and_preserves_recovery_demand() -> TestResult
             root.issue_ready_semantic_pass(),
         ).await?;
         let error = result.err().ok_or("busy root was admitted past its budget")?;
-        assert!(matches!(error, crate::durability::DurabilityError::RootUnavailable), "{error:?}");
+        assert!(matches!(error, crate::durability::DurabilityError::RootNotReady), "{error:?}");
         assert!(started.elapsed() >= super::ROOT_RECOVERY_WINDOW);
         assert!(root.has_ready_demand());
         drop(holder);
@@ -253,7 +253,7 @@ fn a_busy_holder_retry_starts_when_the_holder_is_returned() -> TestResult {
         tokio::task::yield_now().await;
         assert!(matches!(
             root.try_acquire_ready(),
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ));
         let started = tokio::time::Instant::now();
         root.wait_holder_retry(
@@ -297,7 +297,7 @@ fn a_holder_retry_never_establishes_the_holder() -> TestResult {
         assert_eq!(root.pool.size(), 0);
         assert!(matches!(
             root.try_acquire_ready(),
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ));
         database.cleanup().await
     })
@@ -324,7 +324,7 @@ fn a_busy_holder_retry_wins_against_background_passes() -> TestResult {
                         Ok(pass) => {
                             pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
                         }
-                        Err(crate::durability::DurabilityError::RootUnavailable) => {
+                        Err(crate::durability::DurabilityError::RootNotReady) => {
                             tokio::task::yield_now().await;
                         }
                         Err(error) => return Err(error),
@@ -339,7 +339,7 @@ fn a_busy_holder_retry_wins_against_background_passes() -> TestResult {
             loop {
                 match hold_holder(&root, std::time::Duration::from_millis(1)).await {
                     Ok(()) => break,
-                    Err(crate::durability::DurabilityError::RootUnavailable) => {
+                    Err(crate::durability::DurabilityError::RootNotReady) => {
                         let now = tokio::time::Instant::now();
                         assert!(now < deadline, "the step never got the holder");
                         root.wait_holder_retry(
@@ -379,7 +379,7 @@ fn foreground_demand_survives_holder_return_without_background_gap() -> TestResu
         for _ in 0..16 {
             assert!(matches!(
                 background.try_issue_background_semantic_pass(),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ));
         }
         waiting.await;
@@ -416,12 +416,12 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         assert!(root.pool.num_idle() > 0);
         assert!(matches!(
             root.try_issue_semantic_pass(),
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ));
         assert!(
             matches!(
                 root.try_issue_background_semantic_pass(),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ),
             "tickets keep priority before the fairness window expires"
         );
@@ -434,7 +434,7 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         .map_err(|_| "background never became eligible while the FIFO ticket was live")?;
         assert!(matches!(
             root.try_issue_semantic_pass(),
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ));
         let pass = root.try_issue_background_semantic_pass();
         assert!(
@@ -454,14 +454,14 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         assert!(
             matches!(
                 root.try_issue_background_semantic_pass(),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ),
             "one background pass renews foreground preference"
         );
         assert!(
             matches!(
                 root.try_issue_semantic_pass(),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ),
             "background service must preserve the waiting ticket"
         );
@@ -496,7 +496,7 @@ fn nbhold_scheduled_ordinary_passes_yield_to_foreground_within_command_window() 
                                     pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
                                     Ok(true)
                                 }
-                                Err(crate::durability::DurabilityError::RootUnavailable) => Ok(false),
+                                Err(crate::durability::DurabilityError::RootNotReady) => Ok(false),
                                 Err(error) => Err(error),
                             }
                         }).await.map_err(|_| crate::durability::DurabilityError::RootTaskFailed)??;
@@ -544,7 +544,7 @@ fn highscore_job_does_not_overtake_a_waiting_reset_watcher() -> TestResult {
         // The holder is idle and the job is due: it must not take the holder first.
         let job = HighscoreWorldJob::holder_scope(async { root.try_issue_semantic_pass().map(drop) }).await;
         assert!(
-            matches!(job, Err(crate::durability::DurabilityError::RootUnavailable)),
+            matches!(job, Err(crate::durability::DurabilityError::RootNotReady)),
             "the highscore job overtook the watcher's ticket: {job:?}"
         );
         drop(watcher);

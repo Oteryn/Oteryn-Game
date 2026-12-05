@@ -501,7 +501,7 @@ impl DurabilityRoot {
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(schedule) => Ok(schedule),
-            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable.into()),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy).into()),
             CheckoutOutcome::Failed(error) => Err(error),
         }
     }

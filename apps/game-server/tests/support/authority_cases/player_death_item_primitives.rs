@@ -2094,7 +2094,7 @@ async fn carried_death_tree_at_item_count(
 type MaximumRetirementFunctionCosts = Vec<(i64, String, i64, i64, i64)>;
 
 async fn maximum_retirement_function_checkpoint(h: &Harness, enable: bool) -> TestResult<i32> {
-    (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })
+    (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })
         .map_err(debug)?
         .run(move |holder, _deadline| {
             Box::pin(async move {
@@ -2300,7 +2300,7 @@ async fn run_maximum_nested_death_reset(admin: String) -> TestResult {
         let retryable = matches!(
             &retired,
             Err(DecayRetireError::Unavailable(
-                DurabilityError::RootUnavailable
+                DurabilityError::RootNotReady
                     | DurabilityError::RootPassDeadlineExceeded
                     | DurabilityError::CommitTransactionTimeout
                     | DurabilityError::CommitOutcomeUnknown

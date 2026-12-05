@@ -116,7 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         mut pending: PendingStep,
-    ) -> Result<(), ()> {
+    ) -> Result<(), LaneStepError> {
         if pending.weeping.is_none() {
             let input = pending
                 .movement
@@ -138,17 +138,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .ok_or(())?;
                 if input.is_none() {
-                    return finish(&mut runtime, &mut states, &pending);
+                    return finish(&mut runtime, &mut states, &pending)
+                        .map_err(LaneStepError::from);
                 }
                 if has_outfit(player, self.owner_now().get()) {
                     // Lua returns nil. The original MoveEvents dispatcher
                     // stops this movement's callback vector, including later
                     //33949/33984 originals; no Item or effect is published.
-                    return finish(&mut runtime, &mut states, &pending);
+                    return finish(&mut runtime, &mut states, &pending)
+                        .map_err(LaneStepError::from);
                 }
                 self.prepare_source_names(&runtime, &["Goshnar's Spite"])?
             };
-            let names = self.read_source_names(permit, &names).await?;
+            let names = self
+                .read_source_names_durable(permit, &names)
+                .await
+                .map_err(|error| LaneStepError::classify(&error))?;
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
             runtime
@@ -194,7 +199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(())?;
             let now = self.owner_now().get();
             if has_outfit(player, now) {
-                return finish(&mut runtime, &mut states, &pending);
+                return finish(&mut runtime, &mut states, &pending).map_err(LaneStepError::from);
             }
             let effect = prepare(&runtime, native, player, input.ok_or(())?, target, now)?;
             let index = states
@@ -226,7 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .commit_source_ground_step(permit, self.character, self.holder, &effect.input)
             .await
-            .map_err(|_| ())?;
+            .map_err(LaneStepError::classify_spell_item)?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
         runtime

@@ -12,7 +12,7 @@ pub(super) fn projection_refusal(
     error: crate::durability::DurabilityError,
 ) -> super::connection::AdmissionRefusal {
     match error {
-        crate::durability::DurabilityError::RootUnavailable => {
+        crate::durability::DurabilityError::RootNotReady => {
             super::connection::AdmissionRefusal::Unavailable
         }
         _ => super::connection::AdmissionRefusal::Rejected,

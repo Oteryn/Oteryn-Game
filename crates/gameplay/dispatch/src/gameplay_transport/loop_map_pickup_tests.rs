@@ -1250,7 +1250,7 @@ async fn refuse_ground_drop_checkout(
     }
     assert!(matches!(
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()),
-        Err(crate::durability::DurabilityError::RootUnavailable)
+        Err(crate::durability::DurabilityError::RootNotReady)
     ));
     let waiter = owner
         .root

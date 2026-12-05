@@ -60,7 +60,7 @@ impl DurabilityRoot {
         loop {
             match self.try_issue_semantic_pass_by(deadline) {
                 Ok(pass) => return Ok(pass),
-                Err(DurabilityError::RootUnavailable) if Instant::now() < until => {
+                Err(DurabilityError::RootNotReady) if Instant::now() < until => {
                     if waiter.is_none() {
                         waiter = self.holder_waiter_by(deadline);
                     }

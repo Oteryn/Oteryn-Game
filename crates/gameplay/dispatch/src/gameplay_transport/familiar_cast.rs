@@ -492,7 +492,7 @@ async fn familiar_login_checkout<T, E: From<DurabilityError>>(
 }
 
 fn familiar_checkout_unavailable(error: &DurabilityError) -> bool {
-    matches!(error, DurabilityError::RootUnavailable)
+    matches!(error, DurabilityError::RootNotReady)
 }
 
 fn familiar_progression_checkout_unavailable(error: &CharacterProgressionError) -> bool {
@@ -504,15 +504,12 @@ mod login_checkout_tests {
     use super::*;
     #[test]
     fn familiar_login_distinguishes_preparation_from_retained_finish_retry() {
-        for error in [
-            DurabilityError::RootUnavailable,
-            DurabilityError::Unavailable,
-        ] {
+        for error in [DurabilityError::RootNotReady, DurabilityError::Unavailable] {
             let preparation = FamiliarLoginError::Preparation("fence", error);
             assert!(preparation.retryable());
             assert!(!preparation.retry_retained_finish());
         }
-        let final_fence = FamiliarLoginError::FinalFence(DurabilityError::RootUnavailable);
+        let final_fence = FamiliarLoginError::FinalFence(DurabilityError::RootNotReady);
         assert!(!final_fence.retryable());
         assert!(final_fence.retry_retained_finish());
 
@@ -545,7 +542,7 @@ mod login_checkout_tests {
                     async || {
                         attempts += 1;
                         if tokio::time::Instant::now() < ready_at {
-                            Err(DurabilityError::RootUnavailable)
+                            Err(DurabilityError::RootNotReady)
                         } else {
                             Ok(())
                         }
@@ -571,11 +568,11 @@ mod login_checkout_tests {
 
                 let still_busy = familiar_login_checkout(
                     Some(&budget),
-                    async || Err::<(), _>(DurabilityError::RootUnavailable),
+                    async || Err::<(), _>(DurabilityError::RootNotReady),
                     familiar_checkout_unavailable,
                 )
                 .await;
-                assert!(matches!(still_busy, Err(DurabilityError::RootUnavailable)));
+                assert!(matches!(still_busy, Err(DurabilityError::RootNotReady)));
                 assert!(tokio::time::Instant::now() + budget.backoff >= budget.deadline);
                 tokio::time::sleep_until(budget.deadline).await;
                 let mut expired_attempts = 0;
@@ -1042,7 +1039,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             assert!(matches!(
                 &outcome,
                 Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable
+                    crate::durability::DurabilityError::RootNotReady
                 ))
             ));
             assert!(held.run(|_, _| Box::pin(async { Ok(()) })).await.is_ok());
@@ -1074,7 +1071,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return FamiliarLogoutSave::FencedOut;
             }
             Err(CharacterProgressionError::Unavailable(
-                crate::durability::DurabilityError::RootUnavailable,
+                crate::durability::DurabilityError::RootNotReady,
             )) => return FamiliarLogoutSave::CheckoutBusy,
             Err(_) => return FamiliarLogoutSave::Unknown,
         };
@@ -2317,7 +2314,7 @@ impl FamiliarLoginError {
             self,
             Self::Preparation(
                 _,
-                DurabilityError::RootUnavailable | DurabilityError::Unavailable
+                DurabilityError::RootNotReady | DurabilityError::Unavailable
             )
         )
     }
@@ -2326,7 +2323,7 @@ impl FamiliarLoginError {
         matches!(
             self,
             Self::WriteCheckoutUnavailable
-                | Self::FinalFence(DurabilityError::RootUnavailable | DurabilityError::Unavailable)
+                | Self::FinalFence(DurabilityError::RootNotReady | DurabilityError::Unavailable)
         )
     }
 
@@ -2350,7 +2347,7 @@ impl FamiliarLoginError {
             }
             Self::ProgressionRefused(stage, error) => (*stage, format!("{error:?}")),
             Self::Write(error) => ("write", format!("{error:?}")),
-            Self::WriteCheckoutUnavailable => ("write", "RootUnavailable".to_owned()),
+            Self::WriteCheckoutUnavailable => ("write", "RootNotReady".to_owned()),
             Self::RespawnDeferred => ("write", "RespawnPending".to_owned()),
             Self::FinalFence(error) => ("final_fence", format!("{error:?}")),
         };
@@ -2977,7 +2974,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     matches!(
                         &result,
                         Err(CharacterProgressionError::Unavailable(
-                            DurabilityError::RootUnavailable
+                            DurabilityError::RootNotReady
                         ))
                     ),
                     "the first real checkout must fail before BEGIN"
@@ -2995,9 +2992,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let outcome = match result {
                 Ok(value) => value,
-                // The Familiar writer emits RootUnavailable only for checkout, before BEGIN.
+                // The Familiar writer emits RootNotReady only for checkout, before BEGIN.
                 // Preserve the original reservation while the admission budget waits.
-                Err(CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)) => {
+                Err(CharacterProgressionError::Unavailable(DurabilityError::RootNotReady)) => {
                     return Err(WriteCheckoutUnavailable);
                 }
                 Err(error) => {

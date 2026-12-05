@@ -43,11 +43,11 @@ impl DurabilityRoot {
         let mut waiter = None;
         loop {
             if self.pool.is_closed() {
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
             if tokio::time::Instant::now() >= deadline {
                 self.request_ready();
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
             let pass = match budget {
                 Some(end) => self.try_issue_semantic_pass_by_at(end, caller),
@@ -55,7 +55,7 @@ impl DurabilityRoot {
             };
             match pass {
                 Ok(pass) => return Ok(pass),
-                Err(DurabilityError::RootUnavailable) if !holder_wait_forbidden() => {}
+                Err(DurabilityError::RootNotReady) if !holder_wait_forbidden() => {}
                 Err(error) => return Err(error),
             }
             let _ = waiter.get_or_insert_with(|| self.holder_waiter_by(deadline));
@@ -69,13 +69,13 @@ impl DurabilityRoot {
             }
             match tokio::time::timeout_at(deadline, self.await_ready()).await {
                 Ok(Ok(()))
-                | Ok(Err(DurabilityError::RootUnavailable))
+                | Ok(Err(DurabilityError::RootNotReady))
                 | Ok(Err(DurabilityError::Database(SqlxFailureClass::Pool))) => {}
                 Ok(Err(error)) => return Err(error),
                 Err(_) => {
                     // Cancelling maintenance must not lose its recovery demand.
                     self.request_ready();
-                    return Err(DurabilityError::RootUnavailable);
+                    return Err(DurabilityError::RootNotReady);
                 }
             }
             tokio::task::yield_now().await;

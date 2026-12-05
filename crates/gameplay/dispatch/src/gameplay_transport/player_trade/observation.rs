@@ -219,7 +219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(ResultCode::Rejected)?;
         let objects = self.door.lock().await;
         let mut context = (self, permit, runtime, &*objects, room);
-        let sight = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootUnavailable) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })
+        let sight = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootNotReady) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })
             .map_err(CheckError::from)?
             .run_with_context(&mut context, move |holder, deadline, ctx| {
                 Box::pin(async move {

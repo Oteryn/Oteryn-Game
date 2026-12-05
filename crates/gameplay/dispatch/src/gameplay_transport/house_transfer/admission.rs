@@ -112,7 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-                        | DurabilityError::CommitOutcomeUnknown => DurabilityError::RootUnavailable,
+                        | DurabilityError::CommitOutcomeUnknown => DurabilityError::RootNotReady,
                         _ => error,
                     })
             })
@@ -380,7 +380,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(error)
                     if check.contended
-                        || matches!(error, crate::durability::DurabilityError::RootUnavailable) =>
+                        || matches!(error, crate::durability::DurabilityError::RootNotReady) =>
                 {
                     retain_house_stage(HouseJoinStage::Prepared);
                     if !retry.retries_unavailable(Unavailable).await {
@@ -573,7 +573,7 @@ mod input_guard_tests {
         let session =
             GameSessionId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16])?;
         for failure in [
-            (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+            (|| DurabilityError::RootNotReady) as fn() -> DurabilityError,
             || DurabilityError::RootPassDeadlineExceeded,
             || DurabilityError::Unavailable,
             || DurabilityError::CommitOutcomeUnknown,
@@ -599,7 +599,7 @@ mod input_guard_tests {
             );
             if matches!(
                 error,
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
+                DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded
             ) {
                 assert!(attempts.get() > 1);
                 assert!(started.elapsed() >= COMMAND_HOLDER_WINDOW - RECONCILE_BACKOFF);

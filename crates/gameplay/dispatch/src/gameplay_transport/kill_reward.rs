@@ -3378,14 +3378,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return CheckoutOutcome::Failed(DurabilityError::Unavailable);
         };
         for session in principals {
-            let (drained, busy) =
-                crate::durability::observe_checkout_refusal(self.drain_kill_rewards(session)).await;
-            if drained != DrainOutcome::Drained {
-                return if let Some(busy) = busy {
-                    CheckoutOutcome::Busy(busy)
-                } else {
-                    CheckoutOutcome::Failed(DurabilityError::Unavailable)
-                };
+            match self.drain_kill_rewards_typed(session).await {
+                Ok(DrainOutcome::Drained) => {}
+                Err(busy) => return CheckoutOutcome::Busy(busy),
+                Ok(DrainOutcome::Deferred) => {
+                    return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+                }
             }
         }
         let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
@@ -3529,20 +3527,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             DrainOutcome::Drained
         }
     }
+
+    pub(super) async fn drain_kill_rewards_typed(
+        &self,
+        session: GameSessionId,
+    ) -> Result<DrainOutcome, crate::durability::HolderBusy> {
+        if !self.drain_native_quest_hits_typed().await? {
+            return Ok(self.kill_reward_deferred("native_quest_hits", None));
+        }
+        Ok(self.drain_kill_rewards(session).await)
+    }
     pub(super) async fn reconcile_boss_achievement_queue(&self) -> DrainOutcome {
+        self.reconcile_boss_achievement_queue_typed()
+            .await
+            .unwrap_or(DrainOutcome::Deferred)
+    }
+
+    pub(super) async fn reconcile_boss_achievement_queue_typed(
+        &self,
+    ) -> Result<DrainOutcome, crate::durability::HolderBusy> {
         use std::sync::atomic::Ordering;
         let reconciled = &self.states.boss_achievement_reconciled;
         if reconciled.load(Ordering::Acquire) {
-            return DrainOutcome::Drained;
+            return Ok(DrainOutcome::Drained);
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
-            return self.kill_reward_deferred("boss_achievement_lane", None);
+        let _permit = match self.queued_spell_lane().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                return error.holder_busy().map_or(
+                    Ok(self.kill_reward_deferred("boss_achievement_lane", None)),
+                    Err,
+                );
+            }
         };
         if reconciled.load(Ordering::Acquire) {
-            return DrainOutcome::Drained;
+            return Ok(DrainOutcome::Drained);
         }
         if self.states.attack.lock().await.kills().has_pending() {
-            return self.kill_reward_deferred("boss_achievement_pending_kill", None);
+            return Ok(self.kill_reward_deferred("boss_achievement_pending_kill", None));
         }
         let binding = self.runtime.lock().await.binding();
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
@@ -3558,13 +3580,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(true) => {
                     reconciled.store(true, Ordering::Release);
-                    return DrainOutcome::Drained;
+                    return Ok(DrainOutcome::Drained);
                 }
                 Ok(false) => {}
-                Err(_) => return self.kill_reward_deferred("boss_achievement_reconcile", None),
+                Err(error) => {
+                    return error.holder_busy().map_or(
+                        Ok(self.kill_reward_deferred("boss_achievement_reconcile", None)),
+                        Err,
+                    );
+                }
             }
         }
-        self.kill_reward_deferred("boss_achievement_drain_limit", None)
+        Ok(self.kill_reward_deferred("boss_achievement_drain_limit", None))
     }
 
     /// Drain earlier deaths even for a non-damaging shared member before its

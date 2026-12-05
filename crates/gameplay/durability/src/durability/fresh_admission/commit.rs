@@ -45,7 +45,7 @@ impl FreshAdmissionStore {
         }
         let root = super::DurabilityRoot::connect_test_runtime(url)?;
         if !root.maintain_ready_once().await? {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         Ok(Self::from_root(root))
     }

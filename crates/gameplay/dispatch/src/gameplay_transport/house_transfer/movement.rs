@@ -113,8 +113,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut context = (self, state, Approach::Unavailable, false);
         loop {
             context.3 = false;
-            let (result, refused) =
-                crate::durability::observe_checkout_refusal(self.root.with_house_step_read(
+            let result = self
+                .root
+                .with_house_step_read(
                     self.character,
                     self.holder,
                     request.clone(),
@@ -175,12 +176,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         });
                         false
                     },
-                ))
+                )
                 .await;
             if !context.3
                 && !matches!(
                     result,
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady
+                        | crate::durability::DurabilityError::HolderBusy(_))
                 )
             {
                 return result.ok().map(|()| context.2);
@@ -189,7 +191,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                if let Some(busy) = refused {
+                if let Err(error) = &result
+                    && let Some(busy) = error.holder_busy()
+                {
                     crate::gameplay_transport::park_command(busy);
                 }
                 return None;
@@ -269,8 +273,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut context = (self, expected, (StepOutcome::rejected(), None), false);
         loop {
             context.3 = false;
-            let (result, refused) =
-                crate::durability::observe_checkout_refusal(self.root.try_house_step_read(
+            let result = self
+                .root
+                .try_house_step_read(
                     self.character,
                     self.holder,
                     request.clone(),
@@ -307,7 +312,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         moved
                     },
-                ))
+                )
                 .await;
             #[cfg(test)]
             let _ = HOUSE_STEP_BUSY.try_with(|signals| {
@@ -327,12 +332,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(delay).await;
             } else if !matches!(
                 result,
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady
+                    | crate::durability::DurabilityError::HolderBusy(_))
             ) || !retry
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                if let Some(busy) = refused {
+                if let Err(error) = &result
+                    && let Some(busy) = error.holder_busy()
+                {
                     crate::gameplay_transport::park_command(busy);
                 }
                 return context.2;
@@ -773,7 +781,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<bool, crate::durability::DurabilityError> {
         if !self.ensure_source_map_initialized().await {
             // Source readiness can change while the shared holder is busy.
-            return Err(crate::durability::DurabilityError::RootUnavailable);
+            return Err(crate::durability::DurabilityError::RootNotReady);
         }
         let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
@@ -866,7 +874,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             otherwise => otherwise.and(
                 context
                     .3
-                    .ok_or(crate::durability::DurabilityError::RootUnavailable),
+                    .ok_or(crate::durability::DurabilityError::RootNotReady),
             ),
         }
     }

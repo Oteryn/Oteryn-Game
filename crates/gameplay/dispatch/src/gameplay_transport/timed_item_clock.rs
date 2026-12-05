@@ -97,7 +97,7 @@ impl ClockCheckpointError {
 fn holder_fifo_equipment_checkpoint_distinguishes_busy_and_failure() {
     let classify = |error| ClockCheckpointError::classify::<()>(Err(error));
     assert!(matches!(
-        classify(DurabilityError::RootUnavailable.into()),
+        classify(DurabilityError::RootNotReady.into()),
         CheckoutOutcome::Busy(_)
     ));
     assert!(matches!(

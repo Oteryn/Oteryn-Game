@@ -67,7 +67,7 @@ fn fresh_admission_waiting_for_the_holder_refuses_background_passes_postgres() -
             let background = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass());
             let preferred = matches!(
                 background,
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             );
             if let Ok(pass) = background {
                 pass.run(|_, _| Box::pin(async { Ok(()) })).await?;

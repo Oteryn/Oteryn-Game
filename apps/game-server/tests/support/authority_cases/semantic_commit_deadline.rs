@@ -92,7 +92,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     assert!(
         matches!(
             read,
-            Err(AssignmentError::Unavailable(DurabilityError::RootUnavailable))
+            Err(AssignmentError::Unavailable(DurabilityError::RootNotReady))
         ),
         "{read:?}"
     );
