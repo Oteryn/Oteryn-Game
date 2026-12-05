@@ -44,7 +44,8 @@
     }
 
     #[test]
-    fn coin_balance_buckets_converge_once_across_reordered_conversion_and_reconnect()
+// DEFECT L13-276: expected The sequence-2 transferable/restricted totals remain 75/25 across reconnect and are presented once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn coin_balance_buckets_converge_once_across_reordered_conversion_and_reconnect_observed_defect_l13_276()
     -> Result<(), Box<dyn std::error::Error>> {
         // audit row L13-276
         use crate::play::{mailbox::lock, play_channel};

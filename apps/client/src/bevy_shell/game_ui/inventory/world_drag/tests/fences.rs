@@ -409,7 +409,7 @@ fn drag_destination_mutation_before_release_refuses_and_keeps_stack_once() -> Te
     assert!(commands.try_recv().is_err());
     let inventory = play
         .link
-        .container_panel()
+        .inventory_panel()
         .inventory
         .ok_or("refreshed inventory")?;
     assert_eq!(

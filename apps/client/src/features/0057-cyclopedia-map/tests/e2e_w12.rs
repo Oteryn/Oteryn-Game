@@ -152,7 +152,8 @@ fn e2e_w12_replays_map_query_find_refusal_and_start() -> Result<(), Error> {
 }
 
 #[test]
-fn donation_highest_server_revision_determines_totals_without_double_counting() -> Result<(), Error> {
+// DEFECT L13-257: expected The highest server revision determines totals and a duplicate receipt is not counted or projected twice; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn donation_highest_server_revision_determines_totals_without_double_counting_observed_defect_l13_257() -> Result<(), Error> {
     // audit row L13-257
     let mut panel = pending(73);
     panel.fields[0] = "100".into();
@@ -185,7 +186,8 @@ fn donation_highest_server_revision_determines_totals_without_double_counting() 
 }
 
 #[test]
-fn late_discovery_area_frame_does_not_replace_newer_selection() -> Result<(), Error> {
+// DEFECT L13-258: expected The late area A frame cannot replace selected area B or its exploration state; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn late_discovery_area_frame_does_not_replace_newer_selection_observed_defect_l13_258() -> Result<(), Error> {
     // audit row L13-258
     let mut panel = pending(72);
     let query = command(&panel, Intent::Query)?;

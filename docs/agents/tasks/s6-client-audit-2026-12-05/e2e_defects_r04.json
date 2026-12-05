@@ -1,13 +1,13 @@
 [
  {
   "id": "L12-222",
-  "test": "oteryn_client::bevy_shell::game_ui::cyclopedia::tests::character_reentry_generation_fences_delayed_old_achievement_tab_reply",
+  "test": "oteryn_client::bevy_shell::game_ui::cyclopedia::tests::character_reentry_generation_fences_delayed_old_achievement_tab_reply_observed_defect_l12_222",
   "observed": "After the Character owner is reinitialized for re-entry, a delayed achievement-page reply from the preceding session is accepted and repopulates the old profile activity.",
   "expected": "Re-entry must advance a generation fence so the delayed old tab reply is discarded and only the current selector/activity frames remain."
  },
  {
   "id": "L12-224",
-  "test": "oteryn_client::bevy_shell::game_ui::cyclopedia_map::donation_cases::atlas_reconnect_partial_page_and_lost_donation_receipt_reconcile_once",
+  "test": "oteryn_client::bevy_shell::game_ui::cyclopedia_map::donation_cases::atlas_reconnect_partial_page_and_lost_donation_receipt_reconcile_once_observed_defect_l12_224",
   "observed": "After reconnect geometry is applied, the delayed partial pre-reconnect atlas page is still accepted and replaces the current geometry continuation state. The client does not automatically repeat the paid donation.",
   "expected": "The reconnect geometry snapshot must fence the partial old page, retain one complete geometry revision, and reconcile the single donation through one terminal or history state."
  }

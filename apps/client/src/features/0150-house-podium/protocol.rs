@@ -210,7 +210,8 @@ mod regression_tests {
     }
 
     #[test]
-    fn podium_details_reordering_retains_the_observed_stale_selection() -> Result<(), Box<dyn std::error::Error>> {
+// DEFECT L13-304: expected The newest podium selection, direction, and visibility flags are retained; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn podium_details_reordering_retains_the_observed_stale_selection_observed_defect_l13_304() -> Result<(), Box<dyn std::error::Error>> {
         // audit row L13-304
         let mut panel = Panel { selected: true, flagged: true, fields: ["item".into(), String::new(), String::new(), String::new()], ..Default::default() };
         let new_flags = wire::DisplayFlags { show_platform: false, show_outfit: true, show_mount: false };

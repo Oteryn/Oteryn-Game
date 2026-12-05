@@ -393,7 +393,8 @@ async fn ready(link: &PlayLink) -> Result<(), Error> {
 }
 
 #[test]
-fn special_container_delayed_enable_observably_reenables_stash_outside_depot() {
+// DEFECT L13-296: expected Stash and market remain disabled outside depot access and ignore stale availability; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296() {
     // audit row L13-296
     let (link, _, outbox) = play_channel();
     outbox.stash_initialize(false);

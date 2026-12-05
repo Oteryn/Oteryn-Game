@@ -268,7 +268,7 @@ fn atlas_reconnect_partial_page_and_lost_donation_receipt_reconcile_once() -> Re
     reply(&outbox, &atlas, wire::encode_reply(&wire::Reply::Areas(wire::AreaPage { parent: 0, after: 0, next: Some(2), areas: vec![] })).map_err(|e| format!("{e:?}"))?);
     let panel = app.world().non_send::<HostOwner>().play.as_ref().ok_or("play")?.link.cyclopedia_map_panel();
     // Observed defect: the delayed partial page is not generation fenced.
-    assert_eq!(panel.geometry.next, Some(2));
+    assert_eq!(panel.geometry.next_areas, Some(2));
     assert!(rx.try_recv().is_err(), "donation must not be retried automatically");
     Ok(())
 }

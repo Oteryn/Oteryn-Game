@@ -15,6 +15,16 @@ fn boss_difficulty_retry_returns_complete_offer_and_current_choice_once()
     lock(&link.mailbox).boss_difficulty.boss_key = "oteryn:dragon".into();
     link.boss_difficulty_request(Intent::Open);
     let _dropped = incoming.try_recv()?;
+    outbox.boss_difficulty_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&Reply::Refused {
+            context: None,
+            reason: Refusal::BossUnavailable,
+        })
+            .map_err(|error| format!("{error:?}"))?,
+    });
     link.boss_difficulty_request(Intent::Open);
     let Ok(PlayCommand::Feature(retry)) = incoming.try_recv() else {
         return Err("retry open command".into());

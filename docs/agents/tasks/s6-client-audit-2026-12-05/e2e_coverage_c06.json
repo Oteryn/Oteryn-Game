@@ -1,13 +1,13 @@
 [
  {
   "id": "L13-307",
-  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed",
+  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307",
   "result": "defect",
   "note": "The Bosstiary client protocol exposes command results but no authoritative cooldown-expiry frame."
  },
  {
   "id": "L13-308",
-  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once",
+  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308",
   "result": "defect",
   "note": "A delayed older catalogue command result replaces the newer progress."
  },
@@ -31,43 +31,43 @@
  },
  {
   "id": "L13-312",
-  "test": "oteryn_client::bevy_shell::audio::tests::music_replacement_and_stop_do_not_accept_a_delayed_stale_frame",
+  "test": "oteryn_client::bevy_shell::audio::tests::music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defect_l13_312",
   "result": "defect",
   "note": "There is no music frame or ordering fence; a delayed old loop accepted after stop restarts it."
  },
  {
   "id": "L13-313",
-  "test": "oteryn_client::bevy_shell::audio::tests::reconnect_cannot_recover_a_dropped_disable_login_music_frame",
+  "test": "oteryn_client::bevy_shell::audio::tests::reconnect_cannot_recover_a_dropped_disable_login_music_frame_observed_defect_l13_313",
   "result": "defect",
   "note": "Login music is local title state and reconnect carries no durable disable-login-music frame."
  },
  {
   "id": "L13-314",
-  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once_observed_defect_l13_314",
   "result": "defect",
   "note": "The queue preserves accepted arrival order once, but receives generic strings rather than typed promotion/death/weekly frames."
  },
  {
   "id": "L13-315",
-  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner_observed_defect_l13_315",
   "result": "defect",
   "note": "Owned-gallery refresh converges, but consuming/loss of its transient unlock string is not recovered."
  },
  {
   "id": "L13-316",
-  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::level_progress_and_typed_level_up_capture_recover_once_after_reconnect",
+  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316",
   "result": "defect",
   "note": "Final level progress captures once in-session; reconnect has no durable typed level-up event to recover."
  },
  {
   "id": "L13-317",
-  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::reordered_skill_progress_and_skill_up_banner_capture_final_skill_once",
+  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observed_defect_l13_317",
   "result": "defect",
   "note": "The final skill state is reduced, but no typed skill-up banner frame exists to correlate across reordering."
  },
  {
   "id": "L13-318",
-  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::race_progress_completion_converges_when_intermediate_banner_is_dropped",
+  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::race_progress_completion_converges_when_intermediate_banner_is_dropped_observed_defect_l13_318",
   "result": "defect",
   "note": "The automatic screenshot reducer exposes no encoded race-progress/completion frame input."
  }

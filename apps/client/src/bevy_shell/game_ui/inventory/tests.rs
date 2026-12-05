@@ -966,8 +966,10 @@ fn reconnect_container_snapshot_replaces_stale_tree_without_duplicate_items() ->
         false,
         true,
     );
-    let panel = link.container_panel();
-    let inventory = panel.inventory.ok_or("inventory snapshot")?;
+    let inventory = link
+        .inventory_panel()
+        .inventory
+        .ok_or("inventory snapshot")?;
     assert_eq!(
         inventory
             .entries

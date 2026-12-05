@@ -38,7 +38,7 @@ fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_
     let (mut app, mut rx, outbox) = fixture(250)?;
     click(&mut app, Kind::History(false))?;
     assert_eq!(command(&mut rx)?.command_type, 501);
-    click(&mut app, Kind::Browse)?;
+    click(&mut app, Kind::Products)?;
     assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
     click(&mut app, Kind::Buy)?;
     let confirm = app.world_mut().query::<(Entity, &Action)>().iter(app.world())
@@ -49,8 +49,7 @@ fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_
     assert!(matches!(purchase.command_type, 185 | 6188));
     // An authoritative catalogue is allowed to overtake the terminal receipt.
     reply(&outbox, page(200).encode().map_err(|e| format!("{e:?}"))?, CommandStatus::Accepted);
-    outbox.bevy_store_reply(&ServerMechanicResponse { command_id: purchase.command_id,
-        server_sequence: 3, status: CommandStatus::DuplicateReplay, payload: vec![] });
+    reply(&outbox, vec![], CommandStatus::DuplicateReplay);
     app.update();
     assert!(rx.try_recv().is_err(), "one terminal receipt cannot enqueue a second purchase");
     app.world_mut().non_send_mut::<HostOwner>().cancel();

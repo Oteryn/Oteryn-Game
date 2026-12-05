@@ -13,7 +13,8 @@ fn srx3_drome_selected_modifiers_have_native_legend_before_any_marks() -> Result
 }
 
 #[test]
-fn active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_polling()
+// DEFECT L08-016: expected A delayed reply from the disconnected session must be rejected; the first re-entry projection must retain the fresh phase-2 hazard indicators and subsequent status polling must continue from that resumed phase; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_polling_observed_defect_l08_016()
 -> Result<(), Error> {
     // audit row L08-016
     fn frame(phase: u32, observed_at_micros: u64, positions: &[(i32, i32)]) -> Result<Vec<u8>, Error> {

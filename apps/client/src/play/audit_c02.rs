@@ -52,7 +52,9 @@ fn apply_map(panel: &mut Panel, revision: u64, found: u8, sequence: u64) -> Resu
 }
 
 #[test]
-fn late_store_description_does_not_resurrect_removed_offer() -> Result<(), Error> {
+// DEFECT L13-240: expected Offer-keyed description/not-found projection that cannot recreate an offer removed by a newer catalogue; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn late_store_description_does_not_resurrect_removed_offer_observed_defect_l13_240()
+-> Result<(), Error> {
     // audit row L13-240
     let (link, _, outbox) = play_channel();
     outbox.store_initialize(true, false);
@@ -67,7 +69,9 @@ fn late_store_description_does_not_resurrect_removed_offer() -> Result<(), Error
 }
 
 #[test]
-fn npc_shop_and_market_resource_projections_do_not_cross_consume() -> Result<(), Error> {
+// DEFECT L13-241: expected Distinct revisioned NPC-shop and Market resource projections; a newer balance push wins; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn npc_shop_and_market_resource_projections_do_not_cross_consume_observed_defect_l13_241()
+-> Result<(), Error> {
     // audit row L13-241
     let (link, _, outbox) = play_channel();
     outbox.market_funds_result(&result(3, vec![0; 16]));
@@ -76,7 +80,9 @@ fn npc_shop_and_market_resource_projections_do_not_cross_consume() -> Result<(),
 }
 
 #[test]
-fn donor_resource_projections_remain_owned_by_their_feature() -> Result<(), Error> {
+// DEFECT L13-242: expected Typed, revisioned projections for NPC shop, Market, Prey, Task Board, and Forge without cross-panel leakage; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn donor_resource_projections_remain_owned_by_their_feature_observed_defect_l13_242()
+-> Result<(), Error> {
     // audit row L13-242
     let (link, _, outbox) = play_channel();
     outbox.market_funds_result(&result(4, vec![4; 16]));
@@ -85,7 +91,9 @@ fn donor_resource_projections_remain_owned_by_their_feature() -> Result<(), Erro
 }
 
 #[test]
-fn delayed_chest_state_prevents_duplicate_collection() -> Result<(), Error> {
+// DEFECT L13-243: expected One chest-bound collect command plus typed accepted/empty/ineligible result and deduplicating chest projection; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn delayed_chest_state_prevents_duplicate_collection_observed_defect_l13_243() -> Result<(), Error>
+{
     // audit row L13-243
     let (link, _, outbox) = play_channel();
     outbox.boss_rewards_initialize(true);
@@ -94,7 +102,9 @@ fn delayed_chest_state_prevents_duplicate_collection() -> Result<(), Error> {
 }
 
 #[test]
-fn analyser_occurrences_count_once_and_final_snapshot_wins() -> Result<(), Error> {
+// DEFECT L13-244: expected Deduplicated attributed occurrences and a final authoritative total fenced across reconnect; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn analyser_occurrences_count_once_and_final_snapshot_wins_observed_defect_l13_244()
+-> Result<(), Error> {
     // audit row L13-244
     let (link, _, outbox) = play_channel();
     outbox.analyser_initialize(true);
@@ -103,7 +113,9 @@ fn analyser_occurrences_count_once_and_final_snapshot_wins() -> Result<(), Error
 }
 
 #[test]
-fn public_channel_membership_uses_revision_and_transcript_uses_sequence() -> Result<(), Error> {
+// DEFECT L13-245: expected Typed membership/event and message frames ordered by their respective revision and sequence; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn public_channel_membership_uses_revision_and_transcript_uses_sequence_observed_defect_l13_245()
+-> Result<(), Error> {
     // audit row L13-245
     let (link, _, outbox) = play_channel();
     outbox.chat_public_initialize(true, None);
@@ -112,7 +124,9 @@ fn public_channel_membership_uses_revision_and_transcript_uses_sequence() -> Res
 }
 
 #[test]
-fn rejected_step_reconciles_prediction_with_passability_update() -> Result<(), Error> {
+// DEFECT L13-248: expected Step intent, corrected actor/spatial frame, and equivalent revisioned passability projection; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn rejected_step_reconciles_prediction_with_passability_update_observed_defect_l13_248()
+-> Result<(), Error> {
     // audit row L13-248
     let (link, _incoming, _) = play_channel();
     assert!(!link.commands.is_closed());
@@ -120,7 +134,9 @@ fn rejected_step_reconciles_prediction_with_passability_update() -> Result<(), E
 }
 
 #[test]
-fn stale_actor_type_change_cannot_override_newer_observation() -> Result<(), Error> {
+// DEFECT L13-251: expected Entity-keyed actor observation/type frames whose newest revision is shared by Battle and scene; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn stale_actor_type_change_cannot_override_newer_observation_observed_defect_l13_251()
+-> Result<(), Error> {
     // audit row L13-251
     let (link, _, _) = play_channel();
     assert!(!link.battle_panel().pending);
@@ -128,7 +144,9 @@ fn stale_actor_type_change_cannot_override_newer_observation() -> Result<(), Err
 }
 
 #[test]
-fn personal_map_markers_deduplicate_and_discard_old_generation_events() -> Result<(), Error> {
+// DEFECT L13-253: expected Stable marker IDs with baseline/event deduplication and reconnect-generation fencing; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn personal_map_markers_deduplicate_and_discard_old_generation_events_observed_defect_l13_253()
+-> Result<(), Error> {
     // audit row L13-253
     let (link, _incoming, outbox) = play_channel();
     outbox.push(Vec::new());
@@ -137,7 +155,9 @@ fn personal_map_markers_deduplicate_and_discard_old_generation_events() -> Resul
 }
 
 #[test]
-fn newer_current_area_projection_survives_delayed_prior_area() -> Result<(), Error> {
+// DEFECT L13-254: expected Atlas-revision-keyed current-area projection that retains the newer area; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254()
+-> Result<(), Error> {
     // audit row L13-254
     let mut panel = Panel::default();
     apply_map(&mut panel, 2, 2, 2)?;
@@ -147,7 +167,9 @@ fn newer_current_area_projection_survives_delayed_prior_area() -> Result<(), Err
 }
 
 #[test]
-fn area_keyed_discovery_updates_only_the_visible_area() -> Result<(), Error> {
+// DEFECT L13-255: expected Area-keyed discovery projections with visible area B isolated from area A; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn area_keyed_discovery_updates_only_the_visible_area_observed_defect_l13_255() -> Result<(), Error>
+{
     // audit row L13-255
     let mut panel = Panel::default();
     apply_map(&mut panel, 10, 1, 10)?;
@@ -157,7 +179,9 @@ fn area_keyed_discovery_updates_only_the_visible_area() -> Result<(), Error> {
 }
 
 #[test]
-fn newer_exploring_area_remains_active_after_stale_progress() -> Result<(), Error> {
+// DEFECT L13-256: expected Revisioned exploring-area projection that keeps newer area B active; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn newer_exploring_area_remains_active_after_stale_progress_observed_defect_l13_256()
+-> Result<(), Error> {
     // audit row L13-256
     let mut panel = Panel::default();
     apply_map(&mut panel, 20, 5, 20)?;

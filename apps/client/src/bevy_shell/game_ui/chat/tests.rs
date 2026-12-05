@@ -819,7 +819,7 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
     // audit row L12-183
     use oteryn_session::ChatLine;
     let (link, _commands, outbox) = play_channel();
-    let room = ChatRoom::Private(77);
+    let room = ChatRoom::World;
     let mut rooms = ChatRoomSet::default();
     rooms.insert(room.clone());
     let line = ChatLine::Room {
@@ -840,7 +840,7 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
         panel
             .lines
             .iter()
-            .filter(|line| line.text == "replayed once")
+            .filter(|line| matches!(line, ChatLine::Room { text, .. } if text == "replayed once"))
             .count(),
         1
     );

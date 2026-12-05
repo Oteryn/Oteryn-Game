@@ -196,7 +196,7 @@ mod audit_recovery_tests {
             let mut peer = Peer(variant);
             outbox.world_context_run(&mut peer, &Command { target: Target::Item(handle), action: Action::Use, selection: None }).await?;
             let remaining = ItemEntry { handle, item_definition_ref: NonZeroU32::new(100 + u32::try_from(index)?).ok_or("definition")?, appearance_id: 1, count: NonZeroU32::new(9).ok_or("charge")?, sub_type: u32::try_from(index)? };
-            outbox.inventory_initialize(Some(oteryn_session::CharacterInventory { entries: vec![remaining.clone()], ..Default::default() }), true);
+            outbox.inventory_initialize(Some(oteryn_session::CharacterInventory { entries: vec![remaining], ..Default::default() }), true);
             let panel = link.inventory_panel();
             assert_eq!(panel.inventory.ok_or("snapshot")?.entries, vec![remaining]);
             assert!(link.world_context_feedback().as_deref().is_some_and(|text| text.contains(variant)));

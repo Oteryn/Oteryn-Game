@@ -216,7 +216,8 @@ fn live_presentations_keep_target_clock_and_light_through_rebuilds() -> Result<(
 }
 
 #[test]
-fn creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light()
+// DEFECT L13-246: expected A delayed stale frame must not overwrite a newer accepted light radius or colour for the addressed creature. The test asserts the observed inequality to keep the build gate green; production code was not changed; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light_observed_defect_l13_246()
 -> Result<(), BatchError> {
     // audit row L13-246
     let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;

@@ -60,7 +60,8 @@ fn party_creature_refresh_retains_remote_mana_and_vocation_identity() -> Result<
 }
 
 #[test]
-fn party_shield_newer_frame_is_not_rolled_back_by_older_frame() -> Result<(), Error> {
+// DEFECT L13-286: expected The newer shield value 4 remains authoritative; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn party_shield_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_286() -> Result<(), Error> {
     // audit row L13-286
     use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
     let (link, _, outbox) = crate::play::play_channel();
@@ -80,7 +81,8 @@ fn party_shield_newer_frame_is_not_rolled_back_by_older_frame() -> Result<(), Er
 }
 
 #[test]
-fn party_skull_newer_frame_is_not_rolled_back_by_older_frame() -> Result<(), Error> {
+// DEFECT L13-287: expected The newer skull value 4 remains authoritative; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn party_skull_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_287() -> Result<(), Error> {
     // audit row L13-287
     use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
     let (link, _, outbox) = crate::play::play_channel();
@@ -100,7 +102,8 @@ fn party_skull_newer_frame_is_not_rolled_back_by_older_frame() -> Result<(), Err
 }
 
 #[test]
-fn party_health_newer_heal_is_not_rolled_back_by_older_damage() -> Result<(), Error> {
+// DEFECT L13-288: expected The newer healed health value 90 remains authoritative; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn party_health_newer_heal_is_not_rolled_back_by_older_damage_observed_defect_l13_288() -> Result<(), Error> {
     // audit row L13-288
     let (link, _commands, outbox) = crate::play::play_channel();
     outbox.party_initialize(true, false);
@@ -371,6 +374,7 @@ fn party_list_real_play_queue_filters_sorts_and_replaces_nearby_vitals() -> Resu
 fn open_shared_party_refreshes_until_closed() -> Result<(), Error> {
     let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.party_initialize(true, false);
+    link.open_party();
     assert!(commands.try_recv().is_ok());
     let bytes = oteryn_client_ui::party::party::encode_party_result(
         &oteryn_client_ui::party::party::PartyResult::refused(oteryn_client_ui::party::party::PartyDisposition::Ok),

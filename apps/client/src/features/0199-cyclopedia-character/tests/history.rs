@@ -101,7 +101,8 @@ fn character_refusal_stays_with_originating_request_and_cannot_erase_newer_tab_d
 }
 
 #[test]
-fn recent_death_pages_deduplicate_stable_records_and_detail_binds_to_selection() -> Result<(), &'static str> {
+// DEFECT L13-260: expected Both pages merge by stable death ID, deduplicate overlap, and detail remains bound to the selected death; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn recent_death_pages_deduplicate_stable_records_and_detail_binds_to_selection_observed_defect_l13_260() -> Result<(), &'static str> {
     // audit row L13-260
     let (link, mut commands, outbox) = play_channel();
     outbox.cyclopedia_character_initialize(true);
@@ -121,7 +122,8 @@ fn recent_death_pages_deduplicate_stable_records_and_detail_binds_to_selection()
 }
 
 #[test]
-fn recent_pvp_kill_pages_deduplicate_stable_records_and_detail_binds_to_selection() -> Result<(), &'static str> {
+// DEFECT L13-261: expected Both pages merge by stable kill ID, deduplicate overlap, and detail remains bound to the selected kill; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn recent_pvp_kill_pages_deduplicate_stable_records_and_detail_binds_to_selection_observed_defect_l13_261() -> Result<(), &'static str> {
     // audit row L13-261
     let (link, mut commands, outbox) = play_channel();
     outbox.cyclopedia_character_initialize(true);

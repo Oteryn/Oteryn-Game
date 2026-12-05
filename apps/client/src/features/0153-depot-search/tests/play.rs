@@ -11,7 +11,8 @@ fn depot_search_panel_opens_and_sends() {
 }
 
 #[test]
-fn depot_search_observed_remains_actionable_after_dropped_close_and_reconnect() {
+// DEFECT L13-302: expected Recovery closes depot search and prevents further actions without fresh admission; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn depot_search_observed_remains_actionable_after_dropped_close_and_reconnect_observed_defect_l13_302() {
     // audit row L13-302
     let (link, _, outbox) = play_channel();
     outbox.depot_search_initialize(true);

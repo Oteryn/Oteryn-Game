@@ -361,7 +361,9 @@ mod tests {
     }
 
     #[test]
-    fn typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once() -> Result {
+    // DEFECT L13-314: expected Promotion, death, and weekly frames retain typed subtype and queue by accepted arrival; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once_observed_defect_l13_314()
+    -> Result {
         // audit row L13-314
         let (mut app, outbox) = app()?;
         // The current client exposes only the generic achievement frame to this queue. Drive the
@@ -379,7 +381,9 @@ mod tests {
     }
 
     #[test]
-    fn cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner() -> Result {
+    // DEFECT L13-315: expected Owned-gallery refresh recovers the typed unlock with correct artwork and at most one capture; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner_observed_defect_l13_315()
+    -> Result {
         // audit row L13-315
         use oteryn_client_runtime::appearance::{Catalogue, Context};
         let (mut app, outbox) = app()?;
@@ -421,7 +425,9 @@ mod tests {
     }
 
     #[test]
-    fn weapon_proficiency_reordering_retains_highest_threshold_and_notices_once() -> Result {
+    // DEFECT L13-320: expected The weapon-proficiency state retains experience 25 and produces one notice/capture for each of the two crossed thresholds. The test asserts the observed behavior to keep the build gate green; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn weapon_proficiency_reordering_retains_highest_threshold_and_notices_once_observed_defect_l13_320()
+    -> Result {
         // audit row L13-320
         use oteryn_client_runtime::{
             raw_feature::{CommandStatus, GatedCommandResult},

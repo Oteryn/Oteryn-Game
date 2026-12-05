@@ -44,13 +44,13 @@ impl Play {
         let wire_events = kinds
             .into_iter()
             .enumerate()
-            .map(
-                |(index, kind)| oteryn_protocol_oteryn::presentation::PresentationEvent {
+            .map(|(index, kind)| {
+                Ok(oteryn_protocol_oteryn::presentation::PresentationEvent {
                     decision_ordinal: 1,
                     emission_ordinal: u32::try_from(index + 1).map_err(|_| "event ordinal")?,
                     kind,
-                },
-            )
+                })
+            })
             .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
         let encoded = oteryn_protocol_oteryn::presentation::encode_presentation_batch(&wire_events)
             .map_err(|error| format!("encode presentation: {error:?}"))?;
@@ -178,7 +178,9 @@ fn ambient_updates_recover_latest_area_then_silence_without_retaining_old_area()
 }
 
 #[test]
-fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame() -> TestResult {
+// DEFECT L13-312: expected Replacement remains authoritative and explicit stop remains silent; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defect_l13_312()
+-> TestResult {
     // audit row L13-312
     // The wire has no music event; exercise the actual loop reducer and pin the observed defect:
     // an old loop accepted after a stop restarts playback.
@@ -198,7 +200,9 @@ fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame() -> TestResul
 }
 
 #[test]
-fn reconnect_cannot_recover_a_dropped_disable_login_music_frame() -> TestResult {
+// DEFECT L13-313: expected Admission resends disable and title music stops exactly once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn reconnect_cannot_recover_a_dropped_disable_login_music_frame_observed_defect_l13_313()
+-> TestResult {
     // audit row L13-313
     let mut first = Play::new()?;
     first.events(vec![PresentationEventKind::AmbientSound { cue_id: 61 }])?;

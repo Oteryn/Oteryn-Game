@@ -138,7 +138,8 @@ fn light_effect_toggle_retains_geometry_and_restores_attributed_effects_and_curr
 }
 
 #[test]
-fn floor_scope_handoff_discards_reordered_old_cues_and_anchors_new_visible_cues()
+// DEFECT L01-003: expected Old-epoch native effects and local-speech sound cues are discarded; only current-floor, visible destination cues are projected; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn floor_scope_handoff_discards_reordered_old_cues_and_anchors_new_visible_cues_observed_defect_l01_003()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L01-003
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;

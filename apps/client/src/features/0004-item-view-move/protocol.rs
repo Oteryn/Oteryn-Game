@@ -141,7 +141,8 @@ impl crate::play::mailbox::Mailbox {
 #[cfg(test)]
 mod audit_tests {
     #[test]
-    fn inventory_definition_aggregate_converges_with_reordered_item_delta() -> Result<(), Box<dyn std::error::Error>> {
+// DEFECT L13-292: expected The per-tier aggregate remains 2/5 and agrees with hotkey counts; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn inventory_definition_aggregate_converges_with_reordered_item_delta_observed_defect_l13_292() -> Result<(), Box<dyn std::error::Error>> {
         // audit row L13-292
         use oteryn_protocol_oteryn::item_view::{decode_character_inventory, encode_character_inventory};
         use oteryn_session::{CharacterInventory, ItemEntry};

@@ -270,7 +270,8 @@ fn house_acl_handoff_cancels_pending_read_and_ignores_late_snapshot()
 }
 
 #[test]
-fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back()
+// DEFECT L12-229: expected The stale revision receives a visible conflict/refusal after reconnect, followed by a readback containing the new owner ACL; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_observed_defect_l12_229()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L12-229
     use oteryn_client_runtime::house::Row;

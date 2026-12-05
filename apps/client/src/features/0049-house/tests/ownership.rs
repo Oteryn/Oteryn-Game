@@ -116,15 +116,15 @@ fn reordered_auction_results_keep_each_house_identity_and_final_ownership()
     let PlayCommand::Feature(query) = queue.try_recv()? else {
         return Err("ownership query".into());
     };
-    let rows = [("won", 1_u8), ("lost", 2), ("cancelled", 3)]
+    let rows = [("cancelled", 1_u8), ("lost", 2), ("won", 3)]
         .into_iter()
         .map(|(house, state)| wire::HouseSaleRow {
-            house: format!("oteryn:house.audit.{house}"),
+            house: format!("oteryn:content.house.audit_{house}"),
             name: house.into(),
             revision: u64::from(state),
-            owner: if state == 1 { "Alice".into() } else { String::new() },
+            owner: if house == "won" { "Alice".into() } else { String::new() },
             recipient: String::new(),
-            transfer_state: state,
+            transfer_state: 0,
             due_at_unix_ms: 0,
             price: 0,
             rent: 50,

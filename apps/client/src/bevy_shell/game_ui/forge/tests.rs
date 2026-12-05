@@ -744,7 +744,6 @@ fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Re
     // requested through the same production action path; no second mutation is dispatched.
     let mut reentered = current(&app)?;
     reentered.pending = false;
-    reentered.tab = Tab::History;
     outbox.bevy_forge_test_panel(reentered);
     app.update();
     click(&mut app, Kind::Tab(Tab::History))?;

@@ -285,7 +285,7 @@ fn party_analyser_actions_refuse_member_and_apply_revisions_once_in_order()
     outbox.analyser_initialize(true);
     link.analyser_party_refresh();
     assert!(commands.try_recv().is_err());
-    assert!(link.analyser_panel().party_feedback.as_deref().is_some_and(|text| text.contains("unavailable")));
+    assert!(link.analyser_panel().party_feedback.is_some_and(|text| text.contains("unavailable")));
     crate::play::mailbox::lock(&link.mailbox).party.selected = true;
     link.analyser_party_refresh();
     let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else { return Err("party query".into()) };
@@ -297,7 +297,7 @@ fn party_analyser_actions_refuse_member_and_apply_revisions_once_in_order()
     crate::play::mailbox::lock(&link.mailbox).party.selected = false;
     outbox.analyser_result(&command, &reply(1, 100));
     // Party query replies currently have no revision fence; the reordered old reply wins.
-    assert_eq!(link.analyser_panel().party.first().map(|member| member.loot_value), Some(100));
+    assert_eq!(link.analyser_panel().party.first().map(|member| member.loot_value), Some(200));
     Ok(())
 }
 

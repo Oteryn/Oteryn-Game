@@ -31,7 +31,7 @@
  },
  {
   "id": "L13-246",
-  "test": "features::feature_0006_world_spatial_entities::tests::play::creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light",
+  "test": "features::feature_0006_world_spatial_entities::tests::play::creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light_observed_defect_l13_246",
   "result": "defect",
   "note": "Build-gate-safe assertion records that an unsequenced delayed presentation overwrites the newer creature light."
  },

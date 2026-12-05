@@ -147,7 +147,11 @@ fn shared_notices_close_preserves_server_owned_history() {
     assert_eq!(link.notices_panel().save_minutes, Some(5));
 }
 
-fn audit_modal_text(title: &str, body: &str, forced: bool) -> Result<Vec<String>> {
+fn audit_modal_text(
+    title: &str,
+    body: &str,
+    forced: bool,
+) -> std::result::Result<Vec<String>, Box<dyn std::error::Error>> {
     use oteryn_client_runtime::server_modal::{Dialog, Reply};
     let wire = Reply::Dialog(Dialog {
         id: if forced { 2 } else { 1 },

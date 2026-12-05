@@ -173,7 +173,8 @@ fn rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items()
 }
 
 #[test]
-fn field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_frames()
+// DEFECT L01-001: expected Every legal field rune renders its authored sprite at the correct stack level, replacement visibly leaves only the new field, refusal preserves pixels, and expiry removes the field; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_frames_observed_defect_l01_001()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L01-001
     use oteryn_session::world_map::*;

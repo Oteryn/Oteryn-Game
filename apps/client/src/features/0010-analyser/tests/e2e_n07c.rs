@@ -259,7 +259,8 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
 }
 
 #[test]
-fn delayed_loot_stat_converges_with_attributed_occurrences_exactly_once() -> Result<(), Error> {
+// DEFECT L13-271: expected Catalogue/party analyser frames retain distinct actor attribution and every occurrence exactly once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn delayed_loot_stat_converges_with_attributed_occurrences_exactly_once_observed_defect_l13_271() -> Result<(), Error> {
     // audit row L13-271
     use oteryn_protocol_oteryn::analyser::{decode_analyser_fact, encode_analyser_fact};
     let facts = [

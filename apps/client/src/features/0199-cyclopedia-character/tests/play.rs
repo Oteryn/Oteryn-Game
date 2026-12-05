@@ -12,7 +12,8 @@ fn audit_general_payload(vocation: u8, speed: u16) -> Result<Vec<u8>, &'static s
 }
 
 #[test]
-fn actor_speed_out_of_order_keeps_second_speed_in_world_and_cyclopedia() -> Result<(), &'static str> {
+// DEFECT L13-281: expected The sequence-2 speed 250 remains authoritative in world motion and Cyclopedia; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn actor_speed_out_of_order_keeps_second_speed_in_world_and_cyclopedia_observed_defect_l13_281() -> Result<(), &'static str> {
     // audit row L13-281
     let (link, _commands, outbox) = crate::play::play_channel();
     outbox.cyclopedia_character_initialize(true);
@@ -30,7 +31,8 @@ fn actor_speed_out_of_order_keeps_second_speed_in_world_and_cyclopedia() -> Resu
 }
 
 #[test]
-fn delayed_old_vocation_does_not_replace_new_live_vocation() -> Result<(), &'static str> {
+// DEFECT L13-290: expected The newer vocation 4 remains authoritative in HUD and Cyclopedia; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn delayed_old_vocation_does_not_replace_new_live_vocation_observed_defect_l13_290() -> Result<(), &'static str> {
     // audit row L13-290
     let (link, _commands, outbox) = crate::play::play_channel();
     outbox.cyclopedia_character_initialize(true);

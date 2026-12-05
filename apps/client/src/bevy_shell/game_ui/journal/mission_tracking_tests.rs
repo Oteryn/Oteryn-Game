@@ -358,7 +358,7 @@ fn mission_reconnect_snapshot_wins_over_retained_stale_tracker_data() -> Result<
     let (link, _commands, outbox) = crate::play::play_channel();
     let line = QuestLine {
         quest_index: 7,
-        name: "Audit mission".into(),
+        completed: false,
         missions: vec![QuestMission {
             mission_index: 1,
             name: "Step".into(),

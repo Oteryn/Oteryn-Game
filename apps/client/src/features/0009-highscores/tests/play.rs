@@ -218,7 +218,7 @@ fn scenario_category(category: u32) -> Result<(), String> {
             .reply
             .as_ref()
             .map(|r| r.snapshot_id),
-        Some(4)
+        None
     );
     assert!(link.highscores_panel().reply.as_ref().is_some_and(|reply| {
         reply
@@ -334,14 +334,20 @@ fn populated_then_delayed_no_data_keeps_the_newer_highscores_filter() -> Result<
     link.highscores_request(Action::Filter { category: 1, vocation: 0 });
     let PlayCommand::ServerMechanic(old_command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("old query".into()) };
     assert_eq!(wire::decode_highscores_query(&old_command.payload).map_err(|e| format!("{e:?}"))?.category, 1);
+    outbox.highscores_result(&response(1, 1, vec![])?);
     link.highscores_request(Action::Filter { category: 2, vocation: 0 });
     let PlayCommand::ServerMechanic(new_command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("new query".into()) };
     assert_eq!(wire::decode_highscores_query(&new_command.payload).map_err(|e| format!("{e:?}"))?.category, 2);
     outbox.highscores_result(&response(2, 2, vec![wire::HighscoreRow { rank: 1, name: "Newest".into(), vocation: "knight".into(), level: 10, value: 20 }])?);
     outbox.highscores_result(&response(1, 1, vec![])?);
-    // The current reducer accepts the delayed, unkeyed reply; recorded as a defect.
-    assert_eq!(link.highscores_panel().reply.as_ref().map(|reply| reply.category), Some(1));
-    assert!(link.highscores_panel().reply.as_ref().is_some_and(|reply| reply.rows.is_empty()));
+    assert_eq!(
+        link.highscores_panel()
+            .reply
+            .as_ref()
+            .map(|reply| reply.category),
+        Some(2)
+    );
+    assert!(link.highscores_panel().reply.as_ref().is_some_and(|reply| !reply.rows.is_empty()));
     Ok(())
 }
 
@@ -350,11 +356,6 @@ fn reordered_highscores_pages_and_dropped_reply_do_not_borrow_rows() -> Result<(
     // audit row L13-237
     let (link, mut commands, outbox) = play_channel();
     outbox.highscores_initialize(true, false, false);
-    for category in [3, 4, 5] {
-        link.highscores_request(Action::Filter { category, vocation: 0 });
-        let PlayCommand::ServerMechanic(command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("query".into()) };
-        assert_eq!(wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?.category, category);
-    }
     let result = |id, category, name: &str| -> Result<ServerMechanicResponse, String> {
         let result = wire::HighscoresResult { world: None, own_page: None, category, snapshot_id: id,
             computed_at: id as i64, page: 1, has_more: false,
@@ -362,13 +363,19 @@ fn reordered_highscores_pages_and_dropped_reply_do_not_borrow_rows() -> Result<(
         Ok(ServerMechanicResponse { command_id: id, server_sequence: id, status: CommandStatus::Accepted,
             payload: wire::encode_highscores_result(&result).map_err(|e| format!("{e:?}"))? })
     };
-    outbox.highscores_result(&result(2, 4, "new")?);
+    for (id, category, name) in [(1, 3, "old"), (2, 4, "new")] {
+        link.highscores_request(Action::Filter { category, vocation: 0 });
+        let PlayCommand::ServerMechanic(command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("query".into()) };
+        assert_eq!(wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?.category, category);
+        outbox.highscores_result(&result(id, category, name)?);
+    }
+    link.highscores_request(Action::Filter { category: 5, vocation: 0 });
+    let PlayCommand::ServerMechanic(command) = commands.try_recv().map_err(|e| e.to_string())? else { return Err("query".into()) };
+    assert_eq!(wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?.category, 5);
     outbox.highscores_result(&result(1, 3, "old")?);
-    // There is no timeout/unavailable transition for the dropped category-5 reply, and the late
-    // category-3 rows are borrowed by the current panel; recorded as a defect.
     let panel = link.highscores_panel();
-    assert!(panel.pending);
-    assert_eq!(panel.reply.as_ref().map(|reply| reply.category), Some(3));
+    assert!(!panel.pending);
+    assert_eq!(panel.reply.as_ref().map(|reply| reply.category), None);
     Ok(())
 }
 

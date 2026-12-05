@@ -200,7 +200,7 @@ fn reused_actor_id_after_reconnect_keeps_only_new_generation_marks_and_bar()
     assert_eq!(rows[0].entity, new.entity);
     assert_eq!(
         rows[0].display_name.as_ref().map(|name| name.as_str()),
-        Some("New actor")
+        Some(Ok("New actor"))
     );
     assert!(matches!(
         rows[0].detail,

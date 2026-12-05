@@ -589,7 +589,8 @@ fn revoked_entitlement_refusal_refreshes_catalogue_and_authoritative_preview()
         return Err("appearance apply missing".into());
     };
     assert_eq!(
-        oteryn_client_runtime::appearance::Change::decode(&apply.payload)?
+        oteryn_client_runtime::appearance::Change::decode(&apply.payload)
+            .map_err(|error| format!("{error:?}"))?
             .selection
             .outfit_key,
         "mage"
@@ -616,7 +617,7 @@ fn revoked_entitlement_refusal_refreshes_catalogue_and_authoritative_preview()
         actual.feedback,
         "The selected appearance is no longer entitled"
     );
-    assert!(!outfits(&actual).iter().any(|key| key == "mage"));
+    assert!(!outfits(&actual).iter().any(|key| *key == "mage"));
     assert_eq!(
         actual.preview().map(|appearance| appearance.look_type),
         Some(128)

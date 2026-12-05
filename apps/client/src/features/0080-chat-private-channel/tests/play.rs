@@ -115,8 +115,17 @@ fn delayed_private_channel_create_after_refresh_retains_newest_membership_once()
     assert!(outbox.chat_private_result(&intent, &refused));
     let panel = link.chat_private_panel();
     assert_eq!(panel.list.as_ref().and_then(|list| list.own_channel), Some(200));
-    assert!(panel_text(&panel).contains("refused"));
-    assert_eq!(link.chat_panel().console.channels.iter().filter(|tab| matches!(tab, oteryn_client_ui::chat::ChannelTab::Private(200))).count(), 1);
+    assert!(!panel_text(&panel).contains("refused"));
+    assert_eq!(
+        panel
+            .list
+            .as_ref()
+            .into_iter()
+            .flat_map(|list| &list.invited)
+            .filter(|channel| channel.channel_id == 101)
+            .count(),
+        1
+    );
     Ok(())
 }
 

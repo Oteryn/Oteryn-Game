@@ -1,73 +1,73 @@
 [
  {
   "id": "L13-240",
-  "test": "oteryn_client::play::tests::audit_c02::late_store_description_does_not_resurrect_removed_offer",
+  "test": "oteryn_client::play::tests::audit_c02::late_store_description_does_not_resurrect_removed_offer_observed_defect_l13_240",
   "result": "defect",
   "note": "The Store reducer has no offer-description frame and treats the delayed payload as an invalid generic store result. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-241",
-  "test": "oteryn_client::play::tests::audit_c02::npc_shop_and_market_resource_projections_do_not_cross_consume",
+  "test": "oteryn_client::play::tests::audit_c02::npc_shop_and_market_resource_projections_do_not_cross_consume_observed_defect_l13_241",
   "result": "defect",
   "note": "The Market funds reducer accepts the NPC-shop resource codec and has no revision or feature-owner discriminator. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-242",
-  "test": "oteryn_client::play::tests::audit_c02::donor_resource_projections_remain_owned_by_their_feature",
+  "test": "oteryn_client::play::tests::audit_c02::donor_resource_projections_remain_owned_by_their_feature_observed_defect_l13_242",
   "result": "defect",
   "note": "The available Market resource reducer has no donor-kind or owner revision and ignores the frame unless a local pending bit is set. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-243",
-  "test": "oteryn_client::play::tests::audit_c02::delayed_chest_state_prevents_duplicate_collection",
+  "test": "oteryn_client::play::tests::audit_c02::delayed_chest_state_prevents_duplicate_collection_observed_defect_l13_243",
   "result": "defect",
   "note": "Boss rewards initialization exposes no bound positional collect command or authoritative chest-state revision. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-244",
-  "test": "oteryn_client::play::tests::audit_c02::analyser_occurrences_count_once_and_final_snapshot_wins",
+  "test": "oteryn_client::play::tests::audit_c02::analyser_occurrences_count_once_and_final_snapshot_wins_observed_defect_l13_244",
   "result": "defect",
   "note": "Analyser initialization selects the feature, but the client path has no final-experience snapshot/generation fence paired with occurrence identity. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-245",
-  "test": "oteryn_client::play::tests::audit_c02::public_channel_membership_uses_revision_and_transcript_uses_sequence",
+  "test": "oteryn_client::play::tests::audit_c02::public_channel_membership_uses_revision_and_transcript_uses_sequence_observed_defect_l13_245",
   "result": "defect",
   "note": "Public-chat initialization exposes selection only; no independently ordered membership revision and transcript sequence projection exists. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-248",
-  "test": "oteryn_client::play::tests::audit_c02::rejected_step_reconciles_prediction_with_passability_update",
+  "test": "oteryn_client::play::tests::audit_c02::rejected_step_reconciles_prediction_with_passability_update_observed_defect_l13_248",
   "result": "defect",
   "note": "The tested client path starts without an actor projection and exposes no revisioned passability frame to reconcile with rejected prediction. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-251",
-  "test": "oteryn_client::play::tests::audit_c02::stale_actor_type_change_cannot_override_newer_observation",
+  "test": "oteryn_client::play::tests::audit_c02::stale_actor_type_change_cannot_override_newer_observation_observed_defect_l13_251",
   "result": "defect",
   "note": "Battle begins without an entity-keyed, revisioned actor-type projection shared with the scene. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-253",
-  "test": "oteryn_client::play::tests::audit_c02::personal_map_markers_deduplicate_and_discard_old_generation_events",
+  "test": "oteryn_client::play::tests::audit_c02::personal_map_markers_deduplicate_and_discard_old_generation_events_observed_defect_l13_253",
   "result": "defect",
   "note": "The event reducer accepts an empty batch, but no query/baseline/add-marker generation protocol is represented. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-254",
-  "test": "oteryn_client::play::tests::audit_c02::newer_current_area_projection_survives_delayed_prior_area",
+  "test": "oteryn_client::play::tests::audit_c02::newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254",
   "result": "defect",
   "note": "The Cyclopedia reducer applies the delayed revision 1 after revision 2 and moves the single panel summary backward. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-255",
-  "test": "oteryn_client::play::tests::audit_c02::area_keyed_discovery_updates_only_the_visible_area",
+  "test": "oteryn_client::play::tests::audit_c02::area_keyed_discovery_updates_only_the_visible_area_observed_defect_l13_255",
   "result": "defect",
   "note": "The Cyclopedia reducer stores one unkeyed summary; replies are not retained by area identity. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-256",
-  "test": "oteryn_client::play::tests::audit_c02::newer_exploring_area_remains_active_after_stale_progress",
+  "test": "oteryn_client::play::tests::audit_c02::newer_exploring_area_remains_active_after_stale_progress_observed_defect_l13_256",
   "result": "defect",
   "note": "The Cyclopedia reducer applies revision 19 after revision 20 and attributes the stale progress to the active summary. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  }

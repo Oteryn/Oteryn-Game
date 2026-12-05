@@ -11,7 +11,8 @@ fn result(sequence: u64, payload: Vec<u8>) -> GatedCommandResult {
 }
 
 #[test]
-fn coin_market_reconnect_has_one_terminal_receipt_and_one_history_transaction()
+// DEFECT L11-118: expected the confirmed operation survives reconnect, replays once, and projects exactly one terminal receipt and one history transaction; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn coin_market_reconnect_has_one_terminal_receipt_and_one_history_transaction_observed_defect_l11_118()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L11-118
     let (link, mut commands, outbox) = play_channel();
@@ -297,7 +298,8 @@ fn boss_reward_replay_delivers_each_reward_once_and_ends_with_current_empty_snap
 }
 
 #[test]
-fn daily_boost_out_of_order_frames_retain_new_schedule_revision() {
+// DEFECT L11-139: expected the revision fence rejects the older frame and retains reset epoch 20; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn daily_boost_out_of_order_frames_retain_new_schedule_revision_observed_defect_l11_139() {
     // audit row L11-139
     let (link, _, outbox) = play_channel();
     outbox.daily_boost_initialize(true);

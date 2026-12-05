@@ -261,7 +261,9 @@ fn login_news_projects_today_and_tomorrow_without_moving_the_calendar_cursor() -
 }
 
 #[test]
-fn dated_event_reconnect_replaces_delayed_stale_bulletin_revision() -> TestResult {
+// DEFECT L08-017: expected Calendar dates and descriptions remain aligned with the current gameplay schedule and the newer bulletin revision replaces the stale publication; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn dated_event_reconnect_replaces_delayed_stale_bulletin_revision_observed_defect_l08_017()
+-> TestResult {
     // audit row L08-017
     let stale = r#"{"news":[{"title":"Schedule r1","body":"Before boundary"}],"events":[{"year":2027,"month":1,"day":12,"title":"Winter gathering","body":"Old description"}]}"#;
     let current = r#"{"news":[{"title":"Schedule r2","body":"After boundary"}],"events":[{"year":2027,"month":1,"day":13,"title":"Winter gathering","body":"Meet at the north gate"}]}"#;

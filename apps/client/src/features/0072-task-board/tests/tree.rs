@@ -10,7 +10,7 @@ fn dropped_reward_purchase_ack_converges_on_authoritative_catalogue_without_dupl
     outbox.task_board_initialize(true);
     link.task_board_full_request(FullIntent::Refresh);
     let Ok(PlayCommand::Feature(query)) = incoming.try_recv() else { return Err("catalogue query".into()) };
-    assert_eq!(task_board::full::decode_request(&query.payload).map_err(|_| "query")?.action, 0);
+    assert_eq!(task_board::full::decode_request(&query.payload).map_err(|_| "query")?.action, 4);
     let mut catalogue = full_reply();
     catalogue.points = 100;
     outbox.task_board_full_result(&oteryn_session::GatedCommandResult { command_id: 1,
@@ -19,7 +19,7 @@ fn dropped_reward_purchase_ack_converges_on_authoritative_catalogue_without_dupl
     link.task_board_full_request(FullIntent::BuyShop(0));
     let Ok(PlayCommand::Feature(purchase)) = incoming.try_recv() else { return Err("purchase".into()) };
     let decoded = task_board::full::decode_request(&purchase.payload).map_err(|_| "purchase payload")?;
-    assert_eq!((decoded.action, decoded.selection), (10, 0));
+    assert_eq!((decoded.action, decoded.selection), (16, 0));
     // Drop that acknowledgement and allow the authoritative refresh through.
     link.task_board_full_request(FullIntent::Refresh);
     assert!(incoming.try_recv().is_err(), "pending purchase prevents an accidental retry");

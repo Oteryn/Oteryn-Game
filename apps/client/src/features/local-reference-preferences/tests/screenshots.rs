@@ -47,7 +47,8 @@ fn audit_skill_capture(
 }
 
 #[test]
-fn level_progress_and_typed_level_up_capture_recover_once_after_reconnect()
+// DEFECT L13-316: expected The final typed level-up banner/capture is recovered once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-316
     let counts = audit_skill_capture(&[(1, 0), (2, 0)])?;
@@ -59,7 +60,8 @@ fn level_progress_and_typed_level_up_capture_recover_once_after_reconnect()
 }
 
 #[test]
-fn reordered_skill_progress_and_skill_up_banner_capture_final_skill_once()
+// DEFECT L13-317: expected Reordered state and typed banner converge to one identified skill capture; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observed_defect_l13_317()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-317
     // Deliver the final skill-progress before the absent typed banner through the real decoder.
@@ -68,7 +70,8 @@ fn reordered_skill_progress_and_skill_up_banner_capture_final_skill_once()
 }
 
 #[test]
-fn race_progress_completion_converges_when_intermediate_banner_is_dropped()
+// DEFECT L13-318: expected Completion converges to final race progress and emits only configured captures/banners; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn race_progress_completion_converges_when_intermediate_banner_is_dropped_observed_defect_l13_318()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-318
     // The screenshot reducer has no encoded race-progress input. Driving its actual polling path

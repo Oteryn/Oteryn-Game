@@ -44,25 +44,59 @@ fn cp02_0132_inspection_scenario() {
 fn late_target_inspection_and_refusal_do_not_overwrite_newer_battle_selection()
 -> Result<(), Box<dyn std::error::Error>> {
     // audit row L13-234
-    use oteryn_client_ui::inspection::{Reply, Request, encode_reply, decode_request};
+    use oteryn_client_ui::inspection::{Reply, Request, decode_request, encode_reply};
     let (link, mut rx, outbox) = crate::play::play_channel();
     outbox.discovery_initialize(&Selected);
-    let target = |byte| oteryn_session::EntityRef { identity: [byte; 16], generation: 1 };
-    for request in [Request::Player(target(1)), Request::Player(target(2)), Request::Player(target(3)), Request::Item(std::num::NonZeroU64::MIN)] {
-        assert!(link.inspect(request.clone()));
-        let crate::combat_input::PlayCommand::ServerMechanic(command) = rx.try_recv()? else { return Err("inspect command".into()) };
-        assert_eq!(decode_request(&command.payload), Ok(request));
-    }
-    let refusal = Reply::refused(8);
-    outbox.discovery_result(132, &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
-        command_id: 4, server_sequence: 4, status: oteryn_session::CommandStatus::Accepted,
-        payload: encode_reply(&refusal).map_err(|e| format!("{e:?}"))? });
-    let late = Reply { status: 1, items: vec![], requests: vec![], catalogue: None };
-    outbox.discovery_result(132, &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
-        command_id: 1, server_sequence: 1, status: oteryn_session::CommandStatus::Accepted,
-        payload: encode_reply(&late).map_err(|e| format!("{e:?}"))? });
-    // The reducer currently has no request identity and accepts the late result.
-    assert!(link.inspection_panel().reply.is_some());
+    let target = |byte| oteryn_session::EntityRef {
+        identity: [byte; 16],
+        generation: 1,
+    };
+    let first = Request::Player(target(1));
+    assert!(link.inspect(first));
+    let crate::combat_input::PlayCommand::ServerMechanic(command) = rx.try_recv()? else {
+        return Err("first inspect command".into());
+    };
+    assert_eq!(decode_request(&command.payload), Ok(first));
+    outbox.discovery_result(
+        132,
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: encode_reply(&Reply::refused(8)).map_err(|error| format!("{error:?}"))?,
+        },
+    );
+    let second = Request::Player(target(2));
+    assert!(link.inspect(second));
+    let crate::combat_input::PlayCommand::ServerMechanic(command) = rx.try_recv()? else {
+        return Err("second inspect command".into());
+    };
+    assert_eq!(decode_request(&command.payload), Ok(second));
+    let accepted = Reply {
+        status: 1,
+        items: vec![],
+        requests: vec![],
+        catalogue: None,
+    };
+    outbox.discovery_result(
+        132,
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 2,
+            server_sequence: 2,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: encode_reply(&accepted).map_err(|error| format!("{error:?}"))?,
+        },
+    );
+    outbox.discovery_result(
+        132,
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: encode_reply(&Reply::refused(8)).map_err(|error| format!("{error:?}"))?,
+        },
+    );
+    assert_eq!(link.inspection_panel().reply, Some(accepted));
     Ok(())
 }
 

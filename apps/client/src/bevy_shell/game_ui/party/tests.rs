@@ -699,16 +699,17 @@ fn shared_xp_reentry_uses_one_authoritative_snapshot_after_member_leaves_range()
         .as_ref()
         .ok_or("play")?
         .link
-        .party_request(oteryn_client_ui::party::Intent::SharedExperience(true));
+        .party_request(oteryn_client_ui::party::Intent::ToggleSharedExperience);
     assert!(matches!(commands.try_recv()?, PlayCommand::Party(_)));
     let mut reentered = state();
     reentered.shared_xp_enabled = true;
     reentered.members.pop();
     publish(&outbox, &reentered, party::PartyDisposition::Ok)?;
     let panel = owner.play.as_ref().ok_or("play")?.link.party_panel();
-    assert!(panel.shared_xp_enabled);
-    assert_eq!(panel.members.len(), 1);
-    assert_eq!(panel.members[0].name, "Leader");
+    let state = panel.state.ok_or("party state")?;
+    assert!(state.shared_xp_enabled);
+    assert_eq!(state.members.len(), 1);
+    assert_eq!(state.members[0].name, "Leader");
     assert!(commands.try_recv().is_err());
     Ok(())
 }

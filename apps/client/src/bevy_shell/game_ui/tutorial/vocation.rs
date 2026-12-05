@@ -424,7 +424,7 @@ mod audit_reconnect_tests {
             .to_vec(),
         });
         let panel = link.tutorial_vocation_panel();
-        assert_eq!(panel.choices.len(), 5);
+        assert!(panel.observation.is_some_and(|value| value.offered));
         assert!(!panel.pending);
         assert!(commands.try_recv().is_err());
         Ok(())

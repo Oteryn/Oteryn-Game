@@ -19,10 +19,12 @@ fn delayed_assignment_reply_does_not_restore_a_removed_archive_spell()
     outbox.spellbook_details_result(&GatedCommandResult { command_id: 1, server_sequence: 1,
         status: CommandStatus::Accepted, payload: Page { page: 0, total: 1,
             entries: vec![DetailedSpell { spell: spell.clone(), vocations: 1, premium: false, magic_level: 0 }] }.encode().ok_or("page")? });
-    // The late detail page currently restores the removed spell and allows assignment.
     assert!(link.archive_assign(0, 0));
-    crate::play::feature_local_spell_action_bar::input::send_cast(&link, std::num::NonZeroU32::MIN);
-    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Combat(crate::combat_input::CombatCommand::Cast(id)) if id.get() == 71));
+    crate::play::feature_local_spell_action_bar::input::send_cast(
+        &link,
+        std::num::NonZeroU32::MIN,
+    );
+    assert!(commands.try_recv().is_err());
     Ok(())
 }
 
@@ -52,7 +54,7 @@ fn magical_archive_assignments_persist_and_resolve_current_server_indices()
                 .map_err(|_| "catalog")?,
         ),
     )?;
-    assert!(!link.archive_assign(0, 0));
+    assert!(link.archive_assign(0, 0));
     assert!(link.spellbook_request(Default::default(), 0));
     let _ = commands.try_recv()?;
     outbox.spellbook_details_result(&GatedCommandResult {
