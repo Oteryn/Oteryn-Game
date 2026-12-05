@@ -95,7 +95,7 @@ async fn answer(
     if member {
         // War entries have no character operation. Their UUIDv7 records the booking time,
         // and the war ID identifies the source of the automatic debit or credit.
-        let rows=sqlx::query("SELECT e.ordinal,e.kind,e.amount,e.balance_before,e.balance_after,COALESCE(o.actor,e.war_id)::text AS actor,e.war_id::text AS war_id
+        let rows=sqlx::query("SELECT e.ordinal,e.kind,e.amount,e.balance_before,e.balance_after,COALESCE(o.actor,e.war_id)::text AS actor
             FROM game_guild_bank_entries e LEFT JOIN game_guild_bank_operations o USING(operation_id)
             WHERE e.guild_id=encode($1,'hex')::uuid AND ($2::bigint IS NULL OR e.ordinal<$2)
               AND ($3 OR e.kind NOT LIKE 'GUILDHALL_%')
@@ -120,10 +120,6 @@ async fn answer(
                 before: nonnegative(row.try_get("balance_before")?)?,
                 after: nonnegative(row.try_get("balance_after")?)?,
                 actor: uuid_text(&row.try_get::<String, _>("actor")?)?,
-                war_id: row
-                    .try_get::<Option<String>, _>("war_id")?
-                    .map(|id| uuid_text(&id))
-                    .transpose()?,
             });
         }
         if more {

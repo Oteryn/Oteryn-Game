@@ -172,7 +172,6 @@ fn cp01_guild_bank_scenario() -> Result<(), Error> {
                             before: ordinal,
                             after: ordinal + 1,
                             actor: ITEM,
-                            war_id: None,
                         })
                         .collect();
                     send(

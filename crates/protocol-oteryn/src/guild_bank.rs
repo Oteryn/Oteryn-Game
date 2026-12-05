@@ -42,8 +42,6 @@ pub struct GuildBankEntry {
     pub before: u64,
     pub after: u64,
     pub actor: [u8; 16],
-    /// War reserve and settlement entries identify their originating war.
-    pub war_id: Option<[u8; 16]>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuildBankClaim {
@@ -187,9 +185,6 @@ pub fn decode_guild_bank_query(bytes: &[u8]) -> WireResult<GuildBankQuery> {
 }
 fn entry_bytes(e: &GuildBankEntry) -> WireResult<Vec<u8>> {
     uuid(&e.actor)?;
-    if let Some(war_id) = e.war_id {
-        uuid(&war_id)?;
-    }
     if e.ordinal == 0
         || e.ordinal > i64::MAX as u64
         || e.kind == 0
@@ -221,16 +216,12 @@ fn entry_bytes(e: &GuildBankEntry) -> WireResult<Vec<u8>> {
         push_varint_field(&mut out, f, v);
     }
     push_message_field(&mut out, 6, &e.actor);
-    if let Some(war_id) = e.war_id {
-        push_message_field(&mut out, 7, &war_id);
-    }
     Ok(out)
 }
 fn decode_entry(bytes: &[u8]) -> WireResult<GuildBankEntry> {
     bounded(bytes, 128)?;
     let mut fields = [None; 5];
     let mut actor = None;
-    let mut war_id = None;
     let mut c = 0;
     while c < bytes.len() {
         let key = read_varint(bytes, &mut c)?;
@@ -240,7 +231,6 @@ fn decode_entry(bytes: &[u8]) -> WireResult<GuildBankEntry> {
                 set_once(&mut fields[i], read_varint(bytes, &mut c)?)?;
             }
             50 => set_once(&mut actor, uuid(read_bytes(bytes, &mut c)?)?)?,
-            58 => set_once(&mut war_id, uuid(read_bytes(bytes, &mut c)?)?)?,
             _ => return malformed(),
         }
     }
@@ -255,7 +245,6 @@ fn decode_entry(bytes: &[u8]) -> WireResult<GuildBankEntry> {
         before: f.next().ok_or(GuildBankWireError::Malformed)??,
         after: f.next().ok_or(GuildBankWireError::Malformed)??,
         actor: actor.ok_or(GuildBankWireError::Malformed)?,
-        war_id,
     };
     entry_bytes(&e)?;
     Ok(e)
