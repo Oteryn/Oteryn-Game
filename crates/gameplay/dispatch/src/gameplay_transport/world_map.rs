@@ -414,12 +414,13 @@ fn plan_with_house<F: MapFacts>(
         let start = entries.len();
         for stack_index in kept {
             let entry = &stack[stack_index];
-            // Command 66 addresses fixed training statues through the map handle table.
+            // Commands 66 and 67 address fixed training statues and exercise dummies through the
+            // map handle table.
             // Apply the usual handle budget without altering pickup or container policy.
-            let training_statue = matches!(entry.source, EntrySource::Base { .. })
+            let training_target = matches!(entry.source, EntrySource::Base { .. })
                 && matches!(entry.facts.definition, MapDefinition::Item(reference)
                     if training_statues.contains(&reference));
-            let handle_bearing = entry.source.handle_bearing() || training_statue;
+            let handle_bearing = entry.source.handle_bearing() || training_target;
             if handle_bearing {
                 ranked.push((view::budget_key(at, pos, stack_index), entries.len()));
             }

@@ -157,7 +157,7 @@ async fn observe_in_lane(
     let ground = loop_move::loop_ground_in_lane(admission, &permit, at.map.overlay.base(), index)
         .await
         .ok()?;
-    let training_statues = if view.training_statues_enabled() {
+    let training_targets = if view.training_statues_enabled() {
         admission
             .states
             .training
@@ -168,6 +168,7 @@ async fn observe_in_lane(
                 rates
                     .statues
                     .keys()
+                    .chain(rates.dummies.keys())
                     .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
                     .collect::<Vec<_>>()
             })
@@ -180,6 +181,6 @@ async fn observe_in_lane(
         items,
         Some(&ground),
         admission.reset_epoch,
-        &training_statues,
+        &training_targets,
     ))
 }
