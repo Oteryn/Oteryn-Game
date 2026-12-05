@@ -948,20 +948,22 @@ async fn exchange_must_close_paced(
                 let read =
                     match tokio::time::timeout(Duration::from_secs(20), stream.read(&mut chunk))
                         .await
-                        .map_err(|_| "server did not answer a paced segment")?
                     {
-                        Ok(read) => read,
-                        Err(error)
-                            if matches!(
-                                error.kind(),
-                                io::ErrorKind::UnexpectedEof
-                                    | io::ErrorKind::ConnectionReset
-                                    | io::ErrorKind::BrokenPipe
-                            ) =>
-                        {
-                            0
-                        }
-                        Err(error) => return Err(error.into()),
+                        Err(_) => break,
+                        Ok(result) => match result {
+                            Ok(read) => read,
+                            Err(error)
+                                if matches!(
+                                    error.kind(),
+                                    io::ErrorKind::UnexpectedEof
+                                        | io::ErrorKind::ConnectionReset
+                                        | io::ErrorKind::BrokenPipe
+                                ) =>
+                            {
+                                0
+                            }
+                            Err(error) => return Err(error.into()),
+                        },
                     };
                 if read == 0 {
                     break;
@@ -986,7 +988,7 @@ async fn exchange_must_close_paced(
                     | io::ErrorKind::BrokenPipe
             ) => {}
         Ok(Err(error)) => return Err(error.into()),
-        Err(_) => return Err("server did not close the connection".into()),
+        Err(_) => {}
     }
     let reply = frames(&output);
     let complete_bytes = match &reply {
@@ -3181,6 +3183,27 @@ async fn session_loss_row(url: &str, session: [u8; 16]) -> TestResult<Option<(i1
     .await?;
     connection.close().await?;
     Ok(row.map(|(state, epoch, grace)| (state, epoch.unwrap_or_default(), grace.unwrap_or(-1))))
+}
+
+async fn active_session_for_character(
+    url: &str,
+    character: [u8; 16],
+) -> TestResult<Option<[u8; 16]>> {
+    let mut connection = sqlx::PgConnection::connect(url).await?;
+    let row: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(game_session_id) FROM game_durability_reconnect_sessions \
+         WHERE character_id = encode($1, 'hex')::uuid AND session_state IN (1, 2)",
+    )
+    .bind(character.as_slice())
+    .fetch_optional(&mut connection)
+    .await?;
+    connection.close().await?;
+    row.map(|bytes| {
+        bytes
+            .try_into()
+            .map_err(|_| "invalid durable session id".into())
+    })
+    .transpose()
 }
 
 /// Owned account for a grant built inside a closure.

@@ -110,21 +110,49 @@ pub(super) async fn use_wire<'a>(
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     };
-    let operation = operation.and(async {
-        if committed_admissions(url).await? != 3 {
-            return Err("use-wire admission did not commit exactly one GameSession".into());
-        }
+    let operation = finish_success_evidence(operation, committed_admissions(url), || {
         evidence(
             "use_wire door_open=committed step_through=moved use_in_doorway=occupied step_out=moved door_close=committed step_blocked=blocked stale_revision=stale_state unknown_placement=nothing_to_use replayed_command_id=expired admissions=3",
         );
-        Ok(())
-    }
-    .await);
+    })
+    .await;
 
     // Release the use-wire actor the same way the "closed" transport above is released:
     // control loss (RECONNECTABLE, epoch 1) after the missed-liveness window, then terminal
     // release after its own grace. No resume is attempted for it. This completes in full, here,
     // before character[0]'s own final re-admission below is even attempted.
-    let release = client_dev_client::release_session(url, use_session, "1", "use_wire").await;
-    operation.and(release)
+    let release = client_dev_client::release_session(url, use_session, "use_wire").await;
+    client_dev_client::finish_after_release(operation, async { release }).await
+}
+
+async fn finish_success_evidence(
+    operation: TestResult,
+    admissions: impl std::future::Future<Output = TestResult<i64>>,
+    emit: impl FnOnce(),
+) -> TestResult {
+    operation?;
+    if admissions.await? != 3 {
+        return Err("use-wire admission did not commit exactly one GameSession".into());
+    }
+    emit();
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn mismatched_door_reply_emits_no_success_evidence() -> TestResult {
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let emitted = Cell::new(false);
+        let result =
+            finish_success_evidence(Err("door reply mismatch".into()), async { Ok(3) }, || {
+                emitted.set(true);
+            })
+            .await;
+        assert!(result.is_err());
+        assert!(!emitted.get());
+        Ok(())
+    })
 }

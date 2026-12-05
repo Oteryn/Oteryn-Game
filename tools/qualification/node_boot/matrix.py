@@ -219,7 +219,7 @@ def plan(
 
     shards = base_shards(size)
     # Copies must fit the shard limit: wider row batches make room for them.
-    while len(shards) * int(repeat) > MAX_SHARDS and size < len(indices):
+    while len(shards) * int(repeat) > MAX_SHARDS and size < max(indices) + 1:
         size += 1
         shards = base_shards(size)
     # A timing failure shows on some runs only: each copy runs the same shard on its own machine.

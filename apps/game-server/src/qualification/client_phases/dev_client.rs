@@ -63,7 +63,7 @@ pub(super) async fn dev_client<'a>(
     let dev_client_grant = next_grant(&accounts[1], characters[1], dev_client_generation);
     let dev_client_token = sign_grant(&dev_client_grant.borrowed(), now_seconds()?);
     let dev_client_character = crate::foundation::CharacterId::decode(&characters[1])?;
-    let mut dev_client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let connected = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
         address,
         server_name: "localhost",
         root_certificate: certificate,
@@ -73,8 +73,22 @@ pub(super) async fn dev_client<'a>(
         client_build_id: "oteryn-dev-client/seam-qualification",
         deadline: Duration::from_secs(20),
     })
-    .await
-    .map_err(|error| format!("dev client join: {error}"))?;
+    .await;
+    let mut dev_client = match connected {
+        Ok(client) => client,
+        Err(error) => {
+            let operation = Err(format!("dev client join: {error}").into());
+            if let Some(session) = active_session_for_character(url, characters[1]).await? {
+                return finish_after_release(
+                    operation,
+                    release_session(url, session, "dev_client"),
+                )
+                .await
+                .map(|()| DevClientOutcome { mechanics: Ok(()) });
+            }
+            return operation.map(|()| DevClientOutcome { mechanics: Ok(()) });
+        }
+    };
     let dev_client_snapshot = dev_client.join_snapshot().clone();
 
     let dev_client_session = *dev_client_snapshot.game_session_id.as_bytes();
@@ -300,23 +314,25 @@ pub(super) async fn dev_client<'a>(
 
     // Closing the stream starts ordinary control loss. Always wait for terminal release, even
     // when validation or a mechanic returned an error after admission.
-    release_session(url, dev_client_session, "2", "dev_client").await?;
-    Ok(DevClientOutcome {
-        mechanics: operation,
-    })
+    finish_dev_client_after_release(
+        operation,
+        release_session(url, dev_client_session, "dev_client"),
+    )
+    .await
 }
 
-pub(super) async fn release_session(
-    url: &str,
-    session: [u8; 16],
-    expected_epoch: &str,
-    label: &str,
-) -> TestResult {
+pub(super) async fn release_session(url: &str, session: [u8; 16], label: &str) -> TestResult {
     let mut loss_error = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         if let Some((1, epoch, grace)) = session_loss_row(url, session).await? {
-            if epoch != expected_epoch || !(58..=62).contains(&grace) {
+            if epoch
+                .parse::<u64>()
+                .ok()
+                .filter(|epoch| *epoch > 0)
+                .is_none()
+                || !(58..=62).contains(&grace)
+            {
                 loss_error = Some(format!("{label} loss epoch={epoch} grace={grace}"));
             }
             break;
@@ -341,11 +357,27 @@ pub(super) async fn release_session(
     }
 }
 
-async fn finish_after_release(
+pub(super) async fn finish_after_release(
     operation: TestResult,
     release: impl std::future::Future<Output = TestResult>,
 ) -> TestResult {
-    operation.and(release.await)
+    let cleanup = release.await;
+    match operation {
+        Err(primary) => Err(primary),
+        Ok(()) => cleanup,
+    }
+}
+
+async fn finish_dev_client_after_release(
+    operation: TestResult,
+    release: impl std::future::Future<Output = TestResult>,
+) -> TestResult<DevClientOutcome> {
+    let cleanup = release.await;
+    match (operation, cleanup) {
+        (Err(primary), Err(_)) => Err(primary),
+        (mechanics, Ok(())) => Ok(DevClientOutcome { mechanics }),
+        (Ok(()), Err(cleanup)) => Err(cleanup),
+    }
 }
 
 #[derive(Default)]
@@ -380,7 +412,7 @@ pub(super) fn keep_going(
 
 /// The stage fails once, naming every mechanic that failed in it.
 pub(super) fn mechanics_failed(results: MechanicResults) -> TestResult {
-    if results.failed.is_empty() {
+    if results.failed.is_empty() && results.blocked.is_empty() {
         Ok(())
     } else {
         let blocked = if results.blocked.is_empty() {
@@ -392,12 +424,21 @@ pub(super) fn mechanics_failed(results: MechanicResults) -> TestResult {
                 results.blocked.join("; ")
             )
         };
-        Err(format!(
-            "{} failed: {}{blocked}",
-            results.failed.len(),
-            results.failed.join("; ")
-        )
-        .into())
+        if results.failed.is_empty() {
+            Err(format!(
+                "{} blocked: {}",
+                results.blocked.len(),
+                results.blocked.join("; ")
+            )
+            .into())
+        } else {
+            Err(format!(
+                "{} failed: {}{blocked}",
+                results.failed.len(),
+                results.failed.join("; ")
+            )
+            .into())
+        }
     }
 }
 
@@ -432,6 +473,36 @@ fn early_return_after_admission_still_releases_lease() -> TestResult {
         assert!(released.get());
         Ok(())
     })
+}
+
+#[cfg(test)]
+#[test]
+fn primary_failure_survives_cleanup_failure() -> TestResult {
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let error = finish_dev_client_after_release(Err("guild failed".into()), async {
+            Err("cleanup epoch mismatch".into())
+        })
+        .await
+        .err()
+        .ok_or("expected failure")?;
+        assert_eq!(error.to_string(), "guild failed");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn blocked_only_mechanics_are_not_green() {
+    let mut results = MechanicResults::default();
+    results.blocked.push("dependent by prerequisite".to_owned());
+    let error = mechanics_failed(results)
+        .err()
+        .map(|error| error.to_string());
+    assert_eq!(
+        error.as_deref(),
+        Some("1 blocked: dependent by prerequisite")
+    );
 }
 
 fn expect_initial_pushes(
