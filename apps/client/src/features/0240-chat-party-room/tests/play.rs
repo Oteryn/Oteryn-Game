@@ -165,10 +165,22 @@ fn party_rejections_preserve_disposition_and_retry_delay() {
     use crate::play::{mailbox::lock, play_channel};
     use oteryn_session::{ChatDisposition, ChatIntent, ChatOutcome};
     let (_link, _commands, outbox) = play_channel();
-    for disposition in [
-        ChatDisposition::Muted,
-        ChatDisposition::Exhausted,
-        ChatDisposition::NotAllowed,
+    for (disposition, wait_seconds, expected) in [
+        (
+            ChatDisposition::Muted,
+            17,
+            "Wait 17 seconds before speaking",
+        ),
+        (
+            ChatDisposition::Exhausted,
+            17,
+            "Wait 17 seconds before speaking",
+        ),
+        (
+            ChatDisposition::NotAllowed,
+            0,
+            "You are not allowed in this room",
+        ),
     ] {
         lock(&outbox.0).chat_party_room.pending = true;
         outbox.chat_result(
@@ -179,14 +191,12 @@ fn party_rejections_preserve_disposition_and_retry_delay() {
                 command_id: 1,
                 status: oteryn_session::CommandStatus::Rejected,
                 disposition,
-                wait_seconds: 17,
+                wait_seconds,
                 result_server_sequence: 1,
             },
         );
         let mailbox = lock(&outbox.0);
         assert!(!mailbox.chat_party_room.pending);
-        let feedback = mailbox.chat_party_room.feedback.as_deref().unwrap_or("");
-        assert!(feedback.contains(&format!("{disposition:?}")), "{feedback}");
-        assert!(feedback.contains("17"), "{feedback}");
+        assert_eq!(mailbox.chat_party_room.feedback.as_deref(), Some(expected));
     }
 }
