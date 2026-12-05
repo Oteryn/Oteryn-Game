@@ -392,6 +392,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return disposition(result);
             }
             Ok(None) => {}
+            // A refused receipt checkout is a typed holder park; no craft was issued.
+            Err(error) if super::checkout_outcome(&error).is_some() => {
+                attempt.busy = error.holder_busy().or(attempt.busy);
+                return None;
+            }
             // A failed receipt lookup leaves the original command eligible for replay.
             Err(_) => return None,
         }

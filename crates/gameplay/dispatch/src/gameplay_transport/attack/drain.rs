@@ -1705,7 +1705,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ = self.drain_cloak_blood_with_permit(&pvp_permit).await;
         drop(pvp_permit);
         self.save_trained_levels(trained).await;
-        let _ = self.drain_native_quest_hits().await;
+        let _ = self.drain_native_quest_hits_typed().await;
     }
 }
 

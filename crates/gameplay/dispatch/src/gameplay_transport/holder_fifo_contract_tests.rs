@@ -57,10 +57,7 @@ fn movement_preflight_refusals_have_closed_operator_evidence() {
     let (rotten_refusal, _) = after_rotten
         .split_once("StepOutcome::rejected()")
         .unwrap_or_default();
-    assert!(
-        rotten_refusal
-            .contains(r#"operator_event("event=step_rejected_movement kind=NotQualified")"#)
-    );
+    assert!(rotten_refusal.contains("operator_event(&event)"));
     assert!(source.contains(r#"operator_event("event=step_rejected_source_map");"#));
 }
 

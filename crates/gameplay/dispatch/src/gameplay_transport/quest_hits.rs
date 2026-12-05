@@ -7,10 +7,6 @@ use crate::durability::{
 use std::sync::Arc;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn drain_native_quest_hits(&self) -> bool {
-        self.drain_native_quest_hits_typed().await.unwrap_or(false)
-    }
-
     pub(super) async fn drain_native_quest_hits_typed(
         &self,
     ) -> Result<bool, crate::durability::HolderBusy> {

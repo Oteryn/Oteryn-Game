@@ -3414,14 +3414,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// bounty may be changed by any earlier kill. Each entry gets its own current
     /// fence, and no later entry passes an in-flight, parked or retrying predecessor.
     pub(super) async fn drain_kill_rewards(&self, _session: GameSessionId) -> DrainOutcome {
-        if !self.drain_native_quest_hits().await {
-            return self.kill_reward_deferred("native_quest_hits", None);
+        match self.drain_native_quest_hits_typed().await {
+            Ok(true) => {}
+            Ok(false) => return self.kill_reward_deferred("native_quest_hits", None),
+            Err(busy) => {
+                super::flag_busy(busy);
+                return self.kill_reward_deferred("native_quest_hits", None);
+            }
         }
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
             let principal = self.states.attack.lock().await.kills().ordered_principal();
             let principal = match principal {
                 Ok(Some(principal)) => principal,
-                Ok(None) => return self.reconcile_boss_achievement_queue().await,
+                Ok(None) => {
+                    return match self.reconcile_boss_achievement_queue_typed().await {
+                        Ok(outcome) => outcome,
+                        Err(busy) => {
+                            super::flag_busy(busy);
+                            DrainOutcome::Deferred
+                        }
+                    };
+                }
                 Err(()) => return self.kill_reward_deferred("ordered_principal", None),
             };
             let fence = match self.current_quest_fence(principal.0).await {
@@ -3535,12 +3548,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.drain_native_quest_hits_typed().await? {
             return Ok(self.kill_reward_deferred("native_quest_hits", None));
         }
-        Ok(self.drain_kill_rewards(session).await)
-    }
-    pub(super) async fn reconcile_boss_achievement_queue(&self) -> DrainOutcome {
-        self.reconcile_boss_achievement_queue_typed()
-            .await
-            .unwrap_or(DrainOutcome::Deferred)
+        super::holder_attempt(false, self.drain_kill_rewards(session)).await
     }
 
     pub(super) async fn reconcile_boss_achievement_queue_typed(
@@ -3819,11 +3827,22 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
 impl DurableKillSettle<'_, '_, '_, '_> {
     async fn settle_soulpit(&self, entry: &PendingKillSettlement) -> SettleReport {
         let admission = self.admission;
-        let Some(permit) = admission.spell_lane_permit().await else {
-            return SettleReport {
-                verdict: SettleVerdict::Retry,
-                no_progression: false,
-            };
+        let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => permit,
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                super::flag_busy(busy);
+                return SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                };
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                };
+            }
         };
         let mut no_progression = false;
         let principal_gone = admission
@@ -3848,7 +3867,8 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .await
             {
                 Ok(masteries) => masteries,
-                Err(_) => {
+                Err(error) => {
+                    super::flag_checkout_ref(&error);
                     return SettleReport {
                         verdict: SettleVerdict::Retry,
                         no_progression: false,

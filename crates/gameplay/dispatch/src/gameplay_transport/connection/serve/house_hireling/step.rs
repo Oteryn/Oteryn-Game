@@ -120,7 +120,13 @@ mod tests {
                 let mut queue = Queue::default();
                 let due = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
                 let original = frame(1)?;
-                queue.buffer(original.clone(), due, tokio::time::Instant::now(), true);
+                queue.buffer(
+                    original.clone(),
+                    due,
+                    tokio::time::Instant::now(),
+                    tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                    true,
+                );
                 for id in 2..=65 {
                     write_frame(&mut client, &frame(id)?).await?;
                 }
@@ -207,13 +213,14 @@ impl Queue {
         frame: Vec<u8>,
         due: tokio::time::Instant,
         received_at: tokio::time::Instant,
+        deadline: tokio::time::Instant,
         paced: bool,
     ) {
         self.buffered = Some(BufferedStep {
             frame,
             due,
             received_at,
-            deadline: due,
+            deadline,
             holder_waiter: None,
             write: crate::gameplay_transport::WriteState::Absent,
             paced,

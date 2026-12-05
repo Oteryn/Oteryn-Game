@@ -232,7 +232,7 @@ fn foreground_admission_is_bounded_and_preserves_recovery_demand() -> TestResult
             root.issue_ready_semantic_pass(),
         ).await?;
         let error = result.err().ok_or("busy root was admitted past its budget")?;
-        assert!(matches!(error, crate::durability::DurabilityError::RootNotReady), "{error:?}");
+        assert!(matches!(error, crate::durability::DurabilityError::HolderBusy(_)), "{error:?}");
         assert!(started.elapsed() >= super::ROOT_RECOVERY_WINDOW);
         assert!(root.has_ready_demand());
         drop(holder);

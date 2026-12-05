@@ -1108,6 +1108,9 @@ pub(super) async fn committed_loop_move(
             return None;
         }
     };
+    if replay == LoopMoveReplay::Moved {
+        crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Committed);
+    }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
@@ -1998,6 +2001,9 @@ async fn move_loop_item_attempt(
     }
     let replayed_ground =
         touches_ground && matches!(&committed, Ok(Ok(receipt)) if receipt.replayed);
+    if matches!(&committed, Ok(Ok(_))) {
+        crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Committed);
+    }
     let fresh_corpse_busy = if touches_ground
         && ordinary_move
         && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed)

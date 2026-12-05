@@ -359,7 +359,6 @@ pub(super) async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
-        crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Unresolved);
         let result = admission
             .root
             .commit_map_item_mint(
@@ -370,6 +369,15 @@ pub(super) async fn move_map_item(
                 &mut candidate,
             )
             .await;
+        if !matches!(
+            &result,
+            Err(MapItemMintError::Unavailable(error))
+                if super::super::checkout_outcome(error).is_some()
+        ) {
+            crate::gameplay_transport::advance_write(
+                crate::gameplay_transport::WriteState::Unresolved,
+            );
+        }
         #[cfg(test)]
         let result = if result.is_ok()
             && let Ok(Some(barrier)) = MAP_MINT_ACK_LOST.try_with(std::cell::RefCell::take)

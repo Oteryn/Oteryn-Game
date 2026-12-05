@@ -2049,7 +2049,8 @@ impl<'r> AdmissionRetryBudget<'r> {
 
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
     match error {
-        crate::durability::DurabilityError::RootNotReady => AdmissionRefusal::Unavailable,
+        crate::durability::DurabilityError::RootNotReady
+        | crate::durability::DurabilityError::HolderBusy(_) => AdmissionRefusal::Unavailable,
         _ => AdmissionRefusal::Rejected,
     }
 }

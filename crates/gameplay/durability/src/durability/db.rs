@@ -2448,7 +2448,11 @@ impl DurabilityRoot {
         })
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
-        Ok(TokioInstant::now() + self.pass_deadline())
+        let now = TokioInstant::now();
+        Ok(super::holder_deadline()
+            .map_or(now + self.pass_deadline(), |deadline| {
+                bounded_pass_deadline(now, self.pass_deadline(), deadline)
+            }))
     }
 
 }

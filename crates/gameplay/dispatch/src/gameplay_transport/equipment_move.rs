@@ -506,6 +506,7 @@ pub(super) async fn committed_equipment_move(
             }
         }
     }
+    crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Committed);
     let session = command.game_session_id;
     if !admission
         .states

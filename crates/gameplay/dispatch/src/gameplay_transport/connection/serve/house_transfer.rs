@@ -450,7 +450,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await
                 .map_err(|_| ServeEnd::Disconnected)?
             };
-            let replay = if buffered_original
+            let replay = if !limited
+                && buffered_original
                 && selected.command_selected(command.command_type)
                 && matches!(
                     command.command_type,
@@ -615,7 +616,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due, received_at, true);
+                            queue.buffer(frame, due, received_at, deadline, true);
                             continue;
                         }
                         route::StepAction::HolderBusy(busy) => {
@@ -660,7 +661,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 item,
                                 steps: steps.into(),
                                 waiter: None,
-                                busy_deadline: None,
+                                busy_deadline: Some(deadline),
                             });
                             queue.set_podium_due(Some(services.step_due()));
                             continue;

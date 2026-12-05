@@ -233,7 +233,7 @@ pub async fn serve_gameplay(
     }
     // Recover retained boss awards before the listener and the other cadences
     // start competing for the durability holder.
-    let _ = authority.reconcile_boss_achievement_queue().await;
+    let _ = authority.reconcile_boss_achievement_queue_typed().await;
 
     // Retry deferred boss awards and QUEST-STATE-0 §5.4 obligations even in an empty Channel.
     let owner_retries = async {
@@ -249,7 +249,7 @@ pub async fn serve_gameplay(
             }
             let _ = authority
                 .root
-                .with_background_operation(authority.reconcile_boss_achievement_queue())
+                .with_background_operation(authority.reconcile_boss_achievement_queue_typed())
                 .await;
             authority.refresh_due_quest_sessions().await;
         }

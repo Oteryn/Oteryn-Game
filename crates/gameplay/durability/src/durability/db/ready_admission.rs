@@ -55,7 +55,8 @@ impl DurabilityRoot {
             };
             match pass {
                 Ok(pass) => return Ok(pass),
-                Err(DurabilityError::RootNotReady) if !holder_wait_forbidden() => {}
+                Err(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_))
+                    if !holder_wait_forbidden() => {}
                 Err(error) => return Err(error),
             }
             let _ = waiter.get_or_insert_with(|| self.holder_waiter_by(deadline));
@@ -69,7 +70,7 @@ impl DurabilityRoot {
             }
             match tokio::time::timeout_at(deadline, self.await_ready()).await {
                 Ok(Ok(()))
-                | Ok(Err(DurabilityError::RootNotReady))
+                | Ok(Err(DurabilityError::RootNotReady | DurabilityError::HolderBusy(_)))
                 | Ok(Err(DurabilityError::Database(SqlxFailureClass::Pool))) => {}
                 Ok(Err(error)) => return Err(error),
                 Err(_) => {

@@ -108,7 +108,7 @@ fn exercise() -> TestResult {
                     request
                 )
                 .await,
-                EquipmentMoveResult::Unknown,
+                EquipmentMoveResult::Committed,
             );
             drop(stream);
             let (next, payload) = recover(&owner, admitted, reference).await?;

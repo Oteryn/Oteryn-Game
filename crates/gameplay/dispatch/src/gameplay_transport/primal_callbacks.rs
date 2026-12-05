@@ -946,7 +946,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         target: ExactActorRef,
         cutoff: u64,
     ) -> Result<(), ()> {
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => permit,
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                super::flag_busy(busy);
+                return Err(());
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Err(());
+            }
+        };
         self.drain_primal_core_prefix_with_permit(&permit, target, cutoff)
             .await
     }

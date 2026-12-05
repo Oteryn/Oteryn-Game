@@ -3300,7 +3300,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             parked,
         );
         drop(states);
-        let _ = self.drain_native_quest_hits().await;
+        let _ = self.drain_native_quest_hits_typed().await;
         match result {
             Ok(result) => result,
             Err(_) => NativeCastDispatch::Pending,

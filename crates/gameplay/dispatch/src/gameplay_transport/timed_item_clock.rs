@@ -419,6 +419,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut clocks = self.states.timed_items.sessions.lock().await;
         let clock = clocks.entry(session).or_default();
+        let equipment_move_refresh_pending = clock.equipment_move_refresh_pending;
         let held: HashSet<_> = equipment
             .items
             .iter()
@@ -570,7 +571,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         drop(clocks);
         if house {
             // Expiry can change the resident's equipment and every derived effect.
-            if !retired_equipment {
+            if !retired_equipment && !equipment_move_refresh_pending {
                 return Ok(());
             }
             if !self
@@ -591,14 +592,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             {
                 clock.items.retain(|id, _| held.contains(id));
                 clock.refresh_equipment = false;
+                clock.equipment_move_refresh_pending = false;
             }
             return Ok(());
         }
         // Expiry may burn the ring without a client move. Re-read committed custody so
         // its contribution cannot outlive the timed budget. An ordinary checkpoint uses
         // its initial read, also repairing a previous expiry's failed acknowledgement/read.
-        let mut retired_effects = None;
-        if retired_equipment {
+        let mut refreshed_effects = None;
+        if retired_equipment || equipment_move_refresh_pending {
             #[cfg(test)]
             if let Ok((entered, proceed)) = RETIRED_EQUIPMENT_READ.try_with(Clone::clone) {
                 entered.notify_one();
@@ -619,7 +621,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ClockCheckpointError::rejected("retired equipment effects"));
             };
             active_mana_shield = active;
-            retired_effects = Some(effects);
+            refreshed_effects = Some(effects);
             proficiency_equipment = equipment;
         }
         let runtime = self.runtime.lock().await;
@@ -644,13 +646,13 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         if effects_owner::install_worn_conditions(state, &proficiency_equipment, native).is_none() {
             return Err(ClockCheckpointError::rejected("worn conditions"));
         }
-        if let Some(effects) = retired_effects {
+        if let Some(effects) = refreshed_effects {
             effects_owner::install_suppressions(state, effects);
         }
         state.install_equipped_mana_shield(active_mana_shield);
         drop(states);
         drop(runtime);
-        if retired_equipment
+        if (retired_equipment || equipment_move_refresh_pending)
             && let Some(clock) = self
                 .states
                 .timed_items
@@ -660,6 +662,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .get_mut(&session)
         {
             clock.refresh_equipment = false;
+            clock.equipment_move_refresh_pending = false;
         }
         Ok(())
     }

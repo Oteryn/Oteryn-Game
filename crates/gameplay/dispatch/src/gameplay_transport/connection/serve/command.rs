@@ -68,20 +68,10 @@ where
 {
     let write = input.write;
     let sql_retry_until = input.deadline;
-    let budget = decode_wire_envelope(&input.frame)
-        .ok()
-        .and_then(|envelope| envelope.client_command(session.generation).ok())
-        .and_then(|command| match command.command_type {
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT => {
-                Some(crate::durability::ROOT_RECOVERY_WINDOW)
-            }
-            oteryn_protocol_oteryn::inspection::COMMAND_TYPE_INSPECTION => {
-                Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
-            }
-            _ => None,
-        });
-    let deadline = budget.map(|budget| input.received_at + budget);
+    let deadline = input.deadline;
+    let sequence_expired_refusal = input.park == Some(ParkWake::Expired)
+        && input.write == crate::gameplay_transport::WriteState::Absent;
+
     let execute = async {
         crate::gameplay_transport::with_command_write(
             write,
@@ -93,12 +83,12 @@ where
         .await
         .0
     };
-    if let Some(deadline) = deadline {
-        return crate::gameplay_transport::within_operation(deadline, execute)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
+    if sequence_expired_refusal {
+        return execute.await;
     }
-    execute.await
+    crate::gameplay_transport::within_operation(deadline, execute)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?
 }
 
 // Construct the generated route off the command poll frame and pass only
