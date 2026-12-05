@@ -73,6 +73,9 @@ pub(super) fn apply_feature_result(
         280 => outbox.party_effects_result(result),
         381 => outbox.potion_durations_result(result),
         382 => outbox.death_protection_result(result),
+        crate::play::feature_0579_familiar_appearance::protocol::CAPABILITY => {
+            outbox.familiar_result(command, result)
+        }
         584 if command.kind
             == oteryn_session::death_protection::COMMAND_TYPE_DEATH_REPORT_QUERY =>
         {
