@@ -1966,7 +1966,6 @@ impl<'r> AdmissionRetryBudget<'r> {
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
         let mut first_error = None;
-        let mut busy_seen = None;
         let mut attempts = 0;
         loop {
             attempts += 1;
@@ -1976,7 +1975,6 @@ impl<'r> AdmissionRetryBudget<'r> {
                     | crate::durability::DurabilityError::HolderBusy(_)
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    busy_seen = error.holder_busy().or(busy_seen);
                     let holder_unavailable = matches!(
                         error,
                         crate::durability::DurabilityError::RootNotReady
@@ -1989,9 +1987,6 @@ impl<'r> AdmissionRetryBudget<'r> {
                         self.retries_changed_snapshot().await
                     };
                     if !retry {
-                        if holder_unavailable && let Some(busy) = busy_seen {
-                            return Err(crate::durability::DurabilityError::HolderBusy(busy));
-                        }
                         return Err(error);
                     }
                     first_error.get_or_insert(error);
