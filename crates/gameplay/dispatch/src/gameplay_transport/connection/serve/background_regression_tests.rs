@@ -11,12 +11,16 @@ use std::num::NonZeroU32;
 
 #[test]
 fn expired_parked_hotkey_without_write_is_refused_in_sequence() -> TestResult {
-    parked_hotkey_scenario(false)
+    parked_hotkey_scenario(None)
 }
 
+// Routed PostgreSQL: only a live holder connection can return (see `parked_hotkey_scenario`).
 #[test]
 fn holder_return_wakes_parked_command_before_deadline() -> TestResult {
-    parked_hotkey_scenario(true)
+    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+        return Ok(());
+    };
+    parked_hotkey_scenario(Some(admin))
 }
 
 #[test]
@@ -652,150 +656,235 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
         .map_err(|_| "hotkey retry test thread panicked")?
 }
 
-fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
+// `admin` is `Some` for the returning-holder variant: only a live pool connection can come
+// back to the holder queue. Without one, `wait_parked` takes its no-holder backoff and wakes
+// `Turn` at the retry floor whether or not anything returned, so that variant needs routed
+// PostgreSQL. The expired variant never connects: its root is the never-connected fixture
+// and the hotkey still takes its FIFO ticket on it.
+fn parked_hotkey_scenario(admin: Option<String>) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
+            // Real time while the database fixture connects and the holder is taken; paused
+            // time from the park on (sqlx timeouts would fire at once under paused I/O).
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
-                .start_paused(true)
                 .build()?
-                .block_on(async {
+                .block_on(async move {
+                    use crate::bestiary_postgres_harness::Harness;
                     use crate::durability::DurabilityRoot;
 
-                    let root = DurabilityRoot::connect_test_runtime(
-                        "postgresql://unused@localhost/unused?host=%2Fproc%2Foteryn-absolute-deadline",
-                    )?;
-                    let mut holder = Some(root.issue_ready_semantic_pass().await?);
-                    let authority = MoveOwner {
-                        holder: Some(root),
-                        hotkey_busy: Cell::new(true),
-                        ..MoveOwner::default()
-                    };
-                    let (mut stream, mut client) = tokio::io::duplex(1 << 20);
-                    let mut admitted = admitted(false)?;
-                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                        &[4, 6, 12, 14, 179],
-                    )
-                    .ok_or("hotkey capabilities")?;
-                    let actor = admitted.runtime_actor.ok_or("actor")?;
-                    let mut session = setup::prepare(
-                        &mut stream,
-                        &mut admitted,
-                        &authority,
-                        IDLE_LIVENESS,
-                        actor,
-                        observation(),
-                        integrity::Integrity::default(),
-                    )
-                    .await
-                    .map_err(|_| "hotkey setup")?;
-                    let first = command_frame(
-                        1,
-                        oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
-                        &1u32.to_be_bytes(),
-                    )?;
-                    let received_at = tokio::time::Instant::now();
-                    let input = receive(
-                        &mut stream,
-                        &authority,
-                        &mut session,
-                        Next::Held(first, false, received_at),
-                    )
-                    .await
-                    .map_err(|_| "receive first hotkey")?
-                    .ok_or("first hotkey input")?;
-                    let registered = std::sync::Arc::new(tokio::sync::Notify::new());
-                    DurabilityRoot::with_holder_owner(
-                        crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
-                            std::sync::Arc::clone(&registered),
-                            command::execute(&mut stream, &authority, &mut session, input),
+                    let harness = match admin {
+                        Some(admin) => Some(
+                            Harness::create(admin, "parked_hotkey_holder_return", false)
+                                .await
+                                .map_err(|error| error.to_string())?,
                         ),
-                    )
-                    .await
-                    .map_err(|_| "park first hotkey")?;
-                    tokio::time::timeout(std::time::Duration::ZERO, registered.notified())
-                        .await
-                        .map_err(|_| "hotkey did not register its FIFO ticket")?;
-                    let deadline = session
-                        .buffered
-                        .as_ref()
-                        .filter(|step| step.holder_waiter.is_some())
-                        .map(|step| step.deadline)
-                        .ok_or("hotkey was not parked on its holder ticket")?;
-
-                    let later = command_frame(
-                        2,
-                        oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
-                        &1u32.to_be_bytes(),
-                    )?;
-                    assert!(
-                        receive(
-                            &mut stream,
-                            &authority,
-                            &mut session,
-                            Next::Frame(Ok(later)),
-                        )
-                        .await
-                        .map_err(|_| "hold later hotkey")?
-                        .is_none()
-                    );
-                    assert_eq!(session.held.len(), 1);
-                    assert_eq!(authority.hotkey_calls.get(), 1);
-
-                    if holder_returns {
-                        authority.hotkey_busy.set(false);
-                        holder.take().ok_or("holder already returned")?.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                    } else {
-                        tokio::time::advance(
-                            deadline - PARK_RESERVE - tokio::time::Instant::now()
-                                + std::time::Duration::from_millis(1),
-                        )
-                        .await;
-                    }
-                    let Next::StepDue(wake) =
-                        poll::next(&mut stream, &authority, &mut session).await
-                    else {
-                        return Err("parked hotkey did not wake".into());
+                        None => None,
                     };
-                    assert_eq!(
-                        wake,
-                        if holder_returns { ParkWake::Turn } else { ParkWake::Expired }
-                    );
-                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue(wake))
-                        .await
-                        .map_err(|_| "receive parked hotkey")?
-                        .ok_or("parked hotkey input")?;
-                    assert_eq!(input.deadline, deadline);
-                    let sequence = session.sequence;
-                    let result = command::execute(&mut stream, &authority, &mut session, input).await;
-                    if holder_returns {
-                        result.map_err(|_| "redispatch returned hotkey")?;
-                        assert_eq!(authority.hotkey_calls.get(), 2);
-                        assert!(session.buffered.is_none());
-                        assert_eq!(session.commands.next_command_id(), 2);
-                    } else {
-                        // No write began, so an expired park is answered in sequence: the
-                        // hotkey is refused without a second authority call, not disconnected.
-                        result.map_err(|_| "expired hotkey must be refused, not disconnected")?;
-                        assert_eq!(authority.hotkey_calls.get(), 1);
-                        assert!(session.buffered.is_none());
-                        assert_eq!(session.held.len(), 1);
-                        assert_eq!(session.commands.next_command_id(), 2);
-                        assert_eq!(session.sequence, sequence + 1);
-                        let (command_id, status, server_sequence, _) =
-                            expired_command_result(&mut client).await?;
-                        assert_eq!(command_id, 1);
-                        assert_eq!(status, CommandStatus::Rejected);
-                        assert_eq!(server_sequence, session.sequence);
-                        drop(holder.take());
-                    }
+                    let (root, holder) = match &harness {
+                        Some(harness) => (
+                            harness.root.clone(),
+                            Some(harness.root.issue_ready_semantic_pass().await?),
+                        ),
+                        None => (
+                            DurabilityRoot::connect_test_runtime(
+                                "postgresql://unused@localhost/unused?host=%2Fproc%2Foteryn-absolute-deadline",
+                            )?,
+                            None,
+                        ),
+                    };
+                    tokio::time::pause();
+                    let result = parked_hotkey_turn(root, holder).await;
+                    tokio::time::resume();
+                    let cleanup = match harness {
+                        Some(harness) => harness.cleanup().await.map_err(|error| error.to_string()),
+                        None => Ok(()),
+                    };
+                    result?;
+                    cleanup?;
                     Ok(())
                 })
         })?
         .join()
         .map_err(|_| "parked hotkey test thread panicked")?
+}
+
+// Runs under paused time and returns paused, on every path.
+async fn parked_hotkey_turn(
+    root: crate::durability::DurabilityRoot,
+    mut holder: Option<crate::durability::IssuedSemanticPass>,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+
+    let holder_returns = holder.is_some();
+    let authority = MoveOwner {
+        holder: Some(root),
+        hotkey_busy: Cell::new(true),
+        ..MoveOwner::default()
+    };
+    let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+    let mut admitted = admitted(false)?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 12, 14, 179])
+            .ok_or("hotkey capabilities")?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let mut session = setup::prepare(
+        &mut stream,
+        &mut admitted,
+        &authority,
+        IDLE_LIVENESS,
+        actor,
+        observation(),
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "hotkey setup")?;
+    let first = command_frame(
+        1,
+        oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+        &1u32.to_be_bytes(),
+    )?;
+    let received_at = tokio::time::Instant::now();
+    let input = receive(
+        &mut stream,
+        &authority,
+        &mut session,
+        Next::Held(first, false, received_at),
+    )
+    .await
+    .map_err(|_| "receive first hotkey")?
+    .ok_or("first hotkey input")?;
+    DurabilityRoot::with_holder_owner(command::execute(
+        &mut stream,
+        &authority,
+        &mut session,
+        input,
+    ))
+    .await
+    .map_err(|_| "park first hotkey")?;
+    // A `HolderWaiter` exists only as a place taken in this root's holder FIFO queue.
+    let deadline = session
+        .buffered
+        .as_ref()
+        .filter(|step| step.holder_waiter.is_some() && !step.paced)
+        .map(|step| step.deadline)
+        .ok_or("hotkey was not parked on its holder ticket")?;
+
+    let later = command_frame(
+        2,
+        oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+        &1u32.to_be_bytes(),
+    )?;
+    assert!(
+        receive(
+            &mut stream,
+            &authority,
+            &mut session,
+            Next::Frame(Ok(later)),
+        )
+        .await
+        .map_err(|_| "hold later hotkey")?
+        .is_none()
+    );
+    assert_eq!(session.held.len(), 1);
+    assert_eq!(authority.hotkey_calls.get(), 1);
+
+    if let Some(holder) = holder.take() {
+        authority.hotkey_busy.set(false);
+        // The pass returns its connection over real I/O, so the clock runs only for that.
+        tokio::time::resume();
+        let returned = holder.run(|_, _| Box::pin(async { Ok(()) })).await;
+        tokio::time::pause();
+        returned?;
+        assert!(
+            authority
+                .holder
+                .as_ref()
+                .is_some_and(DurabilityRoot::is_ready),
+            "the returned holder must be back in the idle pool"
+        );
+        assert!(tokio::time::Instant::now() < deadline - PARK_RESERVE);
+    } else {
+        tokio::time::advance(
+            deadline - PARK_RESERVE - tokio::time::Instant::now()
+                + std::time::Duration::from_millis(1),
+        )
+        .await;
+    }
+    let polled_at = tokio::time::Instant::now();
+    let wake = parked_wake(&mut stream, &authority, &mut session).await?;
+    assert_eq!(
+        wake,
+        if holder_returns {
+            ParkWake::Turn
+        } else {
+            ParkWake::Expired
+        }
+    );
+    if holder_returns {
+        // The returned holder is this ticket's turn: the park wakes on it at once, not
+        // at its retry floor or after the reconcile backoff a busy or kept holder waits for.
+        assert_eq!(tokio::time::Instant::now(), polled_at);
+        println!("parked_hotkey_holder_return: woke Turn at once on the returned holder");
+    }
+    let input = receive(&mut stream, &authority, &mut session, Next::StepDue(wake))
+        .await
+        .map_err(|_| "receive parked hotkey")?
+        .ok_or("parked hotkey input")?;
+    assert_eq!(input.deadline, deadline);
+    let sequence = session.sequence;
+    let result = command::execute(&mut stream, &authority, &mut session, input).await;
+    if holder_returns {
+        result.map_err(|_| "redispatch returned hotkey")?;
+        assert_eq!(authority.hotkey_calls.get(), 2);
+        assert!(session.buffered.is_none());
+        assert_eq!(session.commands.next_command_id(), 2);
+    } else {
+        // No write began, so an expired park is answered in sequence: the
+        // hotkey is refused without a second authority call, not disconnected.
+        result.map_err(|_| "expired hotkey must be refused, not disconnected")?;
+        assert_eq!(authority.hotkey_calls.get(), 1);
+        assert!(session.buffered.is_none());
+        assert_eq!(session.held.len(), 1);
+        assert_eq!(session.commands.next_command_id(), 2);
+        assert_eq!(session.sequence, sequence + 1);
+        let (command_id, status, server_sequence, _) = expired_command_result(&mut client).await?;
+        assert_eq!(command_id, 1);
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(server_sequence, session.sequence);
+    }
+    Ok(())
+}
+
+// Serves what `poll::next` selects until the parked command wakes, as the serve loop does. A
+// periodic refresh already due wins the poll and gives input the next turn, so at most one
+// refresh comes before the wake.
+async fn parked_wake(
+    stream: &mut tokio::io::DuplexStream,
+    authority: &MoveOwner,
+    session: &mut ServeState,
+) -> TestResult<ParkWake> {
+    let next = match poll::next(&mut *stream, authority, &mut *session).await {
+        Next::StepDue(wake) => return Ok(wake),
+        refresh @ (Next::Probe
+        | Next::Serene
+        | Next::QuestLog
+        | Next::Chat
+        | Next::Visibility
+        | Next::Combat
+        | Next::Npc) => {
+            receive(&mut *stream, authority, &mut *session, refresh)
+                .await
+                .map_err(|_| "serve refresh before the parked wake")?;
+            poll::next(&mut *stream, authority, &mut *session).await
+        }
+        _ => return Err("parked hotkey did not wake".into()),
+    };
+    match next {
+        Next::StepDue(wake) => Ok(wake),
+        _ => Err("parked hotkey did not wake on the input turn after a refresh".into()),
+    }
 }
 
 // Reads the client side up to the first CommandResult: (command id, status, server
