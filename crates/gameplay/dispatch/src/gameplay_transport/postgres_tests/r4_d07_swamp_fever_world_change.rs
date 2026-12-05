@@ -192,39 +192,39 @@ fn r4_d07_swamp_fever_collection_is_scoped_to_ottokars_current_save() -> TestRes
                     .map_err(debug)?
                     .ok_or("quest fence")?
                     .item_fence();
-                let ordinal = reference.command_id().get();
-                super::quest_world_callbacks_fixtures::input_item_with_transfer_ordinal(
-                    &owner, fence, &pickup, 8005, true, ordinal,
+                let command = UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: reference.command_id().get(),
+                    item_fence: Some(fence),
+                };
+                // The transfer's own transaction decides the owed row under the Collect probe.
+                crate::durability::quest_state::collect_outcome::with_collect_probe(
+                    crate::gameplay_transport::quest_collections::collect_probe(&owner, &command),
+                    super::quest_world_callbacks_fixtures::input_item_with_transfer_ordinal(
+                        &owner,
+                        fence,
+                        &pickup,
+                        8005,
+                        true,
+                        command.command_id,
+                    ),
                 )
                 .await?;
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: ordinal,
-                    item_fence: Some(fence),
-                }
+                command
             };
-            let copy = owner
-                .states
-                .quest_sessions
-                .lock()
-                .map_err(debug)?
-                .get_mut(&admitted.game_session_id)
-                .ok_or("quest session")?
-                .copy
-                .take();
-            assert!(
-                copy.is_some(),
-                "the fixture suspends an admitted quest copy"
-            );
+            // Hold the owed row, so the composed tail cannot settle it for this acknowledgement.
+            let mut held = h.pool.begin().await?;
+            let owed: i16 = sqlx::query_scalar(
+                "SELECT state FROM game_quest_collect_outcome
+                 WHERE command_id=$1::text::numeric AND transition_key=$2 FOR UPDATE",
+            )
+            .bind(fifth.command_id.to_string())
+            .bind(&collection.key)
+            .fetch_one(&mut *held)
+            .await?;
+            assert_eq!(owed, 1, "the fifth pickup decided an owed row");
             let deferred = owner.committed_item_move(deps.actor, fifth).await;
-            owner
-                .states
-                .quest_sessions
-                .lock()
-                .map_err(debug)?
-                .get_mut(&admitted.game_session_id)
-                .ok_or("quest session")?
-                .copy = copy;
+            held.rollback().await?;
             assert!(
                 matches!(
                     deferred,
@@ -319,13 +319,19 @@ async fn pickup_without_observer(
         .map_err(debug)?
         .ok_or("quest fence")?
         .item_fence();
-    // Commit at the durable owner without reaching the composed acknowledgement.
-    input_item(owner, fence, item, seed, true).await?;
-    Ok(UseCommand {
+    let command = UseCommand {
         game_session_id: session,
         command_id: input_item_transfer_ordinal(seed),
         item_fence: Some(fence),
-    })
+    };
+    // Commit at the durable owner without reaching the composed acknowledgement. As on a
+    // connection, the transfer's own transaction decides any owed Collect row.
+    crate::durability::quest_state::collect_outcome::with_collect_probe(
+        crate::gameplay_transport::quest_collections::collect_probe(owner, &command),
+        input_item(owner, fence, item, seed, true),
+    )
+    .await?;
+    Ok(command)
 }
 
 async fn replay_pickup(

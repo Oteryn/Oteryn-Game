@@ -143,6 +143,81 @@ pub(super) async fn mark_paid(
         .execute(&mut **tx).await?.rows_affected() == 1)
 }
 
+/// How the fenced settle transaction closes an owed row.
+#[derive(Clone, Copy)]
+pub(super) enum OwedSettle {
+    Paid,
+    Lapsed(&'static str),
+}
+
+impl DurabilityRoot {
+    /// The one settle write outside a committed payout: lock the row, prove the current
+    /// gameplay fence, then close a still-owed row. A stale fence returns its error and leaves
+    /// the row owed. A lapse of a row decided under another Collect definition than
+    /// `definition_identity` records `DEFINITION_CHANGED`.
+    pub(super) async fn settle_owed_quest_collect(
+        &self,
+        authority: &super::ReconciledCharacterAuthority<'_, '_>,
+        node: &super::NodeIncarnationProof,
+        fence: super::CurrentCharacterGameplayFence,
+        origin: CommandRef,
+        transition_key: &str,
+        definition_identity: Option<[u8; 32]>,
+        to: OwedSettle,
+    ) -> super::Result<()> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| super::CharacterProgressionError::AuthorityRejected)?;
+        let node = node.clone();
+        let transition_key = transition_key.to_owned();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    super::assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::lock_admission_relations(&mut tx).await?;
+                    let character = fence.character_id.as_bytes().as_slice();
+                    let session = origin.game_session_id();
+                    let command = origin.command_id().get().to_string();
+                    let row = sqlx::query("SELECT state,definition_identity FROM game_quest_collect_outcome WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND transition_key=$4 FOR UPDATE")
+                        .bind(character)
+                        .bind(session.as_bytes().as_slice())
+                        .bind(&command)
+                        .bind(&transition_key)
+                        .fetch_optional(&mut *tx).await?;
+                    let Some(row) = row else {
+                        return Ok(Err(super::CharacterProgressionError::InvalidInput));
+                    };
+                    if let Err(error) = super::assert_gameplay_fence(&mut tx, &fence, &node).await? {
+                        return Ok(Err(error));
+                    }
+                    if row.try_get::<i16, _>("state")? == 1 {
+                        let (state, reason) = match to {
+                            OwedSettle::Paid => (2_i16, None),
+                            OwedSettle::Lapsed(reason) => {
+                                let stored: Vec<u8> = row.try_get("definition_identity")?;
+                                let changed = definition_identity
+                                    .is_some_and(|current| stored.as_slice() != current.as_slice());
+                                (3, Some(if changed { "DEFINITION_CHANGED" } else { reason }))
+                            }
+                        };
+                        sqlx::query("UPDATE game_quest_collect_outcome SET state=$5,reason=$6,settled_at=now() WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND transition_key=$4 AND state=1")
+                            .bind(character)
+                            .bind(session.as_bytes().as_slice())
+                            .bind(&command)
+                            .bind(&transition_key)
+                            .bind(state)
+                            .bind(reason)
+                            .execute(&mut *tx).await?;
+                    }
+                    super::commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(()))
+                })
+            })
+            .await?
+    }
+}
+
 pub async fn with_collect_probe<F: Future>(probe: Option<Arc<CollectProbe>>, future: F) -> F::Output {
     match probe {
         Some(probe) => COLLECT_PROBE.scope(probe, future).await,

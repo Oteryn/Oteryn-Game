@@ -95,7 +95,8 @@ impl DurabilityRoot {
         catalogue: Arc<QuestStateCatalogue>,
         gate: &G,
     ) -> Result<QuestTransitionOutcome> {
-        let collection = catalogue
+        use super::collect_outcome::OwedSettle;
+        let Some(collection) = catalogue
             .authored_bindings()
             .into_iter()
             .flat_map(|bindings| &bindings.quests)
@@ -105,7 +106,20 @@ impl DurabilityRoot {
                     if collection.key == transition_key => Some(collection),
                 _ => None,
             })
-            .ok_or(CharacterProgressionError::InvalidInput)?;
+        else {
+            // A key the catalogue no longer authors can never pay; it lapses under the fence.
+            self.settle_owed_quest_collect(
+                authority,
+                node,
+                fence,
+                origin,
+                &transition_key,
+                None,
+                OwedSettle::Lapsed("UNKNOWN_KEY"),
+            )
+            .await?;
+            return Ok(QuestTransitionOutcome::Refused(QuestRefusal::NotSupported));
+        };
         let definition_identity = collection
             .definition_identity()
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
@@ -113,10 +127,10 @@ impl DurabilityRoot {
             transition_key: transition_key.clone(),
             cause: QuestCause::Command(origin),
         };
-        super::collect_outcome::with_owed_request(
+        let outcome = super::collect_outcome::with_owed_request(
             super::collect_outcome::OwedRequest {
                 origin,
-                transition_key,
+                transition_key: transition_key.clone(),
                 definition_identity,
             },
             self.commit_quest_inner::<_, 0>(
@@ -124,7 +138,27 @@ impl DurabilityRoot {
                 None, None, None, None, None, None, None,
             ),
         )
-        .await
+        .await?;
+        // A committed payout marked its row paid in its own transaction. Every other outcome
+        // settles through the one fenced settle transaction; an error keeps the row owed.
+        let settle = match &outcome {
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::ObligationClosed => None,
+            QuestTransitionOutcome::AlreadyCommitted(_) => Some(OwedSettle::Paid),
+            QuestTransitionOutcome::Refused(refusal) => Some(OwedSettle::Lapsed(refusal.code())),
+        };
+        if let Some(to) = settle {
+            self.settle_owed_quest_collect(
+                authority,
+                node,
+                fence,
+                origin,
+                &transition_key,
+                Some(definition_identity),
+                to,
+            )
+            .await?;
+        }
+        Ok(outcome)
     }
 
     /// Sample the same transaction timestamp used by quest elapsed-time predicates.
@@ -1655,6 +1689,16 @@ impl DurabilityRoot {
                         };
                         Some(epoch)
                     } else { None };
+                    // An owed save-scoped Collect pays only into the World save that decided it.
+                    if let (Some(row), Some(epoch)) = (&owed_row, &save_event_epoch) {
+                        let same_world = match row.origin_world_id.as_deref() {
+                            Some(world) => uuid_text(world)?.as_slice() == fence.runtime_scope.world_id().as_bytes().as_slice(),
+                            None => false,
+                        };
+                        if !same_world || row.origin_reset_epoch.as_deref() != Some(epoch.as_str()) {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     if let Some(change) = transition.world_change.as_deref() {
                         let active = if change == oteryn_gameplay_quests::quest::shared_world_progress::PERSONAL_SERVER_SAVE_SCOPE {
                             // This scope is private to an explicit daily Quest
