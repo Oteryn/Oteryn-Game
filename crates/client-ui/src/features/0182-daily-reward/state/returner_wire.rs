@@ -60,15 +60,22 @@ pub fn apply_returner(
         }
     } else {
         let id = panel.returner.offer.as_ref().map(|o| o.id);
-        let success = accepted
-            && matches!(decode_reply(DailyRewardCommand::Claim,&result.payload),Ok(DailyRewardReply::Result(reply)) if matches!(reply.disposition,1|2));
+        let disposition = match decode_reply(DailyRewardCommand::Claim, &result.payload) {
+            Ok(DailyRewardReply::Result(reply)) => Some(reply.disposition),
+            _ => None,
+        };
+        let success = accepted && matches!(disposition, Some(1 | 2));
         if let Some(id) = id {
             panel.returner.finish(id, success);
         } else {
             panel.returner.pending = false;
         }
         if !success {
-            panel.returner.feedback = Some(tr!("The server refused the returner reward claim."));
+            panel.returner.feedback = Some(match disposition {
+                Some(5) => tr!("The returner reward is unavailable. Refresh to try again."),
+                Some(7) => tr!("Permission denied"),
+                _ => tr!("The server refused the returner reward claim."),
+            });
         }
     }
     None
