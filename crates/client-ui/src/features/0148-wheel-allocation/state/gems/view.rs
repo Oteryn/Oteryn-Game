@@ -101,6 +101,16 @@ pub fn details(p: &WheelPanel) -> String {
         text.push_str(&line);
     }
     if let Some(gem) = p.selected_gem() {
+        if p.atelier_v2
+            && p.synchronized
+            && super::super::reshape_position(p, gem).is_some()
+            && let Some(block) = super::super::reshape_block(p, gem)
+        {
+            text.push_str(&format!(
+                "\nReshape was unavailable at the last refresh. {}.",
+                block.reason()
+            ));
+        }
         if current(p).is_some_and(|r| !r.qualified_gems.contains(&gem.id)) {
             text.push_str("\nThis gem belongs to an earlier catalogue; the values below are current comparisons, not active gem effects.\n");
         }

@@ -476,6 +476,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     panel.confirmed_wheel = Some(wheel);
     panel.confirmed_atelier = Some(atelier);
     if let Some(board) = board {
+        panel.reshape_context_observed_at = Some(std::time::Instant::now());
         panel.in_temple = Some(board.in_temple);
         panel.premium = Some(board.premium);
         panel.vessel_board = Some(board);

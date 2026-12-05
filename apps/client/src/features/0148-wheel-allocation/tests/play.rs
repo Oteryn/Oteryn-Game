@@ -362,6 +362,15 @@ mod wheel_presentation;
 
 #[test]
 fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> Result<(), Error> {
+    reshape_from_live_context(false)
+}
+
+#[test]
+fn reshape_refreshes_outdated_eligibility_before_review() -> Result<(), Error> {
+    reshape_from_live_context(true)
+}
+
+fn reshape_from_live_context(refresh_eligibility: bool) -> Result<(), Error> {
     use crate::play::feature_0148_wheel_allocation::input::gem_presentation::{Action, activate};
     use crate::play::mailbox::lock;
     use atelier::v2;
@@ -377,7 +386,7 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
         refused: false,
         revision: 4,
         wheel_revision: 4,
-        in_temple: true,
+        in_temple: !refresh_eligibility,
         premium: true,
         gems: vec![v2::GemView {
             id: [17; 16],
@@ -418,6 +427,22 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
     ));
     outbox.wheel_result(&encode(&live)?);
     lock(&link.mailbox).wheel.modifier = Some((0, 31));
+    if refresh_eligibility {
+        assert!(!link.wheel_panel().can_reshape());
+        activate(
+            &mut lock(&link.mailbox),
+            &link.commands,
+            Action::Stage(Intent::Reshape),
+        );
+        let crate::combat_input::PlayCommand::Wheel(refresh) = commands.try_recv()? else {
+            return Err("Wheel refresh command missing".into());
+        };
+        assert_eq!(refresh.kind, wheel::COMMAND_TYPE_WHEEL_ALLOCATION);
+        assert!(!refresh.mutation);
+        assert!(link.wheel_panel().gems.review.is_none());
+        live.in_temple = true;
+        outbox.wheel_result(&encode(&live)?);
+    }
     assert!(link.wheel_panel().can_reshape());
     activate(
         &mut lock(&link.mailbox),

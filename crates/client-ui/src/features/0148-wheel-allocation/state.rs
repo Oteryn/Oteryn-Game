@@ -45,6 +45,7 @@ pub struct WheelPanel {
     pub quality: u8,
     /// Mod Reshaping context. `None` until the server reports it, which keeps Reshape disabled.
     pub in_temple: Option<bool>,
+    pub reshape_context_observed_at: Option<std::time::Instant>,
     pub premium: Option<bool>,
     pub reshape_offer: Option<atelier::v2::ReshapeOffer>,
     /// Atelier revision and the stored grades of the current and drawn modifiers.
@@ -86,6 +87,7 @@ impl Default for WheelPanel {
             vessel_slot: 0,
             quality: 0,
             in_temple: None,
+            reshape_context_observed_at: None,
             premium: None,
             reshape_offer: None,
             reshape_offer_grades: None,
@@ -111,6 +113,32 @@ impl WheelPanel {
 
     /// Both native Atelier views use the same admission and current-selection checks.
     pub fn can_reshape(&self) -> bool {
+        self.reshape_ready()
+            && self
+                .selected_gem()
+                .is_some_and(|gem| super::reshape_block(self, gem).is_none())
+    }
+
+    pub fn reshape_needs_refresh(&self, now: std::time::Instant) -> bool {
+        use super::ReshapeBlock;
+        self.reshape_ready()
+            && self.selected_gem().is_some_and(|gem| {
+                !gem.locked
+                    && super::reshape_position(self, gem).is_some()
+                    && (self.reshape_context_observed_at.is_none_or(|observed| {
+                        now.saturating_duration_since(observed) >= std::time::Duration::from_secs(5)
+                    }) || matches!(
+                        super::reshape_block(self, gem),
+                        Some(
+                            ReshapeBlock::NotPremium
+                                | ReshapeBlock::NotInTemple
+                                | ReshapeBlock::Gold
+                        )
+                    ))
+            })
+    }
+
+    fn reshape_ready(&self) -> bool {
         self.ready()
             && self.atelier_v2
             && self.reshape_offer.is_none()
@@ -118,9 +146,6 @@ impl WheelPanel {
             && self.gems.pending.is_none()
             && self.diagram.pending.is_none()
             && self.gems.review.is_none()
-            && self
-                .selected_gem()
-                .is_some_and(|gem| super::reshape_block(self, gem).is_none())
     }
 
     pub fn selected_gem(&self) -> Option<&atelier::GemView> {
