@@ -58,12 +58,12 @@ fn map_delta_bounds_handles_in_retained_view() -> Result<(), BoxError> {
         use oteryn_protocol_oteryn::world_map::*;
         let selected: &[u32] = &[4,6,12,14,18];
         let header = MapViewHeader { content_generation:CONTENT_GENERATION, bundle_digest:[0x22;32], reset_epoch:0, origin:at(0,0), first_visible_floor:0 };
-        let item = MapItem { definition:MapDefinition::Item(std::num::NonZeroU32::MIN), count:1, sub_type:0, origin:MapOrigin::Handle(std::num::NonZeroU64::MIN), appearance_id:1, podium_display:None };
+        let item = MapItem { definition:MapDefinition::Item(std::num::NonZeroU32::MIN), count:1, sub_type:0, origin:MapOrigin::Handle(std::num::NonZeroU64::MIN), appearance_id:1 };
         let mut remaining = MAX_MAP_VIEW_HANDLES;
         let mut tiles = vec![];
         for y in -5..5 { for x in -7..4 {
             let count = remaining.min(MAX_TILE_ITEMS);
-            if count > 0 { tiles.push(MapTile { position:at(x,y), items:vec![item.clone();count], more:false, ground_speed:150 }); remaining -= count; }
+            if count > 0 { tiles.push(MapTile { position:at(x,y), items:vec![item;count], more:false, ground_speed:150 }); remaining -= count; }
         }}
         assert_eq!(remaining, 0);
         tiles.sort_by_key(|tile| tile_order(&tile.position));

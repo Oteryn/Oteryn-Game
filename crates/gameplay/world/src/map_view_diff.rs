@@ -162,7 +162,6 @@ mod tests {
                 sub_type: 0,
                 origin: MapOrigin::DisplayOnly,
                 appearance_id: 1,
-                podium_display: None,
             }],
             more: false,
             ground_speed: 150,

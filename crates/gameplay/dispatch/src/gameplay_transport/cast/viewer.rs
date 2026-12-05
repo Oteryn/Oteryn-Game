@@ -387,7 +387,6 @@ mod tests {
                 object_revision: 0,
             },
             appearance_id: 100,
-            podium_display: None,
         };
         let tiles = [7, 6]
             .into_iter()

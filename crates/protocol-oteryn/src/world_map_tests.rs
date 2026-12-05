@@ -37,7 +37,6 @@ fn ground() -> MapItem {
             object_revision: 0,
         },
         appearance_id: 4_526,
-        podium_display: None,
     }
 }
 
@@ -61,7 +60,6 @@ fn largest_item(ordinal: u8) -> MapItem {
             object_revision: u64::MAX,
         },
         appearance_id: u16::MAX,
-        podium_display: None,
     }
 }
 
@@ -165,7 +163,6 @@ fn snapshots_and_deltas_round_trip() {
         sub_type: 0,
         origin: MapOrigin::Handle(NonZeroU64::new(9).expect("non-zero")),
         appearance_id: 3_031,
-        podium_display: None,
     });
     tiles[1].items.push(MapItem {
         definition: item_ref(2_160),
@@ -173,7 +170,6 @@ fn snapshots_and_deltas_round_trip() {
         sub_type: 2,
         origin: MapOrigin::DisplayOnly,
         appearance_id: 0,
-        podium_display: None,
     });
     tiles[2].items[0].origin = MapOrigin::BaseOrdinal {
         ordinal: 63,
@@ -220,39 +216,6 @@ fn exercise_dummy_map_handle_round_trips() {
             items: vec![dummy],
             more: false,
             ground_speed: 0,
-        }],
-    };
-
-    snapshot_round_trip(&snapshot);
-}
-
-#[test]
-fn house_podium_display_round_trips_in_map_item() {
-    let origin = position(100, 200, 7);
-    let display = crate::house_podium::FullProjection {
-        display: crate::house_podium::Projection {
-            podium_kind: 1,
-            display_kind: 2,
-            direction: 3,
-            revision: 4,
-            key: "oteryn:mount.test".into(),
-        },
-        flags: crate::house_podium::DisplayFlags {
-            show_platform: true,
-            show_outfit: false,
-            show_mount: true,
-        },
-        renown: None,
-    };
-    let mut podium = ground();
-    podium.podium_display = Some(display);
-    let snapshot = WorldMapViewSnapshot {
-        header: header(origin),
-        tiles: vec![MapTile {
-            position: origin,
-            items: vec![podium],
-            more: false,
-            ground_speed: 150,
         }],
     };
 
@@ -497,7 +460,7 @@ fn every_malformed_item_fails_closed() {
     let mut item = ground();
     item.count = 0;
     let mut zero_count = tile(origin);
-    zero_count.items = vec![item.clone()];
+    zero_count.items = vec![item];
     item.count = MAX_COUNT + 1;
     let mut big_count = tile(origin);
     big_count.items = vec![item];

@@ -3,9 +3,7 @@ use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection:
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, Sex, UnlockFact};
-use crate::durability::house_podium::{
-    HousePodiumDisplay, HousePodiumDisplayOptions, HousePodiumRefusal, HousePodiumSet,
-};
+use crate::durability::house_podium::{HousePodiumDisplayOptions, HousePodiumRefusal, HousePodiumSet};
 use crate::durability::house_scope_handoff::HouseId;
 use oteryn_gameplay_housing::house_podium::PodiumContent;
 use oteryn_protocol_oteryn::house_podium as wire;
@@ -326,20 +324,6 @@ enum ProjectionEncoding {
     Full,
 }
 
-pub(super) fn committed_projection(display: HousePodiumDisplay) -> wire::FullProjection {
-    wire::FullProjection {
-        display: wire::Projection {
-            podium_kind: display.podium_kind,
-            display_kind: display.display_kind,
-            direction: display.direction,
-            revision: display.revision,
-            key: display.display_key,
-        },
-        flags: display.flags,
-        renown: display.renown,
-    }
-}
-
 /// The committed display of `item` (commands 174 and 176); with capability 489 selected a
 /// shown display carries its visibility flags.
 async fn project(
@@ -358,7 +342,17 @@ async fn project(
     let projection = displays
         .into_iter()
         .find(|display| display.item_instance_id == item)
-        .map(committed_projection);
+        .map(|display| wire::FullProjection {
+            display: wire::Projection {
+                podium_kind: display.podium_kind,
+                display_kind: display.display_kind,
+                direction: display.direction,
+                revision: display.revision,
+                key: display.display_key,
+            },
+            flags: display.flags,
+            renown: display.renown,
+        });
     match encoding {
         ProjectionEncoding::Full => wire::FullProjection::encode(projection),
         ProjectionEncoding::Flagged => wire::Projection::encode_flagged(

@@ -490,20 +490,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_house_action_items(self.holder, context.clone())
             .await
             .ok()??;
-        let mut podiums: std::collections::BTreeMap<_, _> = self
-            .root
-            .load_house_podiums(self.holder, fence, context.house().clone())
-            .await
-            .ok()?
-            .ok()?
-            .into_iter()
-            .map(|display| {
-                (
-                    display.item_instance_id,
-                    super::house_podium::committed_projection(display),
-                )
-            })
-            .collect();
         // The custody read can wait while a remote assignment changes generations.
         // Re-prove the named-House owner before exposing its historical items.
         if !self
@@ -547,12 +533,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &item.definition.revision_ref,
                 )?
                 .record();
-            let podium_display = podiums.remove(&item.item_instance_id);
             entries.push(HouseMapEntry {
                 position,
                 item: item.item_instance_id,
                 ordinal: item.stack_ordinal,
-                podium_display,
                 facts: crate::map::view::EntryFacts {
                     definition: oteryn_protocol_oteryn::world_map::MapDefinition::Item(reference),
                     terrain_kind: None,

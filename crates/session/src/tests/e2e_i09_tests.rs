@@ -293,7 +293,6 @@ fn synthetic_fixture(header: MapViewHeader) -> Result<Fixture, BoxError> {
                         object_revision: 0,
                     },
                     appearance_id: 100,
-                    podium_display: None,
                 },
                 MapItem {
                     definition: MapDefinition::Item(definition),
@@ -304,7 +303,6 @@ fn synthetic_fixture(header: MapViewHeader) -> Result<Fixture, BoxError> {
                         object_revision: 1,
                     },
                     appearance_id: 2359,
-                    podium_display: None,
                 },
             ],
             more: false,
