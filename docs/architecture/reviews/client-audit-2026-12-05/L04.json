@@ -1,0 +1,672 @@
+[
+  {
+    "lane": "L04",
+    "capability_id": 7,
+    "capability": "CHAT_V1",
+    "command_ids": [
+      6117
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Show Speaker Levels sends command 6117, but a refused or malformed answer ends the lookup silently. The console gives no reason why the requested levels did not appear.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/chat.rs:14; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/chat.rs:31",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/options/metadata/interface.rs:109; apps/client/src/features/local-reference-preferences/settings_actions.rs:95; apps/client/src/features/0007-chat/console.rs:325; apps/client/src/features/0007-chat/console.rs:452",
+    "trace": "Bevy Show Speaker Levels → settings_actions → refresh_console_levels → PlayCommand::Feature → session_loop/feature_result.rs → console_result → transcript metadata.",
+    "tibia_behaviour": "The console can display character levels beside speaker names."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 7,
+    "capability": "CHAT_V1",
+    "command_ids": [
+      13
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Enter path clears the editor as soon as chat queues a speech request. A later mute or exhaustion reply can display a wait, but it leaves the just-submitted text in history rather than in the active draft.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/chat.rs:37; crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:790",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/chat/submission.rs:55; apps/client/src/bevy_shell/game_ui/chat/submission.rs:68; apps/client/src/bevy_shell/game_ui/chat/submission.rs:146; apps/client/src/features/0007-chat/input.rs:60; apps/client/src/features/0007-chat/protocol.rs:6",
+    "trace": "Bevy chat Enter → submission::perform → commands::submit → chat enqueue → SessionLoop::ChatPublic → local_chat_result; the editor was cleared before the reply and history records the queued line.",
+    "tibia_behaviour": "The player should be able to recover rejected speech and retry after the indicated wait."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 36,
+    "capability": "CHAT_GUILD_ROOM_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "A guild member on a fresh client profile receives guild membership and the MOTD but does not get a Guild chat tab automatically. The player has to open it once before the saved-tab restoration path can restore it.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_chat/wire.rs:25",
+    "client_ref": "apps/client/src/features/local-reference-preferences/presentation.rs:29; apps/client/src/features/local-reference-preferences/chat_context.rs:115; apps/client/src/features/local-reference-preferences/chat_context.rs:128; apps/client/src/features/0036-chat-guild-room/protocol.rs:6; crates/client-ui/src/features/0007-chat/view.rs:364",
+    "trace": "rg -n 'GuildRoomState|ChannelTab::Guild|guild_chat_open|open_guild' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; followed login snapshot → guild_chat_publish → replace_state and Bevy preference sync; the dialog and Guild button are manual entry points.",
+    "tibia_behaviour": "Guild chat auto-joins at login for members and shows the guild message (docs/reference/tibia-manual/guilds.md:16)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 36,
+    "capability": "CHAT_GUILD_ROOM_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Guild chat retains the last observed membership when a different player changes it. The server immediately rechecks custody, while the client keeps the old Guild tab until its own Guild query or a replacement session updates membership.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_chat/dequeue.rs:68; crates/gameplay/dispatch/src/gameplay_transport/guild_chat/dequeue.rs:77",
+    "client_ref": "apps/client/src/features/0036-chat-guild-room/protocol.rs:6; apps/client/src/features/0036-chat-guild-room/protocol.rs:24; apps/client/src/features/0040-guild/protocol.rs:57",
+    "trace": "The login guild snapshot populates the room; the periodic publisher reuses cached Guild Own when negotiated. Own(None) is the query path that removes the tab after a membership loss.",
+    "tibia_behaviour": "Access to a guild channel follows current membership."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 40,
+    "capability": "GUILD_V1",
+    "command_ids": [
+      40
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Typed guild mutation refusals appear as numeric codes. A player cannot distinguish a stale rank revision, a taken name, an invitation limit, or a Premium restriction from the displayed wording.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:231; crates/gameplay/durability/src/durability/guild/receipt.rs:28",
+    "client_ref": "crates/client-ui/src/features/0040-guild/mod.rs:82; apps/client/src/features/0040-guild/view.rs:47",
+    "trace": "Guild form submit → PlayCommand::Guild → guild_run → GuildReply::Intent → guild::apply_result → Bevy form summary.",
+    "tibia_behaviour": "Guild tools should explain an actionable rejection."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 40,
+    "capability": "GUILD_V1",
+    "command_ids": [
+      40,
+      41
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Revoke selected chooses a guild roster member as its target. A pending invitee who has not joined cannot be selected, and the Invitations query supplies invitations addressed to the player.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:167; crates/gameplay/durability/src/durability/guild/membership_mutation.rs:91; crates/gameplay/durability/src/durability/guild/query.rs:162",
+    "client_ref": "apps/client/src/features/0040-guild/view.rs:68; apps/client/src/features/0040-guild/view.rs:81; crates/client-ui/src/features/0040-guild/mod.rs:72",
+    "trace": "Bevy generic Guild form → button 7 → guild.roster row → RevokeInvite; buttons 1 and 4 respectively query and accept invitations addressed to this character.",
+    "tibia_behaviour": "Guild officers can revoke outstanding invites to nonmembers. The retained manual places general guild administration on the website (docs/reference/tibia-manual/guilds.md:44)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 40,
+    "capability": "GUILD_V1",
+    "command_ids": [
+      40,
+      41
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "An accepted guild mutation is held until follow-up Own, Invitations, and sometimes Roster queries finish. A transport failure during those reads leaves the mutation result unpublished, and the audit could not establish what the player sees after recovery from that sequence.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:231; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/guild.rs:32",
+    "client_ref": "apps/client/src/features/0040-guild/protocol.rs:21; apps/client/src/features/0040-guild/protocol.rs:57; apps/client/src/play/session_loop.rs:509; apps/client/src/play/session_loop.rs:576",
+    "trace": "Followed guild_run through the fallible reads and session end handling. No live interruption or recovery was run.",
+    "tibia_behaviour": "A membership mutation and its subsequent refresh should have distinguishable outcomes."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 42,
+    "capability": "PARTY_V1",
+    "command_ids": [
+      45,
+      46
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy routes Party actions from the dock and world target menu, and queries membership when opening and after supported actions. The reducer decodes the typed operation and view and the dock renders refusal feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:255; crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:400",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/party.rs:77; apps/client/src/bevy_shell/game_ui/party.rs:270; apps/client/src/features/0042-party/input.rs:39; apps/client/src/features/0042-party/protocol.rs:95; crates/client-ui/src/features/0042-party/protocol.rs:84; apps/client/src/bevy_shell/game_ui/party/widgets.rs:297",
+    "trace": "Toolbar/keyboard → open_party → query; world target or dock action → PlayCommand::Party → runtime and follow-up view → Bevy dock. Shared experience routes through the existing chat intent.",
+    "tibia_behaviour": "Players can invite, join, leave and manage party leadership and shared experience."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 43,
+    "capability": "VIP_V1",
+    "command_ids": [
+      48,
+      49,
+      50
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The VIP rate-limit reply carries a retry wait in seconds. The VIP HUD and Friends form get only “VIP request rate limited”.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/vip.rs:184; docs/contracts/protocol-oteryn/v1/vip_v1.md:30",
+    "client_ref": "crates/client-ui/src/features/0043-vip/protocol.rs:181; apps/client/src/features/0043-vip/protocol.rs:80; apps/client/src/features/0043-vip/account.rs:142",
+    "trace": "VIP HUD or Account Friends form → PlayCommand::Vip → runtime decodes the wait field → apply_result maps code 8 to a fixed message.",
+    "tibia_behaviour": "VIP changes should report when the player can retry a rate-limited action."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 43,
+    "capability": "VIP_V1",
+    "command_ids": [
+      48,
+      49,
+      50
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The ingress rate limiter returns a common rejection with an empty payload for VIP commands. The client converts it to CapabilityNotSelected and propagates a session error even when VIP was negotiated, bypassing VIP feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:188; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/integrity.rs:192; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/integrity.rs:217",
+    "client_ref": "crates/client-runtime/src/features/0043-vip/protocol.rs:32; apps/client/src/features/0043-vip/protocol.rs:85; apps/client/src/play/session_loop.rs:502; apps/client/src/play/session_loop.rs:576",
+    "trace": "Followed the ingress throttle fallback → gated_command → vip::decode_result → CapabilityNotSelected on decode error → send_vip → session end. This concerns a common empty rejection, independently of typed VIP reply code 10.",
+    "tibia_behaviour": "A refused VIP action should leave the player in the list and show the actual result."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 55,
+    "capability": "GUILD_BANK_V1",
+    "command_ids": [
+      68
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Command 68 supports a name-confirmed disband operation, but the Bevy Guild Bank form cannot submit it. A leader can only query, deposit, withdraw or claim from this form.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_bank.rs:86; crates/gameplay/dispatch/src/gameplay_transport/guild_bank.rs:125; crates/protocol-oteryn/src/guild_bank.rs:21",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:260; apps/client/src/features/0115-mail/form.rs:77; apps/client/src/features/0055-guild-bank/view.rs:13; apps/client/src/features/0055-guild-bank/view.rs:40; apps/client/src/features/0055-guild-bank/protocol.rs:32",
+    "trace": "rg -n 'CAPABILITY_GUILD_BANK_V1|COMMAND_TYPE_GUILD_BANK_INTENT|GuildBankAction::Disband|GuildBankIntent|\\b68\\b' apps/client/src/{bevy_shell,play,features/0055-guild-bank} crates/{client-ui,client-runtime}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; followed Bevy controls → generic form registry → action map → submit → FeatureCommand; no other disband caller in the lane.",
+    "tibia_behaviour": "Guild disbanding exists in Tibia guild administration, which the retained manual locates on the website (docs/reference/tibia-manual/guilds.md:44)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 55,
+    "capability": "GUILD_BANK_V1",
+    "command_ids": [
+      69
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Ledger rows lose the actor field and print only the ordinal, type, amount and balances. The same omission hides the war identifier in automatic escrow entries.",
+    "server_ref": "crates/gameplay/durability/src/durability/guild_bank/query.rs:95; crates/gameplay/durability/src/durability/guild_bank/query.rs:108; crates/gameplay/durability/src/durability/guild_bank/query.rs:122",
+    "client_ref": "apps/client/src/features/0055-guild-bank/protocol.rs:104",
+    "trace": "The bank query fills GuildBankEntry.actor for every row; the Bevy generic form uses panel.summary from guild-bank apply.",
+    "tibia_behaviour": "The guild activity history should identify what produced a bank transaction."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 80,
+    "capability": "CHAT_PRIVATE_CHANNEL_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused create or join from the main channel chooser clears the pending focus but leaves the typed refusal on the separate private-channel form. The current chat transcript receives refusal feedback only for the private-channel speech branch.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/private_channel_world.rs:340; crates/gameplay/dispatch/src/gameplay_transport/private_channel_world.rs:352",
+    "client_ref": "apps/client/src/features/0007-chat/console.rs:361; apps/client/src/features/0080-chat-private-channel/protocol.rs:31; apps/client/src/features/0080-chat-private-channel/protocol.rs:60; apps/client/src/bevy_shell/game_ui/chat/widgets/transcript.rs:104",
+    "trace": "rg -n 'chat_private_result|chat_public_result|ChatIntent::PrivateChannel|ChatChannelList|PrivateChannelIntent|CAPABILITY_CHAT_PRIVATE_CHANNEL_V1|COMMAND_TYPE_CHAT_INTENT' apps/client/src/{bevy_shell/game_ui/chat,play,features/0080-chat-private-channel} crates/{client-ui,client-runtime}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; Ctrl+O → dialog_confirm → command 13 → private-channel reducer and common transcript. The Bevy private-channel form separately supports Create, List, Join, Leave, Invite, Exclude and Send and shows its own feedback.",
+    "tibia_behaviour": "A refused private-channel open should explain the server’s restriction where the player attempted it."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 83,
+    "capability": "CHANNEL_LIST_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The server admission snapshot supplies the current World, Channel and Premium-only flag. The client decodes and replaces the observation, uses its identifiers for scoped minimap state and shows it in Bevy diagnostics.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:29; crates/gameplay/dispatch/src/gameplay_transport/connection/authority/composed.rs:349",
+    "client_ref": "apps/client/src/features/0083-channel-list/protocol.rs:22; apps/client/src/features/local-world-view/view.rs:257; apps/client/src/bevy_shell/diagnostics/overlay.rs:265",
+    "trace": "Admission snapshot → session domain decoder → play mailbox → PlayView → diagnostics and minimap context. Changing Channels uses capability 512.",
+    "tibia_behaviour": "This Oteryn projection identifies the currently served Channel."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 103,
+    "capability": "GUILD_WAR_V1",
+    "command_ids": [
+      119
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Guild Wars form accepts any parsable unsigned frag limit or duration and sends terms the server always refuses. The player sees a generic refusal after submitting the invalid values.",
+    "server_ref": "crates/gameplay/social-rules/src/guild.rs:5; crates/gameplay/social-rules/src/guild.rs:16; crates/gameplay/durability/src/durability/guild_war.rs:74; crates/gameplay/dispatch/src/gameplay_transport/guild_war.rs:93",
+    "client_ref": "apps/client/src/features/0103-guild-war/view.rs:11; apps/client/src/features/0103-guild-war/protocol.rs:8; apps/client/src/features/0103-guild-war/protocol.rs:70",
+    "trace": "Guild Wars shortcut → generic form → Declare → parses integers → encoded command 119 → commit_guild_war validates rules → generic refusal.",
+    "tibia_behaviour": "The retained manual gives 10–1,000 kills and 7–180 days (docs/reference/tibia-manual/guilds.md:88)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 103,
+    "capability": "GUILD_WAR_V1",
+    "command_ids": [
+      119
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "The war owner persists running frag counts and final outcomes, but the Guild Wars form shows only the immediate mutation acknowledgement and UUID. Players cannot see the score or end result in Guild chat.",
+    "server_ref": "crates/gameplay/durability/src/durability/guild_war.rs:164; crates/gameplay/durability/src/durability/guild_war.rs:200; crates/gameplay/durability/src/durability/guild_war.rs:204",
+    "client_ref": "apps/client/src/features/0103-guild-war/view.rs:18; apps/client/src/features/0103-guild-war/protocol.rs:74; crates/client-ui/src/features/0007-chat/view.rs:142",
+    "trace": "rg -n 'guild war|guild_war' crates/gameplay/dispatch/src -g '*.rs' -g '!**/*test*' -g '!**/postgres_tests/**'; rg -n 'COMMAND_TYPE_GUILD_WAR_INTENT|CAPABILITY_GUILD_WAR_V1|GuildWarResult|GuildWarIntent|GuildWarScore|GuildWarEnd|guild_war_(frag|ended|notice)|\\b119\\b' apps/client/src/{bevy_shell,play,features/0103-guild-war} crates/{client-ui,client-runtime}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; followed durable frag settlement and end writes, command 119 response, observer emblems, and Guild ChatLine rendering. The observed client state is an outcome for the submitted request, separate from the ongoing war.",
+    "tibia_behaviour": "Tibia reports the scorer, running total and final war outcome in guild channels (docs/reference/tibia-manual/controls_communication.md:37)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 103,
+    "capability": "GUILD_WAR_V1",
+    "command_ids": [
+      119
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Declaring a war or answering a challenge requires the player to paste a raw Guild or War UUID. The form can only echo the UUID from a mutation the current player just performed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_war.rs:62; crates/protocol-oteryn/src/guild_war.rs:43",
+    "client_ref": "apps/client/src/features/0103-guild-war/view.rs:11; apps/client/src/features/0103-guild-war/protocol.rs:8; apps/client/src/features/0103-guild-war/protocol.rs:74",
+    "trace": "Guild Wars form → its only identifier field → uuid parser → declare/accept/refuse/cancel payload. Its result handler writes the returned UUID as summary text.",
+    "tibia_behaviour": "Tibia’s guild page lists eligible opponents and presents incoming declarations to the opposing leader (docs/reference/tibia-manual/guilds.md:87)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 200,
+    "capability": "TEAM_FINDER_LEADER_V1",
+    "command_ids": [
+      390,
+      391
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Team Finder Publish and Unlist send their distinct commands, but the reducer gives the same “Advertisement refused or invalid reply” on a rejected operation and an invalid accepted reply.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/team_finder_leader.rs:37; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/team_finder_leader.rs:1",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/team_finder/widgets.rs:424; apps/client/src/features/0232-team-finder-members/input.rs:167; crates/client-ui/src/features/0200-team-finder-leader/protocol.rs:22",
+    "trace": "Publish/Unlist → team_dispatch_bound → commands 390/391 → discovery_result → leader feedback. The server wire has no typed business-reason payload.",
+    "tibia_behaviour": "Publishing or unlisting a team should report the operation outcome."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 200,
+    "capability": "TEAM_FINDER_LEADER_V1",
+    "command_ids": [
+      390
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Assemble Team requires typed level, vocation mask, slot and target identifiers. The editor offers no shared-XP level autofill and cannot publish an activity with the other fields left blank under the current wire validation.",
+    "server_ref": "crates/protocol-oteryn/src/team_finder.rs:36; crates/gameplay/dispatch/src/gameplay_transport/team_finder_leader.rs:88",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/team_finder/widgets.rs:424; apps/client/src/features/0232-team-finder-members/input.rs:78; apps/client/src/features/0232-team-finder-members/input.rs:109",
+    "trace": "Followed Bevy listing editor → listing_from_fields → listing_problem → leader request → shared wire validator and durable upsert.",
+    "tibia_behaviour": "Tibia can autofill the shared-XP level range and only requires the activity by default (docs/reference/tibia-manual/interface.md:204)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 232,
+    "capability": "TEAM_FINDER_MEMBERS_V1",
+    "command_ids": [
+      445
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Join Team action blocks applying to a full listing on the client. The server accepts a new pending request for an active listing without using capacity at request time and applies a free-slot rule on the leader decision.",
+    "server_ref": "crates/gameplay/durability/src/durability/team_finder.rs:137; crates/gameplay/durability/src/durability/team_finder.rs:148; crates/gameplay/durability/src/durability/team_finder.rs:348; crates/gameplay/durability/src/durability/team_finder.rs:358",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/team_finder/widgets.rs:453; apps/client/src/features/0232-team-finder-members/input.rs:234; apps/client/src/features/0232-team-finder-members/input.rs:245",
+    "trace": "Bevy Join Team → Apply → occupied_slots local guard → member action 445 if allowed; compared to durable request admission and leader acceptance.",
+    "tibia_behaviour": "Team Finder distinguishes an application from admission to the team."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 232,
+    "capability": "TEAM_FINDER_MEMBERS_V1",
+    "command_ids": [
+      445
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The client enables Apply on an already denied listing, and the server acknowledges that request without replacing the denied record. The client says the decision was confirmed, but refreshing shows the same denial.",
+    "server_ref": "crates/gameplay/durability/src/durability/team_finder.rs:358; crates/gameplay/durability/src/durability/team_finder.rs:370",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/team_finder/widgets.rs:459; apps/client/src/features/0232-team-finder-members/input.rs:245; crates/client-ui/src/features/0232-team-finder-members/protocol.rs:87",
+    "trace": "Denied listing → Apply → request action 445 → existing durable row is left unchanged → empty accepted result → generic confirmation.",
+    "tibia_behaviour": "The Apply action should make clear whether the listing can receive another application."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 232,
+    "capability": "TEAM_FINDER_MEMBERS_V1",
+    "command_ids": [
+      444,
+      445,
+      446
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Team Finder reducer uses one message for a server rejection and an invalid response. A stale handle or a refused decision therefore looks like a possible wire failure.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/team_finder_members.rs:13; crates/gameplay/durability/src/durability/team_finder.rs:349",
+    "client_ref": "crates/client-ui/src/features/0232-team-finder-members/protocol.rs:70; apps/client/src/play/session_loop.rs:287; apps/client/src/features/0098-quick-loot/protocol.rs:114",
+    "trace": "Browse/Applicants, Apply/Cancel and Invite/Accept/Deny → team_dispatch_bound → commands 444–446 → discovery_result → shared feedback. The server uses a common rejection without a typed reason.",
+    "tibia_behaviour": "Team Finder should distinguish a declined or stale action from a reply the client could not read."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 232,
+    "capability": "TEAM_FINDER_MEMBERS_V1",
+    "command_ids": [
+      445,
+      446
+    ],
+    "class": "MISMATCH",
+    "severity": "S1",
+    "summary": "Invite and Accept update applicant state and send text feedback, with acceptance also using the party owner. Invited or accepted players have no Team Finder chat channel to discuss the listing.",
+    "server_ref": "crates/gameplay/durability/src/durability/team_finder.rs:386; crates/gameplay/dispatch/src/gameplay_transport/team_finder_members/commands.rs:212; crates/gameplay/dispatch/src/gameplay_transport/team_finder_members/commands.rs:233",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/team_finder/widgets.rs:453; crates/client-ui/src/features/0232-team-finder-members/protocol.rs:87; crates/client-ui/src/features/0007-chat/view.rs:364",
+    "trace": "rg -n 'CAPABILITY_TEAM_FINDER_MEMBERS_V1|TeamFinderResult|TEAM_FINDER_(QUERY|MEMBER_ACTION|LEADER_ACTION)|\\b44[456]\\b|Team(Chat|Channel)|team_(chat|channel)' apps/client/src/{bevy_shell,play,features/0232-team-finder-members} crates/{client-ui,client-runtime}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; followed decision → party invitation and server notice → Server Log, and the chat dialog's projected tab types.",
+    "tibia_behaviour": "Tibia lets invited or accepted players join the team channel (docs/reference/tibia-manual/interface.md:203)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 233,
+    "capability": "PLAYER_TYPING_V1",
+    "command_ids": [
+      447
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The real Bevy composer issues start and stop typing commands, but it silently discards a rejection. The feedback set by the manual origin is not applied to composer-origin responses.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_typing.rs:1; crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:261",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/chat.rs:574; apps/client/src/features/0233-player-typing/input.rs:46; crates/client-ui/src/features/0233-player-typing/protocol.rs:21; apps/client/src/bevy_shell/scene/typing.rs:41",
+    "trace": "Focused Bevy editor → chat_composer → PlayCommand::PlayerTyping → player_typing_result → Composer branch; other actors’ push updates do reach the visible three-dot overlay.",
+    "tibia_behaviour": "Typing indicators should reflect confirmed state. A refused update currently provides no player feedback."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 240,
+    "capability": "CHAT_PARTY_ROOM_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Party Chat has a working Bevy form, but it is a separate shortcut-only editor instead of a selectable channel in the main console.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_chat/party.rs:40; crates/gameplay/dispatch/src/gameplay_transport/guild_chat/party.rs:53",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:251; apps/client/src/features/0240-chat-party-room/view.rs:10; crates/client-ui/src/features/0240-chat-party-room/protocol.rs:4; crates/client-ui/src/features/0007-chat/view.rs:364",
+    "trace": "rg -n 'ChatPartyRoom|party_chat|open_party|party_room' apps/client/src/bevy_shell crates/client-ui/src/features/0007-chat -g '*.rs' -g '!**/*test*' -g '!**/tests/**'; Party Chat shortcut → generic form → command 13. Party pushes also reach the shared transcript, which lacks a Party destination tab.",
+    "tibia_behaviour": "Tibia auto-joins the party channel on joining a party, makes it selectable in the console and immediately removes access on leaving (docs/reference/tibia-manual/controls_communication.md:36)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 240,
+    "capability": "CHAT_PARTY_ROOM_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Party Chat form stays open and offers Send after the player loses party membership. Its request guard checks negotiation and pending state, while the server refuses speech from nonmembers.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_chat/party.rs:40; crates/gameplay/dispatch/src/gameplay_transport/guild_chat/party.rs:53",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:251; apps/client/src/features/0240-chat-party-room/view.rs:10; crates/client-ui/src/features/0240-chat-party-room/protocol.rs:4; crates/client-ui/src/features/0007-chat/view.rs:364",
+    "trace": "Bevy Party Chat form → snapshot and Send action → chat_party_room::request → command 13 → server party custody check.",
+    "tibia_behaviour": "Tibia auto-joins the party channel on joining a party, makes it selectable in the console and immediately removes access on leaving (docs/reference/tibia-manual/controls_communication.md:36)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 240,
+    "capability": "CHAT_PARTY_ROOM_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Every Party Chat refusal appends a raw debug disposition and a wait count. A nonmember can see “NotAllowed: wait 0 seconds” even though waiting will not grant access.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_chat/party.rs:51; crates/gameplay/dispatch/src/gameplay_transport/guild_chat.rs:62",
+    "client_ref": "crates/client-ui/src/features/0240-chat-party-room/protocol.rs:24; apps/client/src/features/0240-chat-party-room/protocol.rs:7",
+    "trace": "Party Chat form → command 13 → chat_party_room_result combines the public-facing message with the raw debug detail.",
+    "tibia_behaviour": "A player should see that the party channel requires current membership."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 258,
+    "capability": "VIP_PRESENCE_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy VIP rows show Online, Offline and Unconfirmed with distinct colors, and the view expires confirmed online observations using the server lifetime.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/vip_presence.rs:178; crates/gameplay/dispatch/src/gameplay_transport/vip_presence.rs:345; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/vip_presence.rs:15",
+    "client_ref": "apps/client/src/play/mailbox/events.rs:243; apps/client/src/features/0258-vip-presence/view.rs:4; apps/client/src/bevy_shell/game_ui/hud/vip/view.rs:346; apps/client/src/bevy_shell/game_ui/hud/vip/view.rs:375",
+    "trace": "Server PresenceBatch → session reducer → mailbox → VIP projection with age expiry. Announced login/logout text is carried by the chat stream.",
+    "tibia_behaviour": "The VIP list tracks visible contacts and can announce status changes."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 259,
+    "capability": "CHAT_PUBLIC_CHANNELS_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "When a public room fails to open from the standard console channel dialog, the pending tab is discarded and the refusal stays on the separate Public Channels form state. The standard console transcript does not show that denial.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_chat/public_channels.rs:520; crates/gameplay/dispatch/src/gameplay_transport/guild_chat/public_channels.rs:534",
+    "client_ref": "apps/client/src/features/0007-chat/console.rs:361; apps/client/src/features/0259-chat-public-channels/protocol.rs:48; apps/client/src/bevy_shell/game_ui/chat/widgets/transcript.rs:104",
+    "trace": "rg -n 'chat_public\\.feedback|chat_private\\.feedback|channel_feedback' apps/client/src/bevy_shell apps/client/src/features/0007-chat apps/client/src/features/0080-chat-private-channel apps/client/src/features/0259-chat-public-channels -g '*.rs' -g '!**/*test*' -g '!**/tests/**'; Ctrl+O → dialog_confirm → OpenRoom → chat_public_result. Only a pending speech send copies the result to mailbox.chat; the separate Public Channels form retains its own feedback.",
+    "tibia_behaviour": "Opening a public channel should either show its tab or explain why it could not be opened."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 280,
+    "capability": "PARTY_EFFECTS_V1",
+    "command_ids": [
+      496
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Party Effects form displays remaining durations and active bonuses from a fixed snapshot. The values can appear active after the effect expires until the player manually refreshes.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_effects.rs:54; crates/gameplay/dispatch/src/gameplay_transport/party_effects.rs:69; crates/gameplay/dispatch/src/gameplay_transport/party_effects.rs:87",
+    "client_ref": "apps/client/src/features/0280-party-effects/protocol.rs:55; apps/client/src/features/0115-mail/form.rs:145; crates/client-ui/src/features/0280-party-effects/state.rs:3; crates/client-ui/src/features/0280-party-effects/view.rs:45",
+    "trace": "Bevy hotkey or Refresh → command 496 → finish stores PartyEffects without an observation time → generic form repeatedly prints the same remaining milliseconds.",
+    "tibia_behaviour": "Remaining effect durations should count down and disappear when they expire."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 461,
+    "capability": "PARTY_LIST_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S3",
+    "summary": "The Party List displays projected members, summons, portraits and vitals, but the Bevy dock provides no rename control. The local rename reducer and title field are unused by the dock.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_command/list.rs:36; docs/contracts/protocol-oteryn/v1/party-list-v1.md:38",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/party.rs:259; apps/client/src/bevy_shell/game_ui/party/combat.rs:95; crates/client-ui/src/features/0042-party/state.rs:87; crates/client-ui/src/features/0042-party/state.rs:96",
+    "trace": "rg -n 'ListAction::Rename|list_title|CAPABILITY_PARTY_LIST_V1|PartyListEntity|COMMAND_TYPE_PARTY_QUERY' apps/client/src/{bevy_shell,play,features/0042-party} crates/{client-ui,client-runtime}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; traced Party List query, dock actions, combat rows and shared state. Filter and sort have input callers; rename only has the reducer.",
+    "tibia_behaviour": "The Tibia Party List can be renamed (docs/reference/tibia-manual/interface.md:125)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 493,
+    "capability": "CHAT_PRIVATE_ECHO_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The accepted private echo keeps its recipient when copied from the session log and appears as “To <name>” in the recipient conversation.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:259",
+    "client_ref": "apps/client/src/play/session_adapter.rs:439; apps/client/src/features/0080-chat-private-channel/protocol.rs:24; crates/client-ui/src/features/0007-chat/view.rs:116; apps/client/src/bevy_shell/game_ui/chat/widgets/transcript.rs:36",
+    "trace": "Server echo → ChatLine extension → session log extras → console recipient array → Bevy transcript.",
+    "tibia_behaviour": "Sent private messages are visible with their addressee."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 494,
+    "capability": "CHAT_JOINED_CHANNELS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The joined-channel projection opens server-confirmed private tabs, including after reconnect, and remembers tabs the user closed until the channel is left.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:346; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:389",
+    "client_ref": "apps/client/src/features/0080-chat-private-channel/protocol.rs:4; crates/client-ui/src/features/0007-chat/state/extensions.rs:25; crates/client-ui/src/features/0494-chat-joined-channels/protocol.rs:9; apps/client/src/play/session_initialize.rs:148",
+    "trace": "Extended private channel list → chat_extras_publish → sync_joined; sync_private removes inaccessible tabs and the session reset clears the seen set.",
+    "tibia_behaviour": "Joined private channels should become available as console tabs."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 495,
+    "capability": "CHAT_CHANNEL_PARTICIPANTS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The extended channel list supplies named participants and the separate notice lines enter the Bevy transcript. The console renders the current participant list and respects its configured notice filters.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:378; crates/gameplay/dispatch/src/gameplay_transport/private_channel_members.rs:22",
+    "client_ref": "apps/client/src/features/0080-chat-private-channel/protocol.rs:24; crates/client-ui/src/features/0007-chat/state/extensions.rs:38; crates/client-ui/src/features/0007-chat/view.rs:40; apps/client/src/bevy_shell/game_ui/chat/widgets/transcript.rs:76",
+    "trace": "Extended list and notices → session chat extras → participant and notice reducers → Bevy heading and filtered notice rows.",
+    "tibia_behaviour": "Private chat identifies the channel owner, participants and membership changes."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 496,
+    "capability": "CHAT_LINE_SEQUENCE_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The line-sequence field drives automatic opening of incoming private tabs and avoids replaying lines already observed in that session. Session initialization resets the sequence cursor.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:218",
+    "client_ref": "apps/client/src/play/session_adapter.rs:439; apps/client/src/features/0080-chat-private-channel/protocol.rs:24; crates/client-ui/src/features/0007-chat/state/extensions.rs:76; apps/client/src/play/session_initialize.rs:148",
+    "trace": "Chat revision attached to outgoing line → session extras → sync_conversations → Bevy channel projection; configured private and communication filters are honored.",
+    "tibia_behaviour": "Incoming private speech can open its sender’s conversation and flag it unread."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 509,
+    "capability": "GUILD_EMBLEM_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Server-pushed guild marks populate the Bevy world and Battle List. The client resolves exact entity references and replaces the list when the server sends a new observation.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/guild_emblem.rs:25",
+    "client_ref": "apps/client/src/features/0509-guild-emblem/protocol.rs:3; apps/client/src/features/local-world-view/view.rs:269; apps/client/src/features/0023-presentation/actor_hud.rs:135; apps/client/src/bevy_shell/scene.rs:138; apps/client/src/bevy_shell/game_ui/hud/battle/marks.rs:35",
+    "trace": "Spatial sidecar → session GuildEmblems → play view → actor HUD sprite batch and Bevy Battle List marks.",
+    "tibia_behaviour": "Guild and war relations are shown by character emblems (docs/reference/tibia-manual/guilds.md:101)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 512,
+    "capability": "CHANNEL_SWITCH_V1",
+    "command_ids": [
+      6251
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Channel picker merges a refused or malformed load reply into an empty count list. It gives no explanation for the missing online counts.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/channel_switch.rs:24; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/channel_switch.rs:31",
+    "client_ref": "apps/client/src/features/0512-channel-switch/input.rs:50; apps/client/src/bevy_shell/gameplay_dialogs/channel_switch.rs:72; crates/client-ui/src/features/0512-channel-switch/protocol.rs:40; crates/client-ui/src/features/0512-channel-switch/protocol.rs:55",
+    "trace": "Change Channel menu → channel_switch_open → 6247 and 6251; picker row and Confirm send 6248. Typed switch locks do have dedicated captions.",
+    "tibia_behaviour": "Channel status and load are Oteryn’s picker data. Missing observations should be distinguishable from a failed request."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 512,
+    "capability": "CHANNEL_SWITCH_V1",
+    "command_ids": [
+      6247
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Channel picker status query reports the same message for an invalid reply and a server rejection. It leaves the previous lock and cooldown visible after the failed refresh.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/channel_switch.rs:24; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/channel_switch.rs:31",
+    "client_ref": "apps/client/src/features/0512-channel-switch/input.rs:58; crates/client-ui/src/features/0512-channel-switch/protocol.rs:55",
+    "trace": "Change Channel → channel_switch_open → status request 6247 → apply_status. The successful request branch refreshes the status and its observation time.",
+    "tibia_behaviour": "Channel status and load are Oteryn’s picker data. Missing observations should be distinguishable from a failed request."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 512,
+    "capability": "CHANNEL_SWITCH_V1",
+    "command_ids": [
+      6248
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "An unknown Channel release closes the old transport without a switch reply. Static tracing could not establish whether a player can recover the destination choice after a release committed but its acknowledgement was lost.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/channel_switch.rs:227; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/channel_switch.rs:27",
+    "client_ref": "crates/client-ui/src/features/0512-channel-switch/protocol.rs:105; apps/client/src/features/0512-channel-switch/view.rs:13; apps/client/src/bevy_shell/owner.rs:404",
+    "trace": "Tracked terminal release, accepted-result target storage and HostOwner re-entry. The owner starts target admission only when channel_switch_target exists; no interrupted release was executed.",
+    "tibia_behaviour": "Oteryn’s in-game Channel switch should reconcile the initial character admission and the final target after an interrupted transfer."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 513,
+    "capability": "SOCIAL_CHANNEL_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Party and guild rows show their negotiated Channel data, and VIP rows and transition notices name the Channel with directory labels.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:110; crates/gameplay/dispatch/src/gameplay_transport/guild_intent.rs:81; crates/gameplay/dispatch/src/gameplay_transport/vip_presence.rs:313",
+    "client_ref": "apps/client/src/features/0083-channel-list/view.rs:56; apps/client/src/bevy_shell/game_ui/party/widgets.rs:146; apps/client/src/features/0040-guild/view.rs:35; apps/client/src/bevy_shell/game_ui/hud/vip/view.rs:350; apps/client/src/play/mailbox/events.rs:243; apps/client/src/features/0258-vip-presence/view.rs:16",
+    "trace": "Server party/roster/presence projections → shared view models → Bevy dock/form/HUD and game notices.",
+    "tibia_behaviour": "Channel-aware social rows and movement notices are Oteryn extensions for the multichannel world."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 576,
+    "capability": "PARTY_MEMBERSHIP_NOTICES_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Party join and leave notices schedule a coalesced refresh through command 46. The dock then shows authoritative membership, and the refresh path bounds retries and releases a pending query on scope change.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/party_membership.rs:18",
+    "client_ref": "apps/client/src/play/mailbox/events.rs:121; apps/client/src/play/tick.rs:91; apps/client/src/features/0042-party/input.rs:20; apps/client/src/features/0042-party/protocol.rs:54; crates/client-ui/src/features/0576-party-membership-notices/protocol.rs:46",
+    "trace": "PartyMembershipNotice → mailbox refresh debt → play tick → PartyQuery → party list/dock projection.",
+    "tibia_behaviour": "Open party state follows changes made by other players."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 592,
+    "capability": "PARTY_REVOKE_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The outgoing Party invitation row offers Revoke for the exact entity reference. The client submits the negotiated extension on command 45 and removes resolved invitations on an accepted or stale-invitation result.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:219; crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:262",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/party/widgets.rs:203; apps/client/src/bevy_shell/game_ui/party.rs:279; crates/client-ui/src/features/0592-party-revoke/protocol.rs:3; crates/client-ui/src/features/0042-party/protocol.rs:106",
+    "trace": "Leader query requests party icon data → outgoing invitation row → snapshot-bound Revoke → PartyIntent → typed result and local row removal.",
+    "tibia_behaviour": "A party inviter can cancel an outgoing invitation."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 617,
+    "capability": "CHAT_SYSTEM_MESSAGE_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "A negotiated system chat line reaches the console and game-window notice path. Shared-experience messages are also picked up by the Party dock while it is waiting for that action’s feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/guild_chat/dequeue.rs:53; crates/gameplay/dispatch/src/gameplay_transport/party_xp_command.rs:164",
+    "client_ref": "apps/client/src/features/0007-chat/console.rs:396; crates/client-ui/src/features/0007-chat/view.rs:160; apps/client/src/play/mailbox/events.rs:235; crates/client-ui/src/features/0042-party/protocol.rs:184; apps/client/src/bevy_shell/game_ui/party/widgets.rs:300",
+    "trace": "Selected server system ChatLine → session event → console/game notice and Party feedback reducer.",
+    "tibia_behaviour": "System feedback is visible independently of ordinary player speech."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 671,
+    "capability": "VIP_UNAVAILABLE_DETAIL_V1",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "The Bevy client does not advertise the VIP unavailable-detail extension. Even if the detailed reply were supplied, the VIP reducer treats its JSON as a contact-list view and shows only the generic unavailable label.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/vip.rs:105; crates/protocol-oteryn/src/vip.rs:6",
+    "client_ref": "apps/client/src/native_entry.rs:232; apps/client/src/features/0179-hotkey-equip/preferences.rs:21; crates/session/src/capability_support.rs:20; crates/client-runtime/src/features/0043-vip/protocol.rs:19; crates/client-ui/src/features/0043-vip/protocol.rs:160; apps/client/src/bevy_shell/game_ui/hud/vip/model.rs:42",
+    "trace": "rg -n 'CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1|\\b671\\b|impl.*VipResponse|holder_unavailable' apps/client/src/{bevy_shell,play,features} crates/{client-ui,client-runtime,session}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; followed native admission → supported_capabilities and VipResponse → apply_result → Bevy contact model. Capability 671 reuses VIP commands 48–50.",
+    "tibia_behaviour": "The VIP window should distinguish a transient service-holder failure from other unavailable outcomes when the wire supplies that distinction."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 723,
+    "capability": "GUILD_WAR_ESCROW_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "A zero stake takes the legacy declaration path. The server starts that war on acceptance instead of using the escrow path with the base charge and server-save timing.",
+    "server_ref": "crates/gameplay/durability/src/durability/guild_war.rs:76; crates/gameplay/durability/src/durability/guild_war.rs:92; apps/game-server/migrations/3554_guild_war_escrow.sql:54",
+    "client_ref": "apps/client/src/features/0103-guild-war/view.rs:16; apps/client/src/features/0103-guild-war/protocol.rs:20; apps/client/src/features/0103-guild-war/protocol.rs:30",
+    "trace": "Bevy Guild Wars → optional stake input → Declare for zero or DeclareStaked for positive → server stores NULL or a stake → acceptance chooses immediate versus reset-gated start.",
+    "tibia_behaviour": "Tibia permits independent fees including zero for each guild, plus 1,000 gold per guild, with accepted wars starting at server save (docs/reference/tibia-manual/guilds.md:92)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 723,
+    "capability": "GUILD_WAR_ESCROW_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The war terms expose one symmetric stake, so opposing guilds cannot agree to different escrow amounts. Both the declaration wire and the Bevy editor have only one stake field.",
+    "server_ref": "crates/protocol-oteryn/src/guild_war.rs:13; crates/gameplay/durability/src/durability/guild_war.rs:76",
+    "client_ref": "apps/client/src/features/0103-guild-war/view.rs:16; apps/client/src/features/0103-guild-war/protocol.rs:20; apps/client/src/features/0103-guild-war/protocol.rs:30",
+    "trace": "The Bevy Guild Wars stake field builds DeclareStaked with one stake_gold value; the durable declaration stores one stake_gold for both sides.",
+    "tibia_behaviour": "Tibia permits independent fees including zero for each guild, plus 1,000 gold per guild, with accepted wars starting at server save (docs/reference/tibia-manual/guilds.md:92)."
+  },
+  {
+    "lane": "L04",
+    "capability_id": 383,
+    "capability": "PARTY_MEMBER_EFFECTS_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Reverse audit found per-member spell timers in the Party query result, but the Bevy Party dock does not render those fields. The separate Mechanics Status form uses its own query and does not consume the Party response.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:126; crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:415; crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:440",
+    "client_ref": "crates/client-ui/src/features/0042-party/view.rs:39; crates/client-ui/src/features/0042-party/protocol.rs:120; apps/client/src/bevy_shell/game_ui/party/widgets.rs:146; crates/client-ui/src/features/0384-mechanics-status/view.rs:109",
+    "trace": "rg -n 'CAPABILITY_PARTY_MEMBER_EFFECTS_V1|party_spell_remaining_ms|party_member_effects|COMMAND_TYPE_PARTY_QUERY|\\b46\\b' apps/client/src/{bevy_shell,play,features/0042-party} crates/{client-ui,client-runtime}/src -g '*.rs' -g '!**/tests/**' -g '!**/*test*'; followed command 46 → decode_party_result → dock. The shared text formatter prints the timers but is not called by the Bevy dock. Capability 383 is outside the assigned list and adds no command.",
+    "tibia_behaviour": "Party member effect information should have a visible player-facing presentation when supplied to the Party List."
+  }
+]
