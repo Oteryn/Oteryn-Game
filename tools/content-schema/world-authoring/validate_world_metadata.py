@@ -14,13 +14,13 @@ from pathlib import Path
 
 import authored_teleport_placements as authored_placements
 from convert_world_metadata import (
+    AUTHORED_PORTAL_NAMESPACES,
     CLASSIC_QUEST_CAPTURE,
     MAP_NAMESPACE,
     SCRIPT_TELEPORTS,
-    WARRENS_PORTAL_NAMESPACE,
     ConvertError,
+    authored_portal_sources,
     authored_teleport_rows,
-    warrens_portals,
 )
 from convert_world_metadata import (
     item_keys as defined_items,
@@ -180,10 +180,16 @@ def family_records(
     authored = {}
     if family == "Transition.Teleport":
         try:
-            rows, pin = warrens_portals(root, map_extent)
-            authored = {row["declaration"]["identity"]["key"]: row for row in rows}
-            if summary.get("drift_watch_warrens_teleports") != pin:
-                errors.append(f"{family}: Warrens descriptor pin differs from source")
+            for name, (rows, pin) in authored_portal_sources(root, map_extent).items():
+                if summary.get(name) != pin:
+                    errors.append(
+                        f"{family}: {name} descriptor pin differs from source"
+                    )
+                for row in rows:
+                    key = row["declaration"]["identity"]["key"]
+                    if key in authored:
+                        errors.append(f"{family}: duplicate authored portal {key}")
+                    authored[key] = row
         except (ConvertError, OSError) as error:
             errors.append(f"{family}: {error}")
     for record in records:
@@ -198,12 +204,10 @@ def family_records(
                 errors.append(f"{key}: source binding target differs from identity")
             if (
                 family == "Transition.Teleport"
-                and bound.get("identity_namespace") == WARRENS_PORTAL_NAMESPACE
+                and bound.get("identity_namespace") in AUTHORED_PORTAL_NAMESPACES
             ):
                 if authored.pop(key, None) != record:
-                    errors.append(
-                        f"{key}: Warrens portal differs from its authored record"
-                    )
+                    errors.append(f"{key}: portal differs from its authored record")
                 continue
             expected_revision = (
                 STARTUP_REVISION
@@ -240,7 +244,7 @@ def family_records(
             f"{family}: missing classic quest teleport sources {sorted(startup)}"
         )
     if authored:
-        errors.append(f"{family}: missing Warrens portals {sorted(authored)}")
+        errors.append(f"{family}: missing authored portals {sorted(authored)}")
     return records
 
 

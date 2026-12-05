@@ -63,6 +63,7 @@ WORLD = ROOT / "content/world"
 PIN_PATH = "apps/game-server/tests/content_world_project_repository.rs"
 PIN_TEST = ROOT / PIN_PATH
 CLIENT_WORLD = "crates/client-assets/src/world.rs"
+WORLD_BASE_CAPTURE = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
 NOMADS_WINDOW = "docs/reference/content-prep/qmech/nomads-land-window.json"
 NOMADS_WINDOW_REPORTS = (
     ("docs/reference/content-prep/SRVWLD-M02.md", "Region SHA256"),
@@ -90,7 +91,7 @@ EXTRA_DERIVED = (
     "content/quests/grizzly-boss-rooms.json",
     "content/quests/last-creep-native.json",
     "tools/world-bundle-compiler/scoped-spawn-ground.json",
-    "tools/content-schema/world-authoring/samples/world-base-capture-v1.json",
+    WORLD_BASE_CAPTURE,
     "tools/content-schema/native-gameplay/prey-model-results.json",
     "tools/content-schema/native-gameplay/questpc8-equipment-custody-census.json",
     "tools/content-schema/quest-authoring/samples/binding_packets/index.json",
@@ -227,6 +228,7 @@ CHECKS = (
     ["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/last_creep_arena.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/drift_watch_quarry.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/test_banner_survey_room.py"],
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
@@ -621,7 +623,9 @@ def needs_person(path: str, derived: set[str]) -> bool:
     return path not in derived and path != PIN_PATH
 
 
-def resolve_conflicts() -> list[str]:
+def resolve_conflicts(
+    *, write: bool = True, preserve_quarry_capture: bool = False
+) -> list[str]:
     conflicted = git("diff", "--name-only", "--diff-filter=U").splitlines()
     derived = derived_paths()
     manual = [path for path in conflicted if needs_person(path, derived)]
@@ -646,7 +650,11 @@ def resolve_conflicts() -> list[str]:
         for path in manual:
             print(f"  {path}", file=sys.stderr)
         sys.exit(2)
+    if not write:
+        return conflicted
     for path in conflicted:
+        if preserve_quarry_capture and path == WORLD_BASE_CAPTURE:
+            continue  # The Quarry receipt verified and restored this capture.
         if path == SPELLS_MANIFEST:
             continue  # hashed below, once the files it names are resolved
         if path == PIN_PATH:
@@ -1206,9 +1214,29 @@ def main() -> int:
             if command[0] != "python3" or (ROOT / command[1]).is_file():
                 run(command)
         return 0
-    if args.no_stage and unresolved_worktree_paths():
-        raise SystemExit("--no-stage requires a conflict-free worktree")
-    conflicted = resolve_conflicts() if args.resolve and not args.no_stage else []
+    receipt = ROOT / "tmp/drift-watch-quarry-recovery.json"
+    pending = receipt.exists()
+    if (args.no_stage or (args.resolve and pending)) and unresolved_worktree_paths():
+        if args.no_stage:
+            raise SystemExit("--no-stage requires a conflict-free worktree")
+        raise SystemExit("Quarry recovery requires a conflict-free worktree")
+    conflicted = []
+    resolve = args.resolve and not args.no_stage
+    if resolve:
+        # Check resolver ownership before changing any pending publication bytes.
+        conflicted = resolve_conflicts(write=not pending)
+    # Earlier placement producers also read the index and base capture.
+    if pending or receipt.with_suffix(".stage").exists():
+        run(
+            [
+                "python3",
+                "tools/content-schema/world-authoring/drift_watch_quarry.py",
+                "--recover",
+            ]
+        )
+    if resolve and pending:
+        # The receipt covers the base capture, and other paths still need resolution.
+        conflicted = resolve_conflicts(preserve_quarry_capture=True)
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
@@ -1288,6 +1316,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-object-authoring/spawn_map_ground.py"])
     run(["python3", "tools/content-schema/world-authoring/banner_survey_room.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py"])
+    run(["python3", "tools/content-schema/world-authoring/drift_watch_quarry.py"])
     run(["python3", "tools/world-bundle-compiler/convert_spawns.py"])
     refresh_source_cohort_extent()
     repin_rust_inventory()
