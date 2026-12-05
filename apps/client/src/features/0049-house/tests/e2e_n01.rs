@@ -170,6 +170,53 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
     Ok(())
 }
 
+#[test]
+fn guildhall_bid_dispositions_reach_player_feedback() -> Result<(), Box<dyn std::error::Error>> {
+    use wire::HouseDisposition as D;
+    let (link, mut receiver, outbox) = play_channel();
+    lock(&link.mailbox).properties.house.initialize(true);
+    link.house_world(&text(&WORLD));
+    link.house_edit(1, TOWN.into());
+    let row = wire::HouseSummary {
+        kind: wire::HouseKind::Guildhall,
+        owned: false,
+        ..summary(HOUSE, 3)
+    };
+    link.house_request(0);
+    let PlayCommand::Feature(query) = receiver.try_recv()? else {
+        return Err("catalogue query was not enqueued".into());
+    };
+    let page = wire::encode_house_page(&[row], None, true)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.properties_result(&query, &reply(&page));
+
+    link.house_edit(2, "1".into());
+    link.house_edit(3, "60000".into());
+    for (disposition, expected) in [
+        (D::NotGuildLeader, "only the guild leader can bid"),
+        (D::GuildInactive, "guild is inactive"),
+        (D::GuildAlreadyHasHall, "guild already owns a guildhall"),
+        (D::GuildAlreadyBidding, "guild is already bidding on a guildhall"),
+        (D::StaleLeader, "guild leadership changed"),
+        (D::NoChange, "No changes were made"),
+    ] {
+        link.house_edit(6, "CONFIRM".into());
+        link.house_request(2);
+        let PlayCommand::Feature(bid) = receiver.try_recv()? else {
+            return Err("guildhall bid was not enqueued".into());
+        };
+        outbox.properties_result(&bid, &reply(&wire::encode_house_result(disposition, 0)));
+        let panel = link.house_panel();
+        assert!(panel.model.pending.is_none());
+        assert!(
+            panel.model.feedback.contains(expected),
+            "{disposition:?}: {}",
+            panel.model.feedback
+        );
+    }
+    Ok(())
+}
+
 type WireError = Box<dyn std::error::Error + Send + Sync>;
 
 const WORLD: [u8; 16] = [2, 2, 2, 2, 2, 2, 0x70, 2, 0x80, 2, 2, 2, 2, 2, 2, 2];
