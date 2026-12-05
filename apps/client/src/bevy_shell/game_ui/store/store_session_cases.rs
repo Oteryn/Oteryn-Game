@@ -31,6 +31,33 @@ fn store_history_page() -> ResultTest {
     assert_eq!(command(&mut rx)?.command_type, 184);
     Ok(())
 }
+
+#[test]
+fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions() -> ResultTest {
+    // audit row L13-233
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::History(false))?;
+    assert_eq!(command(&mut rx)?.command_type, 501);
+    click(&mut app, Kind::Browse)?;
+    assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+    click(&mut app, Kind::Buy)?;
+    let confirm = app.world_mut().query::<(Entity, &Action)>().iter(app.world())
+        .find_map(|(entity, action)| (action.kind == Kind::Confirm).then_some(entity)).ok_or("confirm")?;
+    app.world_mut().trigger(Activate { entity: confirm });
+    app.update();
+    let purchase = command(&mut rx)?;
+    assert!(matches!(purchase.command_type, 185 | 6188));
+    // An authoritative catalogue is allowed to overtake the terminal receipt.
+    reply(&outbox, page(200).encode().map_err(|e| format!("{e:?}"))?, CommandStatus::Accepted);
+    outbox.bevy_store_reply(&ServerMechanicResponse { command_id: purchase.command_id,
+        server_sequence: 3, status: CommandStatus::DuplicateReplay, payload: vec![] });
+    app.update();
+    assert!(rx.try_recv().is_err(), "one terminal receipt cannot enqueue a second purchase");
+    app.world_mut().non_send_mut::<HostOwner>().cancel();
+    app.update();
+    assert!(rx.try_recv().is_err(), "re-entry does not replay purchase or transfer commands");
+    Ok(())
+}
 #[test]
 fn store_stale_confirmation_and_closed_window_cannot_purchase() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;

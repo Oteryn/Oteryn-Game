@@ -416,6 +416,58 @@ fn consent_rejects_removed_replaced_repriced_reduced_or_changed_side_books() -> 
     }
     Ok(())
 }
+
+#[test]
+fn recovered_partial_fill_agrees_across_book_own_offers_and_history_without_pending_purchase()
+-> TestResult {
+    // audit row L12-194
+    let (mut app, mut commands, outbox, confirm) = ready("2")?;
+    app.world_mut().trigger(Activate { entity: confirm });
+    let _dropped_acceptance = feature(&mut commands)?;
+    let mut reduced = offer();
+    reduced.amount = 3;
+    replace_book(&app, &mut commands, &outbox, vec![reduced.clone()])?;
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let panel = link.market_panel();
+    assert_eq!(
+        panel
+            .rows
+            .iter()
+            .map(|row| (row.offer, row.amount))
+            .collect::<Vec<_>>(),
+        [(reduced.offer, 3)]
+    );
+    assert!(
+        panel.pending.is_none(),
+        "recovery must not retain a pending purchase"
+    );
+    link.market_request(oteryn_client_ui::market::Intent::OwnOffers);
+    let PlayCommand::Market(own) = commands.try_recv()? else {
+        return Err("own offers query".into());
+    };
+    assert_eq!(own.0.action, 3);
+    outbox.bevy_market_response(&oteryn_client_runtime::market::MarketResponse {
+        status: oteryn_session::CommandStatus::Accepted,
+        reply: Some(oteryn_session::market::MarketReply {
+            action: 3,
+            code: 1,
+            offer: reduced.offer,
+            rows: vec![reduced.clone()],
+        }),
+    });
+    link.market_request(oteryn_client_ui::market::Intent::History);
+    let PlayCommand::Market(history) = commands.try_recv()? else {
+        return Err("history query".into());
+    };
+    assert_eq!(history.0.action, 4);
+    Ok(())
+}
 #[test]
 fn consent_rejects_pending_queries_stale_generation_disconnect_and_modal_replacement() -> TestResult
 {

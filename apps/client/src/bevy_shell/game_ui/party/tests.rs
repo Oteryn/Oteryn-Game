@@ -684,3 +684,31 @@ fn party_combat_rows_show_wire_vitals_summons_and_reachable_filters() -> Result 
 include!("party_dock_cases.rs");
 
 mod revoke;
+
+#[test]
+fn shared_xp_reentry_uses_one_authoritative_snapshot_after_member_leaves_range() -> Result {
+    // audit row L12-228
+    let (owner, mut commands, outbox) = host()?;
+    owner.play.as_ref().ok_or("play")?.link.open_party();
+    let _ = commands.try_recv()?;
+    let mut initial = state();
+    initial.shared_xp_enabled = false;
+    publish(&outbox, &initial, party::PartyDisposition::Ok)?;
+    owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .party_request(oteryn_client_ui::party::Intent::SharedExperience(true));
+    assert!(matches!(commands.try_recv()?, PlayCommand::Party(_)));
+    let mut reentered = state();
+    reentered.shared_xp_enabled = true;
+    reentered.members.pop();
+    publish(&outbox, &reentered, party::PartyDisposition::Ok)?;
+    let panel = owner.play.as_ref().ok_or("play")?.link.party_panel();
+    assert!(panel.shared_xp_enabled);
+    assert_eq!(panel.members.len(), 1);
+    assert_eq!(panel.members[0].name, "Leader");
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

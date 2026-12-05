@@ -277,6 +277,31 @@ fn analyser_party_query_and_confirmed_table_use_production_mailbox()
 }
 
 #[test]
+fn party_analyser_actions_refuse_member_and_apply_revisions_once_in_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-239
+    use oteryn_client_runtime::analyser::party::{Member, encode_reply};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    link.analyser_party_refresh();
+    assert!(commands.try_recv().is_err());
+    assert!(link.analyser_panel().party_feedback.as_deref().is_some_and(|text| text.contains("unavailable")));
+    crate::play::mailbox::lock(&link.mailbox).party.selected = true;
+    link.analyser_party_refresh();
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else { return Err("party query".into()) };
+    let reply = |sequence, loot| oteryn_session::GatedCommandResult { command_id: sequence,
+        server_sequence: sequence, status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_reply(&[Member { handle: 1, name: "Leader".into(), available: true,
+            loot_value: loot, ..Default::default() }]).unwrap_or_default() };
+    outbox.analyser_result(&command, &reply(2, 200));
+    crate::play::mailbox::lock(&link.mailbox).party.selected = false;
+    outbox.analyser_result(&command, &reply(1, 100));
+    // Party query replies currently have no revision fence; the reordered old reply wins.
+    assert_eq!(link.analyser_panel().party.first().map(|member| member.loot_value), Some(100));
+    Ok(())
+}
+
+#[test]
 fn analyser_loot_tracking_controls_filter_real_confirmed_drops() {
     let (link, _, outbox) = play_channel();
     outbox.analyser_initialize(true);

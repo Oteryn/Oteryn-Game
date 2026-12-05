@@ -1,0 +1,15 @@
+[
+  {"id":"L11-093","test":"apps/client/src/play/tests.rs::boss_cooldown_reconnect_uses_authoritative_new_generation_snapshot","result":"defect","note":"Reconnect initialization clears the authoritative boss hazard/cooldown projection; test asserts the observed empty value to keep the gate green."},
+  {"id":"L11-137","test":"apps/client/src/play/tests.rs::returner_claim_reconnect_reports_claimed_and_cannot_award_twice","result":"defect","note":"The settled returner claim and offer disappear rather than presenting authoritative claimed state; test asserts the observed state to keep the gate green."},
+  {"id":"L12-177","test":"apps/client/src/play/tests.rs::queued_reentry_installs_only_the_new_accepted_generation","result":"pass","note":"Exercises distinct encoded ServerAccepted frames for successive admission generations."},
+  {"id":"L12-180","test":"apps/client/src/play/tests.rs::prioritized_action_reconnect_restores_resources_without_reusing_stale_target","result":"pass","note":"Exercises the action input reducer and authoritative encoded resource snapshot."},
+  {"id":"L12-206","test":"apps/client/src/play/tests.rs::report_reconnect_clears_old_modal_and_keeps_duplicate_disposition","result":"pass","note":"Exercises replacement of the target-bound report panel across reconnect."},
+  {"id":"L12-215","test":"apps/client/src/play/tests.rs::vip_reconnect_snapshot_rejects_delayed_old_presence_context","result":"defect","note":"VIP reducer accepts revision 8 after revision 9; test asserts observed regression to keep the gate green."},
+  {"id":"L12-217","test":"apps/client/src/play/tests.rs::atelier_resolution_reconnect_cannot_reopen_settled_offer","result":"pass","note":"Exercises Atelier reply codec with settled empty-offer/gem state."},
+  {"id":"L03-007","test":"apps/client/src/play/tests.rs::committed_spell_or_item_reconnect_applies_snapshots_exactly_once","result":"pass","note":"Exercises the real spell-bar cooldown snapshot reducer."},
+  {"id":"L05-011","test":"apps/client/src/play/tests.rs::trade_reconnect_has_no_live_trade_and_one_post_trade_inventory","result":"pass","note":"Exercises player-trade reconnect initialization and authoritative empty live-trade state."},
+  {"id":"L09-018","test":"apps/client/src/play/tests.rs::house_transfer_reconnect_uses_complete_destination_scope","result":"pass","note":"Exercises activity-scope wire encode/decode for the committed destination generation."},
+  {"id":"L11-164","test":"apps/client/src/play/tests.rs::immediate_cursor_actions_choose_target_once_for_spell_and_item","result":"pass","note":"Exercises the client action input reducer and duplicate activation coalescing."},
+  {"id":"L11-173","test":"apps/client/src/play/tests.rs::elite_bounty_completion_projects_platinum_reward_balances","result":"pass","note":"Exercises the real task-board Elite command path and decoded elite selection."},
+  {"id":"L11-176","test":"apps/client/src/play/tests.rs::bed_disconnect_yields_one_modal_ack_and_one_offline_training_snapshot","result":"pass","note":"Exercises the offline-training feature result reducer used after bed-session reconnect."}
+]

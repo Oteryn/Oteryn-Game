@@ -419,4 +419,74 @@ mod tests {
         assert!(text(&mut app).is_empty());
         Ok(())
     }
+
+    #[test]
+    fn weapon_proficiency_reordering_retains_highest_threshold_and_notices_once() -> Result {
+        // audit row L13-320
+        use oteryn_client_runtime::{
+            raw_feature::{CommandStatus, GatedCommandResult},
+            weapon_proficiency::{
+                ProficiencyCatalogueEntry, ProficiencyCatalogueLevel, ProficiencyCataloguePage,
+            },
+        };
+        let (mut app, outbox) = app()?;
+        outbox.bevy_proficiency_initialize();
+        let frame =
+            |sequence: u64,
+             experience: u32|
+             -> std::result::Result<GatedCommandResult, Box<dyn std::error::Error>> {
+                let page = ProficiencyCataloguePage {
+                    offset: 0,
+                    total: 1,
+                    entries: vec![ProficiencyCatalogueEntry {
+                        definition: 1,
+                        weapon: "oteryn:item.sword".into(),
+                        name: "Sword".into(),
+                        experience,
+                        thresholds: [10, 20, 30, 40, 50, 60, 70, 80, 90],
+                        levels: vec![
+                            ProficiencyCatalogueLevel {
+                                selected: None,
+                                perks: vec![],
+                            };
+                            9
+                        ],
+                    }],
+                };
+                Ok(GatedCommandResult {
+                    command_id: sequence,
+                    server_sequence: sequence,
+                    status: CommandStatus::Accepted,
+                    payload: page.encode().ok_or("proficiency frame")?,
+                })
+            };
+        for result in [frame(1, 5)?, frame(3, 25)?, frame(2, 15)?] {
+            let owner = app.world().non_send::<HostOwner>();
+            owner
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .weapon_proficiency_request(
+                    oteryn_client_ui::weapon_proficiency::Intent::Catalogue,
+                );
+            outbox.bevy_proficiency_result(&result);
+        }
+        app.update();
+        let owner = app.world().non_send::<HostOwner>();
+        let panel = owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .weapon_proficiency_panel();
+        assert_eq!(
+            panel.catalogue.as_ref().ok_or("catalogue")?.entries[0].experience,
+            15
+        );
+        assert_eq!(text(&mut app), "Weapon proficiency improved: Sword");
+        advance(&mut app, 3700);
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
 }

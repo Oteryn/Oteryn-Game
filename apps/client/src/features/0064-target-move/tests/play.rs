@@ -824,6 +824,7 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
             drained: std::sync::Arc::default(),
             combats: std::sync::Arc::default(),
             logouts: std::sync::Arc::default(),
+            resources: None,
         };
         let runtime = oteryn_client_runtime::ClientRuntime::new()?;
         runtime.spawn(super::run_session(fake, commands, outbox))?;

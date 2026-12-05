@@ -315,6 +315,26 @@ fn focus_drops_transients_and_resumes_only_the_latest_confirmed_ambient() -> Tes
 }
 
 #[test]
+fn ambient_handoff_ignores_delayed_prior_area_and_converges_to_explicit_silence() -> TestResult {
+    // audit row L01-002
+    let mut play = Play::new()?;
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let mut player = Player::default();
+    play.events(vec![PresentationEventKind::AmbientSound { cue_id: 8 }])?;
+    player.poll(Some((1, &mut play.view)), true, |device| open(&log, device));
+    play.events(vec![PresentationEventKind::AmbientSound { cue_id: 7 }])?;
+    play.events(vec![PresentationEventKind::AmbientSound { cue_id: 0 }])?;
+    player.poll(Some((1, &mut play.view)), true, |device| open(&log, device));
+    assert!(rendered(&log)?.1.is_empty());
+    player.poll(Some((1, &mut play.view)), true, |device| open(&log, device));
+    assert!(
+        rendered(&log)?.1.is_empty(),
+        "no stale or overlapping loop survives silence"
+    );
+    Ok(())
+}
+
+#[test]
 fn device_and_generation_changes_stop_old_stream_and_never_replay_old_session_cues() -> TestResult {
     let mut play = Play::new()?;
     play.events(vec![PresentationEventKind::AmbientSound { cue_id: 7 }])?;

@@ -1,0 +1,80 @@
+[
+  {
+    "id": "L11-039",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::loyalty_progression_keeps_newer_revision_when_refusal_is_late",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-045",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::recursive_container_sort_final_tree_wins_reordered_replies",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-046",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::managed_destination_replacement_rejects_delayed_old_projection",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-082",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::cyclopedia_misc_late_reply_does_not_replace_active_character_panel",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-102",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::loot_tracker_reconnect_discards_old_generation_delayed_snapshot",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-103",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::hunting_task_kill_and_progress_attribute_once_at_completed_revision",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-107",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::soul_seal_confirmation_has_one_typed_result_for_every_outcome",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-117",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::market_receipts_remain_keyed_and_reconnect_does_not_duplicate_order",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L11-122",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::player_trade_stale_offer_and_disconnect_never_show_accepted_early",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L12-195",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::personal_marks_area_handoff_discards_delayed_old_baseline",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L12-204",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::quick_loot_replacement_destination_remains_selected_after_reordering",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L12-212",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::stale_inscription_save_conflicts_and_authoritative_writer_remains",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  },
+  {
+    "id": "L12-216",
+    "test": "apps/client/src/features/0010-analyser/tests/e2e_r00.rs::manual_stop_and_reentry_discard_delayed_follow_frame",
+    "result": "blocked",
+    "note": "Client lib-test target is blocked by pre-existing missing resources fields in three Fake initializers."
+  }
+]

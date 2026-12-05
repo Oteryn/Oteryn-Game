@@ -162,4 +162,57 @@ mod audit_tests {
         assert_eq!(counts, [(0, 3), (1, 5)]);
         Ok(())
     }
+
+    #[test]
+    fn recovery_snapshot_keeps_committed_equipment_move_exactly_once()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L02-005
+        use oteryn_protocol_oteryn::item_view::{
+            decode_character_inventory_with_equip_drop,
+            encode_character_inventory_with_equip_drop,
+        };
+        use oteryn_session::{
+            CharacterInventory, ItemEntry,
+            item_view::{EquipmentSlot, EquippedItem},
+        };
+        let item = ItemEntry {
+            handle: std::num::NonZeroU64::new(41).ok_or("handle")?,
+            item_definition_ref: std::num::NonZeroU32::new(301).ok_or("definition")?,
+            appearance_id: 0,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        };
+        let (_old_link, _, old_outbox) = crate::play::play_channel();
+        old_outbox.item_move_result(None);
+        let backpack = ItemEntry {
+            handle: std::num::NonZeroU64::new(99).ok_or("backpack handle")?,
+            item_definition_ref: std::num::NonZeroU32::MIN,
+            appearance_id: 200,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        };
+        let snapshot = CharacterInventory {
+            entries: vec![],
+            equipment: vec![EquippedItem {
+                slot: EquipmentSlot::RightHand,
+                item,
+            }],
+            main_backpack: Some(backpack),
+        };
+        let encoded = encode_character_inventory_with_equip_drop(&snapshot, true)
+            .map_err(|e| format!("{e:?}"))?;
+        let (recovered, _, recovery_outbox) = crate::play::play_channel();
+        recovery_outbox.inventory_initialize(
+            Some(
+                decode_character_inventory_with_equip_drop(&encoded, true)
+                    .map_err(|e| format!("{e:?}"))?,
+            ),
+            true,
+        );
+        let inventory = recovered.inventory_panel().inventory.ok_or("inventory snapshot")?;
+        assert!(inventory.entries.is_empty());
+        assert_eq!(inventory.equipment.len(), 1);
+        assert_eq!(inventory.equipment[0].item, item);
+        Ok(())
+    }
 }

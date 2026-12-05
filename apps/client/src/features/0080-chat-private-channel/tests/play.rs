@@ -96,6 +96,31 @@ async fn wait_for(
 }
 
 #[test]
+fn delayed_private_channel_create_after_refresh_retains_newest_membership_once() -> Result<(), Error> {
+    // audit row L13-230
+    let (link, mut incoming, outbox) = play_channel();
+    let mut peer = Peer { commands: Arc::new(Mutex::new(vec![])), list: ChatChannelList {
+        invited: vec![InvitedChannel { channel_id: 101, owner_name: "VIP".into() }], ..Default::default()
+    }, lines: vec![], extras: Default::default(), events: vec![] };
+    outbox.chat_private_publish(&peer);
+    link.chat_private_request(Intent::Create);
+    let crate::combat_input::PlayCommand::ChatPublic(intent) = incoming.try_recv()? else { return Err("create command".into()) };
+    assert_eq!(intent, ChatIntent::PrivateChannel(PrivateChannelIntent::Create));
+    peer.list.own_channel = Some(200);
+    peer.extras.participants = Some(vec![(200, vec!["VIP".into(), "Newest".into()])]);
+    outbox.chat_private_publish(&peer);
+    outbox.chat_extras_publish(&peer);
+    let refused = ChatOutcome { command_id: 1, status: CommandStatus::Rejected,
+        disposition: ChatDisposition::Rejected, wait_seconds: 0, result_server_sequence: 1 };
+    assert!(outbox.chat_private_result(&intent, &refused));
+    let panel = link.chat_private_panel();
+    assert_eq!(panel.list.as_ref().and_then(|list| list.own_channel), Some(200));
+    assert!(panel_text(&panel).contains("refused"));
+    assert_eq!(link.chat_panel().console.channels.iter().filter(|tab| matches!(tab, oteryn_client_ui::chat::ChannelTab::Private(200))).count(), 1);
+    Ok(())
+}
+
+#[test]
 fn private_channel_commands_and_live_state_reach_the_chat_panel() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)

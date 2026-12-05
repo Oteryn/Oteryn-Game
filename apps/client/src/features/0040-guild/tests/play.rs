@@ -215,3 +215,30 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
         .join()
         .map_err(|_| "Guild UI test thread panicked")?
 }
+
+#[test]
+fn recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_reply()
+-> Result<(), Error> {
+    // audit row L04-008
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+        runtime.block_on(async {
+            let (first, incoming, outbox) = play_channel();
+            let first_task = tokio::spawn(run_session(Peer { member: false, login_member: false }, incoming, outbox));
+            ready(&first, "No guild").await?;
+            first.guild_request(Intent::Join(id()));
+            drop(first);
+            first_task.await?;
+            let (recovered, incoming, outbox) = play_channel();
+            let recovered_task = tokio::spawn(run_session(Peer { member: true, login_member: true }, incoming, outbox));
+            ready(&recovered, "Alice").await?;
+            let panel = recovered.guild_panel();
+            assert_eq!(panel.own.as_ref().map(|own| own.guild), Some(id()));
+            assert!(panel.invitations.is_empty());
+            assert_eq!(panel.roster.iter().map(|member| member.name.as_str()).collect::<Vec<_>>(), ["Alice"]);
+            drop(recovered);
+            recovered_task.await?;
+            Ok::<(), Error>(())
+        })?
+    })?.join().map_err(|_| "guild recovery test thread panicked")?
+}

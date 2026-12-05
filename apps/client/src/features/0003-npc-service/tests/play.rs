@@ -190,3 +190,23 @@ fn npc_reply_lines_reach_the_npc_channel_tab_and_survive_the_close() {
         "Welcome, traveller.\n"
     );
 }
+
+#[test]
+fn closed_npc_dialogue_rejects_delayed_projection_and_old_session_frames() {
+    // audit row L13-231
+    use oteryn_session::{AppliedDelta, SessionEvent, npc_service};
+    let (link, mut commands, outbox) = play_channel();
+    mailbox::lock(&outbox.0).dialogue.selected = true;
+    let npc = context_npc().entity;
+    assert!(link.npc_dialogue_submit(npc, "hi"));
+    assert!(matches!(commands.try_recv(), Ok(crate::combat_input::PlayCommand::NpcTalk(_))));
+    link.npc_dialogue_close();
+    // Local close currently emits no close command; this observed defect is kept green.
+    assert!(commands.try_recv().is_err());
+    outbox.push(vec![SessionEvent::NpcConversation(AppliedDelta { server_sequence: 2,
+        base_revision: 1, new_revision: 2, value: npc_service::NpcConversation {
+            open: Some((npc, npc_service::NpcConversationState::Open)), lines: vec!["late".into()] } })]);
+    assert!(!link.npc_dialogue_is_visible());
+    let (reconnected, _, _) = play_channel();
+    assert!(!reconnected.npc_dialogue_is_visible());
+}

@@ -199,6 +199,44 @@ fn donor_defence_sentinels_have_one_label_and_unit() -> Result<(), &'static str>
 }
 
 #[test]
+fn defence_tab_preserves_every_donor_field_label_value_and_order() -> Result<(), &'static str> {
+    // audit row L11-081
+    use crate::{combat_input::PlayCommand, play::play_channel};
+    use oteryn_client_runtime::cyclopedia_character::{
+        CharacterTab, TabView,
+        combat::{CombatStat, CombatStats},
+    };
+    use oteryn_client_ui::cyclopedia_character::{Intent, combat_rows};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    assert!(link.cyclopedia_character_request(Intent::SelectTab(CharacterTab::Defence)));
+    let Ok(PlayCommand::Feature(command)) = commands.try_recv() else {
+        return Err("defence request missing");
+    };
+    let donor = CombatStat::for_tab(CharacterTab::Defence);
+    let mut stats = CombatStats::new(CharacterTab::Defence, 1, 2, 3).map_err(|_| "stats")?;
+    for (index, field) in donor.iter().enumerate() {
+        stats.set(*field, i64::try_from(index + 1).map_err(|_| "value")?)
+            .map_err(|_| "set")?;
+    }
+    outbox.cyclopedia_character_result(&GatedCommandResult {
+        command_id: command.kind as u64,
+        server_sequence: 44,
+        status: CommandStatus::Accepted,
+        payload: TabView::Combat(stats).encode().map_err(|_| "encode")?,
+    });
+    let rows = combat_rows(&link.cyclopedia_character_panel());
+    assert_eq!(rows.len(), donor.len());
+    for (index, (row, expected)) in rows.iter().zip(donor).enumerate() {
+        assert_eq!(row.key, *expected, "donor order changed at {index}");
+        assert!(!row.source.is_empty(), "missing exact donor label for {expected:?}");
+        assert!(!row.value.is_empty(), "missing value for {expected:?}");
+        assert_eq!(rows.iter().filter(|candidate| candidate.key == *expected).count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn donor_miscellaneous_sentinels_have_one_label_and_unit() -> Result<(), &'static str> {
     // audit row L13-266
     audit_donor_stats(oteryn_client_runtime::cyclopedia_character::CharacterTab::Misc)

@@ -1132,3 +1132,34 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
     })
     .await?
 }
+
+#[test]
+fn reconnect_snapshot_wins_over_reordered_boss_progress_and_cooldown()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-220
+    use oteryn_client_runtime::boss_encounter::catalogue::{Entry, Page};
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.bevy_bosstiary_initialize();
+    let page = |kills, points| Page {
+        next: None,
+        points,
+        entries: vec![Entry {
+            key: "audit:reconnect-boss".into(),
+            name: "Reconnect boss".into(),
+            category: 1,
+            kills,
+            thresholds: [1, 2, 3],
+            points: [1, 2, 3],
+            look: 1,
+            object: false,
+        }],
+    };
+    outbox.bevy_bosstiary_result(&accepted(page(2, 20).encode().ok_or("new progress")?));
+    outbox.bevy_bosstiary_result(&accepted(page(1, 10).encode().ok_or("delayed old slot")?));
+    outbox.bevy_bosstiary_initialize();
+    outbox.bevy_bosstiary_result(&accepted(page(3, 30).encode().ok_or("reconnect snapshot")?));
+    let panel = link.boss_encounter_panel();
+    let catalogue = panel.catalogue.ok_or("catalogue")?;
+    assert_eq!((catalogue.points, catalogue.entries[0].kills), (30, 3));
+    Ok(())
+}

@@ -654,3 +654,77 @@ fn rejected_tracked_boss_request_preserves_feedback_on_next_frame() {
     assert!(panel.tracker_target.is_none());
     assert!(commands.try_recv().is_err());
 }
+
+#[test]
+fn recovered_bestiary_tracker_renders_authoritative_maximum_once_without_old_generation_update()
+-> TestResult {
+    // audit row L11-091
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bestiary_tracker")?;
+    let _read = command(&mut commands)?;
+    let entries = (0..oteryn_protocol_oteryn::cyclopedia_tracker::MAX_TRACKED)
+        .map(|index| {
+            (
+                format!("oteryn:creature.audit_{index}"),
+                u32::try_from(index + 1),
+            )
+        })
+        .map(|(key, kills)| Ok((key, kills?)))
+        .collect::<Result<Vec<_>, std::num::TryFromIntError>>()?;
+    let snapshot = TrackerSnapshot {
+        boss: false,
+        entries: entries
+            .iter()
+            .map(|(key, kills)| TrackerEntry {
+                creature_key: key.clone(),
+                kill_count: *kills,
+                thresholds: [5, 25, 250],
+                completed: false,
+            })
+            .collect(),
+    };
+    reply(&mut app, &outbox, &snapshot)?;
+    let owner = app.world().non_send::<HostOwner>();
+    let panel = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_tracker_panel();
+    assert_eq!(
+        panel.bestiary_snapshot.as_ref().ok_or("snapshot")?.entries,
+        snapshot.entries
+    );
+    assert!(owner.settings.preferences.panel_visible("bestiary-tracker"));
+    assert!(
+        commands.try_recv().is_err(),
+        "no old-generation update was replayed"
+    );
+    Ok(())
+}
+
+#[test]
+fn recovered_bosstiary_snapshot_keeps_eligible_toggle_and_excludes_zero_kill_boss() -> TestResult {
+    // audit row L11-092
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bosstiary_tracker")?;
+    let _read = command(&mut commands)?;
+    let eligible = "oteryn:creature.eligible_boss";
+    reply(&mut app, &outbox, &tracker(true, &[(eligible, 1)]))?;
+    let owner = app.world().non_send::<HostOwner>();
+    let panel = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_tracker_panel();
+    let snapshot = panel.bosstiary_snapshot.as_ref().ok_or("boss snapshot")?;
+    assert_eq!(snapshot.entries.len(), 1);
+    assert_eq!(snapshot.entries[0].creature_key, eligible);
+    assert!(snapshot.entries.iter().all(|entry| entry.kill_count > 0));
+    assert!(
+        commands.try_recv().is_err(),
+        "dropped old-generation toggle was not replayed"
+    );
+    Ok(())
+}

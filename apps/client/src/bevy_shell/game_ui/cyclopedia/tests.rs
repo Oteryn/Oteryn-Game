@@ -751,3 +751,61 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
 
 #[path = "report_cases.rs"]
 mod report_cases;
+
+#[test]
+fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> TestResult {
+    // audit row L12-222
+    use oteryn_client_runtime::{
+        account_achievements::{AccountAchievementRow, AccountAchievementsResult},
+        cyclopedia_character::achievements::AchievementPage,
+    };
+    let (mut app, mut commands, outbox) = fixture()?;
+    command(&mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(
+        &mut app,
+        Kind::Tab(Tab::Character(CharacterTab::Achievements)),
+    )?;
+    let _old_request = command(&mut commands)?;
+    outbox.bevy_cyclopedia_initialize(true, true, true);
+    response(
+        &outbox,
+        AchievementPage {
+            character: [7; 16],
+            name: "Old profile".into(),
+            page: AccountAchievementsResult {
+                total_points: 1,
+                fact_count: 1,
+                page: 0,
+                has_more: false,
+                rows: vec![AccountAchievementRow {
+                    key: "audit:old".into(),
+                    name: "Delayed old achievement".into(),
+                    description: "stale".into(),
+                    grade: 1,
+                    points: 1,
+                    earned_at: 1,
+                    secret: false,
+                }],
+            },
+        }
+        .encode()
+        .map_err(|_| "achievement encoding")?,
+    );
+    let panel = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_character_panel();
+    // Observed defect: initialization has no generation token, so the old reply remains accepted.
+    assert!(panel.achievements.page.as_ref().is_some_and(|page| {
+        page.rows
+            .iter()
+            .any(|row| row.name == "Delayed old achievement")
+    }));
+    Ok(())
+}

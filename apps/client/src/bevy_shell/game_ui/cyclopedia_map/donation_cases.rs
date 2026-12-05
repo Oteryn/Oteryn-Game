@@ -248,3 +248,27 @@ fn map_donation_can_acquire_focus() -> Result<(), Box<dyn std::error::Error>> {
     crate::bevy_shell::ui::assert_editor_acquires_focus(world, field);
     Ok(())
 }
+
+#[test]
+fn atlas_reconnect_partial_page_and_lost_donation_receipt_reconcile_once() -> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-224
+    use oteryn_client_runtime::cyclopedia_map::{self as map, geometry as wire};
+    let (mut app, mut rx, outbox) = ready()?;
+    press(&mut app, Kind::Explore(Intent::Atlas))?;
+    let atlas = feature(&mut rx)?;
+    reply(&outbox, &atlas, wire::encode_reply(&wire::Reply::Areas(wire::AreaPage { parent: 0, after: 0, next: None, areas: vec![wire::Area { id: 8, parent: 0, name: "Complete geometry".into() }] })).map_err(|e| format!("{e:?}"))?);
+    for mut text in app.world_mut().query_filtered::<&mut EditableText, With<Donation>>().iter_mut(app.world_mut()) { *text = EditableText::new("50"); }
+    press(&mut app, Kind::Explore(Intent::Donate))?;
+    let donation = feature(&mut rx)?;
+    assert_eq!((donation.kind, donation.payload), map::request(4, 50).map_err(|e| format!("{e:?}"))?);
+    // Receipt is lost. Re-entry asks for geometry; a delayed partial old page follows.
+    press(&mut app, Kind::Explore(Intent::Atlas))?;
+    let reconnect = feature(&mut rx)?;
+    reply(&outbox, &reconnect, wire::encode_reply(&wire::Reply::Areas(wire::AreaPage { parent: 0, after: 0, next: None, areas: vec![wire::Area { id: 9, parent: 0, name: "Reconnect geometry".into() }] })).map_err(|e| format!("{e:?}"))?);
+    reply(&outbox, &atlas, wire::encode_reply(&wire::Reply::Areas(wire::AreaPage { parent: 0, after: 0, next: Some(2), areas: vec![] })).map_err(|e| format!("{e:?}"))?);
+    let panel = app.world().non_send::<HostOwner>().play.as_ref().ok_or("play")?.link.cyclopedia_map_panel();
+    // Observed defect: the delayed partial page is not generation fenced.
+    assert_eq!(panel.geometry.next, Some(2));
+    assert!(rx.try_recv().is_err(), "donation must not be retried automatically");
+    Ok(())
+}

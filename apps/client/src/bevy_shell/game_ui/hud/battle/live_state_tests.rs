@@ -305,3 +305,19 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
             })
     })
 }
+
+#[test]
+fn stale_battle_target_reply_after_scope_leave_never_dispatches_attack() -> TestResult {
+    // audit row L12-182
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let target = player(TARGET, POSITION.x + 1);
+    outbox.battle_publish(None, Some(POSITION.floor), std::slice::from_ref(&target));
+    // Visibility leaves scope before the delayed target/mark reply is reduced.
+    outbox.battle_publish(None, Some(POSITION.floor), &[]);
+    outbox.battle_marks_fixture(TARGET);
+    link.battle_request(oteryn_client_ui::battle::Action::Attack(TARGET));
+    assert!(commands.try_recv().is_err());
+    assert!(link.battle_panel().rows.is_empty());
+    assert!(link.filtered_battle_rows(0).is_empty());
+    Ok(())
+}
