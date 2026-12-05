@@ -609,10 +609,7 @@ fn manage_team_keeps_the_listing_draft_across_selection_queries_and_rejection() 
     assert_eq!(editors(&mut app), typed);
     leader_reply(&outbox, oteryn_session::CommandStatus::Rejected);
     app.update();
-    assert!(shown(
-        &mut app,
-        tr!("The server refused the request")
-    ));
+    assert!(shown(&mut app, tr!("The server refused the request")));
     assert_eq!(editors(&mut app), typed);
     Ok(())
 }
@@ -857,10 +854,7 @@ fn regression_rejected_equivalent_publish_keeps_raw_draft() -> Result {
     command(&mut rx)?;
     leader_reply(&outbox, oteryn_session::CommandStatus::Rejected);
     app.update();
-    assert!(shown(
-        &mut app,
-        tr!("The server refused the request")
-    ));
+    assert!(shown(&mut app, tr!("The server refused the request")));
     assert_eq!(editors(&mut app)[0], "010");
     Ok(())
 }
