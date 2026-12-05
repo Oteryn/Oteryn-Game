@@ -1,7 +1,9 @@
 //! Applies feature replies that do not need session-loop state.
 use super::Outbox;
 use oteryn_client_runtime::cyclopedia_map::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1;
-use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_runtime::raw_feature::{
+    FeatureCommand, house_rotation::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
+};
 use oteryn_session::GatedCommandResult;
 
 pub(super) fn apply_feature_result(
@@ -27,7 +29,9 @@ pub(super) fn apply_feature_result(
             outbox.task_board_full_result(result)
         }
         14 => outbox.player_trade_container_result(result),
-        25 | 67 | 87 => outbox.properties_result(command, result),
+        25 | 67 | 87 | CAPABILITY_HOUSE_FURNITURE_ROTATION_V1 => {
+            outbox.properties_result(command, result)
+        }
         53 => outbox.world_event_result(result),
         54 | 55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
         39 | 49 | 57 | 134 | 515 | 614 => outbox.properties_result(command, result),

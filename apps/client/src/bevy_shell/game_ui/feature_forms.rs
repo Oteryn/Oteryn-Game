@@ -147,7 +147,7 @@ fn project(
         for (index, form) in FeatureForm::all().iter().enumerate() {
             play.link.feature_form_tick(*form);
             let view = play.link.feature_form_view(*form);
-            if view.open {
+            if view.open || view.suspended {
                 open.push((index, view));
             }
         }
@@ -164,10 +164,11 @@ fn project(
                 Host::TitlesTab(page),
                 play.link.feature_form_view(FeatureForm::CHARACTER_TITLES),
             ));
-        } else if let Some(last) = state.order.last() {
+        } else {
             top = open
                 .into_iter()
-                .find(|(index, _)| index == last)
+                .filter(|(_, view)| view.open)
+                .max_by_key(|(index, _)| state.order.iter().position(|at| at == index))
                 .map(|(index, view)| (Host::Window(index), view));
         }
     }

@@ -95,7 +95,12 @@ fn e2e_s08_white_skull_after_unjustified_attack_replay() -> Result<(), String> {
         (query.capability, query.kind),
         (wire::CAPABILITY_PARTY_SKULL_V1, wire::COMMAND_TYPE_PARTY_SKULL_QUERY)
     );
-    apply(&mut panel, &query, &result(CommandStatus::Accepted, &capture.payload));
+    apply(
+        &mut panel,
+        &query,
+        &result(CommandStatus::Accepted, &capture.payload),
+        &[],
+    );
     assert!(!panel.pending);
     assert_eq!(panel.feedback, "Party icons updated");
     let attacker = format!(
@@ -121,7 +126,7 @@ fn e2e_s08_white_skull_after_unjustified_attack_replay() -> Result<(), String> {
         (CommandStatus::Accepted, vec![0xff, 0x00], "Invalid party icons reply"),
     ] {
         let (mut bad, query) = pending(&panel)?;
-        apply(&mut bad, &query, &result(status, &payload));
+        apply(&mut bad, &query, &result(status, &payload), &[]);
         assert!(!bad.pending);
         assert_eq!(bad.feedback, message);
         assert_eq!(bad.summary, panel.summary);

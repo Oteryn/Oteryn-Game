@@ -277,8 +277,12 @@ fn pvp_status_names_the_visible_incoming_attacker() -> Result<(), Error> {
             payload: status.encode().checked()?,
         },
     );
-    let feedback = link.party_skull_panel().feedback;
-    assert!(feedback.contains("Incoming attack from Aldo: 9s"), "{feedback}");
-    assert!(feedback.contains("Incoming attack: 4s"), "{feedback}");
+    let text = link
+        .party_skull_panel()
+        .unjustified
+        .ok_or("PvP observation")?
+        .text();
+    assert!(text.contains("Incoming attack from Aldo: 9s"), "{text}");
+    assert!(text.contains("Incoming attack: 4s"), "{text}");
     Ok(())
 }
