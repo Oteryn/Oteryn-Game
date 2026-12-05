@@ -215,9 +215,9 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
     }
-    if park == Some(ParkWake::Expired)
-        && command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-    {
+    // Any parked command whose holder deadline passed is refused in sequence; a command
+    // whose write state is not Absent may have committed, so it cannot be refused.
+    if park == Some(ParkWake::Expired) {
         if write != crate::gameplay_transport::WriteState::Absent {
             return Err(ServeEnd::Disconnected);
         }

@@ -21,18 +21,3 @@ async fn mint_write_state_routes_only_absent_retry_to_rejection() {
     assert_eq!(committed, ItemMoveStep::RetryReceiptSql);
     assert_eq!(committed_write, WriteState::Committed);
 }
-
-#[tokio::test]
-async fn committed_mint_retry_postgres_case_is_route_less_safe() {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return;
-    };
-    let (step, write) = with_command_write(WriteState::Absent, async {
-        advance_write(WriteState::Committed);
-        retry_sql_step()
-    })
-    .await;
-    assert_eq!(step, ItemMoveStep::RetryReceiptSql);
-    assert_ne!(step, ItemMoveStep::RetryPrecommitSql);
-    assert_eq!(write, WriteState::Committed);
-}

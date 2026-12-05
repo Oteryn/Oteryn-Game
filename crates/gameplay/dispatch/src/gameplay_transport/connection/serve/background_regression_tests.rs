@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::num::NonZeroU32;
 
 #[test]
-fn repeated_busy_past_deadline_ends_connection_and_holds_later_command() -> TestResult {
+fn expired_parked_hotkey_without_write_is_refused_in_sequence() -> TestResult {
     parked_hotkey_scenario(false)
 }
 
@@ -460,6 +460,118 @@ fn holder_parked_step_is_cancelled_for_resume() -> TestResult {
     holder_parked_step(false)
 }
 
+// Slice B (#3760): a STEP parked on a busy holder whose wait reaches
+// `deadline - PARK_RESERVE` wakes `Expired`; with no write begun it is answered in sequence
+// with the typed STEP refusal and no second authority call, never a disconnect.
+#[test]
+fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let authority = MoveOwner {
+                        step_busy: Cell::new(true),
+                        ..MoveOwner::default()
+                    };
+                    let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[13])
+                            .ok_or("step capabilities")?;
+                    let actor = admitted.runtime_actor.ok_or("actor")?;
+                    let mut session = setup::prepare(
+                        &mut stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "step setup")?;
+                    let frame = command_frame(
+                        1,
+                        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                        &oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                            StepDirection::East,
+                        ),
+                    )?;
+                    let received_at = tokio::time::Instant::now();
+                    let deadline = received_at + std::time::Duration::from_secs(1);
+                    command::execute(
+                        &mut stream,
+                        &authority,
+                        &mut session,
+                        inbound::Input {
+                            frame,
+                            received_at,
+                            buffered_original: false,
+                            arrived_while_buffered: false,
+                            deadline,
+                            holder_waiter: None,
+                            park: None,
+                            write: crate::gameplay_transport::WriteState::Absent,
+                        },
+                    )
+                    .await
+                    .map_err(|_| "step dispatch")?;
+                    assert_eq!(
+                        session
+                            .buffered
+                            .as_ref()
+                            .map(|step| (step.paced, step.deadline)),
+                        Some((false, deadline)),
+                    );
+                    assert_eq!(authority.step_calls.get(), 1);
+                    tokio::time::advance(
+                        deadline - PARK_RESERVE - tokio::time::Instant::now()
+                            + std::time::Duration::from_millis(1),
+                    )
+                    .await;
+                    let Next::StepDue(wake) =
+                        poll::next(&mut stream, &authority, &mut session).await
+                    else {
+                        return Err("parked STEP did not wake".into());
+                    };
+                    assert_eq!(wake, ParkWake::Expired);
+                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue(wake))
+                        .await
+                        .map_err(|_| "receive expired STEP")?
+                        .ok_or("expired STEP input")?;
+                    assert_eq!(input.park, Some(ParkWake::Expired));
+                    assert_eq!(input.write, crate::gameplay_transport::WriteState::Absent);
+                    let sequence = session.sequence;
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "expired STEP must be refused, not disconnected")?;
+                    assert_eq!(authority.step_calls.get(), 1);
+                    assert!(session.buffered.is_none());
+                    assert_eq!(session.commands.next_command_id(), 2);
+                    assert_eq!(session.sequence, sequence + 1);
+                    let (command_id, status, server_sequence, payload) =
+                        expired_command_result(&mut client).await?;
+                    assert_eq!((command_id, status), (1, CommandStatus::Rejected));
+                    assert_eq!(server_sequence, session.sequence);
+                    assert_eq!(
+                        payload,
+                        oteryn_protocol_oteryn::world_spatial::encode_step_outcome(
+                            session.selected_capabilities.as_slice(),
+                            oteryn_protocol_oteryn::world_spatial::StepDisposition::TooEarly,
+                            0,
+                        ),
+                    );
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "expired STEP test thread panicked")?
+}
+
 #[test]
 fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
     std::thread::Builder::new()
@@ -560,7 +672,7 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
                         hotkey_busy: Cell::new(true),
                         ..MoveOwner::default()
                     };
-                    let (mut stream, _client) = tokio::io::duplex(1 << 20);
+                    let (mut stream, mut client) = tokio::io::duplex(1 << 20);
                     let mut admitted = admitted(false)?;
                     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                         BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -656,6 +768,7 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
                         .map_err(|_| "receive parked hotkey")?
                         .ok_or("parked hotkey input")?;
                     assert_eq!(input.deadline, deadline);
+                    let sequence = session.sequence;
                     let result = command::execute(&mut stream, &authority, &mut session, input).await;
                     if holder_returns {
                         result.map_err(|_| "redispatch returned hotkey")?;
@@ -663,10 +776,19 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
                         assert!(session.buffered.is_none());
                         assert_eq!(session.commands.next_command_id(), 2);
                     } else {
-                        assert!(matches!(result, Err(ServeEnd::Disconnected)));
-                        assert_eq!(authority.hotkey_calls.get(), 2);
+                        // No write began, so an expired park is answered in sequence: the
+                        // hotkey is refused without a second authority call, not disconnected.
+                        result.map_err(|_| "expired hotkey must be refused, not disconnected")?;
+                        assert_eq!(authority.hotkey_calls.get(), 1);
+                        assert!(session.buffered.is_none());
                         assert_eq!(session.held.len(), 1);
                         assert_eq!(session.commands.next_command_id(), 2);
+                        assert_eq!(session.sequence, sequence + 1);
+                        let (command_id, status, server_sequence, _) =
+                            expired_command_result(&mut client).await?;
+                        assert_eq!(command_id, 1);
+                        assert_eq!(status, CommandStatus::Rejected);
+                        assert_eq!(server_sequence, session.sequence);
                         drop(holder.take());
                     }
                     Ok(())
@@ -674,6 +796,30 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
         })?
         .join()
         .map_err(|_| "parked hotkey test thread panicked")?
+}
+
+// Reads the client side up to the first CommandResult: (command id, status, server
+// sequence, result payload).
+async fn expired_command_result(
+    client: &mut tokio::io::DuplexStream,
+) -> Result<(u64, CommandStatus, u64, Vec<u8>), Box<dyn std::error::Error + Send + Sync>> {
+    loop {
+        let bytes = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            crate::gameplay_transport::tcp_tls::read_frame(client),
+        )
+        .await??;
+        let envelope = decode_wire_envelope(&bytes)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+            return Ok((
+                result.command_id,
+                result.status,
+                envelope.server_sequence(),
+                result.payload.to_vec(),
+            ));
+        }
+    }
 }
 
 fn holder_parked_step(retry: bool) -> TestResult {
