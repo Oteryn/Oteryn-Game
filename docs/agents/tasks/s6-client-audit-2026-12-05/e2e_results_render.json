@@ -1,0 +1,313 @@
+[
+    {
+        "id": "L11-023",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/layout.rs:12; apps/client/src/bevy_shell/game_ui/hud.rs:291; apps/client/src/play/resource_hud.rs:206; crates/gameplay/dispatch/src/gameplay_transport/player_status.rs:9",
+        "test": null,
+        "scenario": "Join with capabilities 276/277/279/384/600/605, deliver vitals plus every condition/status frame, switch compact/full HUD layouts, then hand the same character to a new activity generation while delaying the old condition reply. Capture each layout before and after handoff; the new-generation screenshot must show every negotiated resource exactly once and must not show the delayed old-generation condition."
+    },
+    {
+        "id": "L11-024",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/scene.rs:57; apps/client/src/features/0023-presentation/resources.rs:140; crates/gameplay/dispatch/src/gameplay_transport/spell_presentation_publisher.rs:32",
+        "test": null,
+        "scenario": "In a live lit map, emit two attributed spell effects and independent world/creature light changes, toggle Show Light Effects off and on between frames, and capture the viewport after each toggle. The off image must retain world geometry but no optional effect pixels; the on image must restore each effect at its source actor/tile and the current light colour/radius."
+    },
+    {
+        "id": "L11-028",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/game_ui/unjustified_points.rs:74; crates/client-ui/src/features/0134-party-skull/tests.rs:64; crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:9",
+        "test": "skull_timer_projects_observed_remaining_time_without_inventing_an_expiry"
+    },
+    {
+        "id": "L11-033",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/vip/input.rs:30; crates/gameplay/dispatch/src/gameplay_transport/vip_presence.rs:244; Edge row: the unresolved scope/refusal matrix concerns command authorization and presence delivery, not render output.",
+        "test": null
+    },
+    {
+        "id": "L11-040",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:117; apps/client/src/features/0287-actor-spell-catalog/book.rs:224; crates/gameplay/dispatch/src/gameplay_transport/spellbook_details.rs:131",
+        "test": "spellbook_routes_queries_retains_confirmed_pages_and_persists_filters"
+    },
+    {
+        "id": "L11-048",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/cooldown.rs:41; apps/client/src/features/local-spell-action-bar/tests/parity.rs:122; crates/gameplay/dispatch/src/gameplay_transport/action_bar_cooldowns.rs:17; Edge row: re-entry and action-kind attribution are reducer/frame-order questions; the cooldown rendering itself is already covered by cooldown_bar_consumes_real_server_events_independently_of_action_slots.",
+        "test": null
+    },
+    {
+        "id": "L11-058",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options/metadata/interface.rs:333; apps/client/src/bevy_shell/game_ui/options/tests.rs:568; apps/client/src/features/local-reference-preferences/tests/presentation_options.rs:4",
+        "test": "action_bar_visibility_edits_take_effect_in_three_rows"
+    },
+    {
+        "id": "L11-081",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:11; apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; crates/client-ui/src/features/0199-cyclopedia-character/view.rs:157",
+        "test": null,
+        "scenario": "Return a character-statistics reply containing one non-zero value for every defence, mitigation and resistance field, open the Defence tab, and compare a screenshot with a labelled golden generated from those values. Every field must appear in the donor order with its exact label/value and no field may be folded into the offence or miscellaneous group."
+    },
+    {
+        "id": "L11-083",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia/rows.rs:23; apps/client/src/bevy_shell/game_ui/cyclopedia/tests.rs:253; apps/client/src/bevy_shell/game_ui/cyclopedia/report_cases.rs:316",
+        "test": "cyclopedia_death_rows"
+    },
+    {
+        "id": "L11-086",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:48; apps/client/src/bevy_shell/game_ui/outfit/gallery.rs:35; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27",
+        "test": null,
+        "scenario": "Reply with owned/unowned base outfits, addons, mounts and familiar variants, open the character appearance gallery, and screenshot every filter. Only owned selectable variants must be enabled, locked variants must remain visibly locked, and changing familiar/outfit filters must preserve the preview without substituting another appearance."
+    },
+    {
+        "id": "L11-121",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/stash.rs:163; apps/client/src/features/0062-stash/input.rs:110; apps/client/src/features/0062-stash/tests/play.rs:190; Edge row: query, filter and scope semantics are stash command/reducer behavior rather than rendering.",
+        "test": null
+    },
+    {
+        "id": "L11-141",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/outfit.rs:124; apps/client/src/bevy_shell/game_ui/outfit.rs:175; crates/gameplay/dispatch/src/gameplay_transport/appearance_change.rs:36; Edge row: selection refusal and live-update delivery are command/lifecycle behavior; the row does not identify a missing render projection.",
+        "test": null
+    },
+    {
+        "id": "L11-148",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/build.rs:65; apps/client/src/bevy_shell/game_ui/feature_dialogs/submission.rs:19; crates/client-ui/src/features/0450-server-modal/tests.rs:310",
+        "test": "t159_modal_show_image_and_button_variants_validate_and_resolve_answers"
+    },
+    {
+        "id": "L11-152",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:249; apps/client/src/bevy_shell/game_ui/feature_forms/intent_tests.rs:795; crates/client-ui/src/features/0225-boss-difficulty/view.rs:35; Edge row: preview/start/cancel terminal handling is request lifecycle behavior; the rendered form and typed refusals are covered by boss_difficulty_buttons_map_to_their_requests.",
+        "test": null
+    },
+    {
+        "id": "L11-155",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:235; apps/client/src/features/0031-tutorial-notices/tests/play.rs:6; crates/gameplay/dispatch/src/gameplay_transport/zones_nologout_transport.rs:5",
+        "test": null,
+        "scenario": "Deliver warning, balancing, FYI and generic-notice frames with sound enabled, disconnect after presentation, and reconnect with only the persistent warning replayed. Screenshot and audio-observe each delivery: each notice must use the intended prominence, only the persistent warning may reappear, and each audible notice must trigger exactly one cue."
+    },
+    {
+        "id": "L11-156",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/cooldown.rs:41; apps/client/src/features/local-spell-action-bar/tests/parity.rs:122; crates/gameplay/dispatch/src/gameplay_transport/action_bar_cooldowns.rs:17; Edge row: exhaustion coverage for item classes and reconnect is producer/reducer state coverage, not a distinct render behavior.",
+        "test": null
+    },
+    {
+        "id": "L11-169",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/store/widgets/browse.rs:201; crates/gameplay/dispatch/src/gameplay_transport/store.rs:108; Edge row: purchase and token-payment replay are durable store command behavior; the unresolved part is not rendering the negotiated balance.",
+        "test": null
+    },
+    {
+        "id": "L11-170",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:160; crates/gameplay/durability/src/durability/boss_pity.rs:118; crates/gameplay/encounter-rules/src/boss/pity.rs:11; Edge row: equivalence of the numerical pity formula is gameplay/durability behavior, not render behavior.",
+        "test": null
+    },
+    {
+        "id": "L12-179",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/options.rs:142; apps/client/src/bevy_shell/game_ui/options/metadata.rs:1; apps/client/src/bevy_shell/render_settings.rs:1",
+        "test": null,
+        "scenario": "For every Global-equivalent option, change it through Apply, capture the affected HUD/graphics/audio state, restart the client, and capture again. The post-Apply and post-restart frames (and audio state where applicable) must match, while Cancel must leave both the current frame and persisted restart state unchanged."
+    },
+    {
+        "id": "L12-181",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:142; apps/client/src/bevy_shell/game_ui/analyser.rs:303; apps/client/src/features/0010-analyser/protocol.rs:25; Edge row: party valuation during member churn and lost replies is analyser settlement/reconciliation behavior, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L12-185",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/cooldown.rs:44; apps/client/src/features/local-spell-action-bar/protocol.rs:115; Edge row: snapshot/cast-result ordering after resume is frame reconciliation; the strip projection is already covered by cooldown_bar_consumes_real_server_events_independently_of_action_slots.",
+        "test": null
+    },
+    {
+        "id": "L12-188",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/status_icons.rs:1; apps/client/src/bevy_shell/health_circle.rs:43; apps/client/src/play/skills_stats.rs:109; apps/client/src/features/0605-actor-live-state/protocol.rs:134",
+        "test": null,
+        "scenario": "Publish HP, mana, soul, shield and multiple timed conditions, then hand the character to a new activity scope while delaying the old supplemental-status frame and delivering a new-scope snapshot. Screenshot before and after: the new frame must contain only the new scope's resource values/icons and timers, with no stale shield or condition resurrection."
+    },
+    {
+        "id": "L12-189",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/highscores.rs:179; apps/client/src/bevy_shell/game_ui/highscores.rs:225; crates/client-ui/src/features/0009-highscores/protocol.rs:212; Edge row: catalogue replacement while a page request is pending is request/reducer ordering rather than render layout.",
+        "test": null
+    },
+    {
+        "id": "L12-192",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/item_details.rs:30; apps/client/src/bevy_shell/game_ui/item_details.rs:211; apps/client/src/bevy_shell/game_ui/item_details.rs:326; Edge row: consent/disclosure across a target session change is authorization and generation fencing, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L12-196",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:97; apps/client/src/bevy_shell/game_ui/feature_dialogs/submission.rs:19; crates/client-ui/src/features/0450-server-modal/protocol.rs:109; Edge row: terminal and extended replies from all producers are protocol/reducer lifecycle behavior; modal controls are already covered by t159_modal_show_image_and_button_variants_validate_and_resolve_answers.",
+        "test": null
+    },
+    {
+        "id": "L12-197",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs:24; apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:235; apps/client/src/play/mailbox/events.rs:171",
+        "test": null,
+        "scenario": "Queue every banner and notice producer in the same frame, advance through each expiry boundary, disconnect mid-queue, and reconnect with persistent events replayed. Capture every boundary: priority/stacking must match the golden sequence, expired transient entries must never return, and replayed persistent entries must not duplicate."
+    },
+    {
+        "id": "L12-198",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/npc_shop.rs:223; apps/client/src/bevy_shell/game_ui/npc_shop/widgets.rs:118; crates/client-ui/src/features/0081-npc-shop/mod.rs:61; Edge row: capability negotiation and atomic backpack allocation are server command/transaction behavior, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L12-199",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/outfit.rs:124; apps/client/src/bevy_shell/game_ui/outfit.rs:263; apps/client/src/bevy_shell/game_ui/outfit/gallery.rs:226",
+        "test": null,
+        "scenario": "Open a catalogue with an entitled outfit/addon/familiar selected, revoke that entitlement on the node before Apply, then return the refusal and refreshed catalogue. Screenshot preview, pending, refusal and refreshed states: Apply must show the typed refusal, the revoked choice must become unavailable, and the preview must fall back to the authoritative current appearance."
+    },
+    {
+        "id": "L12-202",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/proficiency.rs:144; apps/client/src/bevy_shell/game_ui/proficiency/draft.rs:1; crates/gameplay/dispatch/mechanics/0495-weapon_proficiency_modify.mechanic:2; Edge row: recovery of an already committed reshape after a lost reply is idempotency/reconciliation behavior, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L12-207",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/skills.rs:1; apps/client/src/bevy_shell/owner.rs:394; apps/client/src/features/0011-world-interaction/protocol.rs:65; Edge row: mixed eligibility, refresh and submission recovery are offline-training request/reducer behavior rather than rendering.",
+        "test": null
+    },
+    {
+        "id": "L12-209",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/stash.rs:163; apps/client/src/bevy_shell/game_ui/stash.rs:373; apps/client/src/features/0062-stash/prices.rs:166; Edge row: bulk stow errors and concurrent-change reconciliation are stash command behavior, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L12-214",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/unjustified_points.rs:65; apps/client/src/bevy_shell/game_ui/unjustified_points.rs:94; apps/client/src/features/0134-party-skull/pvp_status.rs:3; Edge row: expiry/relog/new-attacker transition ordering is status reconciliation; timer rendering is covered by skull_timer_projects_observed_remaining_time_without_inventing_an_expiry.",
+        "test": null
+    },
+    {
+        "id": "L12-218",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/screenshots.rs:75; apps/client/src/bevy_shell/screenshots/automatic.rs:93; apps/client/src/bevy_shell/screenshots/observer_tests.rs:227; apps/client/src/bevy_shell/screenshots/tests.rs:111",
+        "test": "game_only_crops_rendered_pixels_and_write_errors_reach_player"
+    },
+    {
+        "id": "L12-227",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:149; apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:471; crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2; Edge row: progress/untrack/reconnect ordering is tracker reducer reconciliation, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L13-246",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/scene.rs:57; apps/client/src/features/0006-world-spatial-entities/tests/play.rs:162; crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:1093",
+        "test": null,
+        "scenario": "Show two creatures under fixed world light, change only creature A's light radius and colour, then only creature B's, with one update delayed across the server throttle interval. Compare viewport screenshots after each accepted frame: only the addressed creature's illumination footprint/colour may change and the delayed stale frame must not overwrite the newer light."
+    },
+    {
+        "id": "L13-263",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:381; apps/client/src/bevy_shell/game_ui/outfit/gallery.rs:35; apps/client/src/bevy_shell/game_ui/cyclopedia/tests.rs:126; apps/client/src/bevy_shell/game_ui/cyclopedia/tests.rs:134",
+        "test": "cyclopedia_titles_tab_shows_form_and_sends_select_request"
+    },
+    {
+        "id": "L13-264",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; crates/client-ui/src/features/0199-cyclopedia-character/view.rs:157; /tmp/crystal/src/server/network/protocol/protocolgame.cpp:5016",
+        "test": null,
+        "scenario": "Encode every donor offence-stat field with a unique sentinel, deliver command 388, open Character Statistics, and compare against a labelled donor golden. Each sentinel must occur once under Offence with the donor label and unit."
+    },
+    {
+        "id": "L13-265",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; crates/client-ui/src/features/0199-cyclopedia-character/view.rs:157; /tmp/crystal/src/server/network/protocol/protocolgame.cpp:5197",
+        "test": null,
+        "scenario": "Encode every donor defence/mitigation/resistance field with a unique sentinel, deliver command 388, open Character Statistics, and compare against a labelled donor golden. Each sentinel must occur once under Defence with the donor label and unit."
+    },
+    {
+        "id": "L13-266",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:505; crates/client-ui/src/features/0199-cyclopedia-character/view.rs:157; /tmp/crystal/src/server/network/protocol/protocolgame.cpp:5265",
+        "test": null,
+        "scenario": "Encode every donor miscellaneous-stat field with a unique sentinel, deliver command 388, open Character Statistics, and compare against a labelled donor golden. Each sentinel must occur once under Miscellaneous with the donor label and unit."
+    },
+    {
+        "id": "L13-280",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle/marks.rs:58; apps/client/src/bevy_shell/controls.rs:327; crates/gameplay/dispatch/mechanics/0200-attack.mechanic:2; Edge row: cancel-target reconciliation and preservation of unrelated progress are frame/reducer ordering, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L13-282",
+        "verdict": "MISFILED",
+        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle/marks.rs:58; apps/client/src/bevy_shell/controls.rs:327; docs/contracts/protocol-oteryn/v1/registry/command_types/0001-world-actor-step-intent.json:2; Edge row: cancel-walk reconciliation and preservation of unrelated progress are movement/reducer ordering, not rendering.",
+        "test": null
+    },
+    {
+        "id": "L13-291",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:113; apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:230; /tmp/crystal/src/server/network/protocol/protocolgame.cpp:8035",
+        "test": null,
+        "scenario": "Trigger each Crystal FYI origin against a live node, capture the first displayed frame and dismiss it. Each origin must produce one foreground modal with the exact server title/body and acknowledgement control; no origin may be dropped behind another modal or duplicated after dismissal."
+    },
+    {
+        "id": "L13-295",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:113; apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:230; /tmp/crystal/src/server/network/protocol/protocolgame.cpp:9706",
+        "test": null,
+        "scenario": "Trigger each Crystal forced message-dialog origin, including one while another modal is open, then capture presentation and dismissal order. Every server message must appear once with exact title/body/buttons, remain foreground when forced, and leave no modal after its terminal acknowledgement."
+    },
+    {
+        "id": "L13-324",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:249; apps/client/src/bevy_shell/game_ui/feature_forms/intent_tests.rs:795; crates/client-ui/src/features/0225-boss-difficulty/protocol.rs:44",
+        "test": "boss_difficulty_buttons_map_to_their_requests"
+    },
+    {
+        "id": "L13-325",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/bevy_shell/controls.rs:246; apps/client/src/bevy_shell/game_ui/feature_forms/intent_tests.rs:167; apps/client/src/bevy_shell/game_ui/feature_forms/intent_tests.rs:196",
+        "test": "exiva_refresh_stays_enabled_after_a_refused_read"
+    },
+    {
+        "id": "L01-001",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0015-item-use/input.rs:195; crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:589; apps/client/src/features/0006-world-spatial-entities/scene.rs:168",
+        "test": null,
+        "scenario": "Use each field rune on a legal empty tile, an occupied/illegal tile, and a tile replacing an older field; capture the map after placement, replacement and authoritative expiry. Legal placement must show the authored sprite at the correct stack level, refusal must leave pixels unchanged while showing the refusal, replacement must show only the new field, and expiry must remove it."
+    },
+    {
+        "id": "L01-004",
+        "verdict": "PASS",
+        "evidence": "apps/client/src/features/0006-world-spatial-entities/scene.rs:170; apps/client/src/features/0006-world-spatial-entities/tests/scene.rs:589; crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:200",
+        "test": "srx3_native_object_pixels_use_explicit_resource_not_opaque_definition_reference"
+    },
+    {
+        "id": "L07-015",
+        "verdict": "DEFECT",
+        "evidence": "apps/client/src/bevy_shell/game_ui/actions/editor.rs:71; apps/client/src/bevy_shell/game_ui/actions/editor.rs:267; apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:221; apps/client/src/features/local-spell-action-bar/assignments.rs:20; Open defect: the editor enum and buttons expose only Battle Instinct, Harmony and Serene, and the saved PassiveAbility wire/local representation has no GiftOfLife variant. Adding it would change the persisted action representation/protocol surface, so this audit does not fix it under the no-wire-format-change rule.",
+        "test": null
+    },
+    {
+        "id": "L08-016",
+        "verdict": "NEEDS_E2E",
+        "evidence": "apps/client/src/features/0170-arena/input.rs:15; apps/client/src/features/0170-arena/view.rs:112; crates/gameplay/dispatch/src/gameplay_transport/arena_match.rs:345; crates/gameplay/dispatch/src/gameplay_transport/tibiadrome/modifiers/hazards.rs:39",
+        "test": null,
+        "scenario": "Enter an active Drome phase with hazards visible, disconnect before the next poll reply, reconnect the same match, and delay/reorder the pre-disconnect hazard reply behind the fresh phase/status frames. The first re-entry screenshot must already show the current phase and fresh hazard indicators; the delayed old reply must not replace them, and polling must continue from the resumed phase."
+    }
+]
