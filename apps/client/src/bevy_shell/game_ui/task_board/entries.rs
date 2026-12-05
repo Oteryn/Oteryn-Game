@@ -221,14 +221,7 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 }
             }
             if let Some(results) = &r.weekly_results {
-                entry(
-                    &mut rows,
-                    format!(
-                        "Week {} rewards already paid: {} points, {} soulseals",
-                        results.period, results.points, results.soulseals
-                    ),
-                    None,
-                );
+                entry(&mut rows, weekly_results::summary(results), None);
             }
         }
         Tab::Preferences | Tab::Soulseals => {}

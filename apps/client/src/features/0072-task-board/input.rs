@@ -94,39 +94,31 @@ impl PlayLink {
 impl PlayLink {
     /// Check the committed calendar once after admission, without opening the Task Board.
     pub(in crate::play) fn poll_weekly_results(&self) {
-        let show = {
-            let mut mailbox = lock(&self.mailbox);
-            let panel = &mut mailbox.task_board;
-            if !panel.selected || !panel.weekly_results_selected {
-                return;
-            }
-            if !panel.weekly_checked && !panel.pending {
-                panel.weekly_checked = true;
-                if panel.weekly.is_none()
-                    && let Some(command) =
-                        oteryn_client_ui::task_board_weekly_results::request(panel)
-                    && self.commands.send(PlayCommand::Feature(command)).is_err()
-                {
-                    panel.pending = false;
-                    panel.feedback = Some(tr!("The session has ended"));
-                }
-            }
-            let period = panel
-                .weekly
-                .as_ref()
-                .and_then(|reply| reply.weekly_results.as_ref())
-                .map(|results| results.period);
-            if let Some(period) = period
-                && panel.weekly_results_seen != Some(period)
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.task_board;
+        if !panel.selected || !panel.weekly_results_selected {
+            return;
+        }
+        if !panel.weekly_checked && !panel.pending {
+            panel.weekly_checked = true;
+            if panel.weekly.is_none()
+                && let Some(command) = oteryn_client_ui::task_board_weekly_results::request(panel)
+                && self.commands.send(PlayCommand::Feature(command)).is_err()
             {
-                panel.weekly_results_seen = Some(period);
-                true
-            } else {
-                false
+                panel.pending = false;
+                panel.feedback = Some(tr!("The session has ended"));
             }
-        };
-        if show {
-            lock(&self.mailbox).task_board.weekly_results_open = true;
+        }
+        let period = panel
+            .weekly
+            .as_ref()
+            .and_then(|reply| reply.weekly_results.as_ref())
+            .map(|results| results.period);
+        if let Some(period) = period
+            && panel.weekly_results_seen != Some(period)
+        {
+            panel.weekly_results_seen = Some(period);
+            panel.weekly_results_open = true;
         }
     }
 }
@@ -169,6 +161,24 @@ impl PlayLink {
 
 #[cfg(bevy_shell)]
 impl PlayLink {
+    pub(crate) fn task_board_due_results(
+        &self,
+    ) -> Option<oteryn_client_ui::task_board::task_board::full::WeeklyResults> {
+        let mailbox = lock(&self.mailbox);
+        let panel = &mailbox.task_board;
+        let results = panel.weekly.as_ref()?.weekly_results.as_ref()?;
+        (panel.weekly_results_open && panel.weekly_results_seen == Some(results.period))
+            .then(|| results.clone())
+    }
+
+    pub(crate) fn task_board_dismiss_results(&self, period: u64) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.task_board;
+        if panel.weekly_results_seen == Some(period) {
+            panel.weekly_results_open = false;
+        }
+    }
+
     pub(crate) fn task_board_store(&self, expected: &oteryn_client_ui::task_board::TaskBoardPanel) {
         let mut mailbox = lock(&self.mailbox);
         if !expected.open
