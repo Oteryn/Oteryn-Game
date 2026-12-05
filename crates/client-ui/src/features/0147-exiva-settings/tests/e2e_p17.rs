@@ -25,7 +25,14 @@ fn e2e_p17_replays_exiva_deny_add_and_remove_lists() -> Result<(), Box<dyn std::
             std::fs::read_to_string(path.join("p17-expected.txt"))?,
         )
     } else {
-        let list = |modes, players| PlayerList { modes, players }.encode();
+        let list = |modes, players| {
+            PlayerList {
+                modes,
+                players,
+                guilds: Vec::new(),
+            }
+            .encode()
+        };
         (
             list(0, Vec::new()).ok_or("deny fixture")?,
             list(2, vec![([9; 16], "Aldric Vane".into())]).ok_or("allow fixture")?,
@@ -57,7 +64,8 @@ fn e2e_p17_replays_exiva_deny_add_and_remove_lists() -> Result<(), Box<dyn std::
         panel.list,
         Some(PlayerList {
             modes: modes("denied_modes")?,
-            players: Vec::new()
+            players: Vec::new(),
+            guilds: Vec::new()
         })
     );
     assert_eq!(panel_text(&panel), "Exiva allow list (0/100)\r\n");
@@ -68,7 +76,8 @@ fn e2e_p17_replays_exiva_deny_add_and_remove_lists() -> Result<(), Box<dyn std::
         panel.list,
         Some(PlayerList {
             modes: modes("allowed_modes")?,
-            players: vec![(id, name.to_owned())]
+            players: vec![(id, name.to_owned())],
+            guilds: Vec::new()
         })
     );
     assert_eq!(
@@ -92,7 +101,8 @@ fn e2e_p17_replays_exiva_deny_add_and_remove_lists() -> Result<(), Box<dyn std::
         panel.list,
         Some(PlayerList {
             modes: modes("removed_modes")?,
-            players: Vec::new()
+            players: Vec::new(),
+            guilds: Vec::new()
         })
     );
     assert_eq!(panel_text(&panel), "Exiva allow list (0/100)\r\n");

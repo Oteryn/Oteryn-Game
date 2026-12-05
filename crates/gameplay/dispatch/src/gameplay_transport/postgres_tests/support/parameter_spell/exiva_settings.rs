@@ -208,6 +208,19 @@ pub(in super::super) async fn exercise(
     let revision: String = sqlx::query_scalar("SELECT revision::text FROM game_character_spell_privacy WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(101).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(revision, if matches!(case, 8 | 9 | 17) { "2" } else { "1" });
+    if case == 9 {
+        let (listed, _) = exchange(
+            owner,
+            &mut target,
+            &[(COMMAND_TYPE_EXIVA_SETTINGS, vec![5])],
+            false,
+            false,
+        )
+        .await?;
+        let list = oteryn_protocol_oteryn::exiva::PlayerList::decode(&listed[0].1)
+            .ok_or("persisted guild list")?;
+        assert_eq!(list.guilds, vec![(id(120), "Caster Guild".into())]);
+    }
     if case == 17 {
         let (listed, _) = exchange(
             owner,
@@ -320,6 +333,19 @@ pub(in super::super) async fn exercise(
             .ok_or("removed list")?;
         assert!(list.players.is_empty());
         assert_eq!(list.modes, 2);
+    } else if case == 9 {
+        let (listed, _) = exchange(
+            owner,
+            &mut target,
+            &[(COMMAND_TYPE_EXIVA_SETTINGS, vec![5])],
+            false,
+            false,
+        )
+        .await?;
+        let list = oteryn_protocol_oteryn::exiva::PlayerList::decode(&listed[0].1)
+            .ok_or("removed guild list")?;
+        assert!(list.guilds.is_empty());
+        assert_eq!(list.modes, 4);
     }
     // Privacy denial does not consume mana or start the spell cooldown. Successful
     // casts above do, so advance the owner's deterministic clock past that cooldown.

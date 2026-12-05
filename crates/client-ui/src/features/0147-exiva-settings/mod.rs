@@ -28,6 +28,7 @@ mod tests {
         let list = PlayerList {
             modes: 2,
             players: vec![([3; 16], "Al".into())],
+            guilds: Vec::new(),
         };
         panel.pending = false;
         assert!(panel.apply(&list.encode().ok_or("list")?));
