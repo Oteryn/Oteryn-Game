@@ -348,7 +348,11 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     if resolves_reshape && outcome == Some(false) {
         panel.reshape_offer = None;
     }
+    let rejected = response.status == CommandStatus::Rejected;
     panel.feedback = match outcome {
+        Some(true) if rejected && !resolves_reshape => Some(tr!(
+            "The server refused the request"
+        )),
         Some(true) if resolves_reshape => {
             Some("The reshape choice was refused. You can still Keep a pending offer.")
         }
@@ -409,15 +413,19 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         .and_then(|bytes| wheel::decode_wheel_reply(bytes).ok())
         .zip(atelier)
     else {
-        panel.feedback = Some(tr!(
-            "The current view is unavailable; refresh before editing"
-        ));
+        if !rejected {
+            panel.feedback = Some(tr!(
+                "The current view is unavailable; refresh before editing"
+            ));
+        }
         return false;
     };
     if wheel.refused || atelier.refused {
-        panel.feedback = Some(tr!(
-            "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"
-        ));
+        if !rejected {
+            panel.feedback = Some(tr!(
+                "Wheel or Atelier is unavailable for this character; check level, promotion and Premium"
+            ));
+        }
         return false;
     }
     if panel

@@ -332,3 +332,32 @@ fn gift_of_life_status_reads_the_server_cooldown_in_milliseconds() -> Result<(),
     assert_eq!(panel.gift_status, Some((2, 91)));
     Ok(())
 }
+
+#[test]
+fn rejected_atelier_request_reports_rejection_even_without_live_views() -> Result<(), Error> {
+    for live_views in [true, false] {
+        let mut panel = panel();
+        let command = request(&mut panel, Intent::Reveal, occurrence(2)).ok_or("reveal")?;
+        let (wheel, atelier) = current(4);
+        let mut reply = response(
+            command.kind,
+            CommandStatus::Rejected,
+            vec![],
+            &wheel,
+            &atelier,
+        )?;
+        if !live_views {
+            reply.wheel = None;
+            reply.atelier = None;
+        }
+        assert_eq!(apply_result(&mut panel, &reply), live_views);
+        assert_eq!(
+            panel.feedback,
+            Some(
+                "The server refused the request"
+            )
+        );
+        assert!(panel.retry.is_none());
+    }
+    Ok(())
+}
