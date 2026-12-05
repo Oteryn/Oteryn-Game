@@ -57,6 +57,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
         )?;
         p.pending = true;
         p.own_vocation_pending = true;
+        p.own_vocation_error = None;
         return Some(FeatureCommand {
             capability: 199,
             kind: 388,
@@ -237,6 +238,13 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
             p.own_vocation_id = Some(id);
             return true;
         }
+        p.own_vocation_error = Some(match r.status {
+            CommandStatus::Rejected => "The server refused the character statistics request.",
+            CommandStatus::DuplicateOutcomeExpired => "The character statistics request expired.",
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                "The server response did not contain a valid character vocation."
+            }
+        });
         return false;
     }
     if p.protection.awaiting {
