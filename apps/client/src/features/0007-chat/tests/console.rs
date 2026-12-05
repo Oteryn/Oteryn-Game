@@ -400,3 +400,58 @@ fn communication_form_exempts_vip_names_and_filters_yells_only() -> Result<(), E
     assert!(text.contains("message from Bob") && !text.contains("message from Alice"));
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn failed_channel_log_overwrite_preserves_the_existing_file() -> Result<(), Error> {
+    const CHILD_PATH: &str = "OTERYN_TEST_FILE_SIZE_LIMIT_EXPORT_PATH";
+    let (link, _, outbox) = play_channel();
+    if let Some(path) = std::env::var_os(CHILD_PATH) {
+        outbox.chat_initialize(true);
+        crate::play::mailbox::lock(&outbox.0).chat.lines = vec![ChatLine::Private {
+            speaker_name: "Alice".into(),
+            text: "replacement".repeat(1024),
+        }];
+        let result = link.chat_save_log(std::path::Path::new(&path), false);
+        assert_eq!(
+            result.err().map(|error| error.kind()),
+            Some(std::io::ErrorKind::FileTooLarge)
+        );
+        assert!(
+            link.chat_panel()
+                .feedback
+                .is_some_and(|text| text.contains("Could not write"))
+        );
+        return Ok(());
+    }
+
+    let fixture = tempfile::tempdir()?;
+    let path = fixture.path().join("chat.log");
+    link.chat_save_log(&path, true)?;
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)?
+        .write_all(b"existing log")?;
+    let original = std::fs::read(&path)?;
+
+    // Limit only the child test, and let the filesystem return EFBIG to the real writer.
+    let name = std::thread::current();
+    let child = std::process::Command::new("/bin/sh")
+        .args(["-c", "trap '' XFSZ && ulimit -f 1 && exec \"$@\"", "sh"])
+        .arg(std::env::current_exe()?)
+        .args(["--exact", name.name().ok_or("unnamed test")?])
+        .env(CHILD_PATH, &path)
+        // Keep the test harness's own output off size-limited files.
+        .output()?;
+    assert!(
+        child.status.success(),
+        "limited writer exited with {}: {}{}",
+        child.status,
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr),
+    );
+    assert_eq!(std::fs::read(&path)?, original);
+    assert_eq!(fixture.path().read_dir()?.count(), 1);
+    Ok(())
+}

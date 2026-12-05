@@ -49,12 +49,18 @@ async fn send(
     ) {
         return Err(format!("{name} status={:?}", response.status).into());
     }
+    let resources = response
+        .resources
+        .as_ref()
+        .map(Result::as_deref)
+        .transpose()
+        .map_err(|status| format!("{name} resource frame status={status:?}"))?;
     if keep {
         capture(&format!("n02-{name}-receipt.bin"), &response.payload);
         for (suffix, frame) in [
-            ("wheel", &response.wheel),
-            ("atelier", &response.atelier),
-            ("resources", &response.resources),
+            ("wheel", response.wheel.as_deref()),
+            ("atelier", response.atelier.as_deref()),
+            ("resources", resources),
         ] {
             if let Some(bytes) = frame {
                 capture(&format!("n02-{name}-{suffix}.bin"), bytes);
@@ -108,17 +114,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         csv(&saved.points)
     );
     capture("n02-expected.txt", expected.as_bytes());
-    // Restore the original allocation; a failure is evidence only, the capture is complete.
-    match send(
+    // Restore the original allocation before later qualification rows run.
+    let (_, restored) = send(
         &mut client,
         request(1, v7(0xad, 2), saved.revision, initial.points),
         "restore",
         false,
     )
-    .await
-    {
-        Ok((_, restored)) if !restored.refused && restored.points == initial.points => {}
-        other => evidence(&format!("N02_RESTORE_UNCONFIRMED {other:?}").replace(' ', "_")),
+    .await?;
+    if restored.refused || restored.points != initial.points {
+        return Err(format!("restore was not confirmed: {restored:?}").into());
     }
     let _ = client.session_mut().logout().await;
     Ok(format!(
