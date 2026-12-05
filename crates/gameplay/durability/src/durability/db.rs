@@ -1759,7 +1759,7 @@ impl DurabilityRoot {
         }
         if holder_wait_forbidden() {
             note_checkout_refusal();
-            return Err(DurabilityError::HolderBusy(HolderBusy(())));
+            return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
         }
         self.request_ready();
         let maintenance = self.maintain_ready_once();

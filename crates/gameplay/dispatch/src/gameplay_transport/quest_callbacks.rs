@@ -2128,12 +2128,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(permit) if source_lever => (permit, None),
                 Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
                     Ok(policy) => (permit, policy),
-                    Err(_) => {
+                    Err(busy) => {
                         drop(permit);
-                        match self.command_special_movement_policy(actor, command.game_session_id, false).await {
-                            Some(value) => value,
-                            None => return UseDisposition::Rejected,
-                        }
+                        super::flag_busy(busy);
+                        return UseDisposition::StaleState;
                     }
                 },
                 None if source_lever => match self.spell_lane_permit().await {
