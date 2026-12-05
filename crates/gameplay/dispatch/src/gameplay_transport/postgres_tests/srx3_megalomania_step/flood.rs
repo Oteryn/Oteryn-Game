@@ -246,6 +246,28 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                     break false;
                 }
                 clock.set(now);
+                {
+                    let runtime = view.runtime.lock().await;
+                    let mut states = view.states.spell_states.lock().await;
+                    let state = states
+                        .get(&runtime, player, admitted.game_session_id)
+                        .ok_or("current Flood fixture Player")?;
+                    assert!(
+                        state.vitals().health > 0,
+                        "Player died before Flood at {now}"
+                    );
+                    let maximum = state.character_facts().max_health;
+                    // Keep the participant alive through the real health owner, as in
+                    // the Purple attack-cadence fixture. Each native hit still lands.
+                    states
+                        .apply_health_gain(
+                            &runtime,
+                            player,
+                            admitted.game_session_id,
+                            u64::from(maximum),
+                        )
+                        .ok_or("current Flood fixture health credit")?;
+                }
                 match settle_monster_melee_at_until(&view, now, async || {
                     !view
                         .states
@@ -282,6 +304,14 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                 .flood_progress_for_test()
                 .ok_or("actual Megalomania callback owner")?;
             assert_eq!(pending.map(|(occurrence, _)| occurrence.sequence), Some(40));
+            {
+                let runtime = view.runtime.lock().await;
+                let states = view.states.spell_states.lock().await;
+                let player = states
+                    .get(&runtime, player, admitted.game_session_id)
+                    .ok_or("current Player at the committed Flood threshold")?;
+                assert!(player.vitals().health > 0, "Player survived the 40th Think");
+            }
             let has_white_floor =
                 |view: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>| {
                     let rooms = view.effective_rooms();
