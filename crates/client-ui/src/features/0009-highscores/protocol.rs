@@ -166,22 +166,23 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
     if p.catalogue_pending {
         p.catalogue_pending = false;
         p.pending = false;
-        let decoded = matches!(
+        if !matches!(
             r.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        )
-        .then(|| {
-            if p.battleye_selected {
-                catalogue::decode_battleye_catalogue(&r.payload).map(|rows| {
-                    rows.into_iter()
-                        .map(|row| (row.entry, (row.entry.world, row.battleye)))
-                        .unzip()
-                })
-            } else {
-                catalogue::decode_catalogue(&r.payload).map(|entries| (entries, Default::default()))
-            }
-        });
-        if let Some(Ok((catalogue, battleye))) = decoded {
+        ) {
+            p.feedback = Some("The server refused the World catalogue request".into());
+            return;
+        }
+        let decoded = if p.battleye_selected {
+            catalogue::decode_battleye_catalogue(&r.payload).map(|rows| {
+                rows.into_iter()
+                    .map(|row| (row.entry, (row.entry.world, row.battleye)))
+                    .unzip()
+            })
+        } else {
+            catalogue::decode_catalogue(&r.payload).map(|entries| (entries, Default::default()))
+        };
+        if let Ok((catalogue, battleye)) = decoded {
             p.catalogue = catalogue;
             p.battleye = battleye;
             p.catalogue_loaded = true;
