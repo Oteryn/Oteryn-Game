@@ -219,6 +219,32 @@ pub enum HouseDisposition {
     BalanceLimit = 9,
     StaleLeader = 10,
     NoChange = 11,
+    /// The request body or one of its bounded values is invalid.
+    InvalidRequest = 12,
+    /// The command does not belong to the currently admitted session.
+    SessionStale = 13,
+    /// The named property is absent or is not currently manageable.
+    HouseUnavailable = 14,
+    /// The acting character lacks the required owner or subowner role.
+    NotHouseOwner = 15,
+    /// An ACL entry names no active character in this World.
+    CharacterUnavailable = 16,
+    /// The requested move-out date is outside the accepted range.
+    InvalidMoveOutDate = 17,
+    /// The requested tile is not a door of the named property.
+    DoorUnavailable = 18,
+    /// There is no current move-out notice to cancel.
+    NoMoveOutPending = 19,
+    /// The ACL list or guild selector is invalid for this operation.
+    InvalidAcl = 20,
+    /// The property belongs to a different content revision.
+    ContentChanged = 21,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HouseResult {
+    pub disposition: HouseDisposition,
+    pub revision: u64,
 }
 
 fn text(value: &[u8]) -> Result<String> {
@@ -541,6 +567,44 @@ pub fn encode_house_result(disposition: HouseDisposition, revision: u64) -> Vec<
     scalar(&mut out, 1, disposition as u64);
     scalar(&mut out, 2, revision);
     out
+}
+pub fn decode_house_result(body: &[u8]) -> Result<HouseResult> {
+    let (mut disposition, mut revision, mut cursor) = (None, None, 0);
+    while cursor < body.len() {
+        match read_varint(body, &mut cursor)? {
+            8 => set_once(&mut disposition, read_varint(body, &mut cursor)?)?,
+            16 => set_once(&mut revision, read_varint(body, &mut cursor)?)?,
+            _ => return Err(Error::Malformed),
+        }
+    }
+    let disposition = match disposition.ok_or(Error::Malformed)? {
+        1 => HouseDisposition::Ok,
+        2 => HouseDisposition::Rejected,
+        3 => HouseDisposition::Conflict,
+        4 => HouseDisposition::NotGuildLeader,
+        5 => HouseDisposition::GuildInactive,
+        6 => HouseDisposition::GuildAlreadyHasHall,
+        7 => HouseDisposition::GuildAlreadyBidding,
+        8 => HouseDisposition::InsufficientFunds,
+        9 => HouseDisposition::BalanceLimit,
+        10 => HouseDisposition::StaleLeader,
+        11 => HouseDisposition::NoChange,
+        12 => HouseDisposition::InvalidRequest,
+        13 => HouseDisposition::SessionStale,
+        14 => HouseDisposition::HouseUnavailable,
+        15 => HouseDisposition::NotHouseOwner,
+        16 => HouseDisposition::CharacterUnavailable,
+        17 => HouseDisposition::InvalidMoveOutDate,
+        18 => HouseDisposition::DoorUnavailable,
+        19 => HouseDisposition::NoMoveOutPending,
+        20 => HouseDisposition::InvalidAcl,
+        21 => HouseDisposition::ContentChanged,
+        _ => return Err(Error::Malformed),
+    };
+    Ok(HouseResult {
+        disposition,
+        revision: revision.ok_or(Error::Malformed)?,
+    })
 }
 pub fn encode_house_page(
     rows: &[HouseSummary],
