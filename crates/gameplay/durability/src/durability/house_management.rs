@@ -27,14 +27,6 @@ type Tx<'a> = Transaction<'a, Postgres>;
 #[derive(Debug)]
 pub enum HouseManagementError {
     Rejected,
-    CharacterUnavailable,
-    ContentChanged,
-    InvalidAcl,
-    InvalidMoveOutDate,
-    NoMoveOutPending,
-    NotHouseOwner,
-    HouseUnavailable,
-    SessionStale,
     Conflict,
     Unavailable(DurabilityError),
 }
@@ -69,7 +61,7 @@ impl DurabilityRoot {
             || request.house.world_id() != fence.runtime_scope.world_id()
             || request.content_digest == [0; 32]
         {
-            return Err(HouseManagementError::SessionStale);
+            return Err(HouseManagementError::Rejected);
         }
         let recovery = authority
             .record_for(self)
@@ -87,7 +79,7 @@ impl DurabilityRoot {
                         .await?
                         .is_err()
                     {
-                        return Ok(Err(HouseManagementError::SessionStale));
+                        return Ok(Err(HouseManagementError::Rejected));
                     }
                     let outcome = apply(&mut tx, &fence, &request).await;
                     if outcome.is_ok() {
@@ -183,18 +175,18 @@ async fn apply(
     // Property before ACL/notice, consistent with auction/settlement and ACL revision trigger.
     let property = sqlx::query("SELECT state,content_digest,ownership_generation::text,acl_revision::text FROM game_house_property_lock(encode($1,'hex')::uuid,$2)")
         .bind(world.as_bytes().as_slice()).bind(house).fetch_optional(&mut **tx).await?
-        .ok_or(HouseManagementError::HouseUnavailable)?;
+        .ok_or(HouseManagementError::Rejected)?;
     if ![3_i16, 4].contains(&property.try_get("state")?)
         || property.try_get::<Vec<u8>, _>("content_digest")? != request.content_digest
     {
-        return Err(HouseManagementError::ContentChanged);
+        return Err(HouseManagementError::Rejected);
     }
     let ownership = numeric_u64(&property, "ownership_generation")?;
     // The property lock already serializes tenure writes. The runtime role can
     // read the matching ownership revision but cannot take a write lock on it.
     let owner: Option<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(game_house_effective_owner(world_id,house_key)) FROM game_house_ownership WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND ownership_revision=$3::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(house).bind(ownership.to_string()).fetch_one(&mut **tx).await?;
-    let owner = owner.ok_or(HouseManagementError::HouseUnavailable)?;
+    let owner = owner.ok_or(HouseManagementError::Rejected)?;
     let mut qualified_guild = None;
     let revision = match &request.action {
         HouseManagementAction::ReplaceAcl {
@@ -209,7 +201,7 @@ async fn apply(
                     list,
                     oteryn_gameplay_housing::house_management::HouseManagementList::Door { .. }
                 ) {
-                    return Err(HouseManagementError::InvalidAcl);
+                    return Err(HouseManagementError::Rejected);
                 }
                 qualified_guild = Some(acl::qualify_guild_selectors(tx, request, rules).await?);
             }
@@ -244,7 +236,7 @@ async fn apply(
         }
         HouseManagementAction::MoveOut { .. } | HouseManagementAction::CancelMoveOut => {
             if owner != fence.character_id.as_bytes() {
-                return Err(HouseManagementError::NotHouseOwner);
+                return Err(HouseManagementError::Rejected);
             }
             notice(tx, request, ownership).await?
         }
@@ -286,12 +278,9 @@ async fn notice(tx: &mut Tx<'_>, request: &HouseManagementRequest, ownership: u6
                 .ok()
                 .is_some_and(|now| valid_move_out_date(now, due_at_unix_ms))
             {
-                return Err(HouseManagementError::InvalidMoveOutDate);
+                return Err(HouseManagementError::Rejected);
             }
-            Some(
-                i64::try_from(due_at_unix_ms)
-                    .map_err(|_| HouseManagementError::InvalidMoveOutDate)?,
-            )
+            Some(i64::try_from(due_at_unix_ms).map_err(|_| HouseManagementError::Rejected)?)
         }
         HouseManagementAction::CancelMoveOut => None,
         _ => return Err(HouseManagementError::Rejected),
@@ -306,7 +295,7 @@ async fn notice(tx: &mut Tx<'_>, request: &HouseManagementRequest, ownership: u6
             false
         };
         if !pending {
-            return Err(HouseManagementError::NoMoveOutPending);
+            return Err(HouseManagementError::Rejected);
         }
     }
     let revision = previous

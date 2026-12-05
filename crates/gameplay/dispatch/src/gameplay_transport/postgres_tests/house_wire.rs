@@ -290,7 +290,7 @@ fn scenario() -> TestResult {
             send(&owner, &mut admitted, 56, &acl(false, 4, &[id(99)]))
                 .await?
                 .1,
-            wire::encode_house_result(wire::HouseDisposition::CharacterUnavailable, 0)
+            wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
         let mut foreign = body.clone();
         let at = foreign
@@ -300,7 +300,7 @@ fn scenario() -> TestResult {
         foreign[at + 15] ^= 1;
         assert_eq!(
             send(&owner, &mut admitted, 56, &foreign).await?.1,
-            wire::encode_house_result(wire::HouseDisposition::SessionStale, 0)
+            wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
         // Two days from the durable clock, plus replay and a range refusal.
         let now: i64 =
@@ -398,7 +398,7 @@ fn scenario() -> TestResult {
         assert_eq!(
             stale_result,
             Some(wire::encode_house_result(
-                wire::HouseDisposition::SessionStale,
+                wire::HouseDisposition::Rejected,
                 0
             ))
         );
@@ -473,7 +473,7 @@ fn scenario() -> TestResult {
             send(&restarted, &mut admitted, 56, &intent(2, &invalid_date))
                 .await?
                 .1,
-            wire::encode_house_result(wire::HouseDisposition::InvalidMoveOutDate, 0)
+            wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
         let mut wrong_position = Vec::new();
         scalar(&mut wrong_position, 1, 7);
@@ -486,7 +486,7 @@ fn scenario() -> TestResult {
             send(&restarted, &mut admitted, 56, &intent(5, &wrong_door))
                 .await?
                 .1,
-            wire::encode_house_result(wire::HouseDisposition::DoorUnavailable, 0)
+            wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
         let revision: String = sqlx::query_scalar(
             "SELECT acl_revision::text FROM game_house_properties WHERE house_key=$1",
@@ -499,7 +499,7 @@ fn scenario() -> TestResult {
             send(&restarted, &mut admitted, 56, &intent(3, &[]))
                 .await?
                 .1,
-            wire::encode_house_result(wire::HouseDisposition::NoMoveOutPending, 0)
+            wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
         // A later global revision never changes an already committed command's result:
         // a new directory replays the durable receipts for commands 1 and 9.
@@ -681,22 +681,12 @@ async fn verify_guild_acl(
     let mut selectors = Vec::new();
     bytes(&mut selectors, 1, b"Member@House Guild");
     bytes(&mut door, 4, &selectors);
-    let before = tokio::time::Instant::now() - std::time::Duration::from_secs(600);
-    admitted.continuity.gameplay_idle.activity(before);
     assert_eq!(
         send(owner, admitted, 56, &intent(5, &door)).await?,
         (
             CommandStatus::Accepted,
             wire::encode_house_result(wire::HouseDisposition::Ok, 9)
         )
-    );
-    assert!(
-        admitted
-            .continuity
-            .gameplay_idle
-            .last_activity()
-            .is_some_and(|activity| activity > before),
-        "a successful door guild ACL save refreshes gameplay inactivity"
     );
     assert_eq!(guild_house_lists(h, actor).await?, ["door:6:0:-7", "guest"]);
 

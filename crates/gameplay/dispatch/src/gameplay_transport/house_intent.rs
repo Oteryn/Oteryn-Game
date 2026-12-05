@@ -25,7 +25,7 @@ pub(super) async fn dispatch(
             .await;
     }
     let Ok(intent) = wire::decode_house_intent_selected(body, include_guild_acl) else {
-        return Some(wire::encode_house_result(D::InvalidRequest, 0));
+        return Some(wire::encode_house_result(D::Rejected, 0));
     };
     authority.house_intent(actor, command, intent).await
 }
@@ -36,23 +36,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: wire::HouseIntent,
     ) -> Option<Vec<u8>> {
-        let refuse = |reason| Some(wire::encode_house_result(reason, 0));
+        let refuse = || Some(wire::encode_house_result(D::Rejected, 0));
         let Some(fence) = command.item_fence else {
-            return refuse(D::SessionStale);
+            return refuse();
         };
         if *self.world_id.as_bytes() != intent.world
             || command.game_session_id != fence.game_session_id
             || fence.runtime_scope.world_id() != self.world_id
         {
-            return refuse(D::SessionStale);
+            return refuse();
         }
         let Some(house) = HouseId::new(self.world_id, &intent.house) else {
-            return refuse(D::HouseUnavailable);
+            return refuse();
         };
         let content_digest = {
             let runtime = self.runtime.lock().await;
             let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
-                return refuse(D::SessionStale);
+                return refuse();
             };
             if runtime.owner_fence().is_err()
                 || lease.character_id().as_bytes() != fence.character_id.as_bytes()
@@ -61,16 +61,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .player_control_facts(actor, command.game_session_id)
                     .is_ok_and(|facts| facts.control_loss.is_none())
             {
-                return refuse(D::SessionStale);
+                return refuse();
             }
             runtime.content_pin().server_artifact_digest()
         };
         if let wire::HouseAction::Bid(maximum) = intent.action {
             let Some(kind) = super::house_query::source_house_kind(&intent.house) else {
-                return refuse(D::HouseUnavailable);
+                return refuse();
             };
             let Some(gate) = self.premium_coordinator else {
-                return refuse(D::HouseUnavailable);
+                return refuse();
             };
             let command_ref = CommandRef::new(
                 command.game_session_id,
@@ -108,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             {
                 Ok(_) => Some(wire::encode_house_result(D::Ok, 0)),
-                Err(HouseOwnershipError::Unavailable(DurabilityError::RootUnavailable)) => refuse(D::SessionStale),
+                Err(HouseOwnershipError::Unavailable(DurabilityError::RootUnavailable)) => refuse(),
                 Err(HouseOwnershipError::Unavailable(error)) => {
                     #[cfg(test)]
                     eprintln!("House bid unavailable: {error:?}");
@@ -134,7 +134,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     Some(wire::encode_house_result(disposition, 0))
                 }
-                Err(_) => refuse(D::HouseUnavailable),
+                Err(_) => refuse(),
             };
         }
         let action = match intent.action {
@@ -181,13 +181,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if let Some(map) = self.bundle_map() {
                     let Some(source) = super::house_query::source_house_id(&intent.house) else {
-                        return refuse(D::HouseUnavailable);
+                        return refuse();
                     };
                     let Some(_id) = map
                         .facts
                         .house_door(crate::map::overlay::TilePos { x, y, floor }, source)
                     else {
-                        return refuse(D::DoorUnavailable);
+                        return refuse();
                     };
                 } else {
                     let Some(placement) = self
@@ -197,13 +197,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ok()
                         .flatten()
                     else {
-                        return refuse(D::DoorUnavailable);
+                        return refuse();
                     };
                     if placement.house().key != intent.house {
-                        return refuse(D::DoorUnavailable);
+                        return refuse();
                     }
                     let Some(_id) = placement.door_at(cell) else {
-                        return refuse(D::DoorUnavailable);
+                        return refuse();
                     };
                 };
                 HouseManagementAction::ReplaceAcl {
@@ -219,7 +219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             wire::HouseAction::CancelMoveOut => HouseManagementAction::CancelMoveOut,
             // Exit requires its actual owning runtime. A bid was handled above.
             wire::HouseAction::Bid(_) | wire::HouseAction::Kick(_) | wire::HouseAction::Leave => {
-                return refuse(D::InvalidRequest);
+                return refuse();
             }
         };
         let command_id = CommandId::new(command.command_id).ok()?;
@@ -269,17 +269,9 @@ async fn retry_house_holder<T, E>(
 pub(super) fn reply(result: Result<u64, HouseManagementError>) -> Option<Vec<u8>> {
     match result {
         Ok(revision) => Some(wire::encode_house_result(D::Ok, revision)),
-        Err(HouseManagementError::Rejected) => {
+        Err(HouseManagementError::Rejected | HouseManagementError::Unavailable(DurabilityError::RootUnavailable)) => {
             Some(wire::encode_house_result(D::Rejected, 0))
         }
-        Err(HouseManagementError::CharacterUnavailable) => Some(wire::encode_house_result(D::CharacterUnavailable, 0)),
-        Err(HouseManagementError::ContentChanged) => Some(wire::encode_house_result(D::ContentChanged, 0)),
-        Err(HouseManagementError::InvalidAcl) => Some(wire::encode_house_result(D::InvalidAcl, 0)),
-        Err(HouseManagementError::InvalidMoveOutDate) => Some(wire::encode_house_result(D::InvalidMoveOutDate, 0)),
-        Err(HouseManagementError::NoMoveOutPending) => Some(wire::encode_house_result(D::NoMoveOutPending, 0)),
-        Err(HouseManagementError::NotHouseOwner) => Some(wire::encode_house_result(D::NotHouseOwner, 0)),
-        Err(HouseManagementError::HouseUnavailable) => Some(wire::encode_house_result(D::HouseUnavailable, 0)),
-        Err(HouseManagementError::SessionStale | HouseManagementError::Unavailable(DurabilityError::RootUnavailable)) => Some(wire::encode_house_result(D::SessionStale, 0)),
         Err(HouseManagementError::Conflict) => Some(wire::encode_house_result(D::Conflict, 0)),
         Err(HouseManagementError::Unavailable(_)) => None,
     }

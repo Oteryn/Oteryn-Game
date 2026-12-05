@@ -185,13 +185,7 @@ pub(super) fn meaningful(
                 ) || selected.contains(&oteryn_protocol_oteryn::party::CAPABILITY_PARTY_REVOKE_V1)
             },
         ),
-        56 => oteryn_protocol_oteryn::house::decode_house_intent_selected(
-            command.payload,
-            selected.contains(
-                &oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
-            ),
-        )
-        .is_ok(),
+        56 => oteryn_protocol_oteryn::house::decode_house_intent(command.payload).is_ok(),
         60 => oteryn_protocol_oteryn::staff::decode_envelope(command.payload).is_ok(),
         66 => loop_training::decode_offline_training(command.payload).is_ok(),
         loop_training::COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE => {

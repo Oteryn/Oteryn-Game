@@ -196,31 +196,6 @@ fn house_results_page_limit_and_typed_refusal() {
 }
 
 #[test]
-fn house_refusal_reasons_round_trip() {
-    for disposition in [
-        HouseDisposition::InvalidRequest,
-        HouseDisposition::SessionStale,
-        HouseDisposition::HouseUnavailable,
-        HouseDisposition::NotHouseOwner,
-        HouseDisposition::CharacterUnavailable,
-        HouseDisposition::InvalidMoveOutDate,
-        HouseDisposition::DoorUnavailable,
-        HouseDisposition::NoMoveOutPending,
-        HouseDisposition::InvalidAcl,
-        HouseDisposition::ContentChanged,
-    ] {
-        let encoded = encode_house_result(disposition, 37);
-        assert_eq!(
-            decode_house_result(&encoded),
-            Ok(HouseResult {
-                disposition,
-                revision: 37,
-            })
-        );
-    }
-}
-
-#[test]
 fn guildhall_leadership_codec_is_bounded_and_strict() {
     let intent = GuildhallLeadershipIntent {
         guild: id(1),

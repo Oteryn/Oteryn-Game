@@ -17,7 +17,7 @@ pub(super) async fn replace(
             .iter()
             .any(|id| id[6] >> 4 != 7 || id[8] & 0xc0 != 0x80)
     {
-        return Err(HouseManagementError::InvalidAcl);
+        return Err(HouseManagementError::Rejected);
     }
     let world = request.house.world_id();
     let house = request.house.house_key();
@@ -29,7 +29,7 @@ pub(super) async fn replace(
     let valid:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM unnest($1::text[]) m WHERE NOT EXISTS(SELECT 1 FROM game_character_roots r WHERE r.character_id=m::uuid AND r.world_id=encode($2,'hex')::uuid AND r.lifecycle=1))")
         .bind(&members).bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     if !valid {
-        return Err(HouseManagementError::CharacterUnavailable);
+        return Err(HouseManagementError::Rejected);
     }
     sqlx::query("DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3")
         .bind(world.as_bytes().as_slice()).bind(house).bind(&key).execute(&mut **tx).await?;
@@ -49,7 +49,7 @@ pub(super) async fn next_revision(
 ) -> Result<u64> {
     if !owner {
         if list != HouseManagementList::Guest {
-            return Err(HouseManagementError::NotHouseOwner);
+            return Err(HouseManagementError::Rejected);
         }
         let subowner: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid) WHERE role='SUBOWNER' AND NOT content_fenced)",
@@ -59,7 +59,7 @@ pub(super) async fn next_revision(
         .bind(fence.character_id.as_bytes().as_slice())
         .fetch_one(&mut **tx).await?;
         if !subowner {
-            return Err(HouseManagementError::NotHouseOwner);
+            return Err(HouseManagementError::Rejected);
         }
     }
     if expected != revision {
@@ -76,7 +76,7 @@ pub(super) async fn qualify_guild_selectors(
     rules: &[String],
 ) -> Result<serde_json::Value> {
     if rules.len() > 100 {
-        return Err(HouseManagementError::InvalidAcl);
+        return Err(HouseManagementError::Rejected);
     }
     let mut guilds = Vec::with_capacity(rules.len());
     let mut ranks = Vec::with_capacity(rules.len());
@@ -84,10 +84,10 @@ pub(super) async fn qualify_guild_selectors(
         let (rank, guild) = line
             .trim()
             .split_once('@')
-            .ok_or(HouseManagementError::InvalidAcl)?;
+            .ok_or(HouseManagementError::Rejected)?;
         let (rank, guild) = (rank.trim(), guild.trim());
         if line.len() > 100 || line.contains('\0') || guild.is_empty() || guild.contains('@') {
-            return Err(HouseManagementError::InvalidAcl);
+            return Err(HouseManagementError::Rejected);
         }
         guilds.push(guild);
         ranks.push((!rank.is_empty()).then_some(rank));
@@ -104,7 +104,7 @@ pub(super) async fn qualify_guild_selectors(
     .bind(world.as_bytes().as_slice()).bind(&guilds).bind(&ranks)
     .fetch_one(&mut **tx).await?;
     if qualified.as_array().map(Vec::len) != Some(rules.len()) {
-        return Err(HouseManagementError::InvalidAcl);
+        return Err(HouseManagementError::Rejected);
     }
     Ok(qualified)
 }
