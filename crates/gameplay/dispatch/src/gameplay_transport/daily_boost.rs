@@ -173,7 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // competes with the draw checkout while a trade request is retained.
         let binding = self.runtime.lock().await.binding();
         super::monk_save::postgres_tests::maintain_authority_ready(self).await;
-        let holder = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootUnavailable) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })?;
+        let holder = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootNotReady) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })?;
         self.states
             .player_trades
             .retain_test_request(binding, fence)?;
@@ -213,7 +213,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match load.await {
             Ok(()) => {}
             // The draw could not obtain a holder or its bounded SQL locks.
-            Err(DurabilityError::RootUnavailable
+            Err(DurabilityError::RootNotReady
                 | DurabilityError::RootPassDeadlineExceeded
                 | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
                 return DailyBoostReply::Busy;

@@ -64,7 +64,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         mut pending: PendingStep,
-    ) -> Result<(), ()> {
+    ) -> Result<(), LaneStepError> {
         if pending.megalomania.is_none() {
             let input = pending
                 .movement
@@ -103,7 +103,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .commit_source_ground_step(permit, self.character, self.holder, &effect.input)
             .await
-            .map_err(|_| ())?;
+            .map_err(LaneStepError::classify_spell_item)?;
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
         runtime

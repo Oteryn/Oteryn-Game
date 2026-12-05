@@ -67,7 +67,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let prefix = match prefix {
             Ok(prefix) => prefix,
             Err(
-                crate::durability::DurabilityError::RootUnavailable
+                crate::durability::DurabilityError::RootNotReady
                 | crate::durability::DurabilityError::RootPassDeadlineExceeded,
             ) => {
                 return Ok(Err(ActivityRefusal::Busy));

@@ -193,7 +193,7 @@ fn scenario(scenario: Scenario) -> TestResult {
                 drop(holder);
                 assert!(matches!(
                     crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 ));
                 drop(states);
                 drop(runtime);
@@ -226,7 +226,7 @@ fn scenario(scenario: Scenario) -> TestResult {
             drop(holder);
             assert!(matches!(
                 crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ));
             assert_projection(
                 projected

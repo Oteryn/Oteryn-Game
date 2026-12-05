@@ -264,13 +264,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         if faults::take(faults::Point::ImpactHolderBusy) {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;
@@ -394,7 +394,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Leave the target held so its next due swing can ask again.
         #[cfg(test)]
         if faults::take(faults::Point::SwingHolderBusy) {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let Some(fence) = self
             .current_quest_fence_durable(batch.command.game_session_id())
@@ -406,7 +406,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;

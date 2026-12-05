@@ -372,7 +372,7 @@ async fn resume_case(
         let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         assert!(matches!(
             store.resumed_history(resumed.game_session_id).await,
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ));
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert!(

@@ -781,7 +781,7 @@ fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
     let mut violations = Vec::new();
     for (name, source) in CHECKOUT_ROUTES {
         let code = compact_code(source);
-        for (at, word) in code.match_indices("RootUnavailable") {
+        for (at, word) in code.match_indices("RootNotReady") {
             let after = code[at + word.len()..].trim_start_matches([')', ',']);
             let before = &code[..at];
             let in_matches = before
@@ -792,7 +792,7 @@ fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
                 || after.starts_with('|')
                 || after.starts_with("if")
             {
-                violations.push(format!("{name}: RootUnavailable matched at byte {at}"));
+                violations.push(format!("{name}: RootNotReady matched at byte {at}"));
             }
         }
         // The Option wrapper hides the checkout error; these routes take
@@ -831,8 +831,27 @@ fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
 fn a_busy_holder_is_not_a_retryable_move() {
     use crate::durability::DurabilityError;
     assert!(!super::loop_move::retryable_move_error(
-        &DurabilityError::RootUnavailable
+        &DurabilityError::RootNotReady
     ));
-    assert!(super::checkout_outcome(&DurabilityError::RootUnavailable).is_some());
+    assert!(super::checkout_outcome(&DurabilityError::RootNotReady).is_some());
+    assert!(
+        super::checkout_outcome(&DurabilityError::HolderBusy(
+            crate::durability::HolderBusy::for_test()
+        ))
+        .is_some()
+    );
     assert!(super::checkout_outcome(&DurabilityError::RootPassDeadlineExceeded).is_none());
+}
+
+#[test]
+fn lane_step_error_classifies_typed_and_root_busy() {
+    use crate::durability::{DurabilityError, HolderBusy};
+    assert!(matches!(
+        super::LaneStepError::classify(&DurabilityError::HolderBusy(HolderBusy::for_test())),
+        super::LaneStepError::Busy(_)
+    ));
+    assert!(matches!(
+        super::LaneStepError::classify(&DurabilityError::RootNotReady),
+        super::LaneStepError::Busy(_)
+    ));
 }

@@ -154,7 +154,7 @@ impl DurabilityRoot {
         match LOST_SCENE_COMMIT_ACK.try_with(|state| state.get()) {
             Ok(SceneCommitFault::RefuseReceiptRead) => {
                 LOST_SCENE_COMMIT_ACK.with(|state| state.set(SceneCommitFault::PauseReceiptRead));
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
             Ok(SceneCommitFault::PauseReceiptRead) => {
                 LOST_SCENE_COMMIT_ACK.with(|state| state.set(SceneCommitFault::Completed));

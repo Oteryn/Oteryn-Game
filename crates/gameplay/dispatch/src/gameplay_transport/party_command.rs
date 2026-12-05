@@ -170,7 +170,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ))
             .await;
             // The attempt owns all runtime/spell guards. They are dropped before
-            // waiting; no SQL ran when holder checkout returned RootUnavailable.
+            // waiting; no SQL ran when holder checkout returned RootNotReady.
             if !busy {
                 return reply;
             }

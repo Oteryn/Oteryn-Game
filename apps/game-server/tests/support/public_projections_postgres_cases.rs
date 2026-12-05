@@ -796,8 +796,8 @@ async fn large_resync(database: &Database) -> TestResult {
     let started = std::time::Instant::now();
     let raised = (match root.checkout_semantic_pass().checkout_outcome() {
         oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
         }
         oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
     })

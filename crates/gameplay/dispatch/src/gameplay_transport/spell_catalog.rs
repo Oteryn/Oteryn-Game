@@ -129,7 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // its durable reads; only a busy holder is transient, never a bad fence.
         let retry = super::AdmissionRetryBudget::for_command(self.root);
         let refusal = |error| match error {
-            crate::durability::DurabilityError::RootUnavailable => {
+            crate::durability::DurabilityError::RootNotReady => {
                 super::connection::AdmissionRefusal::Unavailable
             }
             _ => super::connection::AdmissionRefusal::Rejected,

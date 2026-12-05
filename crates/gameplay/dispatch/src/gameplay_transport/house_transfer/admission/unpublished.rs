@@ -523,7 +523,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match (install.2, result) {
             (Some(decision), _) => decision,
             (None, Err(DurabilityError::CommitRejected)) => Ok(false),
-            (None, result) => result.and(Err(DurabilityError::RootUnavailable)),
+            (None, result) => result.and(Err(DurabilityError::RootNotReady)),
         }
     }
 }

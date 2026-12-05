@@ -103,7 +103,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?
@@ -200,7 +200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?
@@ -427,7 +427,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &plan,
             &quest_fences,
         );
-        let result = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootUnavailable) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })?
+        let result = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootNotReady) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })?
             .run_with_context(&mut ctx, move |holder, deadline, ctx| {
                 Box::pin(async move {
                     let (owner, runtime, states, _attack, entry, members, previous, quest_fences) = ctx;
@@ -862,7 +862,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?

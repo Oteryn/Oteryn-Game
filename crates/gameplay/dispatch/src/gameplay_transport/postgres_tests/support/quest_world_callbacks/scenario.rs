@@ -2457,10 +2457,10 @@ fn scenario_case(
         }
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootUnavailable};
+        use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootNotReady};
         let read_fence = || owner.current_quest_fence_durable(admitted.game_session_id);
         let fence = match read_fence().await {
-            Err(CommitOutcomeUnknown | RootUnavailable) => {
+            Err(CommitOutcomeUnknown | RootNotReady) => {
                 owner.root.await_ready().await?;
                 read_fence().await
             }

@@ -101,7 +101,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | crate::durability::character_progression::CharacterProgressionError::ConflictingOccurrence
                 | crate::durability::character_progression::CharacterProgressionError::MissingProgressionState
                 | crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable,
+                    crate::durability::DurabilityError::RootNotReady,
                 ),
             ) => FencedWheelChange::Rejected,
             _ => FencedWheelChange::Unavailable,

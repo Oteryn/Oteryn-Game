@@ -550,7 +550,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let mut receipt = self.read_scene_item_receipt(&attempt.intent).await;
                 if matches!(
                     receipt,
-                    Err(DurabilityError::RootUnavailable
+                    Err(DurabilityError::RootNotReady
                         | DurabilityError::RootPassDeadlineExceeded
                         | DurabilityError::CommitOutcomeUnknown
                         | DurabilityError::Database(

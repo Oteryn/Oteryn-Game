@@ -89,7 +89,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                         .await
                         .map_err(|error| match error {
                             crate::durability::runtime_scope_assignment::AssignmentError::Unavailable(error) => error,
-                            // Only the nested RootUnavailable is a busy root. All typed
+                            // Only the nested RootNotReady is a busy root. All typed
                             // assignment refusals remain fail-closed, without retry.
                             _ => crate::durability::DurabilityError::Unavailable,
                         })

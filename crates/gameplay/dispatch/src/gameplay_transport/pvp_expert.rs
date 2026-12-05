@@ -46,7 +46,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;
@@ -90,7 +90,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             super::CheckoutOutcome::Acquired(permit) => permit,
             super::CheckoutOutcome::Busy(busy) => {
                 super::flag_busy(busy);
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
             super::CheckoutOutcome::Failed(error) => return Err(error),
         };

@@ -1617,7 +1617,7 @@ async fn holder_attempt<T>(
 }
 
 /// The one mapping of a holder checkout error. A refused checkout
-/// (`RootUnavailable`) issued nothing, so at every exit that has committed
+/// (`RootNotReady`) issued nothing, so at every exit that has committed
 /// nothing it is [`HolderBusy`], never a retry, refusal or unknown outcome.
 /// `holder_fifo_checkout_errors_map_only_through_checkout_outcome` (in
 /// `holder_fifo_contract_tests`) keeps every other site on the busy-holder
@@ -1632,7 +1632,17 @@ enum LaneStepError {
     Unavailable,
 }
 
+impl From<()> for LaneStepError {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
 impl LaneStepError {
+    fn classify(error: &crate::durability::DurabilityError) -> Self {
+        checkout_outcome(error).map_or(Self::Unavailable, Self::Busy)
+    }
+
     fn classify_spell_item(
         error: crate::durability::spell_item_transaction::SpellItemError,
     ) -> Self {
@@ -1709,7 +1719,7 @@ fn fixture_checkout<T>(
 ) -> Result<T, crate::durability::DurabilityError> {
     match checkout.checkout_outcome() {
         CheckoutOutcome::Acquired(value) => Ok(value),
-        CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootUnavailable),
+        CheckoutOutcome::Busy(busy) => Err(crate::durability::DurabilityError::HolderBusy(busy)),
         CheckoutOutcome::Failed(error) => Err(error),
     }
 }
@@ -1956,22 +1966,32 @@ impl<'r> AdmissionRetryBudget<'r> {
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
         let mut first_error = None;
+        let mut busy_seen = None;
         let mut attempts = 0;
         loop {
             attempts += 1;
             match step().await {
                 Err(
-                    error @ (crate::durability::DurabilityError::RootUnavailable
+                    error @ (crate::durability::DurabilityError::RootNotReady
+                    | crate::durability::DurabilityError::HolderBusy(_)
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    let retry =
-                        if matches!(error, crate::durability::DurabilityError::RootUnavailable) {
-                            self.retries_unavailable(AdmissionRefusal::Unavailable)
-                                .await
-                        } else {
-                            self.retries_changed_snapshot().await
-                        };
+                    busy_seen = error.holder_busy().or(busy_seen);
+                    let holder_unavailable = matches!(
+                        error,
+                        crate::durability::DurabilityError::RootNotReady
+                            | crate::durability::DurabilityError::HolderBusy(_)
+                    );
+                    let retry = if holder_unavailable {
+                        self.retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                    } else {
+                        self.retries_changed_snapshot().await
+                    };
                     if !retry {
+                        if holder_unavailable && let Some(busy) = busy_seen {
+                            return Err(crate::durability::DurabilityError::HolderBusy(busy));
+                        }
                         return Err(error);
                     }
                     first_error.get_or_insert(error);
@@ -2029,7 +2049,7 @@ impl<'r> AdmissionRetryBudget<'r> {
 
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
     match error {
-        crate::durability::DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
+        crate::durability::DurabilityError::RootNotReady => AdmissionRefusal::Unavailable,
         _ => AdmissionRefusal::Rejected,
     }
 }

@@ -21,11 +21,11 @@ use crate::foundation::{
 use oteryn_gameplay_domain::domain::soulpit::{self, EXIT_POSITION};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-// RootUnavailable is the nonblocking root holder's busy result. All other failures,
+// RootNotReady is the nonblocking root holder's busy result. All other failures,
 // including lost current authority and unknown commits, retain their fail-closed path.
 fn classify_read(error: DurabilityError) -> AdmissionRefusal {
     match error {
-        DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
+        DurabilityError::RootNotReady => AdmissionRefusal::Unavailable,
         _ => AdmissionRefusal::Rejected,
     }
 }
@@ -169,10 +169,7 @@ impl SoulpitOwnerPassFailure {
     }
 
     pub(super) fn holder_busy(&self) -> bool {
-        matches!(
-            self.durability_error(),
-            Some(DurabilityError::RootUnavailable)
-        )
+        matches!(self.durability_error(), Some(DurabilityError::RootNotReady))
     }
 
     pub(in crate::gameplay_transport) fn transient(&self) -> bool {
@@ -186,7 +183,7 @@ impl SoulpitOwnerPassFailure {
         ) || matches!(
             self.durability_error(),
             Some(
-                DurabilityError::RootUnavailable
+                DurabilityError::RootNotReady
                     | DurabilityError::RootPassDeadlineExceeded
                     | DurabilityError::Unavailable
                     | DurabilityError::CommitTransactionTimeout
@@ -819,7 +816,7 @@ mod read_retry_tests {
             transient(DurabilityError::RootPassDeadlineExceeded),
             "a read deadline is not proof that the Channel owner became stale"
         );
-        assert!(transient(DurabilityError::RootUnavailable));
+        assert!(transient(DurabilityError::RootNotReady));
         assert!(
             transient(DurabilityError::Unavailable),
             "an unobserved fence needs another read"
@@ -851,7 +848,7 @@ mod read_retry_tests {
             let result = read_with_budget(&budget, async || {
                 calls += 1;
                 if calls == 1 {
-                    Err(DurabilityError::RootUnavailable)
+                    Err(DurabilityError::RootNotReady)
                 } else {
                     Ok(7)
                 }

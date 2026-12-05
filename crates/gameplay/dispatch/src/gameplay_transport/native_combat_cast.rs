@@ -344,7 +344,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     if budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await => {}
-                CheckoutOutcome::Busy(_) => return Err(DurabilityError::RootUnavailable),
+                CheckoutOutcome::Busy(busy) => return Err(DurabilityError::HolderBusy(busy)),
                 CheckoutOutcome::Failed(error) => return Err(error),
             }
         }

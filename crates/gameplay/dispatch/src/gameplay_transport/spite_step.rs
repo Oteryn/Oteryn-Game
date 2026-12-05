@@ -270,8 +270,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let mut states = self.states.spell_states.lock().await;
                     finish(&mut runtime, &mut states, &pending)
                 }
-            }
-            .map_err(|()| LaneStepError::Unavailable);
+            };
         }
         if pending.selected.is_none() {
             let fence = self

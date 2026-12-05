@@ -193,7 +193,7 @@ fn scenario() -> TestResult {
                             holder.close().await?;
                             break;
                         }
-                        Err(crate::durability::DurabilityError::RootUnavailable)
+                        Err(crate::durability::DurabilityError::RootNotReady)
                             if tokio::time::Instant::now() < settle =>
                         {
                             let now = tokio::time::Instant::now();
@@ -201,7 +201,7 @@ fn scenario() -> TestResult {
                                 .wait_holder_retry(now, now + std::time::Duration::from_millis(100))
                                 .await;
                         }
-                        Err(crate::durability::DurabilityError::RootUnavailable) => break,
+                        Err(crate::durability::DurabilityError::RootNotReady) => break,
                         Err(error) => return Err(debug(error)),
                     }
                 }

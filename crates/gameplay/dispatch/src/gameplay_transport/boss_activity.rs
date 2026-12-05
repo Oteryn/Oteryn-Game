@@ -559,7 +559,7 @@ fn boss_room_read_error(kind: u32, error: DurabilityError) -> BossActivityResult
     if kind == wire::COMMAND_TYPE_BOSS_LEVER
         && matches!(
             error,
-            DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
+            DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded
         )
     {
         return refusal(ActivityRefusal::ContentUnavailable);
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn native_handoff_diagnostic_distinguishes_holder_and_stored_state() {
         for (error, cause) in [
-            (DurabilityError::RootUnavailable, "holder_unavailable"),
+            (DurabilityError::RootNotReady, "holder_unavailable"),
             (DurabilityError::RootPassDeadlineExceeded, "pass_deadline"),
             (DurabilityError::InvalidStoredState, "invalid_stored_state"),
             (
@@ -621,7 +621,7 @@ mod tests {
     fn boss_lever_transient_room_read_returns_typed_refusal()
     -> Result<(), Box<dyn std::error::Error>> {
         for error in [
-            DurabilityError::RootUnavailable,
+            DurabilityError::RootNotReady,
             DurabilityError::RootPassDeadlineExceeded,
         ] {
             let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, error)
@@ -644,7 +644,7 @@ mod tests {
         assert!(
             boss_room_read_error(
                 wire::COMMAND_TYPE_BOSS_DEFEATED,
-                DurabilityError::RootUnavailable,
+                DurabilityError::RootNotReady,
             )
             .is_none()
         );

@@ -157,7 +157,7 @@ async fn case(h: &Harness) -> TestResult {
             {
                 Err(
                     crate::durability::DurabilityError::Unavailable
-                    | crate::durability::DurabilityError::RootUnavailable,
+                    | crate::durability::DurabilityError::RootNotReady,
                 ) if tokio::time::Instant::now() < retry_until => {
                     // A refused checkout records ready demand. Serve it as the node's
                     // maintenance loop would; this fixture has no maintenance loop.

@@ -523,7 +523,7 @@ fn review_admission_post_entry_has_retry_time_after_familiar_login() {
             .retry_unavailable(async || {
                 attempts += 1;
                 if attempts == 1 {
-                    Err(post_entry_checkout_refusal(crate::durability::DurabilityError::RootUnavailable))
+                    Err(post_entry_checkout_refusal(crate::durability::DurabilityError::RootNotReady))
                 } else {
                     Ok(())
                 }

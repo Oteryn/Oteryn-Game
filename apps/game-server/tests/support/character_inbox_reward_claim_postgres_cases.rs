@@ -49,8 +49,8 @@ async fn charge_native_attempt(
     let plan = candidate.plan();
     let mut connection = (match h.root.checkout_ready().checkout_outcome() {
         oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
         }
         oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
     })

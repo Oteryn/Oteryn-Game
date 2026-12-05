@@ -554,7 +554,7 @@ async fn acquire_spawn_holder(
     loop {
         if tokio::time::Instant::now() >= deadline {
             return Err(owner.map_or_else(
-                || fence(DurabilityError::RootUnavailable),
+                || fence(DurabilityError::RootNotReady),
                 wild_spawn::SpawnRefusal::HolderBusy,
             ));
         }
@@ -813,7 +813,7 @@ async fn prepare_build(
     let current = qualification_build::retry_holder(
         Some(root),
         deadline,
-        |error| matches!(error, DurabilityError::RootUnavailable),
+        |error| matches!(error, DurabilityError::RootNotReady),
         async || store.current_session(session).await,
     )
     .await
@@ -1008,7 +1008,7 @@ async fn prepare_items(
                 matches!(
                     error,
                     crate::durability::item_use::ItemUseError::Unavailable(
-                        DurabilityError::RootUnavailable
+                        DurabilityError::RootNotReady
                     )
                 )
             },
@@ -1027,7 +1027,7 @@ async fn prepare_items(
         let outcome = qualification_build::retry_holder(
             Some(root),
             deadline,
-            |error| matches!(error, DurabilityError::RootUnavailable),
+            |error| matches!(error, DurabilityError::RootNotReady),
             async || {
                 root.grant_starter_items(
                     authority,
@@ -1114,7 +1114,7 @@ async fn prepare_items(
                 matches!(
                     error,
                     crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        DurabilityError::RootUnavailable
+                        DurabilityError::RootNotReady
                     )
                 )
             },
@@ -1431,8 +1431,8 @@ mod tests {
         assert!(root.maintain_ready_once().await?);
         let mut busy = (match root.checkout_ready().checkout_outcome() {
             oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-                Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
             }
             oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;

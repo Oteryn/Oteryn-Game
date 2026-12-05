@@ -422,7 +422,7 @@ async fn fresh_grizzly_lookup_queues_on_holder_refusal() -> Result<(), Box<dyn s
                         root.checkout_semantic_pass().checkout_outcome(),
                         CheckoutOutcome::Busy(_)
                     ));
-                    Err(DurabilityError::RootUnavailable.into())
+                    Err(DurabilityError::RootNotReady.into())
                 } else {
                     Ok(None)
                 }

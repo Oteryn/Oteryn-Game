@@ -876,7 +876,7 @@ pub(super) async fn exercise(
             tokio::select! {
                 biased;
                 result = &mut read => {
-                    if matches!(result, Err(DurabilityError::RootUnavailable))
+                    if matches!(result, Err(DurabilityError::RootNotReady))
                         && retry.retries_unavailable(AdmissionRefusal::Unavailable).await
                     {
                         continue;

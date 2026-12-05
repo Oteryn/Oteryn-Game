@@ -565,7 +565,7 @@ async fn commit_staff_mute(
                 .await
                 .map_err(|error| match error {
                     DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
-                        DurabilityError::RootUnavailable
+                        DurabilityError::RootNotReady
                     }
                     error => error,
                 })

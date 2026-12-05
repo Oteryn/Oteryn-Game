@@ -944,7 +944,7 @@ fn pickup_refusal(
     use crate::durability::{DurabilityError, map_item_mint::MapItemMintError};
     use crate::gameplay_transport::connection::AdmissionRefusal;
     match error {
-        MapItemMintError::Unavailable(DurabilityError::RootUnavailable) => {
+        MapItemMintError::Unavailable(DurabilityError::RootNotReady) => {
             AdmissionRefusal::Unavailable
         }
         _ => AdmissionRefusal::Rejected,

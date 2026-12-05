@@ -258,7 +258,7 @@ async fn scenario(h: &Harness) -> TestResult {
         );
         assert!(matches!(
             crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         ));
         resume.notify_one();
         let first_result = poll_fn(|cx| Poll::Ready(inspection.as_mut().poll(cx))).await;

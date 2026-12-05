@@ -148,7 +148,7 @@ impl FreshAdmissionAuthority for MoveOwner {
             crate::gameplay_transport::park_command(
                 crate::gameplay_transport::HolderBusy::for_test(),
             );
-            return Err(crate::durability::DurabilityError::RootUnavailable);
+            return Err(crate::durability::DurabilityError::RootNotReady);
         }
         if self.holder_released.get() {
             return Err(crate::durability::DurabilityError::RootPassDeadlineExceeded);

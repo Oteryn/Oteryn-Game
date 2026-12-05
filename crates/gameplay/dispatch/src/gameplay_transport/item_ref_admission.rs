@@ -419,7 +419,7 @@ pub(super) async fn take_corpse_entry(
     {
         CheckoutOutcome::Acquired(permit) => Ok(permit),
         CheckoutOutcome::Busy(_) => Err(ItemTransferError::Unavailable(
-            DurabilityError::RootUnavailable,
+            DurabilityError::RootNotReady,
         )),
         CheckoutOutcome::Failed(error) => Err(ItemTransferError::Unavailable(error)),
     };
@@ -530,7 +530,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable => Unavailable,
+                    DurabilityError::RootNotReady => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -561,7 +561,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        DurabilityError::RootUnavailable => Unavailable,
+                        DurabilityError::RootNotReady => Unavailable,
                         _ => Rejected,
                     })
             } else {
@@ -573,7 +573,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(DurabilityError::RootUnavailable) => Unavailable,
+                        ItemUseError::Unavailable(DurabilityError::RootNotReady) => Unavailable,
                         _ => Rejected,
                     })
             }
