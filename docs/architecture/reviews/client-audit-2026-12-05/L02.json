@@ -1,0 +1,630 @@
+[
+  {
+    "lane": "L02",
+    "capability_id": 12,
+    "capability": "ITEM_EQUIP_DROP_V1",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The server can preserve an outstanding move for replay after an ambiguous exchange. Static tracing established the item and equipment resnapshot path, but did not establish Bevy’s end-to-end presentation of a withheld move reply across transport recovery.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:36; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:187; crates/session/src/recovery.rs:83",
+    "client_ref": "apps/client/src/features/0004-item-view-move/protocol.rs:96; apps/client/src/play/session_loop.rs:575; apps/client/src/play/session_initialize.rs:61",
+    "trace": "Shared command 9. The play loop forwards a failed move to session ending, while the session crate has a continuity API. No live client/recovery run was performed, so the user-visible result of an ambiguous committed item move remains unverified.",
+    "tibia_behaviour": "On re-entry, the equipment and inventory should show the authoritative outcome of the last action."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 12,
+    "capability": "ITEM_EQUIP_DROP_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The equipment and drop path decodes the typed refusal but lets a generic detail override a more specific move outcome. With refusal details negotiated, a wrong equipment slot or stale item appears as “Sorry, not possible.”",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:41; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:232; crates/protocol-oteryn/src/refusal_detail.rs:78",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:100; apps/client/src/features/0004-item-view-move/protocol.rs:96; crates/client-runtime/src/features/0004-item-view-move/protocol.rs:45; apps/client/src/bevy_shell/game_ui/inventory/view.rs:224",
+    "trace": "Equipment grid/drop target → drop_stack → shared move command 9 → move response → feedback. The runtime returns the suffix string before matching SlotMismatch, Stale, NotSupported or Blocked. Initialization and live inventory deltas still update the equipment grid.",
+    "tibia_behaviour": "Drag equipment into a compatible slot and drag it back to a bag or the floor. The displayed equipment follows the committed move."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 12,
+    "capability": "ITEM_EQUIP_DROP_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "An item move with an unknown outcome ends the Bevy session with the same message as any exchange failure. The client gives no indication that the move may already have changed custody.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:36; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:187; crates/session/src/recovery.rs:83",
+    "client_ref": "apps/client/src/features/0004-item-view-move/protocol.rs:96; apps/client/src/play/session_loop.rs:575; apps/client/src/play/end.rs:8",
+    "trace": "Shared command 9. The play-loop move arm forwards a transport error to outbox.end(public_class). The public class ignores the error and therefore cannot distinguish a definite refusal from a lost acknowledgement.",
+    "tibia_behaviour": "When the connection fails during a move, the player needs the authoritative inventory state and a clear indication that the outcome was uncertain."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 14,
+    "capability": "CONTAINER_TREE_V1",
+    "command_ids": [
+      21
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Open, open in a new window, close and Up use command 21. The client applies typed view results and replaces the displayed windows from domain 14.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/container_view.rs:19; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/container_view.rs:40; crates/gameplay/dispatch/src/gameplay_transport/container_view.rs:411; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:209",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:218; apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:338; apps/client/src/features/0014-container-tree/protocol.rs:113; apps/client/src/features/0014-container-tree/protocol.rs:145; apps/client/src/bevy_shell/game_ui/inventory/view.rs:224",
+    "trace": "Inventory slot/menu and container header → PlayLink container actions → Stepper::container_view → typed result and ContainerViews delta. Initialization and end use the same container owner.",
+    "tibia_behaviour": "Open a bag, choose whether it replaces its parent view, return to the parent using Up, or close it."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 15,
+    "capability": "ITEM_USE_V1",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The runtime discards the optional gate message ID and shows a short disposition caption. The server serializer supports this field, but no reachable producer of a nonempty gate ID was established on the pin.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:117; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:147; crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1524",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:255; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:259; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:304; apps/client/src/features/0011-world-interaction/protocol.rs:43",
+    "trace": "Inventory and map Use → WorldContext → send_framed_response → decode_response. Ran rg -n 'UseDisposition::Sealed|gate_message_id: Some|gate_message_id,' crates/gameplay apps/game-server -g '*.rs' -g '!**/*test*' and followed the serializer and negotiated disposition. The typed client fallback destructures (disposition, _). Shared command 2.",
+    "tibia_behaviour": "Using an item or gate gives the player the reason that action failed."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 22,
+    "capability": "RUNE_USE_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The rune context option enters targeting and the selected creature or position reaches shared USE command 2. The runtime displays the accepted cast or the typed target and protection-zone refusals.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:93; crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:120; crates/gameplay/dispatch/src/gameplay_transport/rune_item_cast/use_refusal.rs:32; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:117",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/dialogs.rs:62; apps/client/src/features/0011-world-interaction/input.rs:245; apps/client/src/features/0015-item-use/input.rs:138; apps/client/src/features/0015-item-use/input.rs:211; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:145; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:305",
+    "trace": "Use Rune → world_context_choose → use_with_click or battle-row target → submit_use_with → session.world_context_use. The scene and inventory then consume authoritative effects and item updates.",
+    "tibia_behaviour": "Use a rune on a creature or the chosen map square and see the result of the cast."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 28,
+    "capability": "ITEM_LOOK_V1",
+    "command_ids": [
+      30
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Look decodes the refusal marker but renders every reason as “Look refused.” The player cannot distinguish rate limiting, reach, visibility and an unavailable target.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_look.rs:23; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_look.rs:38; crates/protocol-oteryn/src/item_look.rs:63; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:256",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/dialogs.rs:50; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:170; crates/client-runtime/src/features/0011-world-interaction/protocol.rs:246; apps/client/src/features/local-text-messages/view.rs:130",
+    "trace": "Look menu → world_context_choose → command 30 → decode_response → record_look → screen notice and status console.",
+    "tibia_behaviour": "Looking at an item shows the description or actionable feedback when the action cannot be performed."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 37,
+    "capability": "DEPOT_V1",
+    "command_ids": [
+      36
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The depot adapter withholds a confirmed Moved reply until an item projection advances. If the follow-up refresh misses the deadline, the client reports session failure instead of showing the move the server already confirmed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:226; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:337; crates/gameplay/dispatch/src/gameplay_transport/connection/item_use_view_refresh.rs:14; crates/gameplay/dispatch/src/gameplay_transport/item_view.rs:890",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/depot.rs:58; apps/client/src/features/0037-depot/protocol.rs:26; crates/session/src/depot.rs:56; apps/client/src/play/end.rs:8",
+    "trace": "Depot widgets → depot_action_bound → Depot play command → runtime depot::send → Session::depot_at/depot_request. The server can preserve a pending display reread after committing. On a missing revision through the deadline the adapter discards the confirmed response. The session exchange consumes prior-ID duplicate outcomes separately, so a live same-ID duplicate is outside this finding.",
+    "tibia_behaviour": "After an interrupted deposit or withdrawal, the player should be able to see the authoritative holdings and whether the move completed."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 39,
+    "capability": "TIMED_ITEM_V1",
+    "command_ids": [
+      38
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Inventory expiry labels subtract wall time from every returned duration, including an equipment-duration item held in a bag. Server inspection returns the remaining value for held items while the equipment clock advances equipped items only.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/timed_item_clock.rs:451; crates/gameplay/durability/src/durability/item_timed_runtime/execute.rs:97; crates/gameplay/durability/src/durability/item_timed_runtime/execute.rs:140",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/expiry.rs:71; apps/client/src/bevy_shell/game_ui/inventory/expiry.rs:88; apps/client/src/bevy_shell/game_ui/inventory/expiry.rs:113; apps/client/src/features/0039-timed-item/view.rs:88",
+    "trace": "Bevy expiry overlay → Inspect command 38 → timed result → per-handle sample → extrapolation. Retention clears the cache on generation and source change, but does not distinguish a paused timer from a running timer.",
+    "tibia_behaviour": "An equipped-duration item’s remaining time should pause while it is carried unequipped."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 61,
+    "capability": "ITEM_STACK_COUNT_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Counted drag-and-drop reads the stack size from the live item row and sends a chosen quantity through shared command 9. Equipment moves keep the whole-item rules and the stack display follows the authoritative projection.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:50; crates/gameplay/dispatch/src/gameplay_transport/item_move.rs:357; crates/gameplay/items/src/item_transfer.rs:167",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:375; apps/client/src/bevy_shell/game_ui/inventory/amount.rs:74; apps/client/src/features/0004-item-view-move/input.rs:44; crates/client-runtime/src/features/0004-item-view-move/protocol.rs:28; apps/client/src/features/0004-item-view-move/protocol.rs:127",
+    "trace": "World and slot drop → drop_stack → amount confirm → move_item_counted. The current item count fences the prompt and successful moves publish authoritative inventory/container deltas.",
+    "tibia_behaviour": "Move a whole stack, split a chosen amount, or use the configured one-item shortcut."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 62,
+    "capability": "STASH_V1",
+    "command_ids": [
+      79
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The stash amount picker offers the whole row balance as its maximum even when the server always rejects amounts over 20 stacks. A player can confirm an amount the picker could already know exceeds the withdraw limit once the stack size is available.",
+    "server_ref": "crates/gameplay/durability/src/durability/character_stash.rs:395; crates/protocol-oteryn/src/stash.rs:91",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/stash.rs:119; apps/client/src/bevy_shell/game_ui/stash.rs:135; crates/client-ui/src/features/0062-stash/protocol.rs:30",
+    "trace": "Stash row → Amount.max = item.quantity → visible_withdraw → request-bound command 79. The typed AmountLimit arrives and is displayed after submission.",
+    "tibia_behaviour": "The stash withdraw picker should account for the per-withdrawal stack limit."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 62,
+    "capability": "STASH_V1",
+    "command_ids": [
+      79
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The same “You can only withdraw up to 20 stacks” caption is shown when a stow hits the stash-unit limit. The server returns AmountLimit for both cases and the client drops the pending operation context when formatting the reply.",
+    "server_ref": "crates/gameplay/durability/src/durability/character_stash.rs:401; crates/gameplay/durability/src/durability/character_stash.rs:500; crates/protocol-oteryn/src/stash.rs:81",
+    "client_ref": "apps/client/src/play/session_loop.rs:376; apps/client/src/features/0062-stash/protocol.rs:23; crates/client-ui/src/features/0062-stash/protocol.rs:55; apps/client/src/bevy_shell/game_ui/stash/widgets.rs:156",
+    "trace": "Stow click → command 79 → StashResponse → stash_result without the originating command → reply.message(). Domain 27 is also decoded and tracked by crates/session/src/domain_dispatch.rs:26.",
+    "tibia_behaviour": "Stowing and withdrawing are separate operations and should give feedback that names the failed operation."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 98,
+    "capability": "QUICK_LOOT_V1",
+    "command_ids": [
+      114
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Quick Loot combines a rejected envelope and a decoding error into one message. Its previous successful result remains visible below the latest refusal.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/quick_loot.rs:43; crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:166; crates/protocol-oteryn/src/quick_loot.rs:132",
+    "client_ref": "crates/client-ui/src/features/0098-quick-loot/protocol.rs:99; crates/client-ui/src/features/0098-quick-loot/protocol.rs:151; apps/client/src/bevy_shell/game_ui/quick_loot/widgets.rs:319; apps/client/src/features/0098-quick-loot/protocol.rs:68",
+    "trace": "Corpse menu or nearby-loot input → quick_loot_action → command 114 → discovery_result. The failure branch updates feedback without changing the stored result. The server contract supplies only opaque per-item IDs and accepted flags, so item names cannot be derived from this reply alone.",
+    "tibia_behaviour": "A loot action should make clear whether it ran and what was picked up or left behind."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 98,
+    "capability": "QUICK_LOOT_V1",
+    "command_ids": [
+      114
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Quick Loot resets the mode and membership displayed in the client on admission even though the character’s server-side filters persist. After relog, saved entries are absent from the filter list and cannot be removed from that list until the client knows about them again.",
+    "server_ref": "crates/gameplay/durability/src/durability/item_quick_loot.rs:210; docs/contracts/protocol-oteryn/v1/registry/state_domains/0063-quick-loot.json:1",
+    "client_ref": "apps/client/src/features/0098-quick-loot/protocol.rs:49; crates/client-ui/src/features/0098-quick-loot/protocol.rs:116; apps/client/src/bevy_shell/game_ui/quick_loot/widgets.rs:237; apps/client/src/bevy_shell/game_ui/quick_loot/widgets.rs:286",
+    "trace": "Admission replaces Discovery with Default. The widget derives mode and list entries from confirmed local edits. Domain 63 declares no snapshot or delta types. Command 6376 is a destination review, not a filter-list read.",
+    "tibia_behaviour": "Loot list membership and mode are character settings and should be visible when the player reopens the panel after login."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 98,
+    "capability": "QUICK_LOOT_V1",
+    "command_ids": [
+      114
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Quick Loot panel offers category assignments to free accounts even though the server always rejects those assignments. The player can reach the disabled-by-policy path by clicking Use main for any named category.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/quick_loot.rs:137; crates/gameplay/durability/src/durability/item_quick_loot.rs:249",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/quick_loot/widgets.rs:111; apps/client/src/bevy_shell/game_ui/quick_loot/widgets.rs:167; apps/client/src/features/0098-quick-loot/view.rs:82; crates/client-ui/src/features/0098-quick-loot/protocol.rs:27",
+    "trace": "The named category button sends a legacy Assign with a category. The client checks its Quick Loot capability and pending state but exposes the action independently of account status. The server checks premium before applying the assignment.",
+    "tibia_behaviour": "The Manage Containers window should explain when a category assignment requires Premium."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 115,
+    "capability": "MAIL_V1",
+    "command_ids": [
+      124
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Dragging addressed mail onto a mailbox uses the shared item mover, where several mail refusals arrive at the client as a single Rejected result. The natural posting gesture therefore hides missing address, unknown recipient and full inbox feedback available through the explicit Post form.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/loop_move.rs:1693; crates/gameplay/dispatch/src/gameplay_transport/mail.rs:156; crates/gameplay/dispatch/src/gameplay_transport/mail.rs:269; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mail.rs:6",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:348; crates/client-runtime/src/features/0004-item-view-move/protocol.rs:61; apps/client/src/features/0115-mail/protocol.rs:397",
+    "trace": "Mailbox tile drop → Ground destination → move command 9 → post_moved. The separate Bevy “Writing and mail” form → submit → command 124 → typed outcome captions.",
+    "tibia_behaviour": "Drop an addressed letter or parcel onto a mailbox and see why the mail failed if delivery is refused."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 115,
+    "capability": "MAIL_V1",
+    "command_ids": [
+      124
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The explicit Post button requires a numeric mailbox handle typed into the form. The normal mouse gesture can post through command 9, but selecting a mailbox in Bevy does not populate the command-124 Post form.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mail.rs:8; crates/gameplay/dispatch/src/gameplay_transport/mail.rs:175",
+    "client_ref": "apps/client/src/features/0115-mail/view.rs:10; apps/client/src/features/0115-mail/input.rs:74; apps/client/src/features/0115-mail/protocol.rs:377; apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:348",
+    "trace": "rg -n --glob '!**/*test*' '124|CAPABILITY_MAIL_V1|MailIntent|mailbox_handle|mail_write_item' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed the mail hotkey and item Write action to the form, form submit to Post, and world drop to Ground. The item action seeds field 0; the form accepts a manually edited field 1.",
+    "tibia_behaviour": "Mail posting is driven by the selected mailbox and physical items, without entering protocol handles manually."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 146,
+    "capability": "CONTAINER_SORT_V1",
+    "command_ids": [
+      168
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The sort handler returns a typed Refused byte with a Rejected envelope. The Bevy reducer checks the envelope first and never decodes that payload on the server’s refusal path.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/container_sort.rs:13; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/container_sort.rs:42; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:207",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/install/tools.rs:266; apps/client/src/bevy_shell/game_ui/install.rs:332; apps/client/src/features/0146-container-sort/protocol.rs:25",
+    "trace": "Header sort tool → key/direction → optional recursive confirmation → feature command 168 → feature result. The server only encodes a single sort refusal on this command, so the UI also has no more specific server reason to show.",
+    "tibia_behaviour": "Container sort applies the chosen ordering or gives feedback when the action is refused."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 153,
+    "capability": "DEPOT_SEARCH_V1",
+    "command_ids": [
+      182
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy Depot Search window sends list, find, tier detail, retrieve one and retrieve all requests. The result shows the typed outcome, retrieved count and per-source/per-tier holdings.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/depot_search.rs:11; crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:99; crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:244; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:358",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/install/tools.rs:211; apps/client/src/bevy_shell/game_ui/install.rs:326; crates/client-ui/src/features/0153-depot-search/protocol.rs:43; crates/client-ui/src/features/0153-depot-search/view.rs:8",
+    "trace": "Depot Search controls → depot_search_request → command 182 → server mechanic reducer → retained tool snapshot. Successful retrieval refreshes the item views through the ordinary push path.",
+    "tibia_behaviour": "Use depot search to find holdings, inspect their tiers and retrieve one or all matching items."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 179,
+    "capability": "HOTKEY_EQUIP_V1",
+    "command_ids": [
+      348
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The hotkey-equip fallback groups NotSupported, Rejected and Blocked into the same “Sorry, not possible” caption. If the refusal-detail suffix is absent, those distinct command-348 outcomes lose their meaning.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:54; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:84; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:232; crates/client-runtime/src/features/0004-item-view-move/protocol.rs:52",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:270; apps/client/src/features/0179-hotkey-equip/input.rs:28; crates/client-ui/src/features/0179-hotkey-equip/protocol.rs:50; crates/client-ui/src/features/0179-hotkey-equip/protocol.rs:71; apps/client/src/features/0179-hotkey-equip/protocol.rs:17",
+    "trace": "Bevy key or action-bar binding → command 348 → play loop → apply_result → action feedback. The detail suffix is decoded and preferred when present, so this finding covers the fallback.",
+    "tibia_behaviour": "An equip shortcut should indicate why the item could not be equipped."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 180,
+    "capability": "HOTKEY_EQUIP_CARRIED_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The production Bevy hotkey is wired and uses the same command 348 for carried sources. The saved Smart Mode preference selects the carried-source extension on admission, and the server alone resolves the eligible carried instance.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:54; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:61; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:69",
+    "client_ref": "apps/client/src/native_entry.rs:232; apps/client/src/features/0179-hotkey-equip/preferences.rs:21; apps/client/src/bevy_shell/controls.rs:270; apps/client/src/features/0179-hotkey-equip/input.rs:49; apps/client/src/play/session_initialize.rs:213",
+    "trace": "Native admission builds the supported list, including 180 when Smart Mode is enabled. F-key or action-bar activation sends the ordinary equip request. The old client-ui unsupported metadata is not the live caller.",
+    "tibia_behaviour": "Equip a carried item by hotkey and let the server apply the carried-source rules."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 230,
+    "capability": "BROWSE_FIELD_V1",
+    "command_ids": [
+      440
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Right-click Browse Field and the retained tool’s previous and next buttons send command 440. The Bevy grid consumes the shared view delta and uses the same 30-entry paging unit as the server.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/browse_field.rs:19; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/browse_field.rs:30; crates/gameplay/dispatch/src/gameplay_transport/container_view/browse_rules.rs:24; crates/gameplay/dispatch/src/gameplay_transport/container_view/browse_rules.rs:57",
+    "client_ref": "apps/client/src/bevy_shell/gameplay_dialogs.rs:209; apps/client/src/bevy_shell/game_ui/install/tools.rs:128; apps/client/src/bevy_shell/game_ui/install.rs:284; apps/client/src/play/mailbox/events.rs:194; apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:410",
+    "trace": "Map context → container tool → Browse/Seek → command 440 → shared view outcome → domain 14/window. The server computes eligibility, order and reach.",
+    "tibia_behaviour": "Browse eligible objects on a map square in stack order and page through crowded fields."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 350,
+    "capability": "ITEM_EFFECTS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Item magic effects are decoded from their dedicated domain, queued by the generated play event route and rendered by the Bevy scene. They are transient visual events.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:922; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:629",
+    "client_ref": "crates/session/src/presentation.rs:207; apps/client/src/features/0350-item-effects/play.json:5; apps/client/build_support/play_features.rs:100; apps/client/src/features/0350-item-effects/protocol.rs:3; apps/client/src/play/tick.rs:116; apps/client/src/bevy_shell/scene.rs:57",
+    "trace": "Domain 104 → SessionEvent::ItemEffects → generated coalesce_pushed handler → visuals → project_presentation → Bevy scene. The session tracks the domain revision.",
+    "tibia_behaviour": "Item activation and transformation effects appear at the server-provided position."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 485,
+    "capability": "HOTKEY_EQUIP_UPGRADE_TIER_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The action-bar editor accepts the negotiated exact upgrade tier and sends it through command 348. Client validation uses the wire maximum of 10, and the ordinary equip result and equipment projection update the UI.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:25; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/hotkey_equip.rs:54; crates/protocol-oteryn/src/hotkey_equip.rs:11",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:240; apps/client/src/features/local-spell-action-bar/assignments.rs:465; crates/client-ui/src/features/0179-hotkey-equip/protocol.rs:15; apps/client/src/play/session_initialize.rs:214",
+    "trace": "Equip action setup → BarAction::Equip → control_request → TieredRequest. Unsupported tiers are gated at action use, and initialization derives the gate from negotiated selection.",
+    "tibia_behaviour": "Bind an equip action to a specific item tier, including unforged tier zero."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 499,
+    "capability": "ITEM_APPEARANCE_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The negotiated item appearance ID reaches the Bevy equipment and container icons, including images selected through the scene atlas. The client uses an explicit unavailable-image state if art is missing.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:198; crates/gameplay/dispatch/src/gameplay_transport/item_view.rs:124; crates/gameplay/dispatch/src/gameplay_transport/item_view.rs:1032; crates/gameplay/dispatch/src/gameplay_transport/container_view.rs:626",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:253; apps/client/src/bevy_shell/game_ui/projection.rs:38; apps/client/src/bevy_shell/game_ui/projection.rs:55; apps/client/src/bevy_shell/game_ui/install.rs:69",
+    "trace": "Capability-gated item projections → Inventory and ContainerViews reducers → ItemIcon → prepare_item_appearances and item_appearances.",
+    "tibia_behaviour": "Inventory and container cells show the appearance of the server’s actual item."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 508,
+    "capability": "INVENTORY_CAPACITY_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The server sends authoritative free capacity in its spatial sidecar and Bevy applies it to the equipment-grid Cap field. The client does not estimate weights locally.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/inventory_capacity.rs:63; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/inventory_capacity.rs:34",
+    "client_ref": "crates/session/src/domain_dispatch.rs:215; apps/client/src/features/0004-item-view-move/protocol.rs:127; apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:11",
+    "trace": "Server refreshed capacity → InventoryCapacity event → inventory capacity reducer → visible Cap. Inventory teardown clears the previous display.",
+    "tibia_behaviour": "The inventory displays the capacity the character has available to carry more items."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 510,
+    "capability": "CONTAINER_MANUAL_SORT_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Manual Sort Mode persists a local preference for sending explicit container indices and depot placement slots. The Bevy container grid preserves order in this mode and calculates placement using the server page offset.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:41; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/depot.rs:20; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/depot.rs:106",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/install.rs:390; apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:192; apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:410; apps/client/src/features/0004-item-view-move/input.rs:44; crates/client-ui/src/features/0037-depot/protocol.rs:48",
+    "trace": "Sort checkbox → toggle_container_manual_sort → Bevy drop/held depot placement → shared commands 9 and 36. Regular movement/container updates redraw the grid.",
+    "tibia_behaviour": "Manual Sort Mode places an item in the chosen slot and keeps manually arranged ordering."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 511,
+    "capability": "ITEM_INSCRIPTION_READ_V1",
+    "command_ids": [
+      6246
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Normal Use on a writable inventory item follows ordinary item USE, while only the separate Write menu action opens the inscription editor. The player can read the item through that menu, but the expected Use gesture cannot open the writing window.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_inscription.rs:14; crates/gameplay/dispatch/src/gameplay_transport/item_inscription.rs:80",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:132; apps/client/src/bevy_shell/game_ui/inventory/actions.rs:255; apps/client/src/bevy_shell/game_ui/inventory/actions.rs:266; apps/client/src/features/0115-mail/input.rs:74; crates/client-ui/src/features/0511-item-inscription-read/protocol.rs:64",
+    "trace": "rg -n --glob '!**/*test*' '6246|CAPABILITY_ITEM_INSCRIPTION_READ_V1|COMMAND_TYPE_ITEM_INSCRIPTION_READ|item_inscription|mail_write_item' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed normal Use and Write through inventory::actions::choose and the play loop. Only mail_write_item opens the form and invokes the typed read from the clicked slot.",
+    "tibia_behaviour": "Use on a writable letter, label or other writable item opens the editor with its existing text."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 511,
+    "capability": "ITEM_INSCRIPTION_READ_V1",
+    "command_ids": [
+      6246
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "A valid inscription reply of up to 4,000 Unicode scalar values can exceed the editor’s 7,996-byte input limit. The editor rejects the stored text outright instead of showing it read-only.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/item_inscription.rs:39; crates/gameplay/dispatch/src/gameplay_transport/item_inscription.rs:109; crates/protocol-oteryn/src/item_inscription.rs:104",
+    "client_ref": "apps/client/src/features/0115-mail/input.rs:11; apps/client/src/features/0115-mail/input.rs:169; apps/client/src/features/0115-mail/view.rs:35",
+    "trace": "The wire validates character count and permits multibyte text. The read reducer reuses the write field’s byte limit before reaching either read-only or editable presentation.",
+    "tibia_behaviour": "Reading a valid stored inscription should show its text even if submitting an edit has a stricter limit."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 514,
+    "capability": "CORPSE_CONTAINER_48_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The 48-item corpse projection reaches the Bevy corpse grid. The grid uses the projected entry count and keeps each row’s own move handle.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:206; crates/gameplay/dispatch/src/gameplay_transport/item_view.rs:334; crates/protocol-oteryn/src/item_view.rs:521",
+    "client_ref": "apps/client/src/play/session_initialize.rs:72; apps/client/src/features/0014-container-tree/protocol.rs:154; apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:439; apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:463",
+    "trace": "Snapshot and OpenContainer delta → apply_corpse → full entry-count grid → ordinary move sender for each current row. No separate command is required.",
+    "tibia_behaviour": "An opened corpse can display and let the player take contents beyond the legacy visible prefix."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 591,
+    "capability": "STASH_ACTIONS_V1",
+    "command_ids": [
+      6345
+    ],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Bevy’s stash price hover reaches an Inspect sender for command 6345, but the shipping bootstrap never advertises 591. The sender therefore stops at the capability check in normal play.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0065-stash.mechanic:4; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:65; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:84",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/stash/prices.rs:68; apps/client/src/features/0062-stash/prices.rs:108; apps/client/src/features/0179-hotkey-equip/preferences.rs:33; apps/client/src/native_entry.rs:232; crates/session/src/capability_support.rs:20",
+    "trace": "rg -n --glob '!**/*test*' '6345|CAPABILITY_STASH_ACTIONS_V1|COMMAND_TYPE_STASH_ROW_ACTION|StashRowIntent|StashRowAction' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Also ran rg -n 'CAPABILITY_STASH_ACTIONS_V1|capabilit.*591|\b591\b' apps/client/src/native_entry.rs crates/session/src/capability_support.rs apps/client/src/play -g '*.rs'. Followed hover → StashPrices → prices and native admission → supported_capabilities → admission allowlist.",
+    "tibia_behaviour": "Stash row price information should be available when the server supplies pricing for that item."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 591,
+    "capability": "STASH_ACTIONS_V1",
+    "command_ids": [
+      6345
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The command-6345 stash row Market, LootAdd and LootRemove actions have no row-context caller. The stash’s Market button opens the general Market and its row button starts a withdrawal.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:65; crates/gameplay/durability/src/durability/character_stash/row_actions.rs:82",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/stash.rs:102; apps/client/src/bevy_shell/game_ui/stash.rs:109; apps/client/src/features/0062-stash/prices.rs:112",
+    "trace": "rg -n --glob '!**/*test*' '6345|CAPABILITY_STASH_ACTIONS_V1|COMMAND_TYPE_STASH_ROW_ACTION|StashRowIntent|StashRowAction' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed stash widget activation to perform, Market open, withdraw and hover Inspect. The row types for Market/LootAdd/LootRemove have no client dispatch.",
+    "tibia_behaviour": "Select the stash item for its Market or loot-list operation directly from the item’s row."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 591,
+    "capability": "STASH_ACTIONS_V1",
+    "command_ids": [
+      6345
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Bevy stash only stows a whole selected stack. The server’s stash-action extension also admits a selected quantity, matching carried items, or a container’s contents through shared command 79.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash.rs:19; crates/protocol-oteryn/src/stash.rs:22; crates/gameplay/dispatch/src/gameplay_transport/stash.rs:86; crates/gameplay/durability/src/durability/character_stash/stow.rs:87",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/stash.rs:109; apps/client/src/bevy_shell/game_ui/stash.rs:144; crates/client-ui/src/features/0062-stash/protocol.rs:14",
+    "trace": "rg -n --glob '!**/*test*' 'StowQuantity|StowMatching|StowContents|CAPABILITY_STASH_ACTIONS_V1|COMMAND_TYPE_STASH_INTENT|StashIntent' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed carried-row Stow and the amount dialog to crate::stash::request. The amount dialog is for withdrawal, and the Stow variant encodes only a whole stack.",
+    "tibia_behaviour": "The player can stow an amount or stow matching contents from the item’s context."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 596,
+    "capability": "ITEM_INSCRIPTION_ATTRIBUTION_V1",
+    "command_ids": [
+      6356
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The same real Write input prefers command 6356 when attribution is selected. The client decodes the optional writer and date and displays them for the current item.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_inscription.rs:19; crates/gameplay/dispatch/src/gameplay_transport/item_inscription.rs:103",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:266; apps/client/src/features/0115-mail/input.rs:110; crates/client-ui/src/features/0511-item-inscription-read/protocol.rs:38; crates/client-ui/src/features/0511-item-inscription-read/protocol.rs:113; apps/client/src/features/0115-mail/view.rs:18",
+    "trace": "Selected item → mail_write_item → inscription::request → attributed read → writing form caption. Successful writes clear previous attribution before it can be displayed against replacement text.",
+    "tibia_behaviour": "A written item can show its author and date when those facts exist."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 601,
+    "capability": "STASH_CONTAINER_V1",
+    "command_ids": [
+      6364
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "There is no Bevy action for previewing a whole-container stow or confirming the server’s quote. The stash window sends only its ordinary item stow, and the inventory bulk picker moves items to another bag.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/6364-stash_container.mechanic:7; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash_container.rs:20; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/stash_container.rs:62",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/stash.rs:144; crates/client-ui/src/features/0062-stash/protocol.rs:23; apps/client/src/bevy_shell/game_ui/inventory/bulk.rs:157; apps/client/src/features/0014-container-tree/protocol.rs:123",
+    "trace": "rg -n --glob '!**/*test*' '6364|CAPABILITY_STASH_CONTAINER_V1|COMMAND_TYPE_STASH_CONTAINER|StashContainer|ContainerBatch|stash_container' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed Stow to command 79 and Move contents to the sequence of ordinary item moves. Neither path requests or confirms a stash quote.",
+    "tibia_behaviour": "Stow eligible contents of a container into the Supply Stash as one player-confirmed action."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 602,
+    "capability": "MANAGED_CONTAINER_MOVE_V1",
+    "command_ids": [
+      6365
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "Move contents only targets a particular open container and sends ordinary moves. Bevy has no command-6365 flow for previewing and confirming a move to the server’s managed destinations.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/6365-managed_container_move.mechanic:7; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/managed_container_move.rs:17; crates/gameplay/dispatch/src/gameplay_transport/managed_container_move.rs:77",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/bulk.rs:129; apps/client/src/bevy_shell/game_ui/inventory/bulk.rs:178; apps/client/src/bevy_shell/game_ui/inventory/bulk.rs:200; apps/client/src/features/0014-container-tree/protocol.rs:123",
+    "trace": "rg -n --glob '!**/*test*' '6365|CAPABILITY_MANAGED_CONTAINER_MOVE_V1|COMMAND_TYPE_MANAGED_CONTAINER_MOVE|ManagedContainerMove|ContainerBatch|managed_container_move' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed the bulk picker’s selected destination to container_move_all_bound/container_move_filtered_bound and the play loop item mover. Stash “Manage containers” opens Quick Loot and does not request a managed quote.",
+    "tibia_behaviour": "Move contents into configured sorting containers using the managed-container action."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 606,
+    "capability": "CONTAINER_PAGES_V1",
+    "command_ids": [
+      6375
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy’s page controls send seek requests bound to the current view and handle. The page metadata is applied when its matching projection arrives, and refresh refusal can schedule a bounded retry.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/container_view.rs:30; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/container_view.rs:67; crates/gameplay/dispatch/src/gameplay_transport/container_view.rs:364",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/view/slots.rs:485; apps/client/src/features/0014-container-tree/protocol.rs:38; crates/client-ui/src/features/0014-container-tree/state/pages.rs:303; crates/client-ui/src/features/0014-container-tree/state/pages.rs:321; apps/client/src/features/0014-container-tree/protocol.rs:145",
+    "trace": "Page button → bound seek command 6375 → typed metadata → matching domain-14 projection. The server validates width and offset and the client derives the visible page from the returned metadata.",
+    "tibia_behaviour": "Page forward and backward in a container and see the updated slice after its contents change."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 607,
+    "capability": "QUICK_LOOT_DESTINATIONS_V1",
+    "command_ids": [
+      6376
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Manage Containers window only sends legacy loot assignment through command 114. It cannot send command 6376 to read saved destinations or configure and clear category targets for loot and obtained items.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0331-quick_loot.mechanic:2; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/quick_loot.rs:25; crates/gameplay/durability/src/durability/item_quick_loot.rs:235; crates/protocol-oteryn/src/quick_loot.rs:151",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/stash.rs:95; apps/client/src/bevy_shell/game_ui/quick_loot/widgets.rs:109; apps/client/src/features/0098-quick-loot/view.rs:82; crates/client-ui/src/features/0098-quick-loot/protocol.rs:65; apps/client/src/play/session_loop.rs:287",
+    "trace": "rg -n --glob '!**/*test*' '6376|CAPABILITY_QUICK_LOOT_DESTINATIONS_V1|COMMAND_TYPE_QUICK_LOOT_DESTINATIONS|QuickLootDestinations|ReviewDestinations|AssignObtain|AssignAllObtain|AssignLoot|UnassignLoot|AssignAllLoot' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed Manage Containers → QuickLootControl::Request → Action::Destination → legacy Assign → command 114 and the capability-98 result reducer.",
+    "tibia_behaviour": "Manage Containers shows saved assignments and lets the player set and clear the loot and obtained-item destinations."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 607,
+    "capability": "QUICK_LOOT_DESTINATIONS_V1",
+    "command_ids": [
+      6377
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Bevy client has no command-6377 “distribute” action for a carried source. Its existing Quick Loot action loots a corpse item and its bulk movement chooses one destination.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/quick_loot.rs:25; crates/gameplay/durability/src/durability/item_quick_loot.rs:309; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/outbound.rs:396",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:245; apps/client/src/bevy_shell/game_ui/inventory/bulk.rs:178; crates/client-ui/src/features/0098-quick-loot/protocol.rs:41; apps/client/src/play/session_loop.rs:287",
+    "trace": "rg -n --glob '!**/*test*' '6377|CAPABILITY_QUICK_LOOT_DESTINATIONS_V1|COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE|QuickLootRequest|QuickLootAction::Distribute' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed corpse item Quick Loot and the carried bulk action through PlayLink to their distinct existing senders. The Quick Loot request builder lacks a Distribute arm.",
+    "tibia_behaviour": "Distribute contents from a selected source to the configured category destinations."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 609,
+    "capability": "BESTIARY_QUICK_LOOT_V1",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Bestiary drop actions use the shared in-session filter set to decide whether to offer Add or Remove. A drop already stored in a character’s filter is offered as Add after relog, until a local action changes the mirror.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/charm_progression/catalogue.rs:75; crates/gameplay/durability/src/durability/item_quick_loot.rs:210",
+    "client_ref": "apps/client/src/features/0067-bestiary-charm-progression/input/catalogue.rs:196; apps/client/src/features/0067-bestiary-charm-progression/input/catalogue.rs:348; apps/client/src/bevy_shell/game_ui/bestiary/widgets.rs:261; apps/client/src/bevy_shell/game_ui/bestiary.rs:325; apps/client/src/features/0098-quick-loot/protocol.rs:49",
+    "trace": "Bestiary known creature → shared catalogue command 84 → joined drop references → Bevy Add/Remove controls → command 114. Those controls consult the Quick Loot mirror rather than persisted filter membership.",
+    "tibia_behaviour": "A Bestiary loot row should let the player add or remove the item according to its current membership."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 627,
+    "capability": "CROSS_TOWN_DEPOT_V1",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The depot route can address another authored town from the current reachable locker. Bevy offers only box and page selection, uses the local request constructor and does not negotiate cross-town access.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/depot.rs:25; crates/gameplay/dispatch/src/gameplay_transport/depot.rs:159; docs/contracts/protocol-oteryn/v1/depot_v1.proto:17",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/depot/widgets.rs:75; crates/client-runtime/src/features/0037-depot/protocol.rs:11; crates/session/src/depot.rs:17; apps/client/src/native_entry.rs:232",
+    "trace": "rg -n --glob '!**/*test*' '627|CAPABILITY_CROSS_TOWN_DEPOT_V1|COMMAND_TYPE_DEPOT_INTENT|DepotRequest|cross_town|depot_at' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed both depot widgets to depot_request, Stepper::depot, runtime depot::send and Session::depot_at → DepotRequest::local. Session::depot_request can carry the cross-town bit but the Bevy caller never supplies it.",
+    "tibia_behaviour": "Access the intended depot holdings from an eligible depot locker."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 673,
+    "capability": "TIMED_ITEM_REFUSAL_REVISION_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The typed timed-item refusal revision reaches the editor even on a Rejected envelope. A stale repair can retry with the authoritative revision while the same target and NPC still own the form.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/timed_item.rs:21; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:342; crates/gameplay/durability/src/durability/item_timed_runtime/repair.rs:95",
+    "client_ref": "apps/client/src/features/0039-timed-item/protocol.rs:50; apps/client/src/features/0039-timed-item/protocol.rs:82; apps/client/src/play/session_stepper.rs:57",
+    "trace": "Command 38 repair → exchange_feature → publish current state → timed_repair_retry only when the capability is selected and the original target still matches. The normal reducer shows typed stale and funds replies.",
+    "tibia_behaviour": "Repair feedback reflects the current item and supports retry when that item remains selected."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 693,
+    "capability": "GENERIC_ITEM_ROTATE_V1",
+    "command_ids": [
+      6466
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The displayed Rotate action is the house-furniture tool. No Bevy world or carried-item action sends command 6466 for a generic rotatable object.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/6466-item_rotate.mechanic:7; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_rotate.rs:27; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:103",
+    "client_ref": "apps/client/src/bevy_shell/gameplay_dialogs.rs:134; apps/client/src/bevy_shell/gameplay_dialogs.rs:337; apps/client/src/bevy_shell/gameplay_dialogs/projection.rs:293; apps/client/src/bevy_shell/game_ui/inventory/dialogs.rs:42",
+    "trace": "rg -n --glob '!**/*test*' '6466|CAPABILITY_ITEM_ROTATE_V1|COMMAND_TYPE_ITEM_ROTATE|ItemRotate|item_rotate|GenericItemRotate' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed map Rotate to house_rotation_open and checked the full carried-item menu and shared play/runtime senders. No generic target request is constructed.",
+    "tibia_behaviour": "Rotate a rotatable item from its context menu on the map or in a container."
+  },
+  {
+    "lane": "L02",
+    "capability_id": 694,
+    "capability": "INBOX_CONTAINER_V1",
+    "command_ids": [
+      6467
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The depot has no Inbox control and Bevy never sends command 6467. The equipment window’s Store Inbox opens the store-delivery feature, leaving received mail and delivered parcel contents inaccessible through the depot Inbox.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/6467-inbox_container.mechanic:5; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/inbox_container.rs:25; docs/contracts/protocol-oteryn/v1/inbox-container-v1.md:11",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/depot/widgets.rs:75; apps/client/src/bevy_shell/game_ui/depot/widgets.rs:163; apps/client/src/bevy_shell/game_ui/inventory/view.rs:340; apps/client/src/bevy_shell/game_ui/store_inbox.rs:52",
+    "trace": "rg -n --glob '!**/*test*' '6467|CAPABILITY_INBOX_CONTAINER_V1|COMMAND_TYPE_INBOX_CONTAINER_OPEN|InboxContainer|inbox_container' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src. Followed the retained Depot controls and the equipment Store Inbox button to their existing routes. Ordinary command-21 and command-9 handlers can handle server-issued rows after an open, but no click issues this initial open.",
+    "tibia_behaviour": "Open the depot Inbox to take received mail, open delivered parcels or read received letters."
+  }
+]
