@@ -43,7 +43,7 @@ impl PlayView {
     #[must_use]
     pub fn hud_status(&self) -> String {
         if self.preferences().compact_status {
-            return oteryn_client_ui::spell_action_bar::vitals_text(self.actor_vitals());
+            return self.compact_hud_status(self.actor_vitals());
         }
         format!(
             "{}   {}   {}   {}   {}   {}   {}",
@@ -67,6 +67,19 @@ impl PlayView {
             self.target_walk_feedback().unwrap_or(""),
             self.world_context_feedback.as_deref().unwrap_or("")
         )
+    }
+
+    pub(crate) fn compact_hud_status(&self, vitals: Option<&oteryn_session::ActorVitals>) -> String {
+        let mut status = oteryn_client_ui::spell_action_bar::vitals_text(vitals);
+        for feedback in [self.target_walk_feedback(), self.world_context_feedback.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|text| !text.is_empty())
+        {
+            status.push_str("   ");
+            status.push_str(feedback);
+        }
+        status
     }
 
     /// The native status projection: spell hotkeys, combat/logout feedback and server notices.
