@@ -1,0 +1,88 @@
+name: Oteryn Radiant canonical custody and Prey replay
+
+on:
+  push:
+    branches: [codex/radiant-canonical-hosted-20261205]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radiant-canonical-hosted-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-generation:
+    name: Regenerate the exact Radiant custody and Prey dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - name: Check out the exact candidate and its required history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 'fe750553dbc1a3200baa2158c883cc393d71fed5'
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          check-latest: false
+      - name: Install the pinned schema dependencies
+        run: python -m pip install -r tools/content-schema/monster-authoring/requirements.txt
+      - name: Restore the existing PostgreSQL Cargo dependency cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: pg-cargo-deps-linux-v1-${{ hashFiles('Cargo.lock') }}
+      - name: Prepare temporary swap for the Prey runner
+        run: |
+          set -euo pipefail
+          if (( $(awk '/SwapTotal:/ {print $2}' /proc/meminfo) < 12 * 1024 * 1024 )); then
+            swap=/mnt/oteryn-prey-simulation.swap
+            sudo fallocate -l 12G "$swap"
+            sudo chmod 0600 "$swap"
+            sudo mkswap "$swap" >/dev/null
+            sudo swapon "$swap"
+          fi
+      - name: Regenerate native providers, replay the Prey model and verify all native registration
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          CARGO_BUILD_JOBS: '2'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'fe750553dbc1a3200baa2158c883cc393d71fed5'
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          # Run the canonical validator explicitly below, after its generated model input is available.
+          python tools/content-migration/regenerate_content.py --native-only --skip-checks
+          python tools/content-migration/prey_difficulty.py --simulate
+          python tools/content-migration/register_spell_families.py
+          python tools/content-migration/register_spell_families.py --check
+      - name: Capture the generated working-tree scope
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'fe750553dbc1a3200baa2158c883cc393d71fed5'
+          output="$RUNNER_TEMP/radiant-native-derived"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          git status --porcelain --untracked-files=normal | tee "$output/paths.txt"
+          git ls-files --others --exclude-standard > "$output/untracked.txt"
+          git diff --check HEAD
+          git diff --binary --full-index HEAD > "$output/derived.patch"
+          git add -u
+          git write-tree > "$output/tree.txt"
+          test -z "$(cat "$output/untracked.txt")"
+      - name: Upload the generated diff and exact-source receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: radiant-native-derived-${{ github.run_id }}
+          path: ${{ runner.temp }}/radiant-native-derived/
+          if-no-files-found: ignore
+          retention-days: 7
