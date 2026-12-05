@@ -136,17 +136,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .refresh_account_badges(self.character, self.holder, item_fence, now)
             .await;
-        if let Ok(titles) = &titles {
-            for title in titles {
-                self.states.server_messages.send_current(
-                    item_fence.game_session_id,
-                    oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(format!(
-                        "Title unlocked: {}",
-                        title.id()
-                    )),
-                );
-            }
-        }
         titles.is_ok() && badges.is_ok()
     }
 
