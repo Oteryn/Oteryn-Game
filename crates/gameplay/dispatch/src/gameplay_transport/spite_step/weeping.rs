@@ -173,7 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .as_deref()
                         != Some(oteryn_gameplay_entities::carrier::soul_war_spite::SPITE)
                 {
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 }
                 let snapshot = runtime
                     .companion_snapshot_including_dead(named.actor)
@@ -185,7 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || snapshot.maximum_health <= 0
                     || snapshot.health > snapshot.maximum_health
                 {
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 }
                 Some((snapshot, defense))
             } else {
@@ -212,7 +212,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .ok_or(())?;
             if states.spite_steps.pending[index].weeping.is_some() {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
             let affected = effect.boss.as_ref().map(|(boss, _)| boss.actor);
             runtime
@@ -249,7 +249,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .is_none_or(|retained| retained.input.binding() != effect.input.binding())
         {
-            return Err(());
+            return Err(LaneStepError::Unavailable);
         }
         if !outcome.removed {
             let target = effect.boss.as_ref().map(|(boss, _)| boss.actor);
@@ -273,7 +273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pending.movement.session(),
         ) != Some(effect.before.as_ref())
         {
-            return Err(());
+            return Err(LaneStepError::Unavailable);
         }
         if let Some((expected, defense)) = &effect.boss {
             runtime
@@ -287,7 +287,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| ())?
                     != *defense
             {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
         }
         // Release only the independently added Spite target after its Item ACK.

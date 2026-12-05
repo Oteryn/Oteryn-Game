@@ -94,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .find(|entry| entry.movement.event_identity() == pending.movement.event_identity())
                 .ok_or(())?;
             if entry.megalomania.is_some() || entry.weeping.is_some() {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
             pending.megalomania = Some(effect);
             *entry = pending.clone();
@@ -126,7 +126,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pending.movement.session(),
             ) != Some(effect.before.as_ref())
         {
-            return Err(());
+            return Err(LaneStepError::Unavailable);
         }
         if outcome.removed {
             if effect.after.revision() != effect.before.revision() {
