@@ -7,68 +7,68 @@
  },
  {
   "id": "L13-296",
-  "test": "oteryn_client::play::feature_0062_stash::tests::play::special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296",
-  "result": "defect",
-  "note": "Observed assertion retained for the build gate: stale enable is accepted because availability carries no sequence fence."
+  "test": "apps/client/src/features/0062-stash/tests/play.rs::special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Observed assertion retained for the build gate: stale enable is accepted because availability carries no sequence fence."
  },
  {
   "id": "L13-297",
-  "test": "oteryn_client::play::feature_0010_analyser::tests::play::audit_c05::kill_tracker_and_analyser_refresh_attribute_one_kill_after_reordering",
-  "result": "pass",
-  "note": "Encoded analyser facts traverse the production mailbox reducer."
+  "test": "apps/client/src/features/0010-analyser/tests/play.rs::kill_tracker_and_analyser_refresh_attribute_one_kill_after_reordering",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded analyser facts traverse the production mailbox reducer."
  },
  {
   "id": "L13-298",
-  "test": "oteryn_client::play::feature_0010_analyser::tests::play::audit_c05::supply_refresh_preserves_owner_and_item_after_reordered_occurrences_and_disconnect",
-  "result": "pass",
-  "note": "Encoded supply occurrences and encoded party refresh traverse the production reducers."
+  "test": "apps/client/src/features/0010-analyser/tests/play.rs::supply_refresh_preserves_owner_and_item_after_reordered_occurrences_and_disconnect",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded supply occurrences and encoded party refresh traverse the production reducers."
  },
  {
   "id": "L13-299",
-  "test": "oteryn_client::play::feature_0010_analyser::tests::play::audit_c05::impact_refresh_preserves_source_target_and_counts_each_reordered_impact_once",
-  "result": "pass",
-  "note": "Encoded damage and healing impacts are reduced in reversed delivery order."
+  "test": "apps/client/src/features/0010-analyser/tests/play.rs::impact_refresh_preserves_source_target_and_counts_each_reordered_impact_once",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded damage and healing impacts are reduced in reversed delivery order."
  },
  {
   "id": "L13-300",
-  "test": "oteryn_client::play::feature_0010_analyser::tests::play::audit_c05::input_refresh_is_order_independent_for_healing_damage_kind_and_actor",
-  "result": "pass",
-  "note": "Encoded input facts retain element and source through reversed delivery."
+  "test": "apps/client/src/features/0010-analyser/tests/play.rs::input_refresh_is_order_independent_for_healing_damage_kind_and_actor",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded input facts retain element and source through reversed delivery."
  },
  {
   "id": "L13-301",
-  "test": "oteryn_client::play::feature_0010_analyser::tests::play::audit_c05::newest_items_price_catalogue_survives_delayed_old_frame",
-  "result": "pass",
-  "note": "The real catalogue pending-request fence accepts the newest encoded reply and ignores the delayed old reply (100 remains instead of 1)."
+  "test": "apps/client/src/features/0010-analyser/tests/play.rs::newest_items_price_catalogue_survives_delayed_old_frame",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The real catalogue pending-request fence accepts the newest encoded reply and ignores the delayed old reply (100 remains instead of 1)."
  },
  {
   "id": "L13-302",
-  "test": "oteryn_client::play::feature_0153_depot_search::tests::play::depot_search_observed_remains_actionable_after_dropped_close_and_reconnect_observed_defect_l13_302",
-  "result": "defect",
-  "note": "Observed assertion retained for the build gate: logout recovery leaves depot search selected and open."
+  "test": "apps/client/src/features/0153-depot-search/tests/play.rs::depot_search_observed_remains_actionable_after_dropped_close_and_reconnect_observed_defect_l13_302",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Observed assertion retained for the build gate: logout recovery leaves depot search selected and open."
  },
  {
   "id": "L13-303",
-  "test": "oteryn_client::play::feature_0197_cyclopedia_tracker::tests::play::bosstiary_refresh_converges_after_dropped_immediate_update_without_double_counting",
-  "result": "pass",
-  "note": "Encoded refresh and duplicate pushed snapshot traverse both tracker reducers."
+  "test": "apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs::bosstiary_refresh_converges_after_dropped_immediate_update_without_double_counting",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded refresh and duplicate pushed snapshot traverse both tracker reducers."
  },
  {
   "id": "L13-304",
   "test": "oteryn_client::play::feature_0150_house_podium::protocol::regression_tests::podium_details_reordering_retains_the_observed_stale_selection_observed_defect_l13_304",
-  "result": "defect",
-  "note": "Observed assertion retained for the build gate: delayed old projection overwrites the newer selection and flags."
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Observed assertion retained for the build gate: delayed old projection overwrites the newer selection and flags."
  },
  {
   "id": "L13-305",
   "test": "oteryn_client::play::feature_0150_house_podium::protocol::regression_tests::monster_podium_retry_has_exactly_one_observed_selection",
-  "result": "pass",
-  "note": "Dropped first frame is followed by encoded projection retry through the podium reducer."
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Dropped first frame is followed by encoded projection retry through the podium reducer."
  },
  {
   "id": "L13-306",
-  "test": "oteryn_client::play::feature_0150_house_podium::protocol::regression_tests::set_monster_podium_duplicate_replay_converges_to_chosen_details",
-  "result": "pass",
-  "note": "Encoded set request, duplicate-replay result and authoritative flagged projection traverse production podium code."
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test overwrote its own podium DuplicateReplay projection"
  }
 ]

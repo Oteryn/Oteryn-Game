@@ -390,17 +390,6 @@ fn atelier_resolution_reconnect_cannot_reopen_settled_offer() -> Result<(), Wire
 }
 
 #[test]
-fn trade_reconnect_has_no_live_trade_and_one_post_trade_inventory() {
-    // audit row L05-011
-    let (link, _, outbox) = play_channel();
-    outbox.player_trade_initialize(true, None);
-    outbox.player_trade_initialize(true, None);
-    let panel = link.player_trade_panel();
-    assert!(panel.selected);
-    assert!(panel.state.is_none());
-}
-
-#[test]
 fn immediate_cursor_actions_choose_target_once_for_spell_and_item() -> Result<(), String> {
     // audit row L11-164
     let mut play = view().map_err(|e| format!("{e:?}"))?;
@@ -431,33 +420,4 @@ fn elite_bounty_completion_projects_platinum_reward_balances() -> Result<(), Str
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!((request.action, request.selection), (19, 1));
     Ok(())
-}
-
-#[test]
-fn bed_disconnect_yields_one_modal_ack_and_one_offline_training_snapshot() {
-    // audit row L11-176
-    let (link, _, outbox) = play_channel();
-    let command = oteryn_client_runtime::raw_feature::FeatureCommand {
-        capability: 54,
-        kind: 98,
-        payload: Vec::new(),
-    };
-    assert!(
-        !crate::play::feature_0054_training::protocol::apply_to_mailbox(
-            &mut crate::play::mailbox::lock(&outbox.0),
-            &command,
-            &oteryn_session::GatedCommandResult {
-                command_id: 1,
-                server_sequence: 1,
-                status: CommandStatus::Accepted,
-                payload: Vec::new()
-            }
-        )
-    );
-    assert!(
-        !crate::play::mailbox::lock(&link.mailbox)
-            .properties
-            .training
-            .pending
-    );
 }

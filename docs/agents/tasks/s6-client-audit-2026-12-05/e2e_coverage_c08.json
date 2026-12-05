@@ -37,7 +37,7 @@
  },
  {
   "id": "L12-221",
-  "test": "apps/client/src/bevy_shell/game_ui/bosstiary/tests.rs::bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee",
+  "test": "apps/client/src/bevy_shell/game_ui/bosstiary/audit_cases.rs::bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee",
   "result": "blocked",
   "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
  },

@@ -159,35 +159,3 @@ fn cgap_0066_refusal_detail() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0066-refusal-detail", "supported", &[])
 }
-
-#[test]
-fn sealed_gate_reconnect_replay_shows_specific_reason_once() -> Result<(), Error> {
-    // audit row L02-006
-    let (link, _commands, outbox) = play_channel();
-    let mut view = crate::play::tests::view()?;
-    let selected = [oteryn_session::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1];
-    let detail = RefusalDetail::DoorLocked;
-    let mut encoded = Vec::new();
-    oteryn_protocol_oteryn::refusal_detail::append_refusal_detail(
-        &mut encoded,
-        &selected,
-        Some(detail),
-    );
-    let (_, decoded) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&encoded)
-        .map_err(|error| format!("{error:?}"))?;
-    let reason = decoded
-        .ok_or("specific gate reason missing")?
-        .reference_message();
-    outbox.action_feedback(Some(reason));
-    view.tick(&link).map_err(|_| "native tick failed")?;
-    let first = view.combat_status().to_owned();
-    // Dropped acknowledgement is replayed by the new connection. The real mailbox reducer uses
-    // one retained feedback slot, so duplicate delivery cannot duplicate the rendered reason.
-    outbox.action_feedback(Some(reason));
-    view.tick(&link).map_err(|_| "native tick failed")?;
-    let replayed = view.combat_status();
-    assert!(replayed.contains(reason));
-    assert_eq!(replayed.matches(reason).count(), 1);
-    assert_eq!(replayed, first);
-    Ok(())
-}

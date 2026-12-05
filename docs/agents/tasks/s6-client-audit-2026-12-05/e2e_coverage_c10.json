@@ -2,8 +2,8 @@
  {
   "id": "L11-118",
   "test": "apps/client/src/play/audit_c10_tests.rs::coin_market_reconnect_has_one_terminal_receipt_and_one_history_transaction_observed_defect_l11_118",
-  "result": "defect",
-  "note": "Asserts observed reconnect loss to keep the build gate green; expected behavior is recorded in e2e_defects_c10.json."
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Asserts observed reconnect loss to keep the build gate green; expected behavior is recorded in e2e_defects_c10.json."
  },
  {
   "id": "L11-119",
@@ -48,8 +48,8 @@
  {
   "id": "L11-139",
   "test": "apps/client/src/play/audit_c10_tests.rs::daily_boost_out_of_order_frames_retain_new_schedule_revision_observed_defect_l11_139",
-  "result": "defect",
-  "note": "Asserts observed stale overwrite to keep the build gate green; expected behavior is recorded in e2e_defects_c10.json."
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Asserts observed stale overwrite to keep the build gate green; expected behavior is recorded in e2e_defects_c10.json."
  },
  {
   "id": "L11-150",

@@ -1,9 +1,9 @@
 [
  {
   "id": "L13-240",
-  "test": "oteryn_client::play::tests::audit_c02::late_store_description_does_not_resurrect_removed_offer_observed_defect_l13_240",
-  "result": "defect",
-  "note": "The Store reducer has no offer-description frame and treats the delayed payload as an invalid generic store result. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test supplied three bytes to an empty Store catalogue"
  },
  {
   "id": "L13-241",
@@ -54,19 +54,19 @@
  {
   "id": "L13-254",
   "test": "oteryn_client::play::tests::audit_c02::newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254",
-  "result": "defect",
-  "note": "The Cyclopedia reducer applies the delayed revision 1 after revision 2 and moves the single panel summary backward. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The Cyclopedia reducer applies the delayed revision 1 after revision 2 and moves the single panel summary backward. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-255",
   "test": "oteryn_client::play::tests::audit_c02::area_keyed_discovery_updates_only_the_visible_area_observed_defect_l13_255",
-  "result": "defect",
-  "note": "The Cyclopedia reducer stores one unkeyed summary; replies are not retained by area identity. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The Cyclopedia reducer stores one unkeyed summary; replies are not retained by area identity. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  },
  {
   "id": "L13-256",
   "test": "oteryn_client::play::tests::audit_c02::newer_exploring_area_remains_active_after_stale_progress_observed_defect_l13_256",
-  "result": "defect",
-  "note": "The Cyclopedia reducer applies revision 19 after revision 20 and attributes the stale progress to the active summary. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The Cyclopedia reducer applies revision 19 after revision 20 and attributes the stale progress to the active summary. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
  }
 ]

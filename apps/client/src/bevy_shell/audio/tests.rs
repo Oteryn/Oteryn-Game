@@ -183,19 +183,6 @@ fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defec
     Ok(())
 }
 
-#[test]
-// DEFECT L13-313: expected Admission resends disable and title music stops exactly once; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn reconnect_cannot_recover_a_dropped_disable_login_music_frame_observed_defect_l13_313()
--> TestResult {
-    // audit row L13-313
-    let mut first = Play::new()?;
-    first.events(vec![PresentationEventKind::AmbientSound { cue_id: 61 }])?;
-    assert_eq!(first.view.take_sound_cues().len(), 1);
-    let mut reconnected = Play::new()?;
-    // Observed defect: reconnect has no encoded disable-login-music state to reduce.
-    assert!(reconnected.view.take_sound_cues().is_empty());
-    Ok(())
-}
 fn sound(id: u32) -> PresentationEventKind {
     PresentationEventKind::Sound {
         position: oteryn_session::ActorPosition {

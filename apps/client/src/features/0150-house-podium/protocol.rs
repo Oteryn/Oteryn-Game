@@ -233,16 +233,4 @@ mod regression_tests {
         Ok(())
     }
 
-    #[test]
-    fn set_monster_podium_duplicate_replay_converges_to_chosen_details() -> Result<(), Box<dyn std::error::Error>> {
-        // audit row L13-306
-        let flags = wire::DisplayFlags { show_platform: false, show_outfit: false, show_mount: true };
-        let item = "00000000-0000-7000-8000-000000000001";
-        let mut panel = Panel { selected: true, flagged: true, fields: [item.into(), "3".into(), "2".into(), "owned:dragon".into()], flags, loaded_item: item.into(), revision: Some(1), pending: true, pending_kind: wire::COMMAND_SET, ..Default::default() };
-        let command = command(&panel, Intent::Set)?;
-        apply(&mut panel, &command, &GatedCommandResult { command_id: 7, server_sequence: 7, status: oteryn_session::CommandStatus::DuplicateReplay, payload: wire::SetResult::Accepted { revision: 2 }.encode() });
-        apply_projection(&mut panel, 8, projection(2, "owned:dragon", 2, flags)?);
-        assert_eq!((&panel.fields[3], &panel.fields[2], panel.flags, panel.revision), (&"owned:dragon".to_owned(), &"2".to_owned(), flags, Some(2)));
-        Ok(())
-    }
 }

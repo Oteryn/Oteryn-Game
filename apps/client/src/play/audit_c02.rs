@@ -52,23 +52,6 @@ fn apply_map(panel: &mut Panel, revision: u64, found: u8, sequence: u64) -> Resu
 }
 
 #[test]
-// DEFECT L13-240: expected Offer-keyed description/not-found projection that cannot recreate an offer removed by a newer catalogue; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn late_store_description_does_not_resurrect_removed_offer_observed_defect_l13_240()
--> Result<(), Error> {
-    // audit row L13-240
-    let (link, _, outbox) = play_channel();
-    outbox.store_initialize(true, false);
-    outbox.store_result(&ServerMechanicResponse {
-        command_id: 1,
-        server_sequence: 2,
-        status: oteryn_session::CommandStatus::Accepted,
-        payload: vec![1, 2, 3],
-    });
-    assert!(link.store_panel().catalogue.is_none());
-    Ok(())
-}
-
-#[test]
 // DEFECT L13-254: expected Atlas-revision-keyed current-area projection that retains the newer area; this test pins the observed behaviour and must be inverted when the defect is fixed.
 fn newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254()
 -> Result<(), Error> {

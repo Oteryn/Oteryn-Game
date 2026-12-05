@@ -70,17 +70,6 @@ fn reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observe
 }
 
 #[test]
-// DEFECT L13-318: expected Completion converges to final race progress and emits only configured captures/banners; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn race_progress_completion_converges_when_intermediate_banner_is_dropped_observed_defect_l13_318()
--> Result<(), Box<dyn std::error::Error>> {
-    // audit row L13-318
-    // The screenshot reducer has no encoded race-progress input. Driving its actual polling path
-    // therefore observes no configured race completion capture.
-    assert_eq!(audit_skill_capture(&[(1, 0), (1, 0)])?, [0, 0]);
-    Ok(())
-}
-
-#[test]
 fn screenshot_advance_triggers_use_decoded_server_skill_display()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::play_channel;

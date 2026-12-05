@@ -575,57 +575,6 @@ fn outfit_mount_composition_requires_owned_key_and_matching_metadata_digest()
 }
 
 #[test]
-fn revoked_entitlement_refusal_refreshes_catalogue_and_authoritative_preview()
--> Result<(), Box<dyn std::error::Error>> {
-    // audit row L12-199
-    let (link, mut commands, outbox) = crate::play::play_channel();
-    let mut initial = panel();
-    initial.open = true;
-    outbox.bevy_outfit_test_panel(initial);
-    send(&link, &Kind::Outfit("mage".into()));
-    send(&link, &Kind::Mount("horse".into()));
-    send(&link, &Kind::Ok);
-    let crate::combat_input::PlayCommand::Feature(apply) = commands.try_recv()? else {
-        return Err("appearance apply missing".into());
-    };
-    assert_eq!(
-        oteryn_client_runtime::appearance::Change::decode(&apply.payload)
-            .map_err(|error| format!("{error:?}"))?
-            .selection
-            .outfit_key,
-        "mage"
-    );
-
-    let mut refreshed = panel();
-    refreshed.open = true;
-    refreshed.feedback = "The selected appearance is no longer entitled".into();
-    refreshed
-        .catalogue
-        .as_mut()
-        .ok_or("catalogue")?
-        .outfits
-        .retain(|option| option.key != "mage");
-    refreshed
-        .catalogue
-        .as_mut()
-        .ok_or("catalogue")?
-        .mounts
-        .clear();
-    outbox.bevy_outfit_test_panel(refreshed);
-    let actual = link.appearance_panel();
-    assert_eq!(
-        actual.feedback,
-        "The selected appearance is no longer entitled"
-    );
-    assert!(!outfits(&actual).contains(&"mage"));
-    assert_eq!(
-        actual.preview().map(|appearance| appearance.look_type),
-        Some(128)
-    );
-    Ok(())
-}
-
-#[test]
 fn outfit_escape_waits_for_topmost_modal_then_closes() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
