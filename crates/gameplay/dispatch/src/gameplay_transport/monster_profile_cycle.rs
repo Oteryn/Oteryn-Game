@@ -599,6 +599,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if !map.validate_transaction(runtime).await {
                         return Err(crate::durability::DurabilityError::Unavailable);
                     }
+                    let _ground_change = super::loop_move::GroundChange(
+                        map.ground_push_written().then_some(&owner.states.loop_ground),
+                    );
                     drop(map);
                     crate::durability::quest_state::rotten_flame::capture_bak_first_think_in_transaction(
                         &mut tx, owner.holder, &claim,
@@ -612,11 +615,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     published_soul_war_world.as_ref(), now)
                     .map_err(|()|crate::durability::DurabilityError::Unavailable)? {
                     // The native occurrence remains reserved until the original
-                    // cohort finishes. This branch issued no physical/Quest
-                    // writes. Drop the existing read transaction, then perform
-                    // the detached scoped read outside runtime/state guards.
+                    // cohort finishes. Close the Item transaction before the
+                    // detached scoped read outside runtime/state guards.
+                    let pushed = map.ground_push_written();
                     drop(map);
-                    drop(tx);
+                    if pushed {
+                        let _ground_change = super::loop_move::GroundChange(Some(&owner.states.loop_ground));
+                        tx.commit().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    } else {
+                        drop(tx);
+                    }
                     return Ok(Some((Some(0),Vec::new(),Vec::new(), false)));
                 }
                 super::soul_war_callbacks::refresh_taints(owner.root,runtime,states,room,native,&mut map,execution_now,published_soul_war_world.as_ref())
@@ -788,7 +796,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !reader.map.validate_transaction(runtime).await {
                     return Err(crate::durability::DurabilityError::Unavailable);
                 }
-                // Transaction is read-only. Keep its scope lock until every synchronous consumer ends.
+                // Keep the Item scope lock until every synchronous consumer ends.
                 let mut map = reader.map;
                 let next_due = table.earliest_due().into_iter().chain(next_step).min();
                 if !pending.heals_known() {
@@ -804,6 +812,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !map.validate_transaction(runtime).await {
                     return Err(crate::durability::DurabilityError::Unavailable);
                 }
+                let ground_push_written = map.ground_push_written();
                 drop(map);
                 let needs_reference_parties = native.creature_profiles().records.iter().any(|record| {
                     matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
@@ -836,7 +845,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         // Drop queues the rollback. The outer owner releases its
                         // runtime guards and lane before SQLx flushes it and pings.
                         drop(map);
-                        drop(tx);
+                        if ground_push_written {
+                            let _ground_change = super::loop_move::GroundChange(Some(&owner.states.loop_ground));
+                            tx.commit().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                        } else {
+                            drop(tx);
+                        }
                         return Ok(None);
                     }
                     if !retained::resume_one_due(owner,runtime,states,attack,room,native,
@@ -857,9 +871,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chain(states.monster_spells.next_windup_due_time().map(|due| due.get()))
                     .chain(states.monster_chains.as_ref().and_then(|owner| owner.next_due_time()).map(|due| due.get()))
                     .min();
-                tx.rollback()
-                    .await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                if ground_push_written {
+                    let _ground_change = super::loop_move::GroundChange(Some(&owner.states.loop_ground));
+                    tx.commit().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                } else {
+                    tx.rollback().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                }
                 Ok(Some((next_due, proposals, native_actors, true)))
             })
         })
@@ -896,7 +913,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok((next_due, native_actors, false));
         };
-        // End the read transaction and semantic pass before the existing durable Item
+        // End the movement transaction and semantic pass before the existing durable Item
         // owner opens its own fenced write transaction for the same source occurrence.
         let results = source_items::execute(self, runtime, room, native, permit, &proposals)
             .await

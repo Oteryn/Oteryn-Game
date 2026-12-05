@@ -43,6 +43,8 @@ pub use floor_assembly::FloorAssemblyTarget;
 mod house;
 mod mail_inbox;
 pub use mail_inbox::{MailInboxRead, MailInboxView};
+mod monster_item_push;
+pub use monster_item_push::{MonsterGroundPush, push_monster_ground_items_in_transaction};
 mod seed_drop;
 mod source_scene;
 mod subtree;
@@ -1337,10 +1339,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 EXISTS (SELECT 1 FROM game_item_corpse_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id) AS corpse_has_loot, \
                 EXISTS(SELECT 1 FROM game_item_mint_receipts cm WHERE cm.item_instance_id=i.item_instance_id AND cm.loot_purpose_key='CORPSE_MATERIALIZATION') AS materialized_corpse, \
                 game_elemental_corpse_ground_source(i.item_instance_id) AS altar_corpse_source, \
-                COALESCE(game_item_loop_drop_ref(g.corpse_ref), false) AS loop_drop, \
+                COALESCE(game_item_loop_drop_ref(g.corpse_ref), false) AS loop_drop,
+                game_monster_item_push_ground_current(i.item_instance_id) AS monster_drop, \
                 i.definition_production_key=$2 AND game_item_loop_map_mint_source(i.item_instance_id) AS fixed_map_cask, \
                 COALESCE(game_item_loop_drop_ref(g.corpse_ref), false) \
-                OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
+                OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
                 game_item_loop_native_corpse_source(i.item_instance_id) AS native_corpse, \
                 COALESCE(game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$3::text::numeric,g.stack_ordinal),false) AS historical_rat_custody \
            FROM game_item_instances i \
@@ -1505,7 +1508,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                         .collect::<String>()
                 )
             };
+            let monster_drop: bool = row.try_get("monster_drop")?;
             let native_map = (native_corpse && !loop_drop && !rat_corpse)
+                || (monster_drop && source_map == native_revision())
                 || ((rat_corpse || (!loop_drop && (source_plain_corpse || source_corpse_drag)))
                     && source_map == native_revision());
             let source_content: String = row.try_get("ground_content")?;
@@ -1523,6 +1528,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 || (!retained_drop
                     && (source_content != to.content_revision
                         || ((loop_drop
+                            || monster_drop
                             || native_corpse
                             || source_plain_corpse
                             || source_corpse_drag)
@@ -1944,10 +1950,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             SourceKind::Depot => {
                 "DELETE FROM game_item_character_depot_locations WHERE item_instance_id = encode($1,'hex')::uuid"
             }
-            SourceKind::Ground => {
-                "DELETE FROM game_item_ground_locations \
-                  WHERE item_instance_id = encode($1,'hex')::uuid"
-            }
+            SourceKind::Ground => REMOVE_GROUND_LOCATION,
         };
         sqlx::query(delete)
             .bind(request.item.as_slice())
@@ -1955,17 +1958,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             .await?;
     }
     for line in lines.iter().filter(|line| line.from != KIND_NONE) {
-        sqlx::query(
-            "UPDATE game_item_instances SET quantity = $1, lifecycle = $2, \
-                    last_transaction_id = encode($3,'hex')::uuid \
-              WHERE item_instance_id = encode($4,'hex')::uuid",
-        )
-        .bind(i64::from(line.after))
-        .bind(if line.to == KIND_NONE { 2_i16 } else { 1_i16 })
-        .bind(transaction_id.as_slice())
-        .bind(line.item.as_slice())
-        .execute(&mut **tx)
-        .await?;
+        write_loop_item_successor(tx, line.item, transaction_id, line.after).await?;
     }
     if let Some(fresh_id) = fresh_id.filter(|_| placed) {
         sqlx::query(
@@ -2031,25 +2024,13 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 .await?;
             }
             Target::Ground(ground) => {
-                sqlx::query(
-                    "INSERT INTO game_item_ground_locations (item_instance_id, world_id, \
-                            channel_id, runtime_scope_ownership_generation, spatial_position, \
-                            corpse_ref, map_revision, content_revision, \
-                            native_room_placement_context, scope_kind, instance_id) \
-                     VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, \
-                             encode($3,'hex')::uuid, $4::text::numeric(20,0), $5, $6, $7, $8, $9, $10, encode($11,'hex')::uuid)",
+                write_loop_ground(
+                    tx,
+                    scope,
+                    fence.scope_ownership_generation.get(),
+                    placed_item,
+                    ground,
                 )
-                .bind(placed_item.as_slice())
-                .bind(world.as_slice())
-                .bind(channel.map(|id| id.to_vec()))
-                .bind(fence.scope_ownership_generation.get().to_string())
-                .bind(ground.spatial_position.as_slice())
-                .bind(ground.corpse_ref.as_slice())
-                .bind(&ground.map_revision)
-                .bind(&ground.content_revision)
-                .bind(ground.native_room_placement_context.as_slice())
-                .bind(scope_kind).bind(instance.map(|id| id.to_vec()))
-                .execute(&mut **tx)
                 .await?;
             }
         }
@@ -2092,6 +2073,62 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         floor_effect: None,
         teleport_landing,
     })
+}
+
+const REMOVE_GROUND_LOCATION: &str =
+    "DELETE FROM game_item_ground_locations WHERE item_instance_id = encode($1,'hex')::uuid";
+
+async fn write_loop_item_successor(
+    tx: &mut Transaction<'_, Postgres>,
+    item: [u8; 16],
+    transaction: [u8; 16],
+    quantity: u32,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE game_item_instances SET quantity = $1, lifecycle = $2,
+         last_transaction_id = encode($3,'hex')::uuid
+         WHERE item_instance_id = encode($4,'hex')::uuid",
+    )
+    .bind(i64::from(quantity))
+    .bind(if quantity == 0 { 2_i16 } else { 1_i16 })
+    .bind(transaction.as_slice())
+    .bind(item.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn write_loop_ground(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+    item: [u8; 16],
+    ground: &GroundPlacement,
+) -> Result<(), sqlx::Error> {
+    let (kind, channel, instance) = ground_scope_columns(scope);
+    sqlx::query(
+        "INSERT INTO game_item_ground_locations (item_instance_id, world_id,
+                 channel_id, runtime_scope_ownership_generation, spatial_position,
+                 corpse_ref, map_revision, content_revision,
+                 native_room_placement_context, scope_kind, instance_id)
+         VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid,
+                 encode($3,'hex')::uuid, $4::text::numeric(20,0), $5, $6, $7, $8, $9,
+                 $10, encode($11,'hex')::uuid)",
+    )
+    .bind(item.as_slice())
+    .bind(scope.world_id().as_bytes().as_slice())
+    .bind(channel.map(|id| id.to_vec()))
+    .bind(generation.to_string())
+    .bind(&ground.spatial_position)
+    .bind(&ground.corpse_ref)
+    .bind(&ground.map_revision)
+    .bind(&ground.content_revision)
+    .bind(&ground.native_room_placement_context)
+    .bind(kind)
+    .bind(instance.map(|id| id.to_vec()))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn main_target<C: ItemLoopContent>(
@@ -2937,7 +2974,7 @@ impl DurabilityRoot {
                         AND (g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context) \
                             = ($5,$6,$7,$8) \
                         AND (game_item_loop_drop_ref(g.corpse_ref) \
-                             OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id)) \
+                             OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id)) \
                       FOR SHARE OF i, target",
                 )
                 .bind(root.as_slice()).bind(world.as_bytes().as_slice())
@@ -3041,7 +3078,7 @@ impl DurabilityRoot {
                                     i.minted_transaction_id::text, \
                                     g.runtime_scope_ownership_generation::text, g.spatial_position, \
                                     g.corpse_ref, g.map_revision, g.content_revision, \
-                                    g.native_room_placement_context, g.stack_ordinal, cr.item_instance_id IS NOT NULL AS native_corpse, (sa.transaction_id IS NOT NULL) AS source_native_ground, game_item_plain_corpse_source(i.item_instance_id) AS source_plain_corpse, \
+                                    g.native_room_placement_context, g.stack_ordinal, cr.item_instance_id IS NOT NULL AS native_corpse, (sa.transaction_id IS NOT NULL OR game_monster_item_push_ground_current(i.item_instance_id)) AS source_native_ground, game_item_plain_corpse_source(i.item_instance_id) AS source_plain_corpse, \
                                     CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_movement,fl.blocks_movement) END AS field_blocks_movement, \
                                     CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_projectile,fl.blocks_projectile) END AS field_blocks_projectile \
                                FROM game_item_ground_locations g \
@@ -3072,7 +3109,7 @@ impl DurabilityRoot {
                               WHERE g.world_id = encode($1,'hex')::uuid \
                                 AND g.scope_kind=$4 AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($5,'hex')::uuid AND i.lifecycle = 1 \
                                 AND (ef.transaction_id IS NOT NULL OR cr.item_instance_id IS NOT NULL OR game_item_loop_drop_ref(g.corpse_ref) \
-                                     OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
+                                     OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
                                      OR sa.transaction_id IS NOT NULL \
                                      OR (fl.transaction_id IS NOT NULL AND (fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref))))) \
                               ORDER BY g.stack_ordinal, i.item_instance_id \

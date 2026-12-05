@@ -1,8 +1,11 @@
 //! Current transaction reads feed the existing goal, search and DEADLINE_STATE owners.
+use super::creature_step_timer::CurrentStepMap;
 use super::*;
+use crate::ai_think::{ThinkOccurrence, profile_schedule::decision_occurrence};
 use crate::movement::monster_map::CurrentMonsterMap;
 use crate::movement::path_search::PathOccupancy;
 use crate::movement::path_search::current_path::{PathTileReader, measured_current_route};
+use oteryn_simulation_determinism::deterministic_decision_u64;
 
 struct PathRead<'a, 'tx, 'db> {
     map: &'a mut CurrentMonsterMap<'tx, 'db>,
@@ -11,12 +14,16 @@ struct PathRead<'a, 'tx, 'db> {
     start: MovementLocalPosition,
     target: MovementLocalPosition,
     exact: bool,
+    push_items: bool,
     walks_on_fields: [bool; 3],
 }
 impl PathTileReader for PathRead<'_, '_, '_> {
     async fn cost(&mut self, at: MovementLocalPosition) -> Option<u32> {
-        if (!self.exact && at == self.target) || self.map.read(self.runtime, at).await != Some(true)
-        {
+        if !self.exact && at == self.target {
+            return None;
+        }
+        self.map.read(self.runtime, at).await;
+        if !self.map.view().admits_monster_items(at, self.push_items) {
             return None;
         }
         self.occupancy
@@ -216,6 +223,7 @@ impl CreatureAiTable {
                 start,
                 target,
                 exact,
+                push_items: movement.push_items,
                 walks_on_fields: [
                     movement.walks_on_fire,
                     movement.walks_on_energy,
@@ -232,18 +240,61 @@ impl CreatureAiTable {
         if !map.validate_transaction(runtime).await {
             return None;
         }
-        self.fire_steps_through(
+        let mut resolved = None;
+        while let Some(step) = self.fire_steps_through(
             runtime,
             cells,
             blocking,
-            Some(map.view()),
+            Some(CurrentStepMap {
+                view: map.view(),
+                content: map.push_content(),
+                resolved,
+            }),
             source,
             map.view(),
             root,
             players,
             through_us,
             now,
-        );
+        ) {
+            let motion = &self.entry(step.actor)?.motion;
+            let occurrence = decision_occurrence(ThinkOccurrence {
+                actor: step.actor,
+                sequence: motion.seen_think,
+            });
+            let sequence = motion.step_sequence;
+            let ready = map
+                .prepare_monster_push(
+                    runtime,
+                    step,
+                    |blocker| {
+                        let mut directions = [
+                            crate::movement::CardinalStep::North,
+                            crate::movement::CardinalStep::West,
+                            crate::movement::CardinalStep::East,
+                            crate::movement::CardinalStep::South,
+                        ];
+                        let draw = deterministic_decision_u64(
+                            root,
+                            occurrence,
+                            "AI_PUSH_CREATURE",
+                            sequence ^ u64::from(blocker.actor_local_id()).rotate_left(32),
+                        )
+                        .ok()?;
+                        for (index, upper) in (1..directions.len()).rev().enumerate() {
+                            let roll = usize::from(draw.to_le_bytes()[index]);
+                            directions.swap(upper, roll % (upper + 1));
+                        }
+                        Some(directions)
+                    },
+                    now,
+                )
+                .await;
+            if !map.view().matches(runtime) {
+                return None;
+            }
+            resolved = Some((step.actor, ready));
+        }
         let next = self
             .entries
             .values()
