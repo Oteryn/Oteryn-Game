@@ -540,6 +540,8 @@ pub(super) async fn framed_talk(
                     | "survey"
                     | "quarry survey"
                     | "quarry report"
+                    | "windward survey"
+                    | "windward report"
             ))
         .then_some("hi");
         for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
