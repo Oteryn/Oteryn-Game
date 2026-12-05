@@ -351,7 +351,9 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(ServeEnd::Disconnected);
+                    // The move result is already terminalized and sent. A failed best-effort
+                    // projection refresh must not turn that committed result into a disconnect.
+                    session.item_view = None;
                 }
             }
         }

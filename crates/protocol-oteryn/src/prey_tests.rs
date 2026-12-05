@@ -1,6 +1,21 @@
 #![allow(clippy::expect_used)]
 
 use super::*;
+
+#[test]
+fn unavailable_reroll_reply_round_trips() {
+    let reply = Reply {
+        status: STATUS_UNAVAILABLE,
+        wildcard_balance: 0,
+        slots: Vec::new(),
+        list_size: 1,
+        expansion_owned: false,
+        offered_today: Vec::new(),
+        offered_next: String::new(),
+    };
+    let encoded = encode_reply(&reply).expect("unavailable reply");
+    assert_eq!(decode_reply(&encoded), Ok(reply));
+}
 #[test]
 fn every_intent_round_trips_canonically() {
     let requests = [

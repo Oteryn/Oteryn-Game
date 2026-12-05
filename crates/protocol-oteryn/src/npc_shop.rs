@@ -257,6 +257,21 @@ pub fn decode_npc_shop_result(payload: &[u8]) -> WireResult<NpcShopResult> {
 }
 
 #[cfg(test)]
+mod unavailable_tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_result_round_trips() -> WireResult<()> {
+        let result = NpcShopResult::refused(NpcIntentDisposition::Unavailable);
+        assert_eq!(
+            decode_npc_shop_result(&encode_npc_shop_result(&result)?)?,
+            result
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 #[allow(clippy::expect_used)]
 #[path = "npc_shop_tests.rs"]
 mod tests;

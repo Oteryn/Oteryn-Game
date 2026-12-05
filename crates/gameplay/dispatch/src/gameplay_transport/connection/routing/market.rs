@@ -38,12 +38,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .await
     {
         Some(bytes) => Some(Dispatch::Reply(CommandStatus::Accepted, bytes)),
-        // A market mutation can lose its commit acknowledgement. The authority
-        // exposes no error classification for this case.
+        // A market mutation can lose its commit acknowledgement.
         None if !details
             && wire::decode_request(command.payload).is_ok_and(|request| request.action >= 5) =>
         {
-            None
+            let request = wire::decode_request(command.payload).ok()?;
+            let bytes = wire::encode_reply(&MarketReply {
+                action: request.action,
+                code: wire::CODE_UNAVAILABLE,
+                offer: request.offer,
+                rows: Vec::new(),
+            })
+            .ok()?;
+            Some(Dispatch::Reply(CommandStatus::Accepted, bytes))
         }
         None => refusal(details),
     }

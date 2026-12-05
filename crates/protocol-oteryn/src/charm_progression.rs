@@ -38,6 +38,17 @@ pub const MAX_REQUEST_BYTES: usize = 12;
 pub const MAX_REPLY_BYTES: usize =
     2 + 2 + 11 + 22 + 4 + MAX_BESTIARY_VIEW_BYTES + 3 + MAX_CHARM_VIEW_BYTES;
 
+/// Terminal reply when a progression write may have committed without an acknowledgement.
+pub const CHARM_PROGRESSION_UNAVAILABLE: &[u8] = &[0x08, 0x06, 0x10, 0x01];
+
+pub fn decode_charm_progression_unavailable(payload: &[u8]) -> WireResult<()> {
+    if payload == CHARM_PROGRESSION_UNAVAILABLE {
+        Ok(())
+    } else {
+        Err(CyclopediaWireError::Malformed)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CharmProgressionAction {
     ResetAll,

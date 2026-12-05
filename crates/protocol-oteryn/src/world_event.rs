@@ -12,6 +12,17 @@ pub const MAX_ANNOUNCEMENT_BYTES: usize = 128;
 pub const MAX_WORLD_EVENT_RESULT_BYTES: usize = 144;
 const _: () = assert!(MAX_WORLD_EVENT_RESULT_BYTES <= crate::MAX_COMMAND_RESULT_PAYLOAD_BYTES);
 
+/// A terminal query result used when the current projection cannot be read.
+pub const WORLD_EVENT_UNAVAILABLE: &[u8] = &[0x20, 0x01];
+
+pub fn decode_world_event_unavailable(payload: &[u8]) -> WireResult<()> {
+    if payload == WORLD_EVENT_UNAVAILABLE {
+        Ok(())
+    } else {
+        Err(WorldEventWireError::Malformed)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorldEventState {
     pub reset_epoch: u64,
@@ -144,5 +155,11 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn unavailable_reply_round_trips() -> WireResult<()> {
+        assert_eq!(WORLD_EVENT_UNAVAILABLE, [0x20, 0x01]);
+        decode_world_event_unavailable(WORLD_EVENT_UNAVAILABLE)
     }
 }
