@@ -317,7 +317,8 @@ where
     };
     // A parked command's input wait (callback reconciliation included) ends at its absolute
     // deadline. Past it, a command that wrote nothing is refused in sequence and never
-    // dispatched; one that may have written replays its receipt (#3760 3d).
+    // dispatched; one that may have written gets no input permit and disconnects, so its
+    // receipt is recovered on reconnect, never refused in sequence (#3760 3d).
     let parked_turn = park == Some(ParkWake::Turn);
     let mut input_permit = if parked_turn {
         crate::gameplay_transport::within_operation(
