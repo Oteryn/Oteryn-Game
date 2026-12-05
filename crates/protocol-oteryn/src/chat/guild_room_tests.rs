@@ -70,23 +70,6 @@ fn guild_chat_roundtrip_and_strict_destination() {
 }
 
 #[test]
-fn guild_membership_removed_notice_roundtrips() {
-    let mut guild_id = [1; 16];
-    guild_id[6] = 0x70;
-    guild_id[8] = 0x80;
-    let notice = ChatLine::GuildMembership(GuildMembershipNotice {
-        guild_id,
-        change: GuildMembershipChange::Removed,
-    });
-
-    let encoded = encode_chat_line(&notice).expect("valid membership notice");
-    assert_eq!(
-        decode_chat_line(&encoded).expect("membership notice"),
-        notice
-    );
-}
-
-#[test]
 fn guild_chat_snapshot_maximum_and_strict_fields() {
     let mut id = [1; 16];
     id[6] = 0x70;

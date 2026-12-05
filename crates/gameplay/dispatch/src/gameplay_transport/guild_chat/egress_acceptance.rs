@@ -48,6 +48,7 @@ impl ChatRuntime {
         &self,
         admitted: &AdmittedSession,
         candidate: &ChatLine,
+        member: bool,
     ) -> Option<ChatLine> {
         let mut sessions = self.sessions.lock().ok()?;
         if !self.guild.matches(admitted) {
@@ -58,26 +59,18 @@ impl ChatRuntime {
             return None;
         }
         let line = entry.egress.next_for_write()?;
-        Some(line)
+        if member {
+            Some(line)
+        } else {
+            entry.egress.delivered();
+            None
+        }
     }
     pub(in super::super) fn discard_guild_line(
         &self,
         admitted: &AdmittedSession,
         candidate: &ChatLine,
-    ) -> bool {
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return false;
-        };
-        if !self.guild.matches(admitted) {
-            return false;
-        }
-        let Some(entry) = sessions.get_mut(&admitted.game_session_id) else {
-            return false;
-        };
-        if entry.egress.peek() != Some(candidate) || entry.egress.next_for_write().is_none() {
-            return false;
-        }
-        entry.egress.delivered();
-        true
+    ) {
+        self.accept_guild_line(admitted, candidate, false);
     }
 }

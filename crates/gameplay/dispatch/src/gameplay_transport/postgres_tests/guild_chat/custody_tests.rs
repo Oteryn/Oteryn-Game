@@ -43,15 +43,7 @@ pub(super) async fn accept_before_exclude(
         );
         // A subsequent line still has the old payload guild, and is refused at final dequeue.
         owner.states.chat.deliver(&payload(gid(90)?, "excluded")?);
-        assert!(matches!(
-            owner.chat_next_bound(admitted, &mut 64).await,
-            Some(ChatLine::GuildMembership(
-                guild_room::GuildMembershipNotice {
-                    guild_id,
-                    change: guild_room::GuildMembershipChange::Removed,
-                }
-            )) if guild_id == *gid(90)?.as_bytes()
-        ));
+        assert!(owner.chat_next_bound(admitted, &mut 64).await.is_none());
         send_not_allowed(&mut client, admitted.continuity.next_command_id).await?;
         client.shutdown().await?;
         Ok(())
