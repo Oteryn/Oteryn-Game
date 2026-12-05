@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - scope: radiant
-            candidate: 'fe750553dbc1a3200baa2158c883cc393d71fed5'
+            candidate: 'f2de31d3e7f5cd92741a541a21addf5edfd2411b'
     services:
       postgres:
         image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
@@ -115,59 +115,15 @@ jobs:
             "$RUNNER_TEMP/dispatch-build.jsonl" > "$RUNNER_TEMP/dispatch-executable.txt"
           test "$(wc -l < "$RUNNER_TEMP/dispatch-executable.txt")" = 1
           binary=$(cat "$RUNNER_TEMP/dispatch-executable.txt")
+          expected_database_cases=(2 6)
           for index in "${!cases[@]}"; do
             log="$RUNNER_TEMP/${QUALIFICATION_SCOPE}-${index}.log"
             "$binary" "${cases[$index]}" --exact --test-threads=1 --nocapture > "$log" 2>&1 || { tail -100 "$log" | sed -E 's#postgresql://[^[:space:]]+#postgresql://[redacted]#g'; exit 1; }
-            if [[ -n "$marker" ]]; then
-              grep -Fx "$marker" "$log"
-            fi
             grep '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log"
+            ready_count=$(grep -cF 'w16summer-marker: summer_population_radiant_spawn_kill_claim_each db ready' "$log")
+            test "$ready_count" = "${expected_database_cases[$index]}"
+            printf 'RADIANT_POSTGRES_CASE_EXECUTED test=%s scenarios=%s\n' "${cases[$index]}" "$ready_count"
           done
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test -z "$(git status --porcelain --untracked-files=normal)"
           printf 'QUALIFIED_SCOPE=%s SOURCE_SHA=%s\n' "$QUALIFICATION_SCOPE" "$EXPECTED_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-
-  native-generation:
-    name: Generate the exact Radiant custody dependencies
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Check out the exact candidate and its required history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: 'fe750553dbc1a3200baa2158c883cc393d71fed5'
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-          check-latest: false
-      - name: Install the pinned schema dependencies
-        run: python -m pip install -r tools/content-schema/monster-authoring/requirements.txt
-      - name: Regenerate the canonical native providers and witnesses
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'fe750553dbc1a3200baa2158c883cc393d71fed5'
-          test -z "$(git status --porcelain --untracked-files=normal)"
-          output="$RUNNER_TEMP/radiant-native-derived"
-          mkdir -p "$output"
-          git rev-parse HEAD > "$output/source.txt"
-          python tools/content-migration/regenerate_content.py --native-only
-          git status --porcelain --untracked-files=normal | tee "$output/paths.txt"
-          git ls-files --others --exclude-standard > "$output/untracked.txt"
-          git diff --check HEAD
-          git diff --binary --full-index HEAD > "$output/derived.patch"
-          git add -u
-          git write-tree > "$output/tree.txt"
-          test -z "$(cat "$output/untracked.txt")"
-      - name: Upload the generated diff and exact-source receipt
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: radiant-native-derived-${{ github.run_id }}
-          path: ${{ runner.temp }}/radiant-native-derived/
-          if-no-files-found: ignore
-          retention-days: 7
