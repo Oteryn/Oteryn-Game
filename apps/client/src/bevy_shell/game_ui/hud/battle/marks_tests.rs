@@ -4,7 +4,7 @@ use oteryn_session::test_support::wire::world_spatial_entities::{
 };
 use oteryn_session::{ActorPosition, EntityDetail, EntityKind, StepDirection};
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
 fn battle_caption_updates_and_clears_native_icon_counts() -> TestResult {
@@ -64,6 +64,26 @@ fn battle_caption_updates_and_clears_native_icon_counts() -> TestResult {
 
 #[test]
 fn battle_rows_show_and_clear_server_party_shields() -> TestResult {
+    let images = party_mark_images("Battle party shield", 11, |value| (value, 0))?;
+    assert_ne!(images[0], images[1], "inviting and invited");
+    assert_ne!(images[2], images[4], "member and shared experience");
+    Ok(())
+}
+
+#[test]
+fn battle_rows_show_and_clear_all_six_server_skull_glyphs() -> TestResult {
+    let mut images = party_mark_images("Battle skull", 6, |value| (2, value))?;
+    images.sort_unstable();
+    images.dedup();
+    assert_eq!(images.len(), 6);
+    Ok(())
+}
+
+fn party_mark_images(
+    mark: &str,
+    variants: u8,
+    values: impl Fn(u8) -> (u8, u8),
+) -> TestResult<Vec<Vec<u8>>> {
     use oteryn_client_runtime::party_skull::PartyIcon;
     use oteryn_session::{AppliedDelta, SessionEvent};
 
@@ -75,16 +95,17 @@ fn battle_rows_show_and_clear_server_party_shields() -> TestResult {
     let world = app.world_mut();
     let target = world.query::<&RowCaption>().single(world)?.0;
     let mut images = Vec::new();
-    for (revision, value) in (1..=11).chain(std::iter::once(0)).enumerate() {
+    for (revision, value) in (1..=variants).chain(std::iter::once(0)).enumerate() {
         let revision = revision as u64;
+        let (shield, skull) = values(value);
         outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta {
             server_sequence: revision + 1,
             base_revision: revision,
             new_revision: revision + 1,
             value: vec![PartyIcon {
                 entity: target,
-                shield: value,
-                skull: 0,
+                shield,
+                skull,
             }],
         })]);
         app.update();
@@ -93,23 +114,20 @@ fn battle_rows_show_and_clear_server_party_shields() -> TestResult {
             .query::<(&Name, &Node, &ImageNode)>()
             .iter(world)
             .find_map(|(name, node, image)| {
-                (name.as_str() == "Battle party shield" && node.display != Display::None)
-                    .then_some(&image.image)
+                (name.as_str() == mark && node.display != Display::None).then_some(&image.image)
             });
         if value == 0 {
-            assert!(image.is_none(), "party shield should clear for zero");
+            assert!(image.is_none(), "{mark} should clear for zero");
         } else {
-            let handle = image.ok_or(format!("visible party shield for value {value}"))?;
+            let handle = image.ok_or(format!("visible {mark} for value {value}"))?;
             let pixels = world
                 .resource::<Assets<Image>>()
                 .get(handle)
                 .and_then(|image| image.data.as_ref())
                 .ok_or("glyph pixels")?;
-            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] != 0));
+            assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
             images.push(pixels.clone());
         }
     }
-    assert_ne!(images[0], images[1], "inviting and invited");
-    assert_ne!(images[2], images[4], "member and shared experience");
-    Ok(())
+    Ok(images)
 }

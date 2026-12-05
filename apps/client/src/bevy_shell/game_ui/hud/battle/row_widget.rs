@@ -74,7 +74,8 @@ pub(super) fn spawn(
             },
         ))
         .id();
-    let shield = glyphs::spawn(commands, row.entity);
+    let shield = glyphs::spawn(commands, row.entity, glyphs::Kind::Shield);
+    let skull = glyphs::spawn(commands, row.entity, glyphs::Kind::Skull);
     let caption = commands
         .spawn((
             RowCaption(row.entity),
@@ -83,7 +84,7 @@ pub(super) fn spawn(
         .id();
     commands
         .entity(caption_row)
-        .add_children(&[shield, caption]);
+        .add_children(&[shield, skull, caption]);
     let track = commands
         .spawn((
             Node {
