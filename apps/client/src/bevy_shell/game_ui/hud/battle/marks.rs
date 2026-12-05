@@ -18,6 +18,10 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
             continue;
         };
         let mut caption = name(actor);
+        for label in oteryn_client_ui::native_creature_icons::labels(actor) {
+            caption.push(' ');
+            caption.push_str(&label);
+        }
         if let Some(icon) = party.icons.iter().find(|icon| icon.entity == row.0)
             && let Some(skull) = [
                 "Yellow skull",

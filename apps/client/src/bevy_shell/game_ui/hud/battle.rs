@@ -601,3 +601,7 @@ mod live_state_tests;
 #[cfg(test)]
 #[path = "../../../features/0087-pvp-expert/tests/bevy_feedback.rs"]
 mod pvp_feedback_tests;
+
+#[cfg(test)]
+#[path = "battle/marks_tests.rs"]
+mod marks_tests;
