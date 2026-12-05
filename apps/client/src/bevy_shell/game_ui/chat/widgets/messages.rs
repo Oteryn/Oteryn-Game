@@ -484,8 +484,7 @@ pub(super) fn message_action(
         Option<Res<UiScale>>,
         ResMut<LogExport>,
     ),
-    owner: NonSend<HostOwner>,
-    guard: ModalGuard,
+    (owner, guard): (NonSend<HostOwner>, ModalGuard),
     mut commands: Commands,
     mut state: ResMut<ChatState>,
 ) {

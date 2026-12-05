@@ -1,5 +1,5 @@
 //! Normal casts keep the legacy attack-target intent even with capability 480 selected.
-//! Refused CURSOR casts fall back to facing for spells that are not waves or beams.
+//! Cursor requests use the legacy facing cast when aim mode is unavailable.
 use oteryn_client_runtime::combat::{CombatCommand, CombatReport, run_combat};
 use oteryn_client_runtime::spell::SpellFeedback;
 use oteryn_protocol_oteryn::actor_spell::{
@@ -21,7 +21,7 @@ use oteryn_session::{
 };
 use std::num::NonZeroU32;
 use std::time::Duration;
-use tokio::io::DuplexStream;
+use tokio::io::{AsyncReadExt, DuplexStream};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -41,6 +41,7 @@ fn id(marker: u8) -> [u8; 16] {
 /// decoded intents it saw.
 async fn peer(
     mut stream: DuplexStream,
+    capabilities: &'static [u32],
     replies: Vec<SpellCastDisposition>,
 ) -> Result<Vec<AimedSpellCastIntent>, Error> {
     read_frame(&mut stream).await?;
@@ -54,7 +55,7 @@ async fn peer(
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: &[6, 17, 480],
+            selected_capabilities: capabilities,
         })?,
     )
     .await?;
@@ -145,6 +146,7 @@ async fn peer(
         )
         .await?;
     }
+    assert_eq!(stream.read(&mut [0]).await?, 0, "unexpected extra cast");
     Ok(seen)
 }
 
@@ -152,6 +154,7 @@ async fn peer(
 /// the server received.
 fn run(
     command: CombatCommand,
+    capabilities: &'static [u32],
     replies: Vec<SpellCastDisposition>,
 ) -> Result<(CombatReport, Vec<AimedSpellCastIntent>), Error> {
     std::thread::Builder::new()
@@ -162,7 +165,7 @@ fn run(
                 .build()?
                 .block_on(async {
                     let (client, server) = tokio::io::duplex(64 * 1024);
-                    let peer = tokio::spawn(peer(server, replies));
+                    let peer = tokio::spawn(peer(server, capabilities, replies));
                     let mut session = Session::admit(
                         client,
                         Admission {
@@ -171,13 +174,14 @@ fn run(
                             character_id: CharacterId::decode(&id(4))?,
                             admission_material: b"grant",
                             client_build_id: "spell-aim-fallback-test",
-                            supported_capabilities: &[6, 17, 480],
+                            supported_capabilities: capabilities,
                             deadline: Duration::from_secs(5),
                         },
                     )
                     .await?;
                     let mut feedback = SpellFeedback::default();
                     let report = run_combat(&mut session, &mut feedback, command).await?;
+                    drop(session);
                     Ok((
                         report,
                         tokio::time::timeout(Duration::from_secs(5), peer).await???,
@@ -206,6 +210,7 @@ fn plain_cast_with_held_target(intent: &AimedSpellCastIntent) -> Result<bool, Er
 fn a_refused_normal_cast_is_sent_once_with_the_held_target() -> Result<(), Error> {
     let (report, seen) = run(
         CombatCommand::Cast(spell()?),
+        &[6, 17, 480],
         vec![SpellCastDisposition::Rejected],
     )?;
     assert_eq!(report, CombatReport::Cast(SpellCastDisposition::Rejected));
@@ -218,6 +223,7 @@ fn a_refused_normal_cast_is_sent_once_with_the_held_target() -> Result<(), Error
 fn an_accepted_normal_cast_is_sent_once_with_the_held_target() -> Result<(), Error> {
     let (report, seen) = run(
         CombatCommand::Cast(spell()?),
+        &[6, 17, 480],
         vec![SpellCastDisposition::TargetIllegal],
     )?;
     assert_eq!(
@@ -230,7 +236,7 @@ fn an_accepted_normal_cast_is_sent_once_with_the_held_target() -> Result<(), Err
 }
 
 #[test]
-fn a_refused_cursor_aim_falls_back_to_the_facing_cast() -> Result<(), Error> {
+fn cursor_aim_falls_back_to_legacy_facing_only_without_aim_mode() -> Result<(), Error> {
     let command = CombatCommand::CastCursor {
         spell: spell()?,
         position: SpellTargetPosition {
@@ -240,22 +246,30 @@ fn a_refused_cursor_aim_falls_back_to_the_facing_cast() -> Result<(), Error> {
         },
         direction: None,
     };
-    let (report, seen) = run(
-        command,
-        vec![
-            SpellCastDisposition::Rejected,
-            SpellCastDisposition::TargetIllegal,
-        ],
-    )?;
+    for disposition in [
+        SpellCastDisposition::Rejected,
+        SpellCastDisposition::TargetIllegal,
+    ] {
+        let (report, seen) = run(command, &[6, 17, 480], vec![disposition])?;
+        assert_eq!(report, CombatReport::Cast(disposition));
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].aim_mode, Some(SpellAimMode::Cursor));
+    }
+
+    let (report, seen) = run(command, &[6, 17], vec![SpellCastDisposition::TargetIllegal])?;
     assert_eq!(
         report,
         CombatReport::Cast(SpellCastDisposition::TargetIllegal)
     );
-    assert_eq!(seen.len(), 2);
-    assert_eq!(seen[0].aim_mode, Some(SpellAimMode::Cursor));
-    assert_eq!(seen[1].aim_mode, Some(SpellAimMode::Facing));
-    let (_, seen) = run(command, vec![SpellCastDisposition::TargetIllegal])?;
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].aim_mode, Some(SpellAimMode::Cursor));
+    assert_eq!(seen[0].aim_mode, None);
+    assert_eq!(
+        seen[0].intent,
+        SpellCastIntent {
+            spell: spell()?,
+            target: SpellTarget::None,
+            aim_at_target: false,
+        }
+    );
     Ok(())
 }

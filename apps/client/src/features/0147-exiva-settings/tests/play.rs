@@ -146,7 +146,7 @@ fn exiva_form_rejects_overlong_name_without_sending_prefix() {
     (form.submit)(&mut mailbox, &link.commands, 1, vec!["A".repeat(30)]);
     assert!(incoming.try_recv().is_err());
     assert!(!mailbox.exiva.pending);
-    assert_eq!(mailbox.exiva.error.as_deref(), Some("Enter a valid character name"));
+    assert_eq!(mailbox.exiva.error, Some("Enter a valid character name"));
 }
 
 #[test]
