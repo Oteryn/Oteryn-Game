@@ -190,3 +190,24 @@ fn party_rejections_preserve_disposition_and_retry_delay() {
         assert!(feedback.contains("17"), "{feedback}");
     }
 }
+
+#[test]
+fn party_chat_opens_from_the_channel_dialog_when_negotiated() -> Result<(), &'static str> {
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let party_row = |link: &crate::play::PlayLink| {
+        link.chat_channel_dialog()
+            .1
+            .iter()
+            .position(|caption| caption == "Party Chat")
+    };
+    assert_eq!(party_row(&link), None);
+    outbox.chat_party_room_initialize(true);
+    link.chat_channel_dialog_open();
+    let row = party_row(&link).ok_or("missing Party Chat row")?;
+    link.chat_channel_dialog_select(row);
+    assert!(link.chat_channel_dialog_confirm());
+    assert!(link.chat_party_room_panel().open);
+    assert!(!link.chat_channel_dialog().0.open);
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

@@ -50,12 +50,7 @@ impl PlayLink {
     }
     /// The rows of the channel list dialog: the server's channels, then the local tabs.
     pub fn chat_dialog_entries(&self) -> Vec<ChannelEntry> {
-        let mailbox = lock(&self.mailbox);
-        oteryn_client_ui::chat::dialog_entries(
-            mailbox.chat_private.list.as_ref(),
-            mailbox.chat_public.rooms,
-            oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
-        )
+        dialog_entries(&lock(&self.mailbox))
     }
     /// OpenChannelList (Ctrl+O): show the channel list dialog next to the console.
     pub fn chat_channel_dialog_open(&self) {
@@ -106,14 +101,7 @@ impl PlayLink {
     }
     /// Open the channel a channel-list row names.
     pub fn chat_open_entry(&self, entry: &ChannelEntry) {
-        self.chat_channel_command(|mailbox| {
-            oteryn_client_ui::chat::open_entry(
-                &mut mailbox.chat,
-                &mut mailbox.chat_public,
-                &mut mailbox.chat_private,
-                entry,
-            )
-        });
+        open_channel_entry(&mut lock(&self.mailbox), &self.commands, entry);
     }
     /// Open a private-message tab for a player name.
     pub fn chat_open_conversation(&self, name: &str) -> bool {
@@ -356,6 +344,38 @@ pub(in crate::play) fn channel_command(
     }
 }
 
+fn dialog_entries(mailbox: &Mailbox) -> Vec<ChannelEntry> {
+    oteryn_client_ui::chat::dialog_entries(
+        mailbox.chat_private.list.as_ref(),
+        mailbox.chat_public.rooms,
+        oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
+        mailbox.chat_party_room.selected,
+    )
+}
+
+fn open_channel_entry(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    entry: &ChannelEntry,
+) -> bool {
+    if *entry == ChannelEntry::Party {
+        if !mailbox.chat_party_room.selected {
+            return false;
+        }
+        mailbox.chat_party_room.open = true;
+        return true;
+    }
+    channel_command(mailbox, commands, |mailbox| {
+        oteryn_client_ui::chat::open_entry(
+            &mut mailbox.chat,
+            &mut mailbox.chat_public,
+            &mut mailbox.chat_private,
+            entry,
+        )
+    });
+    true
+}
+
 /// Confirm the channel list dialog: open the selected row, or the private-message tab of the
 /// typed name. The native dialog calls this with the mailbox it already holds.
 pub(in crate::play) fn dialog_confirm(
@@ -363,23 +383,9 @@ pub(in crate::play) fn dialog_confirm(
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
 ) -> bool {
     use oteryn_client_ui::chat::DialogAction;
-    let entries = oteryn_client_ui::chat::dialog_entries(
-        mailbox.chat_private.list.as_ref(),
-        mailbox.chat_public.rooms,
-        oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
-    );
+    let entries = dialog_entries(mailbox);
     match mailbox.chat.console.dialog.confirm(&entries) {
-        Some(DialogAction::Entry(entry)) => {
-            channel_command(mailbox, commands, |mailbox| {
-                oteryn_client_ui::chat::open_entry(
-                    &mut mailbox.chat,
-                    &mut mailbox.chat_public,
-                    &mut mailbox.chat_private,
-                    &entry,
-                )
-            });
-            true
-        }
+        Some(DialogAction::Entry(entry)) => open_channel_entry(mailbox, commands, &entry),
         Some(DialogAction::Conversation(name)) => {
             oteryn_client_ui::chat::open_conversation(&mut mailbox.chat, &name)
         }
