@@ -45,6 +45,7 @@ fn state_cell(key: &str) -> Option<u8> {
         "Drunk" => 3,
         "Paralysed" => 5,
         "Haste" => 6,
+        "In Fight" => 7,
         "Drowning" => 8,
         "Freezing" => 9,
         "Dazzled" => 10,
@@ -161,12 +162,8 @@ pub(super) fn project(
             && conditions.error.is_none()
             && let Some(status) = &conditions.snapshot
         {
-            // Tibia shows the strip in player-state bit order; conditions without a state bit
-            // follow in the closed wire catalogue (1..=27) order. Sub-IDs identify
-            // simultaneous instances of skill/regeneration conditions.
-            let mut ids: Vec<u8> = (1..=27).collect();
-            ids.sort_by_key(|id| (state_cell(icon_key(*id)).unwrap_or(u8::MAX), *id));
-            for id in ids {
+            // Sub-IDs identify simultaneous instances of skill/regeneration conditions.
+            for id in 1..=27 {
                 let count = status
                     .conditions
                     .iter()
@@ -183,6 +180,17 @@ pub(super) fn project(
                 }
             }
         }
+        if play
+            .link
+            .battle_panel()
+            .combat
+            .is_some_and(|state| state.in_fight)
+        {
+            next.push(Icon::new("In Fight", "⚔", 1));
+        }
+        // Keep the strip in player-state bit order, followed by the remaining conditions
+        // in wire catalogue order.
+        next.sort_by_key(|icon| state_cell(&icon.key).unwrap_or(u8::MAX));
         if let Some(capacity) = oteryn_client_ui::actor_live_state::view::shield_capacity(
             play.link.actor_live_state().2,
         ) {
