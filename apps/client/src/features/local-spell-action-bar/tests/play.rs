@@ -2,6 +2,43 @@ use super::*;
 use oteryn_session::ActorVitals;
 
 #[test]
+fn compact_hud_keeps_walk_and_world_context_feedback() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::world_interaction::Action;
+    use oteryn_session::{ActorPosition, world_map::MapOrigin};
+
+    let (link, _commands, outbox) = play_channel();
+    let mut view = view()?;
+    let mut map = super::feature_local_world_view::live_snapshot(101);
+    map.tiles[0].items[0].origin = MapOrigin::BaseOrdinal {
+        ordinal: 2,
+        object_revision: 7,
+    };
+    view.set_live_map(&map)?;
+    let mut preferences = view.preferences().clone();
+    preferences.compact_status = true;
+    view.set_preferences(preferences)?;
+    outbox.target_walk_initialize(true);
+    outbox.world_context_initialize(true, false);
+
+    assert!(link.request_target_walk(ActorPosition {
+        x: 103,
+        y: 200,
+        floor: view.floor(),
+    }));
+    let menu = view
+        .world_context(TileCoord::new(101, 200), &link)
+        .ok_or("world context menu")?;
+    assert!(view.world_context_choose(&link, &menu, Action::Look));
+    assert_eq!(view.tick(&link), Ok(()));
+
+    let status = view.hud_status();
+    assert!(status.contains(&oteryn_client_ui::spell_action_bar::vitals_text(view.actor_vitals())));
+    assert!(status.contains("Walk request pending"), "{status}");
+    assert!(status.contains("Waiting for server"), "{status}");
+    Ok(())
+}
+
+#[test]
 fn clxa_soul_and_monk_vitals_reach_native_hud() -> Result<(), Box<dyn std::error::Error>> {
     let (link, _commands, outbox) = play_channel();
     let mut view = view()?;
