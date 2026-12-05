@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - scope: radiant
-            candidate: 'f2de31d3e7f5cd92741a541a21addf5edfd2411b'
+            candidate: '1acf67e7f17247f2e7013a2de3a4faa0d92c64fe'
     services:
       postgres:
         image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
