@@ -880,3 +880,73 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
     }
     Ok(())
 }
+
+#[test]
+fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), String> {
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult,
+        death_protection::{
+            DeathItemLoss, DeathOutcome, DeathProtection, DeathReport, DeathReportReply,
+            DeathSkillLoss, DeathType,
+        },
+    };
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    outbox.death_protection_initialize(true);
+    outbox.death_report_extensions(true, false, true);
+    for health in [0, 150] {
+        outbox.vitals(Some(ActorVitals {
+            health,
+            max_health: 150,
+            ..Default::default()
+        }));
+    }
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    assert!(
+        !view.acknowledge_death(&link),
+        "report has yet to be requested"
+    );
+    assert!(outbox.death_command(&mut commands).is_ok());
+    assert!(!view.acknowledge_death(&link), "report is in flight");
+
+    let payload = DeathReportReply(Some(DeathReport {
+        protection: DeathProtection {
+            occurrence: [1; 16],
+            consumed: vec![],
+        },
+        experience_lost: 100,
+        death_type: DeathType::Pve,
+    }))
+    .encode_with_outcome(&DeathOutcome {
+        skills: vec![DeathSkillLoss {
+            family: 0,
+            levels_lost: 1,
+            progress_bps_lost: Some(125),
+        }],
+        items: vec![DeathItemLoss {
+            instance: [2; 16],
+            item_type: "oteryn:item.tibia.i3031".into(),
+            count: 4,
+            backpack: false,
+        }],
+    })
+    .ok_or("death report")?;
+    outbox.death_report_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload,
+    });
+    assert!(
+        !view.acknowledge_death(&link),
+        "report has yet to be projected"
+    );
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    let notice = view.death_modal_notice().ok_or("death report notice")?;
+    assert!(notice.contains("Magic · Levels lost 1 · Progress lost 1.25%"));
+    assert!(notice.contains("4 × oteryn:item.tibia.i3031"));
+    assert!(view.acknowledge_death(&link));
+    assert!(view.death_modal_notice().is_none());
+    Ok(())
+}

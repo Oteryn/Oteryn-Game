@@ -16,7 +16,9 @@ impl PlayView {
     pub(in crate::play) fn death_notice(&self) -> Option<String> {
         if self.death.awaiting_acknowledgement() {
             let legacy = self.death.legacy_protection_selected();
-            let progress = if self.death.respawned() {
+            let progress = if self.death.respawned() && self.death.waiting_for_report() {
+                tr!("Waiting for the server")
+            } else if self.death.respawned() {
                 tr!("You have returned to your temple. Press Enter to acknowledge and continue.")
             } else if legacy {
                 tr!("Waiting for the server to return you to your temple.")
