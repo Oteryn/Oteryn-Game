@@ -3072,10 +3072,25 @@ async fn seam_clients(clients: SeamClients<'_>) -> TestResult {
             .await?;
     client_recovery::resume_session(&clients, &exact, session).await?;
     client_recovery::resumed_loss_and_expiry(&clients, &exact, session, concurrent).await?;
-    client_use_wire::use_wire(&clients, &exact, &mut next_grant).await?;
-    client_dev_client::dev_client(&clients, &mut next_grant).await?;
-    client_readmission::readmit_after_release(&clients, &exact, &mut next_grant).await?;
-    Ok(())
+    // The last three phases use their own characters' sessions: each runs even when an
+    // earlier one failed, and the stage reports them all.
+    let mut failed = Vec::new();
+    client_dev_client::keep_going(
+        &mut failed,
+        "use_wire",
+        client_use_wire::use_wire(&clients, &exact, &mut next_grant).await,
+    );
+    client_dev_client::keep_going(
+        &mut failed,
+        "dev_client",
+        client_dev_client::dev_client(&clients, &mut next_grant).await,
+    );
+    client_dev_client::keep_going(
+        &mut failed,
+        "readmission",
+        client_readmission::readmit_after_release(&clients, &exact, &mut next_grant).await,
+    );
+    client_dev_client::mechanics_failed(failed)
 }
 
 /// One exact-equality expectation of the `dev_client` stage.

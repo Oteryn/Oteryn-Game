@@ -228,64 +228,167 @@ pub(super) async fn dev_client<'a>(
         door_revision + 1,
         door_revision + 2,
     ));
-    client_guild::guild(&mut dev_client).await?;
-    client_party::party(&mut dev_client).await?;
-    client_vip::vip(&mut dev_client).await?;
-    client_player_trade::player_trade(&mut dev_client).await?;
-    client_imbue::imbue(&mut dev_client).await?;
-    client_npc_shop::npc_shop(&mut dev_client).await?;
-    client_stash::stash(&mut dev_client).await?;
-    client_market::market(&mut dev_client).await?;
-    client_task_board::task_board(&mut dev_client).await?;
-    client_prey::prey(&mut dev_client).await?;
-    client_hireling::hireling(&mut dev_client).await?;
-    client_browse_field::browse_field(&mut dev_client).await?;
-    client_daily_boost::daily_boost(&mut dev_client).await?;
-    client_depot_search::depot_search(&mut dev_client).await?;
-    client_hotkey_equip::hotkey_equip(&mut dev_client).await?;
-    client_item_forge::item_forge(&mut dev_client).await?;
+    // The mechanics are independent of each other: a failing one is recorded and the rest
+    // still run, so one node boot reports every failing mechanic, not only the first.
+    let mut failed = Vec::new();
+    keep_going(
+        &mut failed,
+        "guild",
+        client_guild::guild(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "party",
+        client_party::party(&mut dev_client).await,
+    );
+    keep_going(&mut failed, "vip", client_vip::vip(&mut dev_client).await);
+    keep_going(
+        &mut failed,
+        "player_trade",
+        client_player_trade::player_trade(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "imbue",
+        client_imbue::imbue(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "npc_shop",
+        client_npc_shop::npc_shop(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "stash",
+        client_stash::stash(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "market",
+        client_market::market(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "task_board",
+        client_task_board::task_board(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "prey",
+        client_prey::prey(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "hireling",
+        client_hireling::hireling(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "browse_field",
+        client_browse_field::browse_field(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "daily_boost",
+        client_daily_boost::daily_boost(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "depot_search",
+        client_depot_search::depot_search(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "hotkey_equip",
+        client_hotkey_equip::hotkey_equip(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "item_forge",
+        client_item_forge::item_forge(&mut dev_client).await,
+    );
     // The in-process seam has no Platform Store owner.
     if clients.runtime.is_none() {
-        client_store::store(&mut dev_client, clients.url, false).await?;
+        keep_going(
+            &mut failed,
+            "store",
+            client_store::store(&mut dev_client, clients.url, false).await,
+        );
     }
-    client_hunt::hunt(&mut dev_client).await?;
-    client_death::death(&mut dev_client, clients).await?;
+    keep_going(
+        &mut failed,
+        "hunt",
+        client_hunt::hunt(&mut dev_client).await,
+    );
+    keep_going(
+        &mut failed,
+        "death",
+        client_death::death(&mut dev_client, clients).await,
+    );
     let before = dev_client.world_spatial().actor_position;
     let after = before
         .x
         .checked_sub(1)
         .map(|x| ActorPosition { x, ..before });
-    dev_client = client_disconnect_resume::recover(dev_client, clients, after).await?;
+    dev_client = match client_disconnect_resume::recover(dev_client, clients, after).await {
+        Ok(dev_client) => dev_client,
+        Err(error) => {
+            keep_going(&mut failed, "disconnect_resume", Err(error));
+            return mechanics_failed(failed);
+        }
+    };
 
     // Dropped here, closing the TLS stream the same silent way the join-only stage did.
     drop(dev_client);
     let dev_client_session = *dev_client_snapshot.game_session_id.as_bytes();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        if let Some((1, epoch, grace)) = session_loss_row(url, dev_client_session).await? {
-            if epoch != "2" || !(58..=62).contains(&grace) {
-                return Err(format!("dev_client loss epoch={epoch} grace={grace}").into());
+    let released: TestResult = async {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some((1, epoch, grace)) = session_loss_row(url, dev_client_session).await? {
+                if epoch != "2" || !(58..=62).contains(&grace) {
+                    return Err(format!("dev_client loss epoch={epoch} grace={grace}").into());
+                }
+                break;
             }
-            break;
+            if tokio::time::Instant::now() >= deadline {
+                return Err("dev_client session never became reconnectable".into());
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("dev_client session never became reconnectable".into());
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
+        while !matches!(
+            session_loss_row(url, dev_client_session).await?,
+            Some((3, _, _))
+        ) {
+            if tokio::time::Instant::now() >= deadline {
+                return Err("dev_client session was not released after grace".into());
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        evidence("dev_client released=terminal admissions=4");
+        Ok(())
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    while !matches!(
-        session_loss_row(url, dev_client_session).await?,
-        Some((3, _, _))
-    ) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err("dev_client session was not released after grace".into());
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    evidence("dev_client released=terminal admissions=4");
+    .await;
+    keep_going(&mut failed, "release", released);
 
-    Ok(())
+    mechanics_failed(failed)
+}
+
+/// Records one failed mechanic of a stage that goes on after it.
+pub(super) fn keep_going(failed: &mut Vec<String>, mechanic: &'static str, result: TestResult) {
+    if let Err(error) = result {
+        evidence(&format!("mechanic={mechanic} result=FAIL"));
+        failed.push(format!("{mechanic}: {error}"));
+    }
+}
+
+/// The stage fails once, naming every mechanic that failed in it.
+pub(super) fn mechanics_failed(failed: Vec<String>) -> TestResult {
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} failed: {}", failed.len(), failed.join("; ")).into())
+    }
 }
 
 fn expect_initial_pushes(

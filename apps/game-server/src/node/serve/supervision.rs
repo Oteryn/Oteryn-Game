@@ -20,6 +20,18 @@ pub(super) struct Serving<'a, 'f, 's> {
     pub(super) spawn_room: &'a crate::content::QualifiedNativeEntryRoom,
 }
 
+/// Each supervised family is one future of this task. A spell lane permit forbids holder waits
+/// for its owner, so the families take their own holder owners: otherwise a permit held by
+/// gameplay startup would forbid the control socket's bootstrap retry from queueing, and that
+/// retry would refuse in a loop that starves the permit's own pass for its whole window.
+/// A family arrives boxed so the wrapper moves a pointer, not the loop future: by-value moves
+/// widen this task's poll frame, and a player's command runs nested under it on the node stack.
+fn holder_family<F: Future>(
+    future: std::pin::Pin<Box<F>>,
+) -> std::pin::Pin<Box<impl Future<Output = F::Output>>> {
+    Box::pin(DurabilityRoot::with_holder_owner(future))
+}
+
 pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootError> {
     let Serving {
         listener,
@@ -80,15 +92,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     // Box each long-lived family before the supervisor retains it. Inline loop
     // futures also inflate the enclosing boot/run construction and poll frames,
     // leaving too little of the node stack for a player's first command.
-    let mut gameplay = Box::pin(world_reset::serve_watching_reset(
+    let mut gameplay = holder_family(Box::pin(world_reset::serve_watching_reset(
         listener,
         listener_config,
         owners,
         shutdown,
         &reset_watch,
         reset_epoch,
-    ));
-    let mut control_task = Box::pin(control_loop(
+    )));
+    let mut control_task = holder_family(Box::pin(control_loop(
         control,
         root,
         authority,
@@ -103,8 +115,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         }),
         premium,
         shutdown,
-    ));
-    let mut expiry = Box::pin(both(
+    )));
+    let mut expiry = holder_family(Box::pin(both(
         both(
             audit_expiry_loop(root, authority, &loops_stop),
             online_statistics_retention_loop(root, authority, &loops_stop),
@@ -113,7 +125,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             coin_worker::run(root, authority, proof, material.world, &loops_stop),
             journal_worker::run(root, authority, journal, &loops_stop),
         ),
-    ));
+    )));
     // Never gates serving; its end is not a shutdown reason. The public
     // projections run beside it, disabled unless configured and enabled.
     let collector = audit_collector::Collector {
@@ -127,7 +139,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             .ok()
             .and_then(|value| value.as_ref().and_then(|value| value.audit_key_id.clone())),
     };
-    let mut projection = Box::pin(both(
+    let mut projection = holder_family(Box::pin(both(
         both(
             both(
                 both(
@@ -198,10 +210,10 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 &loops_stop,
             ),
         ),
-    ));
+    )));
     let mut projection_done = false;
     // Never gates serving either; disabled unless configured.
-    let mut commands = Box::pin(both(
+    let mut commands = holder_family(Box::pin(both(
         character_commands_loop(
             root,
             authority,
@@ -257,7 +269,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 ),
             ),
         ),
-    ));
+    )));
     let mut commands_done = false;
     let mut signal = pin!(signalled.cancelled());
     let mut serve_error = None;
@@ -494,5 +506,74 @@ mod tests {
             bytes <= 1024 * 1024,
             "supervisor future retained {bytes} bytes of inline state"
         );
+    }
+
+    /// Staging node boot (PvP bootstrap): a spell lane permit held by gameplay startup must not
+    /// forbid holder waits for the control socket family polled in the same task.
+    #[test]
+    fn sibling_families_keep_their_own_holder_wait() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::durability::{DurabilityRoot, spell_owner_commit::SpellLane};
+        use crate::foundation::{ChannelId, WorldId};
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let _root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
+            let identity = |seed| {
+                [
+                    seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+                ]
+            };
+            let lane = SpellLane::new(
+                WorldId::decode(&identity(1)).map_err(|error| format!("{error:?}"))?,
+                ChannelId::decode(&identity(2)).map_err(|error| format!("{error:?}"))?,
+            );
+            let (held_tx, held_rx) = tokio::sync::oneshot::channel::<()>();
+            let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+            let mut gameplay = super::holder_family(Box::pin(async {
+                let permit = lane.try_acquire_unparked().ok_or("test lane is not idle")?;
+                if !crate::durability::holder_wait_forbidden() {
+                    return Err("a permit holder may wait for the holder");
+                }
+                let _ = held_tx.send(());
+                let _ = release_rx.await;
+                drop(permit);
+                Ok(())
+            }));
+            let mut control = super::holder_family(Box::pin(async {
+                held_rx.await.map_err(|_| "permit never held")?;
+                let forbidden = crate::durability::holder_wait_forbidden();
+                let _ = release_tx.send(());
+                if forbidden {
+                    return Err("the sibling family inherited the permit's holder wait ban");
+                }
+                Ok(())
+            }));
+            let (mut gameplay_result, mut control_result) = (None, None);
+            poll_fn(|context| {
+                if gameplay_result.is_none()
+                    && let Poll::Ready(result) = gameplay.as_mut().poll(context)
+                {
+                    gameplay_result = Some(result);
+                }
+                if control_result.is_none()
+                    && let Poll::Ready(result) = control.as_mut().poll(context)
+                {
+                    control_result = Some(result);
+                }
+                if gameplay_result.is_some() && control_result.is_some() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await;
+            control_result.ok_or("control family did not finish")??;
+            gameplay_result.ok_or("gameplay family did not finish")??;
+            Ok(())
+        })
     }
 }
