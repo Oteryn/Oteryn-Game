@@ -351,3 +351,83 @@ fn turning_manual_sort_off_drops_the_held_depot_deposit() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn depot_opens_another_town_and_keeps_it_when_paging() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    outbox.bevy_depot_cross_town();
+    outbox.bevy_depot_result(Some(reply()));
+    app.update();
+
+    let field = app
+        .world_mut()
+        .query_filtered::<Entity, With<bevy::text::EditableText>>()
+        .iter(app.world())
+        .next()
+        .ok_or("missing depot town field")?;
+    app.world_mut()
+        .entity_mut(field)
+        .insert(bevy::text::EditableText::new("3"));
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Children, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, children, _)| {
+            children
+                .iter()
+                .any(|child| {
+                    app.world()
+                        .get::<Text>(child)
+                        .is_some_and(|text| text.0 == "Open town")
+                })
+                .then_some(entity)
+        })
+        .ok_or("missing Open town button")?;
+    app.world_mut().trigger(Activate { entity: button });
+    use oteryn_protocol_oteryn::depot::{
+        CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT,
+        decode_depot_request,
+    };
+    let request = |command| -> Result<oteryn_session::DepotRequest, Box<dyn std::error::Error>> {
+        let PlayCommand::Feature(command) = command else {
+            return Err("missing explicit depot request".into());
+        };
+        assert_eq!(
+            (command.capability, command.kind),
+            (CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT)
+        );
+        Ok(
+            decode_depot_request(&command.payload, &[CAPABILITY_CROSS_TOWN_DEPOT_V1])
+                .map_err(|error| format!("{error:?}"))?,
+        )
+    };
+    let open = request(commands.try_recv()?)?;
+    assert!(open.cross_town);
+    assert_eq!(
+        (open.intent.town, open.intent.box_number, open.intent.page),
+        (Some(3), 17, 0)
+    );
+    let mut remote = reply();
+    remote.town = Some(3);
+    outbox.bevy_depot_result(Some(remote));
+    app.update();
+    click(
+        &mut app,
+        Kind::Request(Intent::Browse {
+            box_number: 17,
+            page: 1,
+        }),
+    )?;
+    let next = request(commands.try_recv()?)?;
+    assert!(next.cross_town);
+    assert_eq!((next.intent.town, next.intent.page), (Some(3), 1));
+    outbox.bevy_depot_result(Some(reply()));
+    app.update();
+    click(&mut app, Kind::Request(Intent::BrowseLocal))?;
+    let PlayCommand::Depot(local, None) = commands.try_recv()? else {
+        return Err("missing local browse".into());
+    };
+    assert_eq!(local.town, None);
+    Ok(())
+}
