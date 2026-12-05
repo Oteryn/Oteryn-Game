@@ -21,6 +21,7 @@ updated_at: 2026-12-05T19:36:17Z
 execution_policy: continuous_progress
 owned_paths:
   - apps/game-server/migrations/3608_megalomania_flood_remains.sql
+  - crates/gameplay/dispatch/src/gameplay_transport/monster_ai_cycle.rs
   - crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle.rs
   - crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx3_megalomania_step.rs
   - crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx3_megalomania_step/flood.rs
@@ -44,7 +45,8 @@ The staging audit identified physical Necromantic Remains that survive white flo
 | Behaviour | Oteryn implementation | Hosted qualification |
 |---|---|---|
 | First Flood commits physical cleanup before it publishes white ground | Original `i33984` corpse MINT, bounded arena and native Think occurrence | `srx3_megalomania_flood_remains_postgres` |
-| Retried acknowledgement preserves the next original and unrelated corpse | Original receipt reconciliation before tile selection | Same case with an interruption at the committed Item boundary |
+| Retried acknowledgement preserves the next original and unrelated corpse | Original receipt reconciliation before tile selection and a one-shot same-Think scheduler wake | Same case with an interruption at the committed Item boundary |
+| Lethal Green defeat during the Flood acknowledgement gap settles victory | The exact dead boss releases only its unpublished Flood handoff and the Think batch finishes through its normal owner | `srx3_megalomania_flood_does_not_strand_victory_postgres` |
 
 The scope preserves existing Malice callbacks, ordinary drops and Player STEP behavior.
 
@@ -61,5 +63,5 @@ The mounted regression exercises the direct write and retained replay after comm
 ## Validation
 
 - Rustfmt 1.100.0 on modified Flood code, `git diff --check`, migration SQL and PL/pgSQL syntax parsing, governance validation, 135 governance helper tests and the dispatch test shard partition passed.
-- Hosted PostgreSQL and exact-head review pending. Run `cargo test --locked -p oteryn-gameplay-dispatch --all-features --lib srx3_megalomania_flood_remains_postgres -- --nocapture` with routed PostgreSQL and require the executed marker.
+- Hosted PostgreSQL and exact-head review pending. Run `cargo test --locked -p oteryn-gameplay-dispatch --all-features --lib srx3_megalomania_flood_ -- --nocapture` with routed PostgreSQL and require both executed markers.
 - The next action is hosted native Flood qualification on the coordinator-owned candidate.

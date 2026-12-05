@@ -8,6 +8,7 @@ BEGIN
     'oteryn:creature.goshnar_s_megalomania_green','oteryn:creature.goshnar_s_megalomania_blue')
   AND creature_definition_revision='definition-r1'
   AND runtime_scope_kind=2 AND channel_id IS NULL AND instance_id IS NOT NULL AND game_node_is_uuid_v7(instance_id)
+  AND num_nonnulls(feroxa_firing_id,feroxa_phase,feroxa_reset_epoch)=0
   AND operation_count BETWEEN 0 AND 323 AND swing_ordinal IS NULL
   AND game_session_id IS NULL AND command_id IS NULL AND character_id IS NULL
   AND cost IS NULL AND cost_binding IS NULL AND caster_lease_generation IS NULL AND caster_placement_digest IS NULL

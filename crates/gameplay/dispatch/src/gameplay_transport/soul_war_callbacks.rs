@@ -134,6 +134,12 @@ impl SoulWarCallbacks {
         self.megalomania.as_mut().ok_or(())?.acknowledge_flood()
     }
 
+    pub(super) fn take_megalomania_flood_wake(&mut self) -> bool {
+        self.megalomania
+            .as_mut()
+            .is_some_and(|owner| owner.take_flood_wake())
+    }
+
     /// Real source scheduler work; copied deaths belong to the canonical FIFO.
     pub(super) fn next_native_due(&self) -> Option<u64> {
         self.next_native_due_except(None)

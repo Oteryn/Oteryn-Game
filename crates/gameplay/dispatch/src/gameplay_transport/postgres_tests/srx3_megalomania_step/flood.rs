@@ -1,3 +1,4 @@
+use super::super::kill_reward_e2e_fixtures::scenario_thread;
 use super::*;
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -8,10 +9,19 @@ use std::time::Duration;
 
 #[test]
 fn srx3_megalomania_flood_remains_postgres() -> TestResult {
+    flood_case(false)
+}
+
+#[test]
+fn srx3_megalomania_flood_does_not_strand_victory_postgres() -> TestResult {
+    flood_case(true)
+}
+
+fn flood_case(kill_during_ack: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    super::super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-megalomania-flood", || {
+    scenario_thread::run("srx3-megalomania-flood", move || {
         run(async |admin| {
             reset();
             let role = PinnedActivitySourceRoom::GoshnarsMegalomania;
@@ -107,6 +117,34 @@ fn srx3_megalomania_flood_remains_postgres() -> TestResult {
                     })
                     .ok_or("actual grounded arena tile beside the Player")?
             };
+            let boss = if kill_during_ack {
+                for ordinal in 66110..66114 {
+                    actual_corpse(
+                        &view,
+                        &admitted,
+                        target,
+                        "oteryn:creature.aspect_of_power",
+                        ordinal,
+                    )
+                    .await?;
+                }
+                let runtime = view.runtime.lock().await;
+                Some(
+                    runtime
+                        .current_live_creature_census()
+                        .map_err(debug)?
+                        .into_iter()
+                        .find(|actor| {
+                            runtime.matches_live_creature_identity(
+                                *actor,
+                                b"oteryn:creature.goshnar_s_megalomania_green",
+                            )
+                        })
+                        .ok_or("four native Aspect deaths must open Green")?,
+                )
+            } else {
+                None
+            };
             for ordinal in [66101, 66102] {
                 actual_corpse(
                     &view,
@@ -190,15 +228,47 @@ fn srx3_megalomania_flood_remains_postgres() -> TestResult {
                 !has_white_floor(&view),
                 "white ground waits for the physical ACK"
             );
-            for _ in 0..4 {
-                view.drain_monster_melee().await;
-                if has_white_floor(&view) {
-                    break;
-                }
+            if let Some(boss) = boss {
+                let now = queue_actual_lethal(&view, &admitted, boss, 66114).await?;
+                assert_eq!(
+                    view.runtime
+                        .lock()
+                        .await
+                        .next_source_creature_death()
+                        .map_err(debug)?
+                        .ok_or("lethal Green hit must queue its copied death")?
+                        .actor(),
+                    boss,
+                );
+                super::super::srx3_native_source_cast_fixtures::drain_source_death(
+                    &view, boss, now,
+                )
+                .await?;
+                assert_eq!(
+                    view.drain_kill_rewards(admitted.game_session_id).await,
+                    crate::gameplay_transport::kill_reward::DrainOutcome::Drained,
+                );
+                assert!(
+                    !has_white_floor(&view),
+                    "the dead boss cannot publish its retained Flood"
+                );
+                let settled = sqlx::query_as::<_, (bool, i64)>(
+                    "SELECT megalomania_completed,
+                        (SELECT count(*) FROM game_character_soul_war_reward_entitlements e
+                         WHERE e.character_id=s.character_id)
+                     FROM game_character_soul_war s WHERE s.character_id=encode($1,'hex')::uuid",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(settled, (true, 1));
+                eprintln!("SRX3_MEGALOMANIA_FLOOD_VICTORY_POSTGRES_CASE_EXECUTED");
+                return Ok(());
             }
+            view.drain_monster_melee().await;
             assert!(
                 has_white_floor(&view),
-                "retained occurrence reconciles and publishes white ground"
+                "the acknowledged occurrence must publish white ground in the same scheduler wake"
             );
             let after = original_tile(&view, &admitted, target).await?;
             assert!(

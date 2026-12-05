@@ -30,14 +30,21 @@ pub(super) struct MegalomaniaCallbacks {
 struct Flood {
     occurrence: ThinkOccurrence,
     cleanup: MegalomaniaFloodCleanup,
-    committed: bool,
+    stage: FloodStage,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum FloodStage {
+    AwaitingCommit,
+    WakeRequested,
+    Ready,
 }
 
 impl MegalomaniaCallbacks {
     pub(super) fn pending_flood(&self) -> Option<&MegalomaniaFloodCleanup> {
         self.flood
             .as_ref()
-            .filter(|flood| !flood.committed)
+            .filter(|flood| flood.stage == FloodStage::AwaitingCommit)
             .map(|flood| &flood.cleanup)
     }
 
@@ -45,10 +52,22 @@ impl MegalomaniaCallbacks {
         let flood = self
             .flood
             .as_mut()
-            .filter(|flood| !flood.committed)
+            .filter(|flood| flood.stage == FloodStage::AwaitingCommit)
             .ok_or(())?;
-        flood.committed = true;
+        flood.stage = FloodStage::WakeRequested;
         Ok(())
+    }
+
+    pub(super) fn take_flood_wake(&mut self) -> bool {
+        let Some(flood) = self
+            .flood
+            .as_mut()
+            .filter(|flood| flood.stage == FloodStage::WakeRequested)
+        else {
+            return false;
+        };
+        flood.stage = FloodStage::Ready;
+        true
     }
 
     pub(super) fn initialize(
@@ -127,6 +146,17 @@ pub(super) async fn drive(
     through: u64,
     execution_now: u64,
 ) -> Result<(), ()> {
+    // The boss may die while the Flood's commit acknowledgement is pending.
+    // Release just that unpublished callback so the original Think batch can
+    // finish ahead of the copied death. The physical receipt remains durable.
+    if let Some(owner) = states.soul_war_callbacks.megalomania.as_mut()
+        && owner
+            .flood
+            .as_ref()
+            .is_some_and(|flood| !runtime.contains_live_creature(flood.occurrence.actor))
+    {
+        owner.flood = None;
+    }
     if states.soul_war_callbacks.sanity.pending.is_some() {
         return Ok(());
     }
@@ -181,12 +211,11 @@ pub(super) async fn drive(
             {
                 continue;
             }
+            if !runtime.contains_live_creature(occurrence.actor) {
+                continue;
+            }
             let key = source_actor(runtime, native, owner.boss).ok_or(())?;
-            if !FORMS.contains(&key.as_str())
-                || !runtime
-                    .companion_snapshot(owner.boss)
-                    .is_ok_and(|boss| boss.health > 0)
-            {
+            if !FORMS.contains(&key.as_str()) {
                 continue;
             }
             let utc = utc.ok_or(())?;
@@ -234,14 +263,14 @@ pub(super) async fn drive(
                             &cells,
                         )
                         .map_err(|_| ())?,
-                        committed: false,
+                        stage: FloodStage::AwaitingCommit,
                     });
                     return Ok(());
                 };
                 if flood.occurrence != occurrence {
                     return Err(());
                 }
-                if !flood.committed {
+                if flood.stage == FloodStage::AwaitingCommit {
                     return Ok(());
                 }
                 Some((execution_now / 1000).checked_add(8000).ok_or(())?)
