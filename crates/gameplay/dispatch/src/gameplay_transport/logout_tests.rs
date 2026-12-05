@@ -4,6 +4,17 @@
 use super::logout::{in_fight_logout_retry, in_fight_retry_after_ms};
 
 #[test]
+fn grace_expiry_release_commit_waits_for_a_busy_durability_holder() {
+    let source = include_str!("composed_admission/grace_expiry.rs");
+    assert!(
+        source.contains(
+            ".retry_durability(\"release_commit\", async || {\n                    self.final_position_store"
+        ),
+        "the generation-fenced grace release must wait for transient holder ownership"
+    );
+}
+
+#[test]
 fn nbeof_logout_storage_and_unknown_commit_fail_without_retry()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::{DurabilityError, SqlxFailureClass};
