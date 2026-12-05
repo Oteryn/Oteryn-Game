@@ -1332,9 +1332,11 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
     from npcfix2_shared_sources import donor_delta as shared_source_delta
     from qh_jimmy_stub import donor_delta as jimmy_stub_delta
     from qready1_clock_landmarks import donor_delta
+    from quarry_cistern import donor_delta as cistern_delta
 
     authored_clock_items = donor_delta(summary)
     jimmy_stub = jimmy_stub_delta(summary)
+    cistern = cistern_delta(summary)
     fathers_burden = summary.get("source", {}).get("fathers_burden_containers", {})
     survey_room = summary.get("source", {}).get("banner_survey_room", {})
 
@@ -1356,6 +1358,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(authored, "items_added")
         - count(warrens, "items_added")
         - count(quarry, "items_added")
+        - cistern["items"]
         - jimmy_stub["items"]
         - count(summary.get("source", {}).get("spirit_will_pickups", {}), "items_added")
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
@@ -1373,6 +1376,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(authored, "tiles_added")
         - count(warrens, "tiles_added")
         - count(quarry, "tiles_added")
+        - cistern["tiles"]
         - jimmy_stub["tiles"]
         - count(survey_room, "tiles_added"),
     }
