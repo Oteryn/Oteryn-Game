@@ -36,10 +36,11 @@ fn parked_hotkey_whose_input_entry_ends_past_its_deadline_is_refused_in_sequence
 }
 
 // #3760 r1 item 5 (T5) without PostgreSQL: on the never-connected root the park wakes `Turn`
-// at its reconcile backoff, well before the cutoff, with no live holder; entering input then
-// runs past the absolute deadline. The hotkey is not dispatched again and is refused in
-// sequence. RED (by trace) on 161607925: `command.rs:71-84` gave HOTKEY_EQUIP no budget
-// (`deadline` was `None`), so the late input ran the hotkey a second time.
+// once its reconcile backoff has passed, before the cutoff, with no live holder; entering
+// input then runs past the absolute deadline. The hotkey is not dispatched again and is
+// refused in sequence. RED (by trace) on 161607925: `command.rs:299-301` entered input with
+// no absolute deadline and no expiry check after it, so the late input dispatched the hotkey
+// a second time (`hotkey_calls` 2).
 #[test]
 fn parked_hotkey_whose_input_entry_ends_past_its_deadline_is_refused_without_postgres() -> TestResult
 {
@@ -695,8 +696,8 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
 // `Turn` at the retry floor whether or not anything returned, so that variant needs routed
 // PostgreSQL. The expired variant never connects: its root is the never-connected fixture
 // and the hotkey still takes its FIFO ticket on it.
-// The late-input variant without one is not advanced: it wakes `Turn` at the reconcile
-// backoff and its input entry then runs past the deadline.
+// The late-input variant without one is advanced past its reconcile backoff but not to the
+// cutoff: it wakes `Turn` and its input entry then runs past the deadline.
 fn parked_hotkey_scenario(admin: Option<String>, late_input: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -842,7 +843,17 @@ async fn parked_hotkey_turn(
             "the returned holder must be back in the idle pool"
         );
         assert!(tokio::time::Instant::now() < deadline - PARK_RESERVE);
-    } else if !late_input {
+    } else if late_input {
+        // Past the reconcile backoff (as the expired variant, every cadence is due), still
+        // before the cutoff: the park wakes `Turn` with no holder returned.
+        tokio::time::advance(
+            deadline
+                - PARK_RESERVE
+                - std::time::Duration::from_millis(20)
+                - tokio::time::Instant::now(),
+        )
+        .await;
+    } else {
         tokio::time::advance(
             deadline - PARK_RESERVE - tokio::time::Instant::now()
                 + std::time::Duration::from_millis(1),

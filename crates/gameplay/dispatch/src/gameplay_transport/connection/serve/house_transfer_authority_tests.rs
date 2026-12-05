@@ -1157,6 +1157,27 @@ impl FreshAdmissionAuthority for ParkedItemMoveAuthority {
         Ok(Some((1, vec![1])))
     }
 
+    // Capability 4 publishes domain 9 in the House snapshot, so the inventory is observed.
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::item_view::InventoryItems> {
+        use crate::gameplay_transport::item_view::{InventoryItems, ItemKey, ViewItem};
+        let definition = std::num::NonZeroU32::new(1)?;
+        Some(InventoryItems {
+            main_backpack: Some(ViewItem {
+                key: ItemKey::Instance([1; 16]),
+                appearance_id: 0,
+                item_definition_ref: definition,
+                count: definition,
+                sub_type: 0,
+            }),
+            entries: Vec::new(),
+            equipment: Vec::new(),
+        })
+    }
+
     async fn activity_transfer_input(
         &self,
         _: AdmittedSession,
@@ -1219,6 +1240,7 @@ fn expired_house_item_move_without_write_is_refused_in_sequence() -> Result<(), 
                 },
             )
             .map_err(|e| format!("{e:?}"))?;
+            let sent = tokio::time::Instant::now();
             write_frame(&mut client, &frame)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -1233,20 +1255,24 @@ fn expired_house_item_move_without_write_is_refused_in_sequence() -> Result<(), 
                     break (reply.command_id, reply.status);
                 }
             };
+            let waited = tokio::time::Instant::now() - sent;
             client.shutdown().await.map_err(|e| e.to_string())?;
             while read_frame(&mut client).await.is_ok() {}
-            Ok::<_, String>(reply)
+            Ok::<_, String>((reply, waited))
         };
         let (end, driven) = tokio::time::timeout(Duration::from_secs(30), async {
             tokio::join!(serving, driving)
         })
         .await
         .map_err(|e| e.to_string())?;
-        assert_eq!(driven?, (1, CommandStatus::Rejected));
+        let (reply, waited) = driven?;
+        assert_eq!(reply, (1, CommandStatus::Rejected));
         assert!(
-            authority.guards.get() >= 1,
-            "the ITEM_MOVE never met the busy holder in its input guard"
+            authority.guards.get() >= 2,
+            "a Turn wake before expiry must retry the parked ITEM_MOVE"
         );
+        assert!(waited >= crate::gameplay_transport::COMMAND_HOLDER_WINDOW - PARK_RESERVE);
+        assert!(waited < crate::gameplay_transport::COMMAND_HOLDER_WINDOW);
         let Err(end) = end else {
             return Err("expected the client to end the House stream".into());
         };

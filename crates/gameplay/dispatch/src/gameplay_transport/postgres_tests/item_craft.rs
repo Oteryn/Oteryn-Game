@@ -279,7 +279,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
             )
             .await;
         let parked = probe.is_err();
-        let probe = probe.unwrap_or(None);
+        let probe = probe.ok().flatten();
         assert!(
             probe.is_none(),
             "a failed craft receipt read must stay pending"
