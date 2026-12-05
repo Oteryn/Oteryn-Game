@@ -476,7 +476,7 @@ pub(super) async fn move_map_item(
     let ground = match loop_ground_in_lane(admission, permit, base, index).await {
         Ok(ground) => ground,
         Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
-        Err(LaneGroundError::Unavailable) => return LoopMoveResult::Unknown,
+        Err(LaneGroundError::Unavailable) => return LoopMoveResult::Retry,
     };
     if ground
         .ground_entry(&minted.item_instance_id)

@@ -893,6 +893,28 @@ pub(super) async fn npc_bank_talk(
     use crate::durability::bank::{BankError, BankNpcSource};
     use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_npc::bank_npc::BankAmountKind;
+    async fn retry_bank_holder<T>(
+        retry: &super::AdmissionRetryBudget<'_>,
+        mut step: impl AsyncFnMut() -> Result<T, BankError>,
+    ) -> Result<T, BankError> {
+        loop {
+            match step().await {
+                Err(BankError::Unavailable(
+                    error @ (crate::durability::DurabilityError::RootNotReady
+                    | crate::durability::DurabilityError::HolderBusy(_)
+                    | crate::durability::DurabilityError::RootPassDeadlineExceeded),
+                )) => {
+                    if !retry
+                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(BankError::Unavailable(error));
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
     if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
         return outcome;
     }
@@ -1540,16 +1562,20 @@ pub(super) async fn npc_bank_talk(
         // Consuming the matched confirmation reserves this command under the current NPC,
         // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
         drop(runtime);
-        match admission
-            .root
-            .enqueue_npc_bank(
-                admission.character,
-                admission.holder,
-                fence,
-                source,
-                request,
-            )
-            .await
+        let retry = super::AdmissionRetryBudget::for_command(admission.root);
+        match retry_bank_holder(&retry, async || {
+            admission
+                .root
+                .enqueue_npc_bank(
+                    admission.character,
+                    admission.holder,
+                    fence,
+                    source.clone(),
+                    request.clone(),
+                )
+                .await
+        })
+        .await
         {
             Ok(()) => {}
             Err(BankError::Unavailable(_)) => return unknown(),
@@ -1569,10 +1595,13 @@ pub(super) async fn npc_bank_talk(
             }
             Err(_) => return rejected(),
         }
-        return match admission
-            .root
-            .resume_npc_bank(admission.character, admission.holder, fence, reference)
-            .await
+        return match retry_bank_holder(&retry, async || {
+            admission
+                .root
+                .resume_npc_bank(admission.character, admission.holder, fence, reference)
+                .await
+        })
+        .await
         {
             Ok(Some(completion)) => {
                 completed_bank_talk(

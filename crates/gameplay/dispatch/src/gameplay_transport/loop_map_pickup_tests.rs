@@ -1064,19 +1064,35 @@ fn scenario_after_mint(
                 std::sync::Arc::get_mut(&mut owner.states)
                     .ok_or("isolated fixture state")?
                     .loop_ground = Default::default();
+                use crate::gameplay_transport::loop_move::map_pickup::AFTER_MAP_MINT;
+                use std::sync::Arc;
+                use tokio::sync::Notify;
+
+                let barrier = Arc::new((Notify::new(), Notify::new()));
+                let retry = crate::gameplay_transport::with_command_write(
+                    crate::gameplay_transport::WriteState::Absent,
+                    AFTER_MAP_MINT.scope(
+                        std::cell::RefCell::new(Some(Arc::clone(&barrier))),
+                        item_move(
+                            &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                        ),
+                    ),
+                );
+                tokio::pin!(retry);
+                tokio::select! {
+                    result = &mut retry => return Err(format!(
+                        "pickup ended before its committed MINT was observed: {result:?}"
+                    ).into()),
+                    () = barrier.0.notified() => {}
+                }
                 let mut lock = harness.pool.begin().await?;
                 sqlx::raw_sql(
                     "LOCK TABLE game_elemental_energy_field_receipts IN ACCESS EXCLUSIVE MODE",
                 )
                 .execute(&mut *lock)
                 .await?;
-                let (step, write) = crate::gameplay_transport::with_command_write(
-                    crate::gameplay_transport::WriteState::Absent,
-                    item_move(
-                        &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
-                    ),
-                )
-                .await;
+                barrier.1.notify_one();
+                let (step, write) = retry.await;
                 lock.rollback().await?;
                 assert_eq!(
                     step,
@@ -1303,10 +1319,7 @@ async fn refuse_ground_drop_checkout(
         .holder_waiter()
         .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    assert_eq!(
-        operation.await,
-        ItemMoveStep::Result(ItemMoveOutcome::Stale, vec![])
-    );
+    assert!(matches!(operation.await, ItemMoveStep::HolderBusy(_)));
     drop(waiter);
     super::maintain_ready(owner.root).await
 }
