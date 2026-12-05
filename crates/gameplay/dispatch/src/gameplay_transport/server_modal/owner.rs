@@ -270,7 +270,7 @@ impl ModalHub {
         root: Root,
         kind: u32,
         payload: &[u8],
-        mut offer: Option<Dialog>,
+        mut offer: Option<(Dialog, Option<DialogInput>)>,
     ) -> Option<Vec<u8>> {
         if root.1 == 0 {
             return None;
@@ -294,7 +294,11 @@ impl ModalHub {
                     .get_mut(&root)
                     .and_then(|entry| entry.notification.take());
                 let notice = notification.is_none();
-                let Some(mut dialog) = notification.or_else(|| offer.take()) else {
+                let (mut dialog, input) = if let Some(notification) = notification {
+                    (notification, None)
+                } else if let Some(offer) = offer.take() {
+                    offer
+                } else {
                     return Reply::None.encode().ok();
                 };
                 dialog.id = 1;
@@ -317,7 +321,7 @@ impl ModalHub {
                 if notice {
                     entry.seen = Some(digest);
                 }
-                entry.input = None;
+                entry.input = input;
                 entry.answer_input = None;
                 entry.pending = Some(dialog.clone());
                 return entry.dialog_reply(&dialog);

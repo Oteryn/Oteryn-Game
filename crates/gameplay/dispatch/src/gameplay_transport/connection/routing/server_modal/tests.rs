@@ -9,12 +9,17 @@ use oteryn_protocol_oteryn::server_modal::{
     Answer, CAPABILITY_SERVER_MODAL_V1, COMMAND_TYPE_SERVER_MODAL_ANSWER,
     COMMAND_TYPE_SERVER_MODAL_QUERY, Dialog, Image, Reply,
 };
-use std::cell::Cell;
+use oteryn_protocol_oteryn::server_modal::input::{
+    CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue,
+    decode_reply_with_input,
+};
+use std::cell::{Cell, RefCell};
 struct Authority {
     notices: ServerMessageHub,
     modals: ModalHub,
     calls: Cell<u32>,
     motd: Cell<Option<&'static str>>,
+    input: RefCell<Option<DialogInput>>,
 }
 impl FreshAdmissionAuthority for Authority {
     async fn admit(
@@ -35,6 +40,13 @@ impl FreshAdmissionAuthority for Authority {
             admitted.game_session_id,
             admitted.continuity.connection_generation,
         )?;
+        if admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_SERVER_MODAL_INPUT_V1)
+        {
+            self.modals.select_input(root)?;
+        }
         self.modals
             .execute(
                 root,
@@ -58,13 +70,14 @@ impl FreshAdmissionAuthority for Authority {
                         })
                     },
                     motd::dialog,
-                ),
+                )
+                .map(|dialog| (dialog, self.input.borrow().clone())),
             )
             .map(crate::gameplay_transport::server_modal::ServerModalOutcome::Reply)
     }
 }
 #[test]
-fn server_modal_real_route_checks_capability_connection_ids_and_duplicate_answers()
+fn server_modal_real_route_checks_capability_ids_duplicate_answers_and_input_descriptor()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -90,6 +103,7 @@ fn server_modal_real_route_checks_capability_connection_ids_and_duplicate_answer
                         modals: Default::default(),
                         calls: Cell::new(0),
                         motd: Cell::new(None),
+                        input: RefCell::new(None),
                     };
                     assert!(authority.notices.join(session, 1));
                     let query = oteryn_protocol_oteryn::ClientCommandView {
@@ -268,6 +282,50 @@ fn server_modal_real_route_checks_capability_connection_ids_and_duplicate_answer
                         return Err("post-acknowledgement query".into());
                     };
                     assert_eq!(Reply::decode(&payload)?, Reply::None);
+
+                    admitted.continuity.connection_generation = 3;
+                    assert!(authority.notices.join(session, 3));
+                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                        &[
+                            OfferedCapability {
+                                id: 92,
+                                requires: &[],
+                            },
+                            OfferedCapability {
+                                id: CAPABILITY_SERVER_MODAL_V1,
+                                requires: &[92],
+                            },
+                            OfferedCapability {
+                                id: CAPABILITY_SERVER_MODAL_INPUT_V1,
+                                requires: &[CAPABILITY_SERVER_MODAL_V1],
+                            },
+                        ],
+                        &[
+                            92,
+                            CAPABILITY_SERVER_MODAL_V1,
+                            CAPABILITY_SERVER_MODAL_INPUT_V1,
+                        ],
+                    )
+                    .ok_or("input selection")?;
+                    authority.motd.set(None);
+                    let input = DialogInput {
+                        kind: InputKind::Amount,
+                        minimum: 1,
+                        maximum: 20,
+                        initial: Some(InputValue::Amount(4)),
+                    };
+                    *authority.input.borrow_mut() = Some(input.clone());
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload) =
+                        route(&authority, &admitted, query).await
+                    else {
+                        return Err("input query reply".into());
+                    };
+                    let (Reply::Dialog(_), Some(descriptor)) =
+                        decode_reply_with_input(&payload)?
+                    else {
+                        return Err("input descriptor".into());
+                    };
+                    assert_eq!(descriptor, input);
                     Ok(())
                 })
         })?

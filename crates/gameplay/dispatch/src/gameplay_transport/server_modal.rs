@@ -119,7 +119,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.states
             .server_modals
-            .execute(root, kind, payload, motd::dialog(self.server_motd))
+            .execute(
+                root,
+                kind,
+                payload,
+                motd::dialog(self.server_motd).map(|dialog| (dialog, None)),
+            )
             .map(ServerModalOutcome::Reply)
     }
 }

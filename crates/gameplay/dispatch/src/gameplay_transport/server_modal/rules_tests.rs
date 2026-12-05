@@ -387,7 +387,7 @@ fn modal_defaults_roundtrip_from_server_owner_to_client_keyboard_model() -> Resu
     };
     let request = query(&mut panel).ok_or("client query")?;
     let payload = hub
-        .execute(root, request.kind, &request.payload, Some(dialog))
+        .execute(root, request.kind, &request.payload, Some((dialog, None)))
         .ok_or("server query")?;
     assert!(apply_result(
         &mut panel,
@@ -428,7 +428,12 @@ fn modal_defaults_roundtrip_from_server_owner_to_client_keyboard_model() -> Resu
     };
     let command = query(&mut legacy_panel).ok_or("legacy query")?;
     let payload = legacy_hub
-        .execute(root, command.kind, &command.payload, Some(legacy_dialog))
+        .execute(
+            root,
+            command.kind,
+            &command.payload,
+            Some((legacy_dialog, None)),
+        )
         .ok_or("legacy reply")?;
     assert_eq!(payload.first(), Some(&1));
     assert!(apply_result(
