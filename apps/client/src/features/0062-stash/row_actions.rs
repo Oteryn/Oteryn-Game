@@ -46,17 +46,10 @@ impl PlayLink {
 
     pub(crate) fn stash_open_row_market(&self) {
         let definition = lock(&self.mailbox).stash.market_definition.take();
-        if let Some(definition) = definition {
-            if self.market_available()
-                && self.market_query(oteryn_client_ui::market::details::Query::Book {
-                    definition: definition.get(),
-                    page: 0,
-                })
-            {
-                self.market_set_open(true);
-            } else {
-                lock(&self.mailbox).stash.feedback = Some("Could not open the Market item".into());
-            }
+        if let Some(definition) = definition
+            && !self.market_open_stash_book(definition.get())
+        {
+            lock(&self.mailbox).stash.feedback = Some("Could not open the Market item".into());
         }
     }
 }
@@ -67,52 +60,21 @@ impl Outbox {
         session: &mut impl Stepper,
         command: &FeatureCommand,
     ) -> Result<bool, oteryn_session::SessionError> {
-        use oteryn_client_runtime::stash::StashCommand;
         let Ok(intent) = stash::decode_stash_row_intent(&command.payload) else {
             return Ok(false);
         };
-        let (page, reverse, filter) = {
+        let (browse, reverse) = {
             let mailbox = lock(&self.0);
             let panel = &mailbox.stash;
             if panel.row_action != Some(intent) {
                 return Ok(false);
             }
-            let page = if panel.reverse {
-                panel
-                    .last_server_page
-                    .unwrap_or(0)
-                    .saturating_sub(panel.page)
-            } else {
-                panel.page
-            };
-            let filter = stash::StashFilter {
-                search: panel.query.trim().into(),
-                category: panel.category.trim().into(),
-                trader: panel.trader.trim().into(),
-                stock_order: panel.sort == oteryn_client_ui::stash::Sort::Stock,
-            };
-            (page, panel.reverse, filter)
+            let browse =
+                preflight::browse(panel).ok_or(oteryn_session::SessionError::SessionUnusable)?;
+            (browse, panel.reverse)
         };
-        let browse = StashCommand::filtered(
-            stash::StashIntent {
-                page,
-                action: stash::StashAction::Browse,
-            },
-            Some(filter),
-        )
-        .ok_or(oteryn_session::SessionError::SessionUnusable)?;
-        let mut response = session.stash(&browse).await?;
-        let opened = matches!(
-            response.status,
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) && response.reply.outcome == stash::StashOutcome::Opened
-            && response.reply.page == page;
-        let valid = opened
-            && response
-                .reply
-                .rows
-                .iter()
-                .any(|row| row.handle == intent.row && !row.migration_required);
+        let page = browse.intent.page;
+        let (mut response, opened, valid) = preflight::reopen(session, &browse, intent.row).await?;
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.stash;
         if panel.row_action != Some(intent) {
@@ -156,10 +118,22 @@ impl Outbox {
         }
         panel.pending = false;
         panel.row_action = None;
+        let definition = stash::decode_stash_row_result(&result.payload);
+        if matches!(
+            result.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) && let Ok(definition) = &definition
+            && intent.action.changes_loot_list()
+        {
+            mailbox.discovery.loot.apply_stash_filter_edit(
+                definition.get(),
+                intent.action == stash::StashRowAction::LootAdd,
+            );
+        }
+        let panel = &mut mailbox.stash;
         if !panel.open {
             return;
         }
-        let definition = stash::decode_stash_row_result(&result.payload);
         panel.feedback = Some(
             match (result.status, definition, intent.action) {
                 (

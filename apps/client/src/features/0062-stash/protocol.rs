@@ -5,6 +5,9 @@ use crate::play::{
 use oteryn_client_runtime::stash::StashResponse;
 
 #[cfg(any(test, bevy_shell))]
+#[path = "preflight.rs"]
+mod preflight;
+#[cfg(any(test, bevy_shell))]
 #[path = "prices.rs"]
 mod prices;
 #[path = "reverse.rs"]

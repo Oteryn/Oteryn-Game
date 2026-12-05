@@ -25,6 +25,37 @@ pub enum Action {
         fallback: bool,
     },
 }
+
+impl Panel {
+    pub fn apply_stash_filter_edit(&mut self, definition: u32, add: bool) {
+        let Some(mode) = self.active_filter_mode else {
+            self.skipped.remove(&definition);
+            self.accepted.remove(&definition);
+            return;
+        };
+        let list = if mode == QuickLootFilterMode::Accept {
+            &mut self.accepted
+        } else {
+            &mut self.skipped
+        };
+        let action = if add {
+            list.insert(definition);
+            Action::Add { mode, definition }
+        } else {
+            list.remove(&definition);
+            Action::Remove { mode, definition }
+        };
+        self.record_edit(action);
+    }
+
+    fn record_edit(&mut self, action: Action) {
+        if self.confirmed.len() == 100 {
+            self.confirmed.remove(0);
+        }
+        self.confirmed.push(action);
+    }
+}
+
 pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending.is_some() {
         return None;
@@ -112,11 +143,9 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
             Action::LootAll | Action::Corpse(_) | Action::Item(_)
         );
         if !looted {
-            if panel.confirmed.len() == 100 {
-                panel.confirmed.remove(0);
-            }
             match &action {
                 Action::Add { mode, definition } => {
+                    panel.active_filter_mode = Some(*mode);
                     let list = if *mode == QuickLootFilterMode::Accept {
                         &mut panel.accepted
                     } else {
@@ -125,6 +154,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                     list.insert(*definition);
                 }
                 Action::Remove { mode, definition } => {
+                    panel.active_filter_mode = Some(*mode);
                     let list = if *mode == QuickLootFilterMode::Accept {
                         &mut panel.accepted
                     } else {
@@ -133,12 +163,14 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                     list.remove(definition);
                 }
                 Action::Clear(mode) => {
+                    panel.active_filter_mode = Some(*mode);
                     if *mode == QuickLootFilterMode::Accept {
                         panel.accepted.clear();
                     } else {
                         panel.skipped.clear();
                     }
                 }
+                Action::Select(mode) => panel.active_filter_mode = Some(*mode),
                 Action::Destination { category, .. } => {
                     panel.destinations.retain(|previous| {
                         !matches!(previous,
@@ -148,7 +180,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                 }
                 _ => {}
             }
-            panel.confirmed.push(action);
+            panel.record_edit(action);
         }
         panel.result = Some(result);
         panel.feedback = tr!("Confirmed by the server").into();
