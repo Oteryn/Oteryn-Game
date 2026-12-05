@@ -57,6 +57,6 @@ fn party_chat_refusal_explains_membership_without_retry_delay() {
         },
     );
     assert!(!panel.pending);
-    assert!(panel_text(&panel).contains("You are not allowed in this room"));
+    assert!(panel_text(&panel).contains("No party"));
     assert!(!panel_text(&panel).contains("seconds"));
 }

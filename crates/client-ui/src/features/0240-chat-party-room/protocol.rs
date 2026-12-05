@@ -23,20 +23,11 @@ pub fn request(panel: &mut ChatPartyRoomPanel) -> Option<ChatIntent> {
 
 pub fn apply_result(panel: &mut ChatPartyRoomPanel, outcome: &ChatOutcome) {
     panel.pending = false;
+    // The app adds the shared chat result text, including any retry delay.
     panel.feedback = match outcome.disposition {
-        ChatDisposition::Ok => None,
-        ChatDisposition::Muted | ChatDisposition::Exhausted => Some(lfmt!(
-            "Wait {} seconds before speaking",
-            outcome.wait_seconds
-        )),
-        ChatDisposition::LevelTooLow => Some(tr!("Your level is too low").into()),
-        ChatDisposition::NoVocation => Some(tr!("This room requires a vocation").into()),
-        ChatDisposition::RoomNotOpen => Some(tr!("Open the room before speaking").into()),
-        ChatDisposition::ChatUnavailable => Some(tr!("Chat is unavailable").into()),
-        ChatDisposition::NotOnline => Some(tr!("The named player is not online").into()),
-        ChatDisposition::Rejected => Some(tr!("The server rejected the chat command").into()),
-        ChatDisposition::NotAllowed => Some(tr!("You are not allowed in this room").into()),
-        ChatDisposition::NotInvited => Some(tr!("You are not invited to this channel").into()),
+        ChatDisposition::Muted => Some(tr!("Muted").into()),
+        ChatDisposition::NotAllowed => Some(tr!("No party").into()),
+        _ => None,
     };
 }
 

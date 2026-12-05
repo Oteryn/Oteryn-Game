@@ -169,7 +169,7 @@ fn party_rejections_preserve_disposition_and_retry_delay() {
         (
             ChatDisposition::Muted,
             17,
-            "Wait 17 seconds before speaking",
+            "Wait 17 seconds before speaking (Muted)",
         ),
         (
             ChatDisposition::Exhausted,
@@ -179,7 +179,7 @@ fn party_rejections_preserve_disposition_and_retry_delay() {
         (
             ChatDisposition::NotAllowed,
             0,
-            "You are not allowed in this room",
+            "You are not allowed in this room (No party)",
         ),
     ] {
         lock(&outbox.0).chat_party_room.pending = true;
