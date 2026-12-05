@@ -427,6 +427,46 @@ def test_no_stage_checks_binary_conflicts_without_decoding() -> None:
             assert rc.unresolved_worktree_paths() == ["dialogue.json.gz", "quest.json"]
 
 
+def test_quarry_recovery_preserves_conflict_resolutions_in_the_worktree() -> None:
+    class ReachedRecovery(Exception):
+        pass
+
+    receipt = "tmp/drift-watch-quarry-recovery.json"
+    expected = [
+        "python3",
+        "tools/content-schema/world-authoring/drift_watch_quarry.py",
+        "--recover",
+    ]
+    for no_stage, conflict in ((True, SOURCES), (False, DERIVED)):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            stopped_merge(root, [conflict])
+            marked = (root / conflict).read_bytes()
+            stages = git(root, "ls-files", "-u")
+            write(root, receipt, "pending Quarry publication")
+            resolved = {"items": ["already resolved in the worktree"]}
+            argv = ["regenerate_content.py", "--resolve"]
+            if no_stage:
+                argv.append("--no-stage")
+            with (
+                patch.multiple(
+                    rc, ROOT=root, PIN_TEST=root / rc.PIN_PATH, WORLD=root / "content/world"
+                ),
+                patch.object(sys, "argv", argv),
+                patch.object(rc, "run", side_effect=ReachedRecovery) as run,
+            ):
+                with unittest.TestCase().assertRaisesRegex(SystemExit, "conflict-free worktree"):
+                    rc.main()
+                run.assert_not_called()
+                assert (root / conflict).read_bytes() == marked
+                write(root, conflict, resolved)
+                with unittest.TestCase().assertRaises(ReachedRecovery):
+                    rc.main()
+                run.assert_called_once_with(expected)
+            assert json.loads((root / conflict).read_bytes()) == resolved
+            assert git(root, "ls-files", "-u") == stages
+
+
 def test_callback_proof_refresh_preserves_reviewed_snapshots() -> None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -1849,6 +1889,7 @@ def main() -> None:
         test_normal_repin_updates_raw_extent_without_rewriting_history_checks,
         test_source_cohort_extent_separates_npc_profiles_and_tracks_successors,
         test_no_stage_checks_binary_conflicts_without_decoding,
+        test_quarry_recovery_preserves_conflict_resolutions_in_the_worktree,
         test_world_regeneration_stages_generated_closure_only,
         test_worker_conflict_scan_accepts_binary_and_rejects_unresolved_paths,
         test_import_conflict_fails_closed_and_keeps_both_sides,

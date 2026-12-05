@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import stat
-import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -202,34 +201,36 @@ def overlay_outputs(outputs, root=ROOT):
     )
 
 
-def replace_bytes(path, data):
-    # Stage beside the destination so the replacement stays atomic.
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged:
-        staged_path = Path(staged.name)
-        try:
+def replace_bytes(path, data, stage):
+    staged = stage.open("xb")
+    try:
+        with staged:
             staged.write(data)
-            staged.close()
-            if path.exists():
-                staged_path.chmod(stat.S_IMODE(path.stat().st_mode))
-            os.replace(staged_path, path)
-        finally:
-            staged_path.unlink(missing_ok=True)
+        mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+        stage.chmod(mode)
+        os.replace(stage, path)
+    finally:
+        stage.unlink(missing_ok=True)
 
 
 def publish(root, check, recover_only):
     import fcntl
 
     receipt = root / RECOVERY
-    if recover_only and not receipt.exists():
+    stage = receipt.with_suffix(".stage")
+    if recover_only and not (receipt.exists() or stage.exists()):
         return
     # Both standalone retries and the early regeneration step take this lock.
     lock = os.open(root / PLACEMENTS, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(lock, fcntl.LOCK_SH if check else fcntl.LOCK_EX)
+        if not check:
+            # A killed writer can leave only this slot in the ignored tmp directory.
+            stage.unlink(missing_ok=True)
         if receipt.exists():
             if check:
                 raise ValueError("Drift Watch quarry terrain publication is pending")
-            recover_publication(root, receipt)
+            recover_publication(root, receipt, stage)
         elif not recover_only:
             before = {path: (root / path).read_bytes() for path in OUTPUTS}
             inputs = {path: (root / path).read_bytes() for path in RECOVERY_INPUTS}
@@ -255,13 +256,15 @@ def publish(root, check, recover_only):
                 }
             )
             receipt.parent.mkdir(exist_ok=True)
-            replace_bytes(receipt, digest(pending).encode("ascii") + b"\n" + pending)
-            recover_publication(root, receipt)
+            replace_bytes(
+                receipt, digest(pending).encode("ascii") + b"\n" + pending, stage
+            )
+            recover_publication(root, receipt, stage)
     finally:
         os.close(lock)
 
 
-def recover_publication(root, receipt):
+def recover_publication(root, receipt, stage):
     checksum, _, raw = receipt.read_bytes().partition(b"\n")
     if checksum != digest(raw).encode("ascii"):
         raise ValueError("Drift Watch quarry recovery receipt digest differs")
@@ -281,7 +284,7 @@ def recover_publication(root, receipt):
             raise ValueError(f"{path} differs during Drift Watch quarry recovery")
         replacements[path] = desired
     for path, data in replacements.items():
-        replace_bytes(root / path, data)
+        replace_bytes(root / path, data, stage)
     receipt.unlink()
 
 

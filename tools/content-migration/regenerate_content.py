@@ -621,7 +621,7 @@ def needs_person(path: str, derived: set[str]) -> bool:
     return path not in derived and path != PIN_PATH
 
 
-def resolve_conflicts() -> list[str]:
+def resolve_conflicts(*, write: bool = True) -> list[str]:
     conflicted = git("diff", "--name-only", "--diff-filter=U").splitlines()
     derived = derived_paths()
     manual = [path for path in conflicted if needs_person(path, derived)]
@@ -646,6 +646,8 @@ def resolve_conflicts() -> list[str]:
         for path in manual:
             print(f"  {path}", file=sys.stderr)
         sys.exit(2)
+    if not write:
+        return conflicted
     for path in conflicted:
         if path == SPELLS_MANIFEST:
             continue  # hashed below, once the files it names are resolved
@@ -1206,14 +1208,19 @@ def main() -> int:
             if command[0] != "python3" or (ROOT / command[1]).is_file():
                 run(command)
         return 0
-    if args.no_stage and unresolved_worktree_paths():
-        raise SystemExit("--no-stage requires a conflict-free worktree")
+    receipt = ROOT / "tmp/drift-watch-quarry-recovery.json"
+    pending = receipt.exists()
+    if (args.no_stage or (args.resolve and pending)) and unresolved_worktree_paths():
+        if args.no_stage:
+            raise SystemExit("--no-stage requires a conflict-free worktree")
+        raise SystemExit("Quarry recovery requires a conflict-free worktree")
+    conflicted = []
+    if args.resolve and not args.no_stage:
+        # A pending publication was reached after the first run seeded its
+        # derived conflicts. Check resolver ownership without replacing those bytes.
+        conflicted = resolve_conflicts(write=not pending)
     # Earlier placement producers also read the index and base capture.
-    if (ROOT / "tmp/drift-watch-quarry-recovery.json").exists():
-        if args.resolve and git("diff", "--name-only", "--diff-filter=U").strip():
-            raise SystemExit(
-                "Finish the pending Drift Watch quarry publication before resolving the merge"
-            )
+    if pending or receipt.with_suffix(".stage").exists():
         run(
             [
                 "python3",
@@ -1221,7 +1228,6 @@ def main() -> int:
                 "--recover",
             ]
         )
-    conflicted = resolve_conflicts() if args.resolve and not args.no_stage else []
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])

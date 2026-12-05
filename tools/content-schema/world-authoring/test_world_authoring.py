@@ -6,7 +6,10 @@ import gzip
 import hashlib
 import json
 import shutil
+import signal
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -1049,8 +1052,8 @@ class QuarryProducerTest(unittest.TestCase):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(data)
 
-                def stop_after_replace(path, data, stop_path=root / interrupted):
-                    replace(path, data)
+                def stop_after_replace(path, data, stage, stop_path=root / interrupted):
+                    replace(path, data, stage)
                     if path == stop_path:
                         raise OSError("publication interrupted")
 
@@ -1069,6 +1072,75 @@ class QuarryProducerTest(unittest.TestCase):
                 actual = {path: (root / path).read_bytes() for path in generated}
                 self.assertEqual(actual, generated)
                 self.assertFalse((root / quarry.RECOVERY).exists())
+
+    def test_interrupted_staging_leaves_no_unindexed_files(self):
+        interrupt = """
+import os
+from pathlib import Path
+import signal
+import sys
+
+import drift_watch_quarry as quarry
+
+root, interrupted = Path(sys.argv[1]), Path(sys.argv[2])
+replace = os.replace
+
+def stop_before_replace(src, dst):
+    if dst == interrupted:
+        os.kill(os.getpid(), signal.SIGKILL)
+    replace(src, dst)
+
+os.replace = stop_before_replace
+quarry.overlay_outputs = lambda out, _: out.update(
+    {path: path.encode() for path in quarry.OUTPUTS}
+)
+quarry.publish(root, check=False, recover_only=False)
+"""
+        initial = dict.fromkeys(quarry.OUTPUTS, b"previous")
+        generated = {path: path.encode() for path in quarry.OUTPUTS}
+        inputs = dict.fromkeys(quarry.RECOVERY_INPUTS, b"source")
+        for interrupted in (quarry.RECOVERY, *quarry.OUTPUTS):
+            with (
+                self.subTest(interrupted=interrupted),
+                tempfile.TemporaryDirectory() as work,
+            ):
+                root = Path(work)
+                for path, data in {**initial, **inputs}.items():
+                    target = root / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+                child = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        interrupt,
+                        str(root),
+                        str(root / interrupted),
+                    ],
+                    cwd=Path(quarry.__file__).parent,
+                    capture_output=True,
+                    check=False,
+                    text=True,
+                )
+                self.assertEqual(child.returncode, -signal.SIGKILL, child.stderr)
+                quarry.publish(root, check=False, recover_only=True)
+                if interrupted == quarry.RECOVERY:
+                    self.assertEqual(
+                        list((root / quarry.RECOVERY).parent.iterdir()), []
+                    )
+                    self.assertEqual(
+                        {path: (root / path).read_bytes() for path in initial}, initial
+                    )
+                    with mock.patch.object(
+                        quarry, "overlay_outputs", lambda out, _: out.update(generated)
+                    ):
+                        quarry.publish(root, check=False, recover_only=False)
+                actual = {
+                    path.relative_to(root).as_posix(): path.read_bytes()
+                    for path in root.rglob("*")
+                    if path.is_file()
+                }
+                self.assertEqual(actual, {**generated, **inputs})
 
 
 class CommittedContentTest(unittest.TestCase):
