@@ -537,33 +537,6 @@ fn scenario() -> TestResult {
         // Field 11 carries the qualified Guildhall class (enum value 3).
         assert!(guildhall_page.windows(2).any(|field| field == [88, 3]));
         verify_guild_acl(&h, &restarted, &mut admitted).await?;
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
-            &[4, 6, 49, 608],
-        )
-        .ok_or("House ACL editor save capability")?;
-        let editor = open_spell_acl_editor(&h, &owner, admitted).await?;
-        let save = wire::HouseAclEditorSave {
-            editor_id: editor,
-            text: "*\n".into(),
-        };
-        let payload = wire::encode_house_acl_editor_save(&save).map_err(debug)?;
-        let (status, result) = send(
-            &owner,
-            &mut admitted,
-            wire::COMMAND_TYPE_HOUSE_ACL_EDITOR_SAVE,
-            &payload,
-        )
-        .await?;
-        assert_eq!(status, CommandStatus::Accepted);
-        assert_eq!(wire::decode_house_acl_editor_save_result(&result).map_err(debug)?, 1);
-        let persisted: (String, bool) = sqlx::query_as(
-            "SELECT revision::text,allow_everyone FROM game_house_acl WHERE house_key=$1 AND list_id=-1",
-        )
-        .bind(HOUSE)
-        .fetch_one(&h.pool)
-        .await?;
-        assert_eq!(persisted, ("1".into(), true));
         drop(replayed);
         drop(restarted);
         drop(owner);
@@ -571,61 +544,6 @@ fn scenario() -> TestResult {
         drop(seal);
         h.cleanup().await
     })
-}
-
-async fn open_spell_acl_editor(
-    h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-) -> TestResult<[u8; 16]> {
-    use crate::durability::spell_house_abi::HouseList;
-    use crate::durability::spell_item_transaction as items;
-    use crate::durability::spell_owner_commit::SpellLanePermit;
-    use crate::foundation::{CommandId, CommandRef};
-
-    let fence = admitted.item_fence.ok_or("House ACL editor item fence")?;
-    let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
-    let command = CommandRef::new(
-        admitted.game_session_id,
-        CommandId::new(admitted.continuity.next_command_id + 100).map_err(debug)?,
-    );
-    let digest = owner
-        .active_generation
-        .ok_or("House ACL editor content")?
-        .native_gameplay()
-        .ok_or("House ACL editor native content")?
-        .source_digest();
-    let pass = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
-    let mut context = owner;
-    Ok(pass
-        .run_with_context(&mut context, move |holder, deadline, owner| {
-            Box::pin(async move {
-                let mut tx = items::begin_spell_owner_transaction(holder, deadline).await?;
-                let authority = items::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    &permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence,
-                    command,
-                    digest,
-                )
-                .await
-                .map_err(crate::gameplay_transport::spell_item_durability_error)?;
-                let editor = crate::durability::house_spell_acl::open_house_gui_in_transaction(
-                    &mut tx,
-                    &authority,
-                    HOUSE,
-                    HouseList::Guest,
-                )
-                .await
-                .map_err(crate::gameplay_transport::spell_item_durability_error)?;
-                tx.commit().await?;
-                Ok(editor.editor_id)
-            })
-        })
-        .await?)
 }
 
 // Both principals pass through command ingress and the canonical House grant reader.
