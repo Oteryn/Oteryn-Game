@@ -9,7 +9,7 @@
     },
     {
       "path": "content/items/definitions/srx1-item-updates.json",
-      "sha256": "e2dcd4c10adf285b96ab71da5ff8990f6c05a890bca1cd605676f9bdd1c351eb"
+      "sha256": "5643df5c09018b52e18bbb94431750af74e14dc92a47f00a3a167f13ec1ccc3f"
     },
     {
       "path": "content/items/definitions/starting-loadout-profiles.json",
@@ -7309,7 +7309,9 @@
     "oteryn:item.tibia.i54352",
     "oteryn:item.tibia.i54353",
     "oteryn:item.tibia.i54354",
+    "oteryn:item.tibia.i54359",
     "oteryn:item.tibia.i54361",
+    "oteryn:item.tibia.i54362",
     "oteryn:item.tibia.i54363",
     "oteryn:item.tibia.i54364",
     "oteryn:item.tibia.i54369",
