@@ -192,17 +192,21 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         // B04: house guild ACL and auction ordering use their gated command routes.
         (515, &[6252], &[]),
         (614, &[6390], &[]),
+        (591, &[6345], &[]),
+        (601, &[6364], &[]),
         (602, &[6365], &[]),
         // Raid warnings extend command 72 with a separately gated selector.
         (626, &[], &[]),
         // B03: Container Pages uses the gated seek command.
         (606, &[6375], &[]),
+        (607, &[6376, 6377], &[]),
         (
             forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
             &[forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN],
             &[],
         ),
         (693, &[6466], &[]),
+        (694, &[6467], &[]),
         (733, &[6475], &[]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();

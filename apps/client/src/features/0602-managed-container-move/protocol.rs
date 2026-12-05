@@ -6,7 +6,7 @@ use crate::{
     play::{Outbox, PlayLink, mailbox::lock},
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
-use oteryn_protocol_oteryn::container_batch::{self as wire, Reply, Request};
+use oteryn_session::container_batch::{self as wire, Reply, Request};
 use oteryn_session::{CommandStatus, GatedCommandResult, ItemHandle};
 use std::num::NonZeroU64;
 

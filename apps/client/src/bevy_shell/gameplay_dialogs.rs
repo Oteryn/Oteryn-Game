@@ -21,7 +21,10 @@ struct Request {
     id: u64,
     generation: u64,
     content: Content,
-    rotation: Option<(TileCoord, oteryn_protocol_oteryn::world_object::UseTarget)>,
+    rotation: Option<(
+        TileCoord,
+        oteryn_session::world_context::world_object::UseTarget,
+    )>,
 }
 struct AttackChoice {
     position: oteryn_session::ActorPosition,

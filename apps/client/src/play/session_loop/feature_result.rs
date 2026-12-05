@@ -1,5 +1,6 @@
 //! Applies feature replies that do not need session-loop state.
 use super::Outbox;
+use oteryn_client_runtime::cyclopedia_map::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1;
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_session::GatedCommandResult;
 
@@ -30,7 +31,7 @@ pub(super) fn apply_feature_result(
         53 => outbox.world_event_result(result),
         54 | 55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
         39 | 49 | 57 | 134 | 515 | 614 => outbox.properties_result(command, result),
-        oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1 => {
+        CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1 => {
             outbox.cyclopedia_raid_warnings_result(result);
         }
         97 if command.kind == 113 && command.payload == [5] => {
@@ -91,18 +92,16 @@ pub(super) fn apply_feature_result(
         }
         595 => outbox.cyclopedia_character_result(result),
         #[cfg(bevy_shell)]
-        oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1 => {
+        oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1 => {
             outbox.managed_move_result(result)
         }
         #[cfg(bevy_shell)]
-        oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1 => {
-            outbox.item_rotate_result(result)
-        }
+        oteryn_session::item_rotate::CAPABILITY_ITEM_ROTATE_V1 => outbox.item_rotate_result(result),
         oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1 => {
             outbox.quick_loot_destination_result(command.kind, result);
         }
         #[cfg(bevy_shell)]
-        oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1 => {
+        oteryn_session::container_batch::CAPABILITY_STASH_CONTAINER_V1 => {
             outbox.stash_container_result(command, result)
         }
         _ => {}

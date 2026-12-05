@@ -280,10 +280,9 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             if can_rotate(slot, owner)
                 && let Some((play, item)) = owner.play.as_ref().zip(slot.current_item(owner))
             {
-                play.link
-                    .item_rotate(&oteryn_protocol_oteryn::world_object::UseTarget::Item(
-                        item.handle,
-                    ));
+                play.link.item_rotate(
+                    &oteryn_session::world_context::world_object::UseTarget::Item(item.handle),
+                );
             }
             ui.menu = None;
         }

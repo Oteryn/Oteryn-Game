@@ -6,7 +6,7 @@ use crate::{
     play::{GroundItem, Outbox, PlayLink, PlayView, mailbox::lock},
 };
 use oteryn_client_runtime::{raw_feature::FeatureCommand, world_interaction::Target};
-use oteryn_protocol_oteryn::{item_rotate as wire, world_object::UseTarget};
+use oteryn_session::{item_rotate as wire, world_context::world_object::UseTarget};
 use oteryn_renderer::TileCoord;
 use oteryn_session::{CommandStatus, EntityDetail, GatedCommandResult};
 

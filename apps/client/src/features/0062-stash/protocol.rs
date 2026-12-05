@@ -32,7 +32,7 @@ impl Outbox {
         mailbox.stash.actions_selected =
             session.feature_selected(oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1);
         mailbox.stash.container_selected = session.feature_selected(
-            oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
+            oteryn_session::container_batch::CAPABILITY_STASH_CONTAINER_V1,
         );
     }
     pub(in crate::play) fn stash_initialize(&self, selected: bool) {

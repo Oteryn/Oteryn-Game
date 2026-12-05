@@ -17,7 +17,7 @@ use oteryn_client_ui::stash::{
     ContainerStow, Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
 };
 use oteryn_client_ui_bevy as source;
-use oteryn_protocol_oteryn::container_batch::Request as ContainerRequest;
+use oteryn_session::container_batch::Request as ContainerRequest;
 use supply_filter::{SupplyFilter, SupplyMenu, SupplySelection};
 #[derive(Component)]
 struct Quantity;

@@ -3,7 +3,7 @@ use super::*;
 use crate::{combat_input::PlayCommand, play::PlayLink};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_client_ui::stash::{ContainerStow, Intent, StashPanel};
-use oteryn_protocol_oteryn::container_batch::{
+use oteryn_session::container_batch::{
     CAPABILITY_STASH_CONTAINER_V1, COMMAND_TYPE_STASH_CONTAINER, Reply, Request,
 };
 use oteryn_session::{CommandStatus, GatedCommandResult};

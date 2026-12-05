@@ -240,11 +240,10 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         });
         #[cfg(not(bevy_shell))]
         capabilities.retain(|id| {
-            *id != oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1
+            *id != oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1
         });
         #[cfg(not(bevy_shell))]
-        capabilities
-            .retain(|id| *id != oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1);
+        capabilities.retain(|id| *id != oteryn_session::item_rotate::CAPABILITY_ITEM_ROTATE_V1);
         #[cfg(not(bevy_shell))]
         capabilities
             .retain(|id| *id != oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);

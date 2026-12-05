@@ -1,7 +1,7 @@
 //! Owned familiar choices and their server-confirmed selection.
 use super::*;
 use crate::play::PlayLink;
-use oteryn_protocol_oteryn::appearance::familiar::{Change, View};
+use oteryn_session::familiar::{Change, View};
 
 #[derive(Clone)]
 pub(super) enum Control {

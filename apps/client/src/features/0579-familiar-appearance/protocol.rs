@@ -1,11 +1,13 @@
 //! Familiar requests use the existing sequenced session command channel.
+#[cfg(bevy_shell)]
 use crate::{
     combat_input::PlayCommand,
-    play::{Outbox, PlayLink, mailbox::lock},
+    play::PlayLink,
 };
+use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
-use oteryn_protocol_oteryn::appearance::familiar::{self, Change, View};
 use oteryn_session::{CommandStatus, GatedCommandResult};
+use oteryn_session::familiar::{self, Change, View};
 
 pub(crate) const CAPABILITY: u32 = familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1;
 
@@ -16,6 +18,7 @@ pub(in crate::play) struct Exchange {
     reply: Option<Result<View, &'static str>>,
 }
 
+#[cfg(bevy_shell)]
 impl PlayLink {
     pub(crate) fn familiar_selected(&self) -> bool {
         lock(&self.mailbox).familiar_appearance.selected

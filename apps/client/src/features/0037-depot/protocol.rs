@@ -1,12 +1,9 @@
 use crate::play::{Outbox, Stepper, mailbox::lock};
 use oteryn_client_runtime::depot::{DepotIntent, DepotReply};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
-use oteryn_protocol_oteryn::depot::{
-    CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT,
-    decode_depot_request,
-};
 use oteryn_session::{
-    CommandStatus, SessionError,
+    CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT,
+    CommandStatus, SessionError, decode_depot_request,
     container_tree::{
         CAPABILITY_INBOX_CONTAINER_V1, COMMAND_TYPE_INBOX_CONTAINER_OPEN, ContainerViewOutcome,
         decode_container_view_result,
@@ -85,7 +82,7 @@ impl Outbox {
             &command.payload,
             &[
                 CAPABILITY_CROSS_TOWN_DEPOT_V1,
-                oteryn_protocol_oteryn::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1,
+                oteryn_session::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1,
             ],
         )
         .map_err(|_| SessionError::SessionUnusable)?;
@@ -116,7 +113,7 @@ macro_rules! session_trait {
             }
             fn depot_cross_town(&mut self, _request: oteryn_session::DepotRequest) -> impl std::future::Future<Output = Result<Option<oteryn_session::DepotReply>, oteryn_session::SessionError>> + Send {
                 async { Err(oteryn_session::SessionError::CapabilityNotSelected {
-                    capability: oteryn_protocol_oteryn::depot::CAPABILITY_CROSS_TOWN_DEPOT_V1,
+                    capability: oteryn_session::CAPABILITY_CROSS_TOWN_DEPOT_V1,
                 }) }
             }
             fn depot_items(&self) -> oteryn_client_runtime::depot::Items { Default::default() }

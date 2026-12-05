@@ -1,16 +1,20 @@
+#[cfg(bevy_shell)]
 use crate::{
     combat_input::PlayCommand,
-    play::{Outbox, PlayLink, mailbox::lock},
+    play::PlayLink,
 };
-use oteryn_client_runtime::{
-    cyclopedia_map::{COMMAND_TYPE_CYCLOPEDIA_QUERY, raid_warnings as wire},
-    raw_feature::{FeatureCommand, GatedCommandResult},
-};
+use crate::play::{Outbox, mailbox::lock};
+#[cfg(bevy_shell)]
+use oteryn_client_runtime::{cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_QUERY, raw_feature::FeatureCommand};
+use oteryn_client_runtime::{cyclopedia_map::raid_warnings as wire, raw_feature::GatedCommandResult};
 use oteryn_client_ui::cyclopedia_map::RaidWarnings;
+#[cfg(bevy_shell)]
 use std::time::{Duration, Instant};
 
+#[cfg(bevy_shell)]
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
+#[cfg(bevy_shell)]
 impl PlayLink {
     pub(crate) fn cyclopedia_raid_warnings_refresh(&self, manual: bool) {
         let mut mailbox = lock(&self.mailbox);

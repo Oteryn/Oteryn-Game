@@ -36,7 +36,9 @@ pub(in crate::play) fn enqueue(
         && command.town.is_some()
         && (matches!(intent, Intent::BrowseTown(_)) || mailbox.depot.cross_town_active);
     let command = if cross_town {
-        use oteryn_protocol_oteryn::depot::*;
+        use oteryn_session::{
+            CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT, DepotRequest, encode_depot_request,
+        };
         let Ok(payload) = encode_depot_request(DepotRequest {
             intent: command,
             slot,
