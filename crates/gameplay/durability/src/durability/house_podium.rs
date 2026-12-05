@@ -441,6 +441,40 @@ impl DurabilityRoot {
             .await
     }
 
+    pub async fn house_podium_kind(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house: HouseId,
+        item: [u8; 16],
+    ) -> Result<Option<u8>, DurabilityError> {
+        if fence.runtime_scope != house.runtime_scope()? {
+            return Ok(None);
+        }
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    if !prove_current_incarnation(&mut tx, &node).await? {
+                        return Ok(None);
+                    }
+                    let row = fenced(KIND, &node, &fence, &house)
+                        .bind(item.to_vec())
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    let kind = row
+                        .try_get::<Option<i16>, _>(0)?
+                        .map(u8::try_from)
+                        .transpose()
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(kind)
+                })
+            })
+            .await
+    }
+
     pub async fn house_podium_target(
         &self,
         node: &NodeIncarnationProof,

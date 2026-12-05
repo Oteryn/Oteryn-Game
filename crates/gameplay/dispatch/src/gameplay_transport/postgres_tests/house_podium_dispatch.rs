@@ -42,6 +42,7 @@ const RAT: &str = "oteryn:creature.rat";
 #[derive(Clone, Copy)]
 enum Case {
     Roundtrip { boss: bool },
+    EmptyFull,
     FullRenown,
     StoreOutfit,
     Refusals,
@@ -76,6 +77,11 @@ fn house_podium_dispatch_full_renown_roundtrip_postgres() -> TestResult {
     };
     drop(admin);
     postgres_case("house_podium_renown", Case::FullRenown)
+}
+
+#[test]
+fn house_podium_dispatch_full_empty_projection_includes_kind_postgres() -> TestResult {
+    postgres_case("house_podium_empty_full", Case::EmptyFull)
 }
 
 #[test]
@@ -352,7 +358,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     let selected: &[u32] = if matches!(case, Case::MissingCapability) {
         &[4, 6, 49, 86]
-    } else if full_renown {
+    } else if full_renown || matches!(case, Case::EmptyFull) {
         &[4, 6, 49, 86, 150, 489, 631]
     } else {
         &[4, 6, 49, 86, 150]
@@ -577,6 +583,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return Err(format!("Expected one query result, got {result:?}").into());
     };
     assert_eq!((*result_id, *status), (command, CommandStatus::Accepted));
+    if matches!(case, Case::EmptyFull) {
+        assert_eq!(
+            wire::FullProjectionState::decode(payload),
+            Some(wire::FullProjectionState::Empty { podium_kind })
+        );
+        return Ok(());
+    }
     assert_eq!(wire::Projection::decode(payload), Some(None));
     if walks {
         assert_eq!(result.steps, 2);

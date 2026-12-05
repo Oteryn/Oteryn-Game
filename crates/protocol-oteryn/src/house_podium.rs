@@ -334,6 +334,31 @@ pub struct FullProjection {
     pub renown: Option<RenownAppearance>,
 }
 
+/// A capability 631 projection, including the podium kind when it has no display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FullProjectionState {
+    Empty { podium_kind: u8 },
+    Display(FullProjection),
+}
+
+impl FullProjectionState {
+    pub fn encode(&self) -> Option<Vec<u8>> {
+        match self {
+            Self::Empty { podium_kind } => Some(vec![0, *podium_kind]),
+            Self::Display(projection) => FullProjection::encode(Some(projection.clone())),
+        }
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [0, podium_kind] => Some(Self::Empty {
+                podium_kind: *podium_kind,
+            }),
+            _ => FullProjection::decode(bytes)?.map(Self::Display),
+        }
+    }
+}
+
 impl FullProjection {
     pub fn encode(projection: Option<Self>) -> Option<Vec<u8>> {
         let Some(projection) = projection else {
@@ -534,6 +559,14 @@ mod tests {
         assert!(SetResult::decode(&[0, 1]).is_none());
         assert_eq!(decode_item(&[4; 16]), Some([4; 16]));
         assert!(decode_item(&[4; 17]).is_none());
+    }
+
+    #[test]
+    fn full_empty_projection_roundtrips_with_podium_kind() {
+        let projection = FullProjectionState::Empty { podium_kind: 3 };
+        let encoded = projection.encode().unwrap_or_default();
+        assert_eq!(encoded, [0, 3]);
+        assert_eq!(FullProjectionState::decode(&encoded), Some(projection));
     }
 
     #[test]

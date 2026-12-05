@@ -360,7 +360,17 @@ async fn project(
         .find(|display| display.item_instance_id == item)
         .map(committed_projection);
     match encoding {
-        ProjectionEncoding::Full => wire::FullProjection::encode(projection),
+        ProjectionEncoding::Full => match projection {
+            Some(projection) => wire::FullProjectionState::Display(projection).encode(),
+            None => {
+                let podium_kind = owner
+                    .root
+                    .house_podium_kind(owner.holder, fence, house, item)
+                    .await
+                    .ok()??;
+                wire::FullProjectionState::Empty { podium_kind }.encode()
+            }
+        },
         ProjectionEncoding::Flagged => wire::Projection::encode_flagged(
             projection.as_ref().map(|view| (&view.display, view.flags)),
         ),
