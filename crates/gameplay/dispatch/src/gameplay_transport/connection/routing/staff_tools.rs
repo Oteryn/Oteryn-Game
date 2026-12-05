@@ -24,10 +24,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             transport::StaffReply::Rejected => {
                 Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
             }
-            transport::StaffReply::Unknown => Dispatch::Reply(
-                crate::foundation::CommandStatus::Rejected,
-                oteryn_protocol_oteryn::COMMAND_OUTCOME_UNCERTAIN_REFUSAL.to_vec(),
-            ),
+            transport::StaffReply::Unknown => return None,
         },
     )
 }

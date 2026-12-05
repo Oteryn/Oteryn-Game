@@ -116,19 +116,16 @@ pub enum AttackIntentDisposition {
     ProtectionZone = 4,
     ReentryProtected = 5,
     Rejected = 6,
-    /// The command was refused by the retryable connection busy guard.
-    Busy = 7,
 }
 
 impl AttackIntentDisposition {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 6] = [
         Self::Ok,
         Self::TargetNotVisible,
         Self::TargetNotACreature,
         Self::ProtectionZone,
         Self::ReentryProtected,
         Self::Rejected,
-        Self::Busy,
     ];
 }
 

@@ -60,10 +60,9 @@ pub(super) fn encode(
         ) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::ServerModal(
             crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
-        ) => (
-            CommandStatus::Rejected,
-            oteryn_protocol_oteryn::COMMAND_OUTCOME_UNCERTAIN_REFUSAL.to_vec(),
-        ),
+        ) => {
+            return Err(ServeEnd::Disconnected);
+        }
         Dispatch::Vip(Some(payload)) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::Vip(None) => {
             return Err(ServeEnd::Disconnected);
@@ -297,10 +296,7 @@ pub(super) fn encode(
             encode_npc_intent_result(*disposition),
         ),
         Dispatch::Attack(disposition) => (
-            if matches!(
-                disposition,
-                AttackIntentDisposition::Rejected | AttackIntentDisposition::Busy
-            ) {
+            if *disposition == AttackIntentDisposition::Rejected {
                 CommandStatus::Rejected
             } else {
                 CommandStatus::Accepted

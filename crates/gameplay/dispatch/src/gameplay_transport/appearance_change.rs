@@ -209,7 +209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(wire::ChangeResult::Committed(receipt.committed_character_revision.get()));
             },
             Ok(None) => {},
-            Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => return Some(wire::ChangeResult::OutcomeUnknown),
+            Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => return None,
             Err(_) => return Some(wire::ChangeResult::Rejected),
         }
         let existing = self
@@ -272,7 +272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(state) => state,
-                    Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => return Some(wire::ChangeResult::OutcomeUnknown),
+                    Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => return None,
                     Err(_) => return Some(wire::ChangeResult::Rejected),
                 };
             let request = command_replay::request(command, &change)?;

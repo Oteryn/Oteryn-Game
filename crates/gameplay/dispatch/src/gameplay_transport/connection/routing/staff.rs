@@ -26,10 +26,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
             }
             transport::StaffReply::Unknown => {
-                Dispatch::Reply(
-                    crate::foundation::CommandStatus::Rejected,
-                    b"ledger unavailable; verify the staff ledger before retrying".to_vec(),
-                )
+                return None;
             }
         }
     })

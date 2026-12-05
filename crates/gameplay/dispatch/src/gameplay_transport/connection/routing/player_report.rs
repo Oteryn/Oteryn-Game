@@ -33,10 +33,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             transport::player_report::PlayerReportOutcome::Rejected => Dispatch::Unregistered,
             transport::player_report::PlayerReportOutcome::Unavailable => {
-                Dispatch::Reply(
-                    crate::foundation::CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_UNAVAILABLE_REFUSAL.to_vec(),
-                )
+                return None;
             }
         }
     })
