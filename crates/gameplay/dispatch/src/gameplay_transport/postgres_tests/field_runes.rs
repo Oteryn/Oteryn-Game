@@ -103,6 +103,28 @@ fn nbroute_field_step_busy_holder_postgres() -> TestResult {
 }
 
 #[test]
+fn nbroute_step_retries_invalidated_field_read_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::RetryFieldRead,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
 fn committed_field_step_retains_callbacks_after_lane_resume_failure_postgres() -> TestResult {
     retained_step_case::<false>()
 }
@@ -364,6 +386,7 @@ enum Scenario {
     Ordinary,
     HolderBusy,
     RetainedStep(bool),
+    RetryFieldRead,
     DestroyField,
     DestroyFar,
     DestroyBlocked,
@@ -3220,10 +3243,23 @@ async fn drive_player_field(
         0
     };
     let (server, client) = tokio::io::duplex(1 << 20);
+    let field_read = (scenario == Scenario::RetryFieldRead).then(|| {
+        (
+            std::sync::Arc::new(tokio::sync::Notify::new()),
+            std::sync::Arc::new(tokio::sync::Notify::new()),
+        )
+    });
     let serving = async {
         // Close this endpoint on return so a waiting client observes EOF.
         let mut server = server;
-        serve_admitted(&mut server, admitted, owner, FIELD_SCENARIO_LIVENESS).await
+        let transport = serve_admitted(&mut server, admitted, owner, FIELD_SCENARIO_LIVENESS);
+        if let Some(barrier) = &field_read {
+            crate::gameplay_transport::actor_spell::field_step_ingress::FIELD_STEP_READ
+                .scope(std::cell::Cell::new(Some(barrier.clone())), transport)
+                .await
+        } else {
+            transport.await
+        }
     };
     let driving = async {
         let mut client = client;
@@ -3372,6 +3408,18 @@ async fn drive_player_field(
             );
             client.write_u32(u32::try_from(frame.len())?).await?;
             client.write_all(&frame).await?;
+            if id == 1 && !replay && let Some((read, resume)) = &field_read {
+                tokio::time::timeout(std::time::Duration::from_secs(2), read.notified())
+                    .await.map_err(|_| "STEP did not reach the detached field read")?;
+                let observed = owner.spell_lane.try_observe_read_fence()
+                    .ok_or("detached STEP lane")?;
+                drop(owner.spell_lane.try_resume_read(&observed)
+                    .ok_or("intervening STEP owner")?);
+                let before_resume = owner.runtime.lock().await.read_actor_position(target)
+                    .map_err(debug)?;
+                assert_eq!(before_resume.position().x, start.x + 2);
+                resume.notify_one();
+            }
             loop {
                 let frame = read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;

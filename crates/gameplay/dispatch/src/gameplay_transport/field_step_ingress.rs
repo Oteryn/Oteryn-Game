@@ -600,7 +600,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A movement already committed locally stays committed even if
         // pool-return or an associated receipt's acknowledgement fails.
         let mut context = (self, blocking, None, None, step_publication);
-        let _ = pass.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
+        let invalidated = pass.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
             use crate::durability::DurabilityError;
             let (owner, blocking, outcome, publication, step_publication) = ctx;
             let mut tx = crate::durability::spell_item_transaction::begin_field_owner_transaction(holder, deadline).await?;
@@ -623,7 +623,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Err(error) => {
                         *outcome = Some(Err(error));
                         tx.into_inner().rollback().await?;
-                        return Ok(());
+                        return Ok(false);
                     }
                 }
             } else {
@@ -699,7 +699,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await.map_err(|_| DurabilityError::Unavailable)?;
             // The holder and its transaction are ours. Never wait for a
             // Channel owner that may itself need that holder.
-            let current = FieldStepTurn::try_resume(owner, &lane, object_revision)?;
+            let Ok(current) = FieldStepTurn::try_resume(owner, &lane, object_revision) else {
+                tx.into_inner().rollback().await?;
+                return Ok(true);
+            };
             let (runtime, states) = (&current.runtime, &current.states);
             if !step.matches_current(runtime)
                 || follow.is_some_and(|(target, expected)| {
@@ -819,7 +822,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         window.install().install(&mut runtime, &mut states);
                         *publication = Some(permit.read_fence());
-                        return Ok(());
+                        return Ok(false);
                     }
                     if let Some(item) = removal && outcome.as_ref().is_some_and(Result::is_ok) {
                         let pending=super::super::field_removal::PendingFieldRemoval{fence,content:source.source_digest(),target:read.target().clone(),item,tool:None,command:None,binding:None};
@@ -838,7 +841,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let (permit, _pending) = receipt.try_resume().ok_or(DurabilityError::Unavailable)?;
                         owner.states.loop_ground.invalidate();
                         *publication = Some(permit.read_fence());
-                        return Ok(());
+                        return Ok(false);
                     }
                     *publication = Some(permit.read_fence());
                     drop((objects, states_guard, runtime_guard, permit));
@@ -849,9 +852,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             }
             tx.into_inner().rollback().await?;
-            Ok(())
+            Ok(false)
         })).await;
-        let (_, _, outcome, publication, _) = context;
+        let (_, _, outcome, publication, step_publication) = context;
+        if let Some(step_publication) = step_publication {
+            step_publication.field_read_invalidated = matches!(invalidated, Ok(true));
+        }
         if let Some(lane) = publication {
             #[cfg(test)]
             if let Ok(barrier) = FIELD_STEP_BEFORE_RESUME.try_with(std::sync::Arc::clone) {

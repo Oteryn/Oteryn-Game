@@ -235,6 +235,7 @@ enum StepDrainResult {
 /// cancellation or intervening turn can prevent resuming its original guards.
 pub(super) struct StepPublication<'a> {
     moved: &'a mut Option<(StepOutcome, Option<Duration>)>,
+    pub(super) field_read_invalidated: bool,
     actor: ExactActorRef,
     session: GameSessionId,
     origin: Option<MovementPositionSnapshot>,
@@ -403,6 +404,12 @@ impl PendingStepPublication {
     }
 }
 
+#[derive(Default)]
+struct PacedStepAttempt {
+    moved: Option<(StepOutcome, Option<Duration>)>,
+    retry_predecessor: Option<(MovementPositionSnapshot, u64)>,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -413,14 +420,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
     ) -> (StepOutcome, Option<Duration>) {
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
-        let mut moved = None;
-        let result = within_operation(
-            deadline,
-            self.ordinary_paced_step_at(actor, session, direction, expected, follow, &mut moved),
-        )
+        let mut attempt = PacedStepAttempt::default();
+        let result = within_operation(deadline, async {
+            loop {
+                let retrying = attempt.retry_predecessor.is_some();
+                let step = Box::pin(self.ordinary_paced_step_at(
+                    actor,
+                    session,
+                    direction,
+                    expected,
+                    follow,
+                    &mut attempt,
+                ));
+                let outcome = if retrying {
+                    super::detect_parked_command(step)
+                        .await
+                        .unwrap_or_else(|_| {
+                            movement_failure(crate::movement::MovementError::NotQualified, false)
+                        })
+                } else {
+                    step.await
+                };
+                if retrying || attempt.retry_predecessor.is_none() {
+                    break outcome;
+                }
+            }
+        })
         .await;
         result.unwrap_or_else(|_| {
-            moved.unwrap_or_else(|| {
+            attempt.moved.unwrap_or_else(|| {
                 operator_event("event=step_rejected_operation_deadline");
                 (StepOutcome::rejected(), None)
             })
@@ -438,7 +466,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         direction: StepDirection,
         expected: Option<MovementPositionSnapshot>,
         follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
-        moved: &mut Option<(StepOutcome, Option<Duration>)>,
+        attempt: &mut PacedStepAttempt,
     ) -> (StepOutcome, Option<Duration>) {
         let settled = match self.settle_step_publications_outcome(actor, session).await {
             Ok(settled) => settled,
@@ -511,7 +539,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let (position, generation) = {
+        let (position, generation) = if let Some((origin, generation)) = attempt.retry_predecessor {
+            (Some(origin), generation)
+        } else {
             let (runtime, states) = self
                 .root
                 .without_holder_reservation(self.runtime_with_spell_states())
@@ -717,6 +747,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
+        let forced = runtime.forced_player_step_current(actor, session);
+        let unsteered = !forced
+            && !runtime.is_tibiadrome(actor)
+            && !states.native_drunk_steers(&runtime, actor, session, now);
         // USE-AUTOWALK-1: a relocation (even away and back) invalidates the queued step.
         // Compare while holding the same owner lock as the movement commit.
         if follow.is_some_and(|(target, expected)| {
@@ -732,6 +766,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || !states.current_cooldown_transport(actor, session, generation)
             || position.is_none()
             || runtime.read_actor_position(actor).ok() != position
+            || (attempt.retry_predecessor.is_some() && !unsteered)
             || expected.is_some_and(|expected| {
                 runtime.borrow_movement_position().read(actor) != Ok(expected)
             })
@@ -763,7 +798,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Resolve steering before any direction-dependent field/floor read. Pass
         // this same frozen `now` to the common movement owner after preflight.
-        let cardinal = match if runtime.forced_player_step_current(actor, session) {
+        let cardinal = match if forced {
             Ok(cardinal)
         } else {
             states.drome_step_direction(&runtime, actor, session, now, cardinal)
@@ -797,7 +832,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CardinalStep::SouthWest => StepDirection::SouthWest,
             CardinalStep::NorthWest => StepDirection::NorthWest,
         };
-        let (direction, hicks) = if runtime.forced_player_step_current(actor, session) {
+        let (direction, hicks) = if forced {
             (direction, false)
         } else {
             drunk::admitted_direction(&mut runtime, &states, actor, session, direction, now)
@@ -982,7 +1017,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             objects,
         });
         let mut publication = StepPublication {
-            moved,
+            moved: &mut attempt.moved,
+            field_read_invalidated: false,
             actor,
             session,
             origin,
@@ -1037,7 +1073,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 unreachable!("ordinary step retains the physical turn");
             };
             if let Err(error) = publication.reserve(self, &current.runtime, &current.states) {
-                return movement_failure(error);
+                return movement_failure(error, false);
             }
             let result = current.states.step_with_non_player_field_contact(
                 &mut current.runtime,
@@ -1087,6 +1123,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         };
         if let Err(error) = outcome {
+            let retrying = if publication.field_read_invalidated
+                && unsteered
+                && attempt.retry_predecessor.is_none()
+                && let Some(origin) = position
+            {
+                attempt.retry_predecessor = Some((origin, generation));
+                true
+            } else {
+                false
+            };
             if hicks
                 && matches!(
                     error,
@@ -1099,7 +1145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 drunk::speech(self, &current.runtime, actor, session, origin);
             }
-            return movement_failure(error);
+            return movement_failure(error, retrying);
         }
         drop(turn);
         drop(tickets);
@@ -1108,12 +1154,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Ok(Some(at)) = self.drain_step_publication(actor, session).await {
             let runtime = self.runtime.lock().await;
             if runtime.read_actor_position(actor) == Ok(at)
-                && let Some((outcome, _)) = moved.as_mut()
+                && let Some((outcome, _)) = attempt.moved.as_mut()
             {
                 outcome.moved_to = self.wire_observation(&runtime, at.position());
             }
         }
-        moved.take().unwrap_or_else(|| {
+        attempt.moved.take().unwrap_or_else(|| {
             operator_event("event=step_rejected_movement kind=NotQualified");
             (StepOutcome::rejected(), None)
         })
@@ -1580,7 +1626,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Option<Duration>) {
+fn movement_failure(
+    error: crate::movement::MovementError,
+    retrying: bool,
+) -> (StepOutcome, Option<Duration>) {
     use crate::movement::MovementError;
     match error {
         MovementError::Blocked
@@ -1594,27 +1643,31 @@ fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Opti
             )
         }
         error => {
-            // Only the closed variant name is operator evidence; payloads can
-            // contain actor/cell facts and must never enter this event.
-            operator_event(match error {
-                MovementError::Actor(_) => "event=step_rejected_movement kind=Actor",
-                MovementError::SnapshotMismatch => {
-                    "event=step_rejected_movement kind=SnapshotMismatch"
-                }
-                MovementError::ContextMismatch => {
-                    "event=step_rejected_movement kind=ContextMismatch"
-                }
-                MovementError::ScopeMismatch => "event=step_rejected_movement kind=ScopeMismatch",
-                MovementError::CoordinateOverflow => {
-                    "event=step_rejected_movement kind=CoordinateOverflow"
-                }
-                MovementError::Cell(_) => "event=step_rejected_movement kind=Cell",
-                MovementError::Blocked => "event=step_rejected_movement kind=Blocked",
-                MovementError::CapacityExceeded => {
-                    "event=step_rejected_movement kind=CapacityExceeded"
-                }
-                MovementError::NotQualified => "event=step_rejected_movement kind=NotQualified",
-            });
+            if !retrying {
+                // Only the closed variant name is operator evidence; payloads can
+                // contain actor/cell facts and must never enter this event.
+                operator_event(match error {
+                    MovementError::Actor(_) => "event=step_rejected_movement kind=Actor",
+                    MovementError::SnapshotMismatch => {
+                        "event=step_rejected_movement kind=SnapshotMismatch"
+                    }
+                    MovementError::ContextMismatch => {
+                        "event=step_rejected_movement kind=ContextMismatch"
+                    }
+                    MovementError::ScopeMismatch => {
+                        "event=step_rejected_movement kind=ScopeMismatch"
+                    }
+                    MovementError::CoordinateOverflow => {
+                        "event=step_rejected_movement kind=CoordinateOverflow"
+                    }
+                    MovementError::Cell(_) => "event=step_rejected_movement kind=Cell",
+                    MovementError::Blocked => "event=step_rejected_movement kind=Blocked",
+                    MovementError::CapacityExceeded => {
+                        "event=step_rejected_movement kind=CapacityExceeded"
+                    }
+                    MovementError::NotQualified => "event=step_rejected_movement kind=NotQualified",
+                });
+            }
             (StepOutcome::rejected(), None)
         }
     }
