@@ -643,3 +643,114 @@ fn reverse_button_requests_opposite_name_and_quantity_orders() -> TestResult {
     }
     Ok(())
 }
+
+fn click_label(app: &mut App, caption: &str) -> TestResult {
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| {
+            let entity = parent.parent();
+            (text.0 == caption && app.world().get::<Control>(entity).is_some()).then_some(entity)
+        })
+        .ok_or_else(|| format!("missing button {caption}"))?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
+    use bevy::picking::{
+        events::{Pointer, PointerClick},
+        pointer::{Location, PointerButton, PointerId},
+    };
+    for (caption, action) in [
+        ("Market", stash::StashRowAction::Market),
+        ("Loot add", stash::StashRowAction::LootAdd),
+        ("Loot remove", stash::StashRowAction::LootRemove),
+    ] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        outbox.bevy_stash_actions_selected();
+        outbox.bevy_market_initialize(true);
+        outbox.bevy_quick_loot_selected(true);
+        app.update();
+        while commands.try_recv().is_ok() {}
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &Row)>()
+            .iter(app.world())
+            .find_map(|(entity, row)| (row.0 == [7; 16]).then_some(entity))
+            .ok_or("apple row missing")?;
+        app.world_mut().trigger(PointerClick {
+            entity,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 620,
+                        height: 400,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            button: PointerButton::Secondary,
+            hit: bevy::picking::backend::HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<State>().row_menu, Some([7; 16]));
+        click_label(&mut app, caption)?;
+        let PlayCommand::Feature(command) = commands
+            .try_recv()
+            .map_err(|error| format!("{caption} row action: {error}"))?
+        else {
+            return Err("expected a stash row command".into());
+        };
+        assert_eq!(command.capability, stash::CAPABILITY_STASH_ACTIONS_V1);
+        assert_eq!(command.kind, stash::COMMAND_TYPE_STASH_ROW_ACTION);
+        assert_eq!(
+            stash::decode_stash_row_intent(&command.payload)
+                .map_err(|error| format!("{error:?}"))?,
+            stash::StashRowIntent {
+                row: [7; 16],
+                action
+            },
+        );
+        let definition = std::num::NonZeroU32::new(42).ok_or("definition")?;
+        outbox.bevy_stash_row_reply(
+            &command,
+            &oteryn_session::GatedCommandResult {
+                command_id: 40,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: stash::encode_stash_row_result(definition),
+            },
+        );
+        app.update();
+        if action == stash::StashRowAction::Market {
+            let PlayCommand::Feature(book) = commands
+                .try_recv()
+                .map_err(|error| format!("item Market query: {error}"))?
+            else {
+                return Err("expected an item-specific Market query".into());
+            };
+            use oteryn_session::market_details::{self, Query};
+            assert_eq!(book.kind, market_details::COMMAND_TYPE_MARKET_DETAILS);
+            assert_eq!(
+                market_details::decode_query(&book.payload)
+                    .map_err(|error| format!("{error:?}"))?,
+                Query::Book {
+                    definition: definition.get(),
+                    page: 0
+                },
+            );
+            let owner = app.world().non_send::<HostOwner>();
+            let play = owner.play.as_ref().ok_or("play")?;
+            assert!(play.link.market_panel().open);
+        }
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}

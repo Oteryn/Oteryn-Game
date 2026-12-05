@@ -11,8 +11,11 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
+use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
-use oteryn_client_ui::stash::{Intent, StashPanel, visible_rows, visible_withdraw};
+use oteryn_client_ui::stash::{
+    Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
+};
 use oteryn_client_ui_bevy as source;
 use supply_filter::{SupplyFilter, SupplyMenu, SupplySelection};
 #[derive(Component)]
@@ -39,6 +42,7 @@ enum Kind {
     Next,
     Refresh,
     Row(usize),
+    RowAction([u8; 16], StashRowAction),
     Stow(usize),
     Confirm,
     Cancel,
@@ -66,6 +70,8 @@ struct State {
     filter: Option<(Entity, Kind)>,
     confirm: Option<Entity>,
     market_available: bool,
+    row_menu: Option<[u8; 16]>,
+    loot_available: bool,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -106,7 +112,18 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             play.link.stash_close();
             state.amount = None;
         }
+        Kind::RowAction(row, action) if state.row_menu == Some(row) && state.amount.is_none() => {
+            if let Some(panel) = &state.panel {
+                play.link.stash_row_action(
+                    panel,
+                    oteryn_client_ui::stash::stash::StashRowIntent { row, action },
+                );
+            }
+            state.row_menu = None;
+            state.dirty = true;
+        }
         Kind::Row(row) => {
+            state.row_menu = None;
             if state.amount.is_some() {
                 return;
             }
@@ -160,6 +177,40 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
     }
     state.filter = None;
 }
+fn open_row_menu(
+    mut event: On<PointerClick>,
+    rows: Query<(&Row, &Control)>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    if event.button != PointerButton::Secondary || !guard.allows(event.entity) {
+        return;
+    }
+    let Ok((row, control)) = rows.get(event.entity) else {
+        return;
+    };
+    if control.generation != state.generation
+        || control.revision != state.revision
+        || state.amount.is_some()
+        || !valid(&owner, &state)
+        || !state.panel.as_ref().is_some_and(|panel| {
+            panel.selected
+                && panel.actions_selected
+                && !panel.pending
+                && panel
+                    .rows
+                    .iter()
+                    .any(|item| item.handle == row.0 && !item.migration_required)
+        })
+    {
+        return;
+    }
+    event.propagate(false);
+    state.row_menu = (state.row_menu != Some(row.0)).then_some(row.0);
+    state.dirty = true;
+}
+
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
@@ -302,7 +353,11 @@ fn keyboard(
                 }
             }
         } else if event.key_code == KeyCode::Escape && !event.repeat {
-            perform(&owner, &mut state, Kind::Close);
+            if state.row_menu.take().is_some() {
+                state.dirty = true;
+            } else {
+                perform(&owner, &mut state, Kind::Close);
+            }
         }
     }
 }
@@ -328,6 +383,12 @@ fn project(
     mut focus: ResMut<InputFocus>,
     fields: Query<(), StashFields>,
 ) {
+    if !owner.modal_active()
+        && let Some(play) = &owner.play
+        && !play.view.gameplay_input_blocked(&play.link)
+    {
+        play.link.stash_open_row_market();
+    }
     let panel = owner
         .play
         .as_ref()
@@ -339,7 +400,14 @@ fn project(
             .as_ref()
             .is_some_and(|play| play.link.market_available());
     let changed = state.generation != owner.generation() || panel != state.panel;
-    state.dirty |= state.market_available != market_available;
+    let loot_available = panel.is_some()
+        && owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.quick_loot_panel().selected);
+    state.dirty |=
+        state.market_available != market_available || state.loot_available != loot_available;
+    state.loot_available = loot_available;
     state.market_available = market_available;
     if !changed && !state.dirty {
         return;
@@ -351,6 +419,7 @@ fn project(
         commands.entity(root).despawn();
     }
     if changed {
+        state.row_menu = None;
         state.amount = None;
         state.filter = None;
         state.confirm = None;

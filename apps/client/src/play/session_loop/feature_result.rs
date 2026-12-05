@@ -76,6 +76,10 @@ pub(super) fn apply_feature_result(
             outbox.death_report_result(result)
         }
         584 => outbox.blessing_holdings_result(result),
+        #[cfg(bevy_shell)]
+        oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1 => {
+            outbox.stash_row_result(command, result)
+        }
         595 if command.kind == oteryn_session::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE => {
             outbox.death_occurrence_result(result)
         }

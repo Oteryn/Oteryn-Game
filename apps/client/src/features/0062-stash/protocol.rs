@@ -9,13 +9,20 @@ use oteryn_client_runtime::stash::StashResponse;
 mod prices;
 #[path = "reverse.rs"]
 mod reverse;
+#[cfg(bevy_shell)]
+#[path = "row_actions.rs"]
+mod row_actions;
+
 impl Outbox {
     pub(in crate::play) fn stash_publish(&self, session: &impl Stepper) {
         let sources = oteryn_client_ui::depot::DepotPanel {
             items: session.depot_items(),
             ..Default::default()
         };
-        lock(&self.0).stash.carried = oteryn_client_ui::depot::deposit_items(&sources);
+        let mut mailbox = lock(&self.0);
+        mailbox.stash.carried = oteryn_client_ui::depot::deposit_items(&sources);
+        mailbox.stash.actions_selected =
+            session.feature_selected(oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1);
     }
     pub(in crate::play) fn stash_initialize(&self, selected: bool) {
         lock(&self.0).stash.selected = selected;

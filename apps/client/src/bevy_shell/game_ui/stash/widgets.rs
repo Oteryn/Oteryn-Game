@@ -216,11 +216,35 @@ pub(super) fn build(
                 &oteryn_client_ui::stash::row_label(row),
                 enabled && row.quantity > 0,
             );
-            commands.entity(entity).insert((
+            commands.entity(entity).observe(open_row_menu).insert((
                 Row(row.handle),
                 TabIndex(0),
                 bevy::picking::hover::Hovered::default(),
             ));
+            if state.row_menu == Some(row.handle) {
+                let menu = line(commands, list);
+                for (action, caption, available) in [
+                    (StashRowAction::Market, "Market", state.market_available),
+                    (StashRowAction::LootAdd, "Loot add", state.loot_available),
+                    (
+                        StashRowAction::LootRemove,
+                        "Loot remove",
+                        state.loot_available,
+                    ),
+                ] {
+                    if available {
+                        button(
+                            commands,
+                            skins,
+                            menu,
+                            state,
+                            Kind::RowAction(row.handle, action),
+                            caption,
+                            enabled,
+                        );
+                    }
+                }
+            }
         }
         commands.spawn((
             ChildOf(overlay),

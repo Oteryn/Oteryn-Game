@@ -140,6 +140,7 @@ impl PlayLink {
     pub fn stash_close(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.stash.open = false;
+        mailbox.stash.market_definition = None;
         #[cfg(any(test, bevy_shell))]
         mailbox.invalidate_stash_prices();
     }
