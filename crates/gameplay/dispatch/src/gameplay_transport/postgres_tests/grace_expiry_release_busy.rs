@@ -86,7 +86,7 @@ fn scenario() -> TestResult {
                 .await?;
         let account = canonical_uuid(&id(40));
         let character = CharacterId::decode(&id(41)).map_err(debug)?;
-        let mut next = Source::appearance_observer(now, account, character)?;
+        let mut next = Source::appearance_observer(now, account.clone(), character)?;
         let mut publication = Source::appearance_observer(now, account, character)?;
         publication
             .rows
