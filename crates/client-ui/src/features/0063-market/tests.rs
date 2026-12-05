@@ -80,6 +80,34 @@ fn market_server_early_refusal_keeps_reason_and_clears_pending() -> Result<(), &
 }
 
 #[test]
+fn market_refusal_in_current_state_suggests_closing_an_open_trade() -> Result<(), &'static str> {
+    let mut panel = MarketPanel {
+        selected: true,
+        definition: 42,
+        ..Default::default()
+    };
+    request(&mut panel, Intent::Browse).ok_or("browse")?;
+
+    assert!(!apply_result(
+        &mut panel,
+        &MarketResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(market::MarketReply {
+                action: 0,
+                code: 9,
+                offer: [0; 16],
+                rows: vec![],
+            }),
+        }
+    ));
+    assert!(panel.pending.is_none());
+    assert!(panel_text(&panel).contains(
+        "Market unavailable right now. If you are trading, close the trade and try again."
+    ));
+    Ok(())
+}
+
+#[test]
 fn wares_returns_from_item_book_and_keeps_refresh_and_paging_on_wares() -> Result<(), &'static str>
 {
     let mut panel = MarketPanel {
