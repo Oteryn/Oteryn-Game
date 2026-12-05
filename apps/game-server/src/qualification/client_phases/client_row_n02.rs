@@ -5,7 +5,7 @@
 //! The Save writes the core slot, the replies are captured, then the original allocation is
 //! restored so later rows start from the same Wheel.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::native_session::{Session, SessionStream};
 use oteryn_dev_client::client_runtime::wheel_allocation::{self, WheelCommand, WheelResponse};
 use oteryn_protocol_oteryn::wheel;
 
@@ -32,7 +32,8 @@ fn request(action: u8, occurrence: [u8; 16], revision: u64, points: [u16; 36]) -
 }
 
 async fn send(
-    client: &mut DevClientSession,
+    session: &mut Session<impl SessionStream>,
+    capture: &impl Fn(&str, &[u8]),
     payload: Vec<u8>,
     name: &str,
     keep: bool,
@@ -42,19 +43,21 @@ async fn send(
     }
     let command = WheelCommand::new(wheel::COMMAND_TYPE_WHEEL_ALLOCATION, payload)
         .ok_or("Wheel runtime rejected the command")?;
-    let response = wheel_allocation::send(client.session_mut(), &command).await?;
+    let response = wheel_allocation::send(session, &command).await?;
     if !matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
         return Err(format!("{name} status={:?}", response.status).into());
     }
-    let resources = response
-        .resources
-        .as_ref()
-        .map(Result::as_deref)
-        .transpose()
-        .map_err(|status| format!("{name} resource frame status={status:?}"))?;
+    let resources = match &response.resources {
+        Some(Ok(bytes)) => Some(bytes.as_slice()),
+        Some(Err(status)) => {
+            evidence(&format!("N02_CLIENT_RESOURCE_REFUSED operation={name} status={status:?}"));
+            None
+        }
+        None => None,
+    };
     if keep {
         capture(&format!("n02-{name}-receipt.bin"), &response.payload);
         for (suffix, frame) in [
@@ -84,20 +87,25 @@ fn csv(points: &[u16; 36]) -> String {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0xad).await?;
-    if !client
-        .selected_capabilities()
-        .contains(&wheel::CAPABILITY_WHEEL_ALLOCATION_V1)
-    {
+    capture_journey(client.session_mut(), &capture).await
+}
+
+async fn capture_journey(
+    session: &mut Session<impl SessionStream>,
+    capture: &impl Fn(&str, &[u8]),
+) -> TestResult<String> {
+    if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Wheel capability 148".into());
     }
-    let (_, initial) = send(&mut client, vec![8, 0], "query", true).await?;
+    let (_, initial) = send(session, capture, vec![8, 0], "query", true).await?;
     if initial.refused {
         return Err(format!("query refused: {initial:?}").into());
     }
     let mut target = initial.points;
     target[CORE_SLOT] = if initial.points[CORE_SLOT] == 25 { 0 } else { 25 };
     let (_, saved) = send(
-        &mut client,
+        session,
+        capture,
         request(1, v7(0xad, 1), initial.revision, target),
         "save",
         true,
@@ -116,16 +124,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("n02-expected.txt", expected.as_bytes());
     // Restore the original allocation before later qualification rows run.
     let (_, restored) = send(
-        &mut client,
+        session,
+        capture,
         request(1, v7(0xad, 2), saved.revision, initial.points),
         "restore",
         false,
     )
     .await?;
-    if restored.refused || restored.points != initial.points {
+    if restored.refused || restored.revision != saved.revision + 1 || restored.points != initial.points {
         return Err(format!("restore was not confirmed: {restored:?}").into());
     }
-    let _ = client.session_mut().logout().await;
+    let _ = session.logout().await;
     Ok(format!(
         "revision={}->{}|core_slot={}->{}",
         initial.revision, saved.revision, initial.points[CORE_SLOT], saved.points[CORE_SLOT]
@@ -144,3 +153,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Err(_) => evidence("e2e_all scenario=N02.client status=FAIL evidence=timeout"),
     }
 }
+
+#[cfg(test)]
+#[path = "client_row_wheel_tests.rs"]
+mod tests;
