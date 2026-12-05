@@ -32,6 +32,7 @@ pub(crate) struct DeathState {
     details_death: Option<u64>,
     selected: bool,
     report_selected: bool,
+    report_finished: bool,
     retained_report_queried: bool,
     outcome_selected: bool,
     loss_notice: Option<Arc<str>>,
@@ -84,6 +85,9 @@ impl DeathState {
     }
     pub(in crate::play) fn respawned(&self) -> bool {
         self.respawned
+    }
+    pub(super) fn waiting_for_report(&self) -> bool {
+        self.report_selected && !self.report_finished
     }
     pub(in crate::play) fn legacy_protection_selected(&self) -> bool {
         self.selected && !self.report_selected
@@ -148,6 +152,7 @@ impl Mailbox {
                 self.death.receipt_before =
                     self.death.protection.as_ref().map(|value| value.occurrence);
                 self.death.details_death = None;
+                self.death.report_finished = false;
                 self.death.occurrence_due = false;
                 self.death_reset_commands = true;
                 self.cancel_death_gameplay_requests();
@@ -184,11 +189,13 @@ impl PlayView {
         self.death.deaths
     }
 
-    /// Acknowledge only the displayed death, after the server restored health.
+    /// Acknowledge only the displayed death, after respawn and the negotiated report.
     /// This is local presentation state, never a synthetic respawn request.
     pub fn acknowledge_death(&mut self, link: &PlayLink) -> bool {
         let mut mailbox = lock(&link.mailbox);
         if mailbox.death.dead
+            || mailbox.death.waiting_for_report()
+            || self.death.waiting_for_report()
             || !self.death.awaiting_acknowledgement()
             || self.death.deaths != mailbox.death.deaths
         {
@@ -244,6 +251,10 @@ impl Outbox {
     pub(in crate::play) fn death_report_result(&self, result: &GatedCommandResult) {
         let mut mailbox = lock(&self.0);
         mailbox.death.pending = false;
+        if mailbox.death.query_death != mailbox.death.deaths || mailbox.death.dead {
+            return;
+        }
+        mailbox.death.report_finished = true;
         if accepted(result)
             && let Some((reply, outcome)) = oteryn_client_ui::death_outcome::decode(
                 &result.payload,
