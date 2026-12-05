@@ -61,3 +61,55 @@ fn battle_caption_updates_and_clears_native_icon_counts() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn battle_rows_show_and_clear_server_party_shields() -> TestResult {
+    use oteryn_client_runtime::party_skull::PartyIcon;
+    use oteryn_session::{AppliedDelta, SessionEvent};
+
+    let (mut app, _, outbox) = super::super::tests::app()?;
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::ZERO,
+    ));
+    outbox.bevy_pvp_initialize();
+    let world = app.world_mut();
+    let target = world.query::<&RowCaption>().single(world)?.0;
+    let mut images = Vec::new();
+    for (revision, value) in (1..=11).chain(std::iter::once(0)).enumerate() {
+        let revision = revision as u64;
+        outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta {
+            server_sequence: revision + 1,
+            base_revision: revision,
+            new_revision: revision + 1,
+            value: vec![PartyIcon {
+                entity: target,
+                shield: value,
+                skull: 0,
+            }],
+        })]);
+        app.update();
+        let world = app.world_mut();
+        let image = world
+            .query::<(&Name, &Node, &ImageNode)>()
+            .iter(world)
+            .find_map(|(name, node, image)| {
+                (name.as_str() == "Battle party shield" && node.display != Display::None)
+                    .then_some(&image.image)
+            });
+        if value == 0 {
+            assert!(image.is_none(), "party shield should clear for zero");
+        } else {
+            let handle = image.ok_or(format!("visible party shield for value {value}"))?;
+            let pixels = world
+                .resource::<Assets<Image>>()
+                .get(handle)
+                .and_then(|image| image.data.as_ref())
+                .ok_or("glyph pixels")?;
+            assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] != 0));
+            images.push(pixels.clone());
+        }
+    }
+    assert_ne!(images[0], images[1], "inviting and invited");
+    assert_ne!(images[2], images[4], "member and shared experience");
+    Ok(())
+}

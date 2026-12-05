@@ -1,5 +1,7 @@
 //! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the saved lists and
 //! the list editor (which holds the sort order), and 22 px creature rows. Live rows retain both the admitted session and target generation.
+#[path = "battle/glyphs.rs"]
+mod glyphs;
 #[path = "battle/live_status.rs"]
 pub(super) mod live_status;
 #[path = "battle/marks.rs"]
