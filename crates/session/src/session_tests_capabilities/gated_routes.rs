@@ -214,3 +214,53 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
     assert_eq!(derived, expected);
     Ok(())
 }
+
+#[test]
+fn native_session_negotiates_vip_unavailable_detail() -> Result<(), BoxError> {
+    use vip::{CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1, CAPABILITY_VIP_V1, COMMAND_TYPE_VIP_QUERY};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                let (client, mut server) = tokio::io::duplex(64 * 1024);
+                let selected = [CAPABILITY_VIP_V1, CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1];
+                let (kind, request) = vip::encode_request(&vip::Request {
+                    operation: vip::Operation::Query,
+                    number: 0,
+                    text: String::new(),
+                    icon: 0,
+                    notify: false,
+                    groups: Vec::new(),
+                })
+                .map_err(|_| "encode VIP query")?;
+                let peer = tokio::spawn(async move {
+                    join_peer(&mut server, CLIENT_SUPPORTED_CAPABILITIES, &selected, &[]).await?;
+                    let frame = read_frame(&mut server).await?;
+                    let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_type, COMMAND_TYPE_VIP_QUERY);
+                    let detail = vip::encode_result(9, 0, 0, 0, r#"{"reason":"holder_unavailable"}"#)
+                        .map_err(|_| "encode VIP detail")?;
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1, 41, command.command_id, CommandStatus::Accepted, &detail,
+                        )?,
+                    )
+                    .await?;
+                    Ok::<(), BoxError>(())
+                });
+                let mut session =
+                    Session::admit(client, admission_with(CLIENT_SUPPORTED_CAPABILITIES)?).await?;
+                assert!(session.is_selected(CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1));
+                let result = session.gated_command(CAPABILITY_VIP_V1, kind, &request).await?;
+                let reply = vip::decode_result(&result.payload).map_err(|_| "decode VIP detail")?;
+                assert_eq!(reply.code, 9);
+                assert_eq!(reply.view, r#"{"reason":"holder_unavailable"}"#);
+                peer.await??;
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "VIP detail session test panicked")?
+}
