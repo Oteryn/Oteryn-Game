@@ -1,4 +1,4 @@
-name: Oteryn Radiant canonical custody and Prey replay
+name: Oteryn Radiant regenerated custody and native loot qualification
 
 on:
   push:
@@ -13,14 +13,37 @@ concurrency:
 
 jobs:
   native-generation:
-    name: Regenerate the exact Radiant custody and Prey dependencies
+    name: Regenerate Radiant custody and prove native loot on the same tree
     runs-on: ubuntu-24.04
     timeout-minutes: 95
+    services:
+      postgres:
+        image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
+        env:
+          POSTGRES_USER: oteryn_test_admin
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oteryn_test_admin -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      EXPECTED_SHA: '1acf67e7f17247f2e7013a2de3a4faa0d92c64fe'
+      QUALIFICATION_SCOPE: radiant
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      OTERYN_DISPATCH_TEST_ARCHIVE: dedicated
+      OTERYN_DISPATCH_PG_UNITS: separate
     steps:
       - name: Check out the exact candidate and its required history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 'fe750553dbc1a3200baa2158c883cc393d71fed5'
+          ref: '1acf67e7f17247f2e7013a2de3a4faa0d92c64fe'
           fetch-depth: 0
           persist-credentials: false
       - name: Install Python
@@ -51,12 +74,11 @@ jobs:
       - name: Regenerate native providers, replay the Prey model and verify all native registration
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-          CARGO_BUILD_JOBS: '2'
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: '0'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'fe750553dbc1a3200baa2158c883cc393d71fed5'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test -z "$(git status --porcelain --untracked-files=normal)"
           # Run the canonical validator explicitly below, after its generated model input is available.
           python tools/content-migration/regenerate_content.py --native-only --skip-checks
@@ -67,7 +89,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'fe750553dbc1a3200baa2158c883cc393d71fed5'
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           output="$RUNNER_TEMP/radiant-native-derived"
           mkdir -p "$output"
           git rev-parse HEAD > "$output/source.txt"
@@ -78,6 +100,63 @@ jobs:
           git add -u
           git write-tree > "$output/tree.txt"
           test -z "$(cat "$output/untracked.txt")"
+      - name: Mask temporary test service credential
+        run: printf '::add-mask::ci-%s-%s\n' '${{ github.run_id }}' '${{ github.run_attempt }}'
+
+      - name: Run both native cases on the canonical generated tree
+        env:
+          OTERYN_TEST_POSTGRES_ADMIN_URL: postgresql://oteryn_test_admin:ci-${{ github.run_id }}-${{ github.run_attempt }}@127.0.0.1:5432/postgres
+        run: |
+          set +x
+          set -euo pipefail
+          prefix=gameplay_transport::monk_save::postgres_tests
+          count=398
+          test -n "$OTERYN_TEST_POSTGRES_ADMIN_URL"
+          cases=(
+            "$prefix::summer_radiant_full_run::summer_population_radiant_inquisitor_gut_widens_native_product_loot"
+            "$prefix::summer_radiant_full_run::summer_population_radiant_spawn_kill_claim_each"
+          )
+          shard=$(python3 tools/repository/check_dispatch_pg_shards.py "$count" --units-separate --test "${cases[0]}" 2>"$RUNNER_TEMP/dispatch-inventory.log")
+          [[ "$shard" =~ ^[0-9]+/${count}$ ]]
+          for test_case in "${cases[@]}"; do
+            printf '%s %s\n' "$shard" "$test_case"
+          done
+          export OTERYN_DISPATCH_PG_SHARD="$shard"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          evidence="$RUNNER_TEMP/radiant-native-derived"
+          expected_tree=$(cat "$evidence/tree.txt")
+          test "$(git write-tree)" = "$expected_tree"
+          git diff --quiet
+          test -z "$(git ls-files --others --exclude-standard)"
+          if ! cargo +1.100.0 rustc --locked -p oteryn-gameplay-dispatch --test oteryn-gameplay-dispatch \
+              --message-format=json-render-diagnostics -- -C debuginfo=0 -C codegen-units=256 \
+              > "$RUNNER_TEMP/dispatch-build.jsonl"; then
+            jq -r 'select(.reason=="compiler-message" and .message.level=="error")|.message.rendered' \
+              "$RUNNER_TEMP/dispatch-build.jsonl" | tail -80
+            exit 1
+          fi
+          jq -er 'select(.reason=="compiler-artifact" and .target.name=="oteryn-gameplay-dispatch" and .target.kind==["test"] and .executable!=null)|.executable' \
+            "$RUNNER_TEMP/dispatch-build.jsonl" > "$RUNNER_TEMP/dispatch-executable.txt"
+          test "$(wc -l < "$RUNNER_TEMP/dispatch-executable.txt")" = 1
+          binary=$(cat "$RUNNER_TEMP/dispatch-executable.txt")
+          expected_database_cases=(2 6)
+          for index in "${!cases[@]}"; do
+            log="$RUNNER_TEMP/${QUALIFICATION_SCOPE}-${index}.log"
+            "$binary" "${cases[$index]}" --exact --test-threads=1 --nocapture > "$log" 2>&1 || { tail -100 "$log" | sed -E 's#postgresql://[^[:space:]]+#postgresql://[redacted]#g'; exit 1; }
+            grep '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log"
+            ready_count=$(grep -cF 'w16summer-marker: summer_population_radiant_spawn_kill_claim_each db ready' "$log")
+            test "$ready_count" = "${expected_database_cases[$index]}"
+            printf 'RADIANT_POSTGRES_CASE_EXECUTED test=%s scenarios=%s\n' "${cases[$index]}" "$ready_count"
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          evidence="$RUNNER_TEMP/radiant-native-derived"
+          expected_tree=$(cat "$evidence/tree.txt")
+          test "$(git write-tree)" = "$expected_tree"
+          git diff --quiet
+          test -z "$(git ls-files --others --exclude-standard)"
+          printf 'QUALIFIED_SCOPE=%s SOURCE_SHA=%s RADIANT_POSTGRES_TREE=%s\n' "$QUALIFICATION_SCOPE" "$EXPECTED_SHA" "$expected_tree" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$expected_tree" > "$evidence/runtime-source-tree.txt"
+
       - name: Upload the generated diff and exact-source receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
