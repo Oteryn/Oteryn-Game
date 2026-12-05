@@ -9,14 +9,21 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
     let id = uuid(&panel.fields[0])?;
     let request = match intent {
         Intent::Declare => {
-            let frag_limit = panel.fields[1]
+            let frag_limit: u16 = panel.fields[1]
                 .trim()
                 .parse()
                 .map_err(|_| tr!("Enter a valid frag limit"))?;
-            let duration_days = panel.fields[2]
+            let duration_days: u16 = panel.fields[2]
                 .trim()
                 .parse()
                 .map_err(|_| tr!("Enter a valid duration in days"))?;
+            // Match the ranges enforced by gameplay social-rules.
+            if !(10..=1000).contains(&frag_limit) {
+                return Err(format!("{} (10–1000)", tr!("Enter a valid frag limit")));
+            }
+            if !(7..=180).contains(&duration_days) {
+                return Err(format!("{} (7–180)", tr!("Enter a valid duration in days")));
+            }
             let stake = panel.fields[3].trim();
             let stake_gold = if stake.is_empty() {
                 0
