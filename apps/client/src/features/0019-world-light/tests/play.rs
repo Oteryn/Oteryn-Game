@@ -154,6 +154,54 @@ fn local_player_gets_minimum_light_without_reported_personal_light() -> Result<(
 }
 
 #[test]
+fn global_underground_floor_gets_minimum_personal_light_in_daylight()
+-> Result<(), oteryn_renderer::BatchError> {
+    use oteryn_session::{
+        EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity,
+    };
+
+    let floor = oteryn_session::world_map::SURFACE_FLOOR + 1;
+    let mut view = PlayView::new(TileCoord::new(0, 0), floor, &[])?;
+    let identity = [1; 16];
+    view.apply_pushed(&Pushed {
+        own_identity: Some(identity),
+        world_clock: Some(WorldClock {
+            tibian_minute: 720,
+            light_level: 200,
+            light_color: 215,
+        }),
+        appearances: Some(vec![VisibleAppearance {
+            entity: WorldSpatialEntity {
+                entity: EntityRef {
+                    identity,
+                    generation: 1,
+                },
+                kind: EntityKind::Player,
+                position: ActorPosition { x: 0, y: 0, floor },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+                motion: None,
+                display_name: None,
+            },
+            light: None,
+            look: None,
+            forge_stacks: None,
+        }]),
+        ..Pushed::default()
+    })?;
+    let lights = &view.scene().sprites().lighting.sources;
+    assert_eq!(lights.len(), 1);
+    assert_eq!(
+        lights[0].radius,
+        3.0 * view.scene().view().tile_px() as f32
+    );
+    Ok(())
+}
+
+#[test]
 fn roofless_underground_tile_at_native_floor_minus_8_uses_indoor_ambient() -> TestResult<()> {
     use wire::world_clock::{
         CAPABILITY_WORLD_LIGHT_V1, STATE_DOMAIN_WORLD_CLOCK, encode_world_clock,

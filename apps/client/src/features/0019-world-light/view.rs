@@ -29,7 +29,7 @@ impl PlayView {
         let tile_px = view.tile_px() as f32;
         let own = self.scene.own_identity();
         let minimum_personal_light = self.world_clock.is_some_and(|clock| clock.light_level < 64)
-            || self.floor < -7;
+            || underground;
         let mut sources: Vec<_> = self
             .appearances
             .iter()
