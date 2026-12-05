@@ -1,6 +1,23 @@
 use super::*;
 pub fn balances(p: &WheelPanel) -> String {
-    p.confirmed_resources.map_or_else(||"Live resource balances unavailable on this server; costs remain server-confirmed.".into(),|r|format!("Available: {} carried gold; {} bank gold\nUnrevealed gems: {} lesser / {} regular / {} greater\nFragments: {} basic / {} supreme",r.carried_gold,r.bank_gold,r.lesser_gems,r.regular_gems,r.greater_gems,r.basic_fragments,r.supreme_fragments))
+    let Some(r) = p.confirmed_resources else {
+        return if p.resources_rejected {
+            "The server refused the resource balance query. Select Refresh to check again."
+        } else {
+            "Live resource balances are unavailable. Select Refresh to check again."
+        }
+        .into();
+    };
+    format!(
+        "Available: {} carried gold; {} bank gold\nUnrevealed gems: {} lesser / {} regular / {} greater\nFragments: {} basic / {} supreme",
+        r.carried_gold,
+        r.bank_gold,
+        r.lesser_gems,
+        r.regular_gems,
+        r.greater_gems,
+        r.basic_fragments,
+        r.supreme_fragments
+    )
 }
 fn number(value: i64) -> String {
     let sign = if value < 0 { "−" } else { "+" };

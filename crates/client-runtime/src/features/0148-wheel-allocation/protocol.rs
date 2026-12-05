@@ -83,7 +83,7 @@ pub struct WheelResponse {
     pub wheel: Option<Vec<u8>>,
     pub atelier: Option<Vec<u8>>,
     /// Separately negotiated live balances; never part of a mutation receipt.
-    pub resources: Option<Vec<u8>>,
+    pub resources: Option<Result<Vec<u8>, CommandStatus>>,
     pub gift_activation: Option<wheel::GiftActivationReply>,
 }
 
@@ -167,15 +167,17 @@ pub async fn send<S: SessionStream>(
             .await?
     };
     let resources = if session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) {
-        accepted_payload(
-            session
-                .gated_command(
-                    atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
-                    atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
-                    &atelier::resources::encode_query(),
-                )
-                .await?,
-        )
+        let result = session
+            .gated_command(
+                atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
+                atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
+                &atelier::resources::encode_query(),
+            )
+            .await?;
+        Some(match result.status {
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay => Ok(result.payload),
+            status => Err(status),
+        })
     } else {
         None
     };

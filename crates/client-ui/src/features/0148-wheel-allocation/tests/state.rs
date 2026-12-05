@@ -351,12 +351,7 @@ fn rejected_atelier_request_reports_rejection_even_without_live_views() -> Resul
             reply.atelier = None;
         }
         assert_eq!(apply_result(&mut panel, &reply), live_views);
-        assert_eq!(
-            panel.feedback,
-            Some(
-                "The server refused the request"
-            )
-        );
+        assert_eq!(panel.feedback, Some("The server refused the request"));
         assert!(panel.retry.is_none());
     }
     Ok(())

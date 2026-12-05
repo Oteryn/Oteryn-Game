@@ -107,7 +107,7 @@ impl Stepper for Peer {
             wheel: Some(wheel::encode_wheel_reply(&self.wheel).map_err(|_| bad())?),
             atelier: Some(atelier::encode_reply(&self.atelier).map_err(|_| bad())?),
             gift_activation: None,
-            resources: Some(atelier::resources::encode_reply(
+            resources: Some(Ok(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {
                     bank_gold: 100_000,
                     carried_gold: 25_000,
@@ -117,7 +117,7 @@ impl Stepper for Peer {
                     basic_fragments: 60,
                     supreme_fragments: 70,
                 },
-            )),
+            ))),
         })
     }
 
@@ -402,13 +402,13 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
             wheel: Some(wheel::encode_wheel_reply(&wheel).map_err(|e| format!("{e:?}"))?),
             atelier: Some(v2::encode_reply(live).map_err(|e| format!("{e:?}"))?),
             gift_activation: None,
-            resources: Some(atelier::resources::encode_reply(
+            resources: Some(Ok(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {
                     carried_gold: 125_000,
                     basic_fragments: 0,
                     ..Default::default()
                 },
-            )),
+            ))),
         })
     };
     link.wheel_request(Intent::Refresh);

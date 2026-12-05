@@ -319,6 +319,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     // An absent or malformed optional query must never leave old balances
     // looking like the current result, or turn an unavailable value into zero.
     panel.confirmed_resources = None;
+    panel.resources_rejected = false;
     if pending.kind != response.kind {
         if pending.mutation {
             panel.retry = Some(pending);
@@ -328,6 +329,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         ));
         return false;
     }
+    panel.resources_rejected = matches!(response.resources, Some(Err(CommandStatus::Rejected)));
     let outcome = match response.status {
         CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
             operation_refused(response, panel.reshape_choice_selected)
@@ -350,9 +352,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     }
     let rejected = response.status == CommandStatus::Rejected;
     panel.feedback = match outcome {
-        Some(true) if rejected && !resolves_reshape => Some(tr!(
-            "The server refused the request"
-        )),
+        Some(true) if rejected && !resolves_reshape => Some(tr!("The server refused the request")),
         Some(true) if resolves_reshape => {
             Some("The reshape choice was refused. You can still Keep a pending offer.")
         }
@@ -474,8 +474,9 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     }
     panel.confirmed_resources = response
         .resources
-        .as_deref()
-        .and_then(resource_projection::decode_reply);
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .and_then(|bytes| resource_projection::decode_reply(bytes));
     panel.synchronized = true;
     if panel.selected_gem().is_none() {
         panel.gem = panel
