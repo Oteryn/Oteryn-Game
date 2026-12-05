@@ -13,7 +13,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::overlay::TilePos;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position, Trigger};
+use oteryn_gameplay_quests::quest::world_callbacks::{Position, Trigger};
 use oteryn_gameplay_quests::quest::{loader, world_callbacks};
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result,
@@ -32,7 +32,6 @@ const STANCE: Position = point(WALL.x, WALL.y + 1, WALL.floor);
 const EXTERIOR: Position = point(32429, 32490, -5);
 
 const STAG: &str = crate::durability::stag_beaks::STAGE;
-const STAG_QUEST: &str = "oteryn:quest.the_order_of_the_stag_quest";
 const RESTORED: i64 = 13;
 const ENTRY_KEY: &str = "oteryn:quest-callback/authored-windward-survey-entry";
 const EXIT_KEY: &str = "oteryn:quest-callback/authored-windward-survey-return";
