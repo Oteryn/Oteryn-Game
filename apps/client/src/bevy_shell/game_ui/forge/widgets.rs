@@ -251,6 +251,33 @@ pub(super) fn render(
     button(commands, skins, footer, key, Kind::Close, "Close", true);
 }
 fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {
+    let resources = panel
+        .preview
+        .quote
+        .as_ref()
+        .map(|quote| &quote.resources)
+        .or_else(|| panel.preview.page.as_ref().map(|page| &page.resources));
+    if let Some(resources) = resources {
+        let bank_availability = if resources.bank_spendable {
+            ""
+        } else {
+            " (unavailable)"
+        };
+        text(
+            commands,
+            skins,
+            parent,
+            format!(
+                "Available: {} carried gold; {} bank gold{bank_availability}; {} / {} dust; {} cores; {} slivers",
+                resources.carried_gold,
+                resources.bank_gold,
+                resources.dust,
+                resources.dust_limit,
+                resources.cores,
+                resources.slivers,
+            ),
+        );
+    }
     let convergence = matches!(
         panel.operation,
         Operation::ConvergenceFusion | Operation::ConvergenceTransfer
@@ -389,20 +416,10 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             skins,
             parent,
             format!(
-                "Cost: {} gold, {} dust, {} cores\nAvailable: {} carried gold; {} bank gold{}; {} / {} dust; {} cores\nTarget tier: {}; success: {}%; protection: {}%",
+                "Cost: {} gold, {} dust, {} cores\nTarget tier: {}; success: {}%; protection: {}%",
                 quote.cost.gold,
                 quote.cost.dust,
                 quote.cost.cores,
-                quote.resources.carried_gold,
-                quote.resources.bank_gold,
-                if quote.resources.bank_spendable {
-                    ""
-                } else {
-                    " (unavailable)"
-                },
-                quote.resources.dust,
-                quote.resources.dust_limit,
-                quote.resources.cores,
                 quote.target_tier,
                 quote.success_percent,
                 quote.protection_percent,

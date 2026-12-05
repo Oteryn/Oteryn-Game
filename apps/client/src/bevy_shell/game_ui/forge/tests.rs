@@ -569,3 +569,77 @@ fn has_text(app: &mut App, expected: &str) -> bool {
         .iter(app.world())
         .any(|text| text.0.contains(expected))
 }
+
+#[test]
+fn forge_selection_shows_candidate_and_quote_balances() -> Result<(), Error> {
+    let mut p = panel()?;
+    p.open = true;
+    let mut quote = p.preview.quote.take().ok_or("quote")?;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click(&mut app, Kind::Refresh)?;
+    let resources = wire::Resources {
+        carried_gold: 101,
+        bank_gold: 202,
+        bank_spendable: false,
+        dust: 33,
+        dust_limit: 144,
+        cores: 5,
+        slivers: 6,
+    };
+    apply_preview(
+        &outbox,
+        commands.try_recv()?,
+        wire::Payload::Page(wire::Page {
+            after: 0,
+            next: None,
+            items: vec![item(2, 1)?, item(3, 1)?],
+            resources,
+        }),
+    )?;
+    app.update();
+    assert!(has_text(
+        &mut app,
+        "Available: 101 carried gold; 202 bank gold (unavailable); 33 / 144 dust; 5 cores; 6 slivers"
+    ));
+
+    click(&mut app, Kind::Quote)?;
+    quote.resources = wire::Resources {
+        bank_spendable: true,
+        slivers: 7,
+        ..resources
+    };
+    apply_preview(&outbox, commands.try_recv()?, wire::Payload::Quote(quote))?;
+    app.update();
+    assert!(has_text(
+        &mut app,
+        "Available: 101 carried gold; 202 bank gold; 33 / 144 dust; 5 cores; 7 slivers"
+    ));
+    Ok(())
+}
+
+fn apply_preview(
+    outbox: &Outbox,
+    command: PlayCommand,
+    payload: wire::Payload,
+) -> Result<(), Error> {
+    let PlayCommand::Feature(command) = command else {
+        return Err("expected Forge preview command".into());
+    };
+    let request = wire::Request::decode(&command.payload).ok_or("preview request")?;
+    let payload = wire::Reply {
+        nonce: request.nonce,
+        payload,
+    }
+    .encode()
+    .ok_or("preview response")?;
+    outbox.bevy_forge_test_preview_result(
+        &command,
+        &oteryn_client_runtime::raw_feature::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload,
+        },
+    );
+    Ok(())
+}

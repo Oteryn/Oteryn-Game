@@ -181,6 +181,13 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_forge_test_panel(&self, panel: Panel) {
         lock(&self.0).item_forge = panel;
     }
+    pub(crate) fn bevy_forge_test_preview_result(
+        &self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    ) {
+        self.properties_result(command, result);
+    }
     pub(crate) fn bevy_forge_test_result(
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
