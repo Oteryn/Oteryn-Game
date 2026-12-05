@@ -39,10 +39,15 @@ pub fn request_load(panel: &ChannelSwitchPanel) -> Option<FeatureCommand> {
 
 /// Takes the online counts; a Channel the server did not list shows "—".
 pub fn apply_load(panel: &mut ChannelSwitchPanel, result: &GatedCommandResult) {
-    let counts = (result.status == CommandStatus::Accepted)
-        .then(|| decode_load(&result.payload))
-        .flatten()
-        .unwrap_or_default();
+    let counts = match result.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => decode_load(&result.payload)
+            .ok_or("The server sent invalid channel population counts."),
+        _ => Err("The server refused to provide channel population counts."),
+    };
+    let counts = counts.unwrap_or_else(|message| {
+        panel.error.get_or_insert_with(|| message.to_owned());
+        Vec::new()
+    });
     for row in &mut panel.rows {
         row.online = counts
             .iter()

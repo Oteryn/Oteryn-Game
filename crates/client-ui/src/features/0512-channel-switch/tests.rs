@@ -256,3 +256,25 @@ fn c0512_full_refusal_removes_the_destination_from_recommendations() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn c0512_load_refusal_explains_missing_counts() -> Result<(), &'static str> {
+    let mut p = panel();
+    let command = request_load(&p).ok_or("a load query")?;
+    assert_eq!(command.kind, 6251);
+    apply_load(
+        &mut p,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    assert_eq!(panel_rows(&p, 0)[1].0[3], "—");
+    assert_eq!(
+        p.error.as_deref(),
+        Some("The server refused to provide channel population counts.")
+    );
+    Ok(())
+}
