@@ -611,7 +611,7 @@ fn manage_team_keeps_the_listing_draft_across_selection_queries_and_rejection() 
     app.update();
     assert!(shown(
         &mut app,
-        tr!("Advertisement refused or invalid reply")
+        tr!("The server refused the request")
     ));
     assert_eq!(editors(&mut app), typed);
     Ok(())
@@ -859,7 +859,7 @@ fn regression_rejected_equivalent_publish_keeps_raw_draft() -> Result {
     app.update();
     assert!(shown(
         &mut app,
-        tr!("Advertisement refused or invalid reply")
+        tr!("The server refused the request")
     ));
     assert_eq!(editors(&mut app)[0], "010");
     Ok(())

@@ -25,7 +25,9 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
     }
     panel.pending = false;
     let submitted = panel.submitted.take();
-    if matches!(
+    if response.status == CommandStatus::Rejected {
+        panel.feedback = tr!("The server refused the request").into();
+    } else if matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) && response.payload.is_empty()
@@ -34,5 +36,38 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
         panel.feedback = tr!("Advertisement confirmed").into();
     } else {
         panel.feedback = tr!("Advertisement refused or invalid reply").into();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn removal_feedback(status: CommandStatus, payload: Vec<u8>) -> String {
+        let mut panel = Panel {
+            selected: true,
+            ..Panel::default()
+        };
+        assert!(request(&mut panel, None).is_some());
+        apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                status,
+                server_sequence: 1,
+                payload,
+            },
+        );
+        assert!(!panel.pending);
+        assert!(panel.submitted.is_none());
+        crate::team_finder_leader::view::panel_text(&panel)
+    }
+
+    #[test]
+    fn team_finder_leader_refusal_is_visible() {
+        assert!(
+            removal_feedback(CommandStatus::Rejected, vec![])
+            .contains("The server refused the request")
+        );
     }
 }
