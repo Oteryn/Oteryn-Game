@@ -19,6 +19,8 @@
 // fail closed. A delta whose (content_generation, bundle_digest, reset_epoch) differs from the
 // view's is STATE_REVISION_MISMATCH, and the client resyncs.
 //
+// A podium_display is the optional committed FullProjection encoding from capability 631.
+//
 // Limits: MAPW-RL-01 = 10 items per tile, MAPW-RL-02 = 2,016 tiles per snapshot, MAPW-RL-03 =
 // 248 tiles and cleared entries per delta, MAPW-RL-04 = 1,024 handle-bearing entries per view.
 syntax = "proto3";
@@ -36,7 +38,7 @@ message MapViewHeaderV1 {
   sint32 first_visible_floor = 5; // the smallest Global z drawn; absent means 0
 }
 
-// At most 32 bytes.
+// At most 375 bytes.
 message MapItemV1 {
   oneof definition {              // exactly one, non-zero
     uint32 item_definition_ref = 1;    // an Item: the WorldSpatialEntityV1 item reference space
@@ -51,9 +53,10 @@ message MapItemV1 {
   }
   uint32 appearance_id = 7;       // 0..=65535: the 15.30 appearance object id, 0 if none
   uint64 object_revision = 9;     // base_ordinal entries only: the entry's overlay revision, 0 if none
+  bytes podium_display = 10;      // optional committed house-podium FullProjection
 }
 
-// At most 360 bytes in its field.
+// At most 3,790 bytes in its field.
 message MapTileV1 {
   oteryn.protocol.v1.world_spatial.ActorPositionV1 position = 1;
   repeated MapItemV1 items = 2;   // 1..=10 (MAPW-RL-01), stack order, ground first
@@ -61,15 +64,15 @@ message MapTileV1 {
   uint32 ground_speed = 4;        // 0..=1000: the ground item's speed, 0 or absent without a ground
 }
 
-// StateSnapshot payload of domain 17, snapshot type 1. At most 725888 bytes (MAPW-RL-02 x 360 +
-// 128), streamed in at most two chunks.
+// StateSnapshot payload of domain 17, snapshot type 1. At most 725888 bytes; optional podium
+// displays share the existing MAPW-RL-02 payload budget.
 message WorldMapViewSnapshotV1 {
   MapViewHeaderV1 header = 1;
   repeated MapTileV1 tiles = 2;   // 0..=2,016 (MAPW-RL-02), deepest floor first, then ascending (y, x)
 }
 
-// StateDelta.payload of domain 17, delta type 1. At most 93376 bytes (MAPW-RL-03 x (360 + 16) +
-// 128). A delta over MAPW-RL-03 entries is sent as a snapshot instead, never truncated.
+// StateDelta.payload of domain 17, delta type 1. At most 93376 bytes; optional podium displays
+// share the existing MAPW-RL-03 payload budget. An oversized delta is sent as a snapshot.
 message WorldMapViewDeltaV1 {
   MapViewHeaderV1 header = 1;     // generation, digest and epoch equal the snapshot's; origin is the new window origin
   repeated MapTileV1 tiles = 2;   // changed or newly visible tiles

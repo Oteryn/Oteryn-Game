@@ -633,6 +633,37 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     });
 
     if matches!(case, Case::Roundtrip { .. }) {
+        let mut map_view = crate::gameplay_transport::world_map::SessionMapView::default();
+        let mut item_view = crate::gameplay_transport::item_view::SessionItemView::resume(
+            Default::default(),
+        )
+        .with_map_view();
+        let update = owner
+            .observe_house_item_map(admitted, &mut map_view, &mut item_view)
+            .await
+            .ok_or("house map update")?
+            .map_err(debug)?
+            .ok_or("house map snapshot")?;
+        let crate::gameplay_transport::world_map::MapUpdate::Snapshot(snapshot) = update else {
+            return Err("initial house map update was not a snapshot".into());
+        };
+        let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload)
+            .map_err(debug)?;
+        let mapped = map
+            .tiles
+            .iter()
+            .flat_map(|tile| &tile.items)
+            .find_map(|item| item.podium_display.as_ref())
+            .ok_or("committed podium display in house map")?;
+        assert_eq!(
+            mapped,
+            &wire::FullProjection {
+                display: expected.clone().ok_or("expected podium")?,
+                flags: wire::DisplayFlags::default(),
+                renown: None,
+            }
+        );
+
         let command = admitted.continuity.next_command_id;
         let result = exchange(
             &owner,

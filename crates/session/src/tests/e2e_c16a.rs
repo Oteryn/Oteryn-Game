@@ -219,6 +219,7 @@ fn fixture(header: &MapViewHeader) -> Result<Fixture, BoxError> {
                             count: 1,
                             sub_type: 0,
                             appearance_id: 0,
+                            podium_display: None,
                         }],
                         more: false,
                         ground_speed: 0,

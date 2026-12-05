@@ -139,6 +139,7 @@ fn fixture(header: &MapViewHeader) -> Result<Fixture, BoxError> {
             object_revision: 0,
         },
         appearance_id: 0,
+        podium_display: None,
     };
     let item = MapItem {
         definition: MapDefinition::Item(field),
@@ -146,12 +147,13 @@ fn fixture(header: &MapViewHeader) -> Result<Fixture, BoxError> {
         sub_type: 0,
         origin: MapOrigin::DisplayOnly,
         appearance_id: 0,
+        podium_display: None,
     };
     let placed = encode_world_map_delta(
         header,
         &WorldMapViewDelta {
             header: *header,
-            tiles: vec![tile(vec![ground, item])],
+            tiles: vec![tile(vec![ground.clone(), item])],
             cleared: vec![],
         },
     )

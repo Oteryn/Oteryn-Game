@@ -354,6 +354,7 @@ fn activity_map(x: i32, handle: u64) -> Result<Vec<u8>, BoxError> {
                 sub_type: 0,
                 origin: MapOrigin::Handle(handle.try_into()?),
                 appearance_id: 0,
+                podium_display: None,
             }],
             more: false,
             ground_speed: 0,

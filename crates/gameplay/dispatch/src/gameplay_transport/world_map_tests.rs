@@ -2044,6 +2044,7 @@ fn w19_house_map_excludes_channel_movement_and_overlay_items() {
         position: ACTOR,
         item: house_item,
         ordinal: 1,
+        podium_display: None,
         facts: facts_of(BAG),
     }];
     let mut house = SessionMapView::default();

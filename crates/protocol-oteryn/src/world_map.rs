@@ -23,6 +23,7 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use crate::charm_wire::{push_varint, read_bytes, read_varint};
+use crate::house_podium::FullProjection;
 use crate::world_spatial::ActorPosition;
 
 /// Registered capability `WORLD_MAP_VIEW_V1`: state domain 17.
@@ -52,17 +53,16 @@ pub const MAX_MAP_VIEW_HANDLES: usize = 1_024;
 pub const MAP_TARGET_BYTES: usize = 40;
 
 /// Encoded bound of one `MapItemV1`, without its field tag and length.
-pub const MAX_MAP_ITEM_BYTES: usize = 32;
+pub const MAX_MAP_ITEM_BYTES: usize = 375;
 /// Encoded bound of one `MapTileV1`, with its field tag and length.
-pub const MAX_MAP_TILE_BYTES: usize = 360;
+pub const MAX_MAP_TILE_BYTES: usize = 3_790;
 /// Encoded bound of the header with its field tag and length, with world coordinates in
 /// `0..=65,535`.
 pub const MAX_MAP_HEADER_BYTES: usize = 95;
-/// `MAPW-RL-02` x `MAX_MAP_TILE_BYTES` + 128.
-pub const MAX_SNAPSHOT_PAYLOAD_BYTES: usize = MAX_SNAPSHOT_TILES * MAX_MAP_TILE_BYTES + 128;
-/// `MAPW-RL-03` x (`MAX_MAP_TILE_BYTES` + 16) + 128.
-pub const MAX_DELTA_PAYLOAD_BYTES: usize =
-    MAX_DELTA_ENTRIES * MAX_MAP_TILE_BYTES + MAX_DELTA_ENTRIES * 16 + 128;
+/// Existing MAPW-RL-02 payload ceiling. Optional podium displays share this budget.
+pub const MAX_SNAPSHOT_PAYLOAD_BYTES: usize = 725_888;
+/// Existing MAPW-RL-03 payload ceiling. Optional podium displays share this budget.
+pub const MAX_DELTA_PAYLOAD_BYTES: usize = 93_376;
 
 /// The highest base ordinal (the bundle placement key keeps 8 bits, format §7 bounds a stack).
 pub const MAX_BASE_ORDINAL: u8 = 63;
@@ -121,7 +121,7 @@ pub enum MapOrigin {
     DisplayOnly,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapItem {
     pub definition: MapDefinition,
     /// `1..=100`.
@@ -130,6 +130,8 @@ pub struct MapItem {
     pub origin: MapOrigin,
     /// The 15.30 appearance object id, 0 if none.
     pub appearance_id: u16,
+    /// The committed display of a House podium. Absent for every other map item.
+    pub podium_display: Option<FullProjection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,6 +238,13 @@ fn check_item(item: &MapItem) -> Result<()> {
     }
     if let MapOrigin::BaseOrdinal { ordinal, .. } = item.origin
         && ordinal > MAX_BASE_ORDINAL
+    {
+        return malformed();
+    }
+    if item
+        .podium_display
+        .as_ref()
+        .is_some_and(|display| FullProjection::encode(Some(display.clone())).is_none())
     {
         return malformed();
     }
@@ -405,6 +414,11 @@ fn item_len(item: &MapItem) -> usize {
         + field_len(u64::from(item.sub_type))
         + origin
         + field_len(u64::from(item.appearance_id))
+        + item
+            .podium_display
+            .as_ref()
+            .and_then(|display| FullProjection::encode(Some(display.clone())))
+            .map_or(0, |display| framed(display.len()))
 }
 
 fn push_item(output: &mut Vec<u8>, item: &MapItem) {
@@ -433,6 +447,14 @@ fn push_item(output: &mut Vec<u8>, item: &MapItem) {
     } = item.origin
     {
         push_field(output, 9, object_revision);
+    }
+    if let Some(display) = item
+        .podium_display
+        .as_ref()
+        .and_then(|display| FullProjection::encode(Some(display.clone())))
+    {
+        push_len(output, 10, display.len());
+        output.extend(display);
     }
 }
 
@@ -630,10 +652,17 @@ fn decode_header(input: &[u8]) -> Result<MapViewHeader> {
 fn decode_item(input: &[u8]) -> Result<MapItem> {
     let mut cursor = 0;
     let (mut item_ref, mut terrain_ref, mut count, mut sub_type) = (None, None, None, None);
-    let (mut ordinal, mut handle, mut display, mut appearance, mut revision) =
-        (None, None, None, None, None);
+    let (mut ordinal, mut handle, mut display, mut appearance, mut revision, mut podium) =
+        (None, None, None, None, None, None);
     while cursor < input.len() {
         let key = varint(input, &mut cursor)?;
+        if key == 0x52 {
+            let decoded = FullProjection::decode(bytes(input, &mut cursor)?)
+                .flatten()
+                .ok_or(WorldMapWireError::Malformed)?;
+            once(&mut podium, decoded)?;
+            continue;
+        }
         let value = match key {
             0x08 | 0x10 | 0x18 | 0x20 | 0x28 | 0x30 | 0x38 | 0x40 | 0x48 => {
                 varint(input, &mut cursor)?
@@ -685,6 +714,7 @@ fn decode_item(input: &[u8]) -> Result<MapItem> {
         sub_type: sub_type.unwrap_or(0),
         origin,
         appearance_id,
+        podium_display: podium,
     };
     check_item(&item)?;
     Ok(item)

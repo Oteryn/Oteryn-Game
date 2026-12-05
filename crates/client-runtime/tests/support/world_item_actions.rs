@@ -195,6 +195,7 @@ pub async fn joined_with_capabilities(
                 sub_type: 0,
                 origin: world_map::MapOrigin::Handle(handle(40)),
                 appearance_id: 0,
+                podium_display: None,
             }],
         }],
     })

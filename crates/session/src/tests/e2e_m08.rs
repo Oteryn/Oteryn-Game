@@ -145,6 +145,7 @@ fn fixture() -> Result<(Vec<u8>, Vec<u8>, String, String), BoxError> {
                 ground_speed: 0,
                 items: vec![MapItem {
                     appearance_id: 594,
+                    podium_display: None,
                     count: 1,
                     sub_type: 0,
                     definition: MapDefinition::Item(

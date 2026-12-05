@@ -111,7 +111,7 @@ impl From<WorldMapWireError> for MapViewError {
 }
 
 /// One sent entry before the handle table is consulted.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct PlannedEntry {
     source: EntrySource,
     item: MapItem,
@@ -201,7 +201,7 @@ impl MapPlan {
                 };
                 items.push(MapItem {
                     origin,
-                    ..entry.item
+                    ..entry.item.clone()
                 });
             }
             tiles.push(MapTile {
@@ -270,6 +270,7 @@ pub(super) struct HouseMapEntry {
     pub item: [u8; 16],
     pub ordinal: u64,
     pub facts: view::EntryFacts,
+    pub podium_display: Option<oteryn_protocol_oteryn::house_podium::FullProjection>,
 }
 
 /// [`plan`] in the buffers of an earlier plan.
@@ -430,6 +431,7 @@ fn plan_with_house<F: MapFacts>(
                     sub_type: entry.facts.sub_type,
                     origin: MapOrigin::DisplayOnly,
                     appearance_id: entry.facts.appearance_id,
+                    podium_display: None,
                 },
                 handle_bearing,
                 in_budget: false,
@@ -449,6 +451,17 @@ fn plan_with_house<F: MapFacts>(
         let entry = &mut entries[*entry];
         entry.in_budget = true;
         keys.push(source.item_key(entry.source.key()));
+    }
+    if let Some(house) = house {
+        for entry in &mut entries {
+            let EntrySource::House(item) = entry.source else {
+                continue;
+            };
+            entry.item.podium_display = house
+                .iter()
+                .find(|candidate| candidate.item == item)
+                .and_then(|candidate| candidate.podium_display.clone());
+        }
     }
     Ok(MapPlan {
         header: MapViewHeader {
