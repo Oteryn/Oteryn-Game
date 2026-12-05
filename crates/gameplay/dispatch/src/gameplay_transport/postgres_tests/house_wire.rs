@@ -446,8 +446,7 @@ fn scenario() -> TestResult {
                 wire::decode_house_acl_snapshot(&response).map_err(debug)?,
                 wire::HouseAclSnapshot {
                     revision: 5,
-                    members,
-                    guild_selectors: Some(vec![]),
+                    members
                 }
             );
             let wrong_world = wire::encode_house_acl_read_query(
@@ -700,30 +699,6 @@ async fn verify_guild_acl(
         "a successful door guild ACL save refreshes gameplay inactivity"
     );
     assert_eq!(guild_house_lists(h, actor).await?, ["door:6:0:-7", "guest"]);
-    let read = wire::HouseAclRead {
-        house: HOUSE.into(),
-        selector: wire::HouseAclSelector::Door {
-            x: 6,
-            y: 0,
-            floor: 7,
-        },
-    };
-    let payload = wire::encode_house_acl_read_query(
-        id(42),
-        "oteryn:content.area.city.liberty_bay",
-        &read,
-    )
-    .map_err(debug)?;
-    let (status, response) = send(owner, admitted, 57, &payload).await?;
-    assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(
-        wire::decode_house_acl_snapshot(&response).map_err(debug)?,
-        wire::HouseAclSnapshot {
-            revision: 9,
-            members: vec![id(41)],
-            guild_selectors: Some(vec!["Member@House Guild".into()]),
-        }
-    );
 
     let mut tx = h.pool.begin().await?;
     // Administrative fixture edits reproduce a rename and a replacement at

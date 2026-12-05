@@ -175,7 +175,6 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
                 payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
                     revision,
                     members: vec![member],
-                    guild_selectors: None,
                 })
                 .map_err(|e| format!("{e:?}"))?,
             },
@@ -261,7 +260,6 @@ fn house_acl_handoff_cancels_pending_read_and_ignores_late_snapshot()
             payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
                 revision: 77,
                 members: vec![world],
-                guild_selectors: None,
             })
             .map_err(|e| format!("{e:?}"))?,
         },

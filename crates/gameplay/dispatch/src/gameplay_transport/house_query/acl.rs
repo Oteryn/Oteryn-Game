@@ -80,7 +80,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(view) => wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
                 revision: view.revision,
                 members: view.members,
-                guild_selectors: Some(view.guild_selectors),
             })
             .ok(),
             Err(error) => super::super::house_intent::reply(Err(error)),

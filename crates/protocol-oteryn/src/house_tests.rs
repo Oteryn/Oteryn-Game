@@ -264,24 +264,11 @@ fn house_acl_read_round_trips_the_exact_list_and_bounded_snapshot()
     let snapshot = HouseAclSnapshot {
         revision: 7,
         members: vec![id(2), id(3)],
-        guild_selectors: Some(vec!["Member@House Guild".into(), "@Allied Guild".into()]),
     };
     let encoded = encode_house_acl_snapshot(&snapshot).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         decode_house_acl_snapshot(&encoded).map_err(|e| format!("{e:?}"))?,
         snapshot
-    );
-    let legacy = HouseAclSnapshot {
-        revision: 8,
-        members: vec![],
-        guild_selectors: None,
-    };
-    assert_eq!(
-        decode_house_acl_snapshot(
-            &encode_house_acl_snapshot(&legacy).map_err(|e| format!("{e:?}"))?
-        )
-        .map_err(|e| format!("{e:?}"))?,
-        legacy
     );
     let mut duplicate = snapshot.clone();
     duplicate.members.push(id(2));

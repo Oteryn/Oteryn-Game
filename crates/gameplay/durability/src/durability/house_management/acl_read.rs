@@ -5,7 +5,6 @@ use oteryn_gameplay_housing::house_management::{HOUSE_ACL_MEMBERS_MAX, HouseMana
 pub struct HouseAclView {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
-    pub guild_selectors: Vec<String>,
 }
 impl DurabilityRoot {
     pub async fn read_house_acl(
@@ -55,9 +54,7 @@ impl DurabilityRoot {
             let Ok(members) = ids.into_iter().map(|id| id.try_into()).collect::<std::result::Result<Vec<[u8;16]>,_>>() else {
                 return Ok(Err(HouseManagementError::Rejected));
             };
-            let guild_selectors: Vec<String> = sqlx::query_scalar("SELECT COALESCE(ARRAY(SELECT concat(coalesce(r.name,''),'@',g.name) FROM game_house_acl_guild_ranks a CROSS JOIN LATERAL jsonb_array_elements(a.rules) WITH ORDINALITY rule(value,ordinal) JOIN game_guilds g ON g.guild_id=(rule.value->>'guild')::uuid AND g.state IN(1,2) LEFT JOIN game_guild_ranks r ON r.guild_id=g.guild_id AND r.level=(rule.value->>'rank')::smallint AND r.house_acl_identity=(rule.value->>'identity')::bigint WHERE a.world_id=encode($1,'hex')::uuid AND a.house_key=$2 AND a.list_key=$3 AND a.ownership_generation=(SELECT ownership_generation FROM game_house_properties WHERE world_id=a.world_id AND house_key=a.house_key) AND ((rule.value->>'rank') IS NULL OR r.guild_id IS NOT NULL) ORDER BY rule.ordinal),ARRAY[]::text[])")
-                .bind(&world).bind(key).bind(&list_key).fetch_one(&mut *tx).await?;
-            Ok(Ok(HouseAclView { revision: numeric_u64(&property,"acl_revision")?, members, guild_selectors }))
+            Ok(Ok(HouseAclView { revision: numeric_u64(&property,"acl_revision")?, members }))
         })).await?
     }
 }

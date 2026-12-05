@@ -15,7 +15,6 @@ pub struct HouseAclRead {
 pub struct HouseAclSnapshot {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
-    pub guild_selectors: Option<Vec<String>>,
 }
 
 pub fn encode_house_acl_read_query(
@@ -96,18 +95,6 @@ pub fn encode_house_acl_snapshot(snapshot: &HouseAclSnapshot) -> Result<Vec<u8>>
     }
     let mut out = encode_house_result(HouseDisposition::Ok, snapshot.revision);
     bytes(&mut out, 5, &members);
-    if let Some(selectors) = &snapshot.guild_selectors {
-        let mut nested = Vec::new();
-        let mut validated = Vec::new();
-        for selector in selectors {
-            guild_selector(&mut validated, selector.as_bytes())?;
-            bytes(&mut nested, 1, selector.as_bytes());
-        }
-        bytes(&mut out, 6, &nested);
-    }
-    if out.len() > MAX_RESULT_BYTES {
-        return Err(Error::LimitExceeded);
-    }
     Ok(out)
 }
 
@@ -115,8 +102,7 @@ pub fn decode_house_acl_snapshot(body: &[u8]) -> Result<HouseAclSnapshot> {
     if body.len() > MAX_RESULT_BYTES {
         return Err(Error::LimitExceeded);
     }
-    let (mut at, mut disposition, mut revision, mut members, mut guild_selectors) =
-        (0, None, None, None, None);
+    let (mut at, mut disposition, mut revision, mut members) = (0, None, None, None);
     while at < body.len() {
         match read_varint(body, &mut at)? {
             8 => set_once(&mut disposition, read_varint(body, &mut at)?)?,
@@ -139,17 +125,6 @@ pub fn decode_house_acl_snapshot(body: &[u8]) -> Result<HouseAclSnapshot> {
                 }
                 set_once(&mut members, decoded)?;
             }
-            50 => {
-                let nested = read_bytes(body, &mut at)?;
-                let (mut cursor, mut decoded) = (0, Vec::new());
-                while cursor < nested.len() {
-                    if read_varint(nested, &mut cursor)? != 10 {
-                        return Err(Error::Malformed);
-                    }
-                    guild_selector(&mut decoded, read_bytes(nested, &mut cursor)?)?;
-                }
-                set_once(&mut guild_selectors, decoded)?;
-            }
             _ => return Err(Error::Malformed),
         }
     }
@@ -159,6 +134,5 @@ pub fn decode_house_acl_snapshot(body: &[u8]) -> Result<HouseAclSnapshot> {
     Ok(HouseAclSnapshot {
         revision: revision.ok_or(Error::Malformed)?,
         members: members.ok_or(Error::Malformed)?,
-        guild_selectors,
     })
 }
