@@ -270,6 +270,7 @@ impl Queue {
                 })
                 .await
             };
+            drop(due);
             let (
                 frame,
                 arrived_while_buffered,

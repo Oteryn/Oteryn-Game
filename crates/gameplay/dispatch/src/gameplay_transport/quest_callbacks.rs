@@ -2392,9 +2392,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .run_step_quest_callbacks(permit, actor, session, origin, entered, Some(binding))
             .await;
         if position == entered
-            && !super::NO_HOLDER_WAIT
-                .try_with(std::cell::Cell::get)
-                .unwrap_or(false)
+            && !super::pending_holder_busy()
             && let Some(map) = self.bundle_map()
         {
             self.rollback_quest_step(actor, session, map, binding.0, entered, origin, true)

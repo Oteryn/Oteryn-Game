@@ -507,6 +507,9 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             buffered_original: false,
                             arrived_while_buffered: false,
+                            deadline: tokio::time::Instant::now()
+                                + std::time::Duration::from_secs(30),
+                            holder_waiter: None,
                         },
                     )
                     .await
@@ -544,7 +547,7 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
                     let root = DurabilityRoot::connect_test_runtime(
                         "postgresql://unused@localhost/unused?host=%2Fproc%2Foteryn-absolute-deadline",
                     )?;
-                    let holder = root.issue_ready_semantic_pass().await?;
+                    let mut holder = Some(root.issue_ready_semantic_pass().await?);
                     let authority = MoveOwner {
                         holder: Some(root),
                         hotkey_busy: Cell::new(true),
@@ -624,7 +627,7 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
 
                     if holder_returns {
                         authority.hotkey_busy.set(false);
-                        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                        holder.take().ok_or("holder already returned")?.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     } else {
                         tokio::time::advance(deadline - tokio::time::Instant::now()).await;
                     }
@@ -648,7 +651,7 @@ fn parked_hotkey_scenario(holder_returns: bool) -> TestResult {
                         assert_eq!(authority.hotkey_calls.get(), 2);
                         assert_eq!(session.held.len(), 1);
                         assert_eq!(session.commands.next_command_id(), 2);
-                        drop(holder);
+                        drop(holder.take());
                     }
                     Ok(())
                 })
@@ -703,6 +706,9 @@ fn holder_parked_step(retry: bool) -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             buffered_original: false,
                             arrived_while_buffered: false,
+                            deadline: tokio::time::Instant::now()
+                                + std::time::Duration::from_secs(30),
+                            holder_waiter: None,
                         },
                     )
                     .await
