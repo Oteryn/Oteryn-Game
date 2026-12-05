@@ -249,7 +249,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
         // The probe runs as the connection runs a command, so a park it flags is observed.
         let probing = crate::gameplay_transport::item_craft::CRAFT_RECEIPT_BARRIER.scope(
             std::cell::RefCell::new(Some(barrier.clone())),
-            crate::gameplay_transport::detect_parked_command(owner.use_craft(
+            crate::gameplay_transport::detect_parked_command(Box::pin(owner.use_craft(
                 deps.actor,
                 crate::gameplay_transport::connection::UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -259,7 +259,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
                 intent.clone(),
                 Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(71))),
                 None,
-            )),
+            ))),
         );
         let holding = async {
             barrier.wait().await;
