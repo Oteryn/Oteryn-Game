@@ -1,8 +1,7 @@
 [
  {
   "id": "L08-016",
-  "test": "apps/client/src/features/0170-arena/tests/hazard_play.rs::active_drome_reconnect_rejects_delayed_pre_disconnect_hazards_and_resumes_polling_observed_defect_l08_016",
-  "result": "defect",
-  "note": "With explicit frame timestamps, an injected delayed accepted result replaces the fresh hazards at the Arena reducer boundary; transport normally rejects stale frame identities."
+  "result": "blocked",
+  "note": "no production-entry test: injected reducer results bypass session sequence and command-id admission"
  }
 ]

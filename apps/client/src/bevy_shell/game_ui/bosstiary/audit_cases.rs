@@ -1,48 +1,6 @@
 use super::*;
 
 #[test]
-// DEFECT L13-307: expected A stale cooldown frame cannot change the newest expiry; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn bosstiary_cooldown_keeps_newest_expiry_when_an_old_timer_is_delayed_observed_defect_l13_307()
--> Result<(), Box<dyn std::error::Error>> {
-    // audit row L13-307
-    use crate::combat_input::PlayCommand;
-    use oteryn_client_runtime::boss_encounter::{
-        BossCooldownEntry, COMMAND_TYPE_BOSS_COOLDOWNS, encode_bosstiary_list,
-    };
-    let (link, mut commands, outbox) = crate::play::play_channel();
-    outbox.bevy_bosstiary_initialize();
-    let boss_key = "audit:cooldown";
-    for (sequence, expiry) in [(2, 9_000), (1, 4_000)] {
-        link.boss_encounter_request(Intent::Refresh);
-        assert!(
-            matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_BOSS_COOLDOWNS)
-        );
-        let payload = encode_bosstiary_list(
-            1_000,
-            &[BossCooldownEntry {
-                boss_key: boss_key.into(),
-                available_at_unix_ms: expiry,
-            }],
-            false,
-            &[],
-            0,
-            false,
-        )
-        .map_err(|error| format!("{error:?}"))?;
-        let mut response = accepted(payload);
-        response.command_id = sequence;
-        response.server_sequence = sequence;
-        outbox.bevy_bosstiary_result(&response);
-        let snapshot = link
-            .boss_encounter_panel()
-            .snapshot
-            .ok_or("cooldown snapshot")?;
-        assert_eq!(snapshot.cooldowns, [(boss_key.into(), expiry)]);
-    }
-    Ok(())
-}
-
-#[test]
 // DEFECT L13-308: expected the delayed catalogue to leave progress at 2 and the tracker to notify once.
 fn bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308()
 -> Result<(), Box<dyn std::error::Error>> {

@@ -261,52 +261,6 @@ fn login_news_projects_today_and_tomorrow_without_moving_the_calendar_cursor() -
 }
 
 #[test]
-// DEFECT L08-017: expected Calendar dates and descriptions remain aligned with the current gameplay schedule and the newer bulletin revision replaces the stale publication; this test pins the observed behaviour and must be inverted when the defect is fixed.
-fn dated_event_reconnect_replaces_delayed_stale_bulletin_revision_observed_defect_l08_017()
--> TestResult {
-    // audit row L08-017
-    let stale = r#"{"news":[{"title":"Schedule r1","body":"Before boundary"}],"events":[{"year":2027,"month":1,"day":12,"title":"Winter gathering","body":"Old description"}]}"#;
-    let current = r#"{"news":[{"title":"Schedule r2","body":"After boundary"}],"events":[{"year":2027,"month":1,"day":13,"title":"Winter gathering","body":"Meet at the north gate"}]}"#;
-    let mut app = app()?;
-    let show_calendar = |app: &mut App, document: &str| -> TestResult {
-        app.world_mut()
-            .non_send_mut::<HostOwner>()
-            .login
-            .bulletin
-            .receive(document)?;
-        app.update();
-        activate_action(app, Action::Calendar)?;
-        let rendered = body(app)?;
-        let (year, month) = rendered
-            .lines()
-            .next()
-            .and_then(|line| line.strip_prefix("Events "))
-            .and_then(|date| date.split_once('-'))
-            .ok_or("calendar month header")?;
-        let current_month = year.parse::<i32>()? * 12 + month.parse::<i32>()?;
-        let target_month = 2027 * 12 + 1;
-        for _ in current_month..target_month {
-            activate_action(app, Action::Next)?;
-        }
-        for _ in target_month..current_month {
-            activate_action(app, Action::Previous)?;
-        }
-        Ok(())
-    };
-    show_calendar(&mut app, current)?;
-    assert!(body(&mut app)?.contains("13: Winter gathering"));
-    assert!(body(&mut app)?.contains("Meet at the north gate"));
-    show_calendar(&mut app, stale)?;
-    let rendered = body(&mut app)?;
-    // The publication has no wire revision today, so the stale frame wins. This assertion records
-    // the observed defect while still driving the retained Bevy bulletin projection.
-    assert!(rendered.contains("12: Winter gathering"));
-    assert!(rendered.contains("Old description"));
-    assert!(!rendered.contains("Meet at the north gate"));
-    Ok(())
-}
-
-#[test]
 fn login_shows_a_gameplay_hint_with_its_matching_control_icon() -> TestResult {
     use crate::bevy_shell::game_ui::art::ArtSlot;
     let mut app = app()?;

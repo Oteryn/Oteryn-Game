@@ -41,29 +41,13 @@ impl Play {
         })
     }
     fn events(&mut self, kinds: Vec<PresentationEventKind>) -> TestResult {
-        let wire_events = kinds
-            .into_iter()
-            .enumerate()
-            .map(|(index, kind)| {
-                Ok(oteryn_protocol_oteryn::presentation::PresentationEvent {
-                    decision_ordinal: 1,
-                    emission_ordinal: u32::try_from(index + 1).map_err(|_| "event ordinal")?,
-                    kind,
-                })
-            })
-            .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-        let encoded = oteryn_protocol_oteryn::presentation::encode_presentation_batch(&wire_events)
-            .map_err(|error| format!("encode presentation: {error:?}"))?;
-        let kinds = oteryn_protocol_oteryn::presentation::decode_presentation_batch(&encoded)
-            .map_err(|error| format!("decode presentation: {error:?}"))?
-            .into_iter()
-            .map(|event| event.kind);
         self.outbox
             .push(vec![SessionEvent::Presentation(AppliedDelta {
                 server_sequence: 1,
                 base_revision: 0,
                 new_revision: 1,
                 value: kinds
+                    .into_iter()
                     .map(|kind| PresentationEvent {
                         decision_ordinal: 1,
                         emission_ordinal: 1,

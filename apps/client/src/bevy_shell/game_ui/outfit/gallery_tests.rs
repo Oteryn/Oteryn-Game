@@ -155,7 +155,7 @@ fn appearance_gallery_filters_lock_unowned_variants_and_preserve_preview_selecti
     use oteryn_client_runtime::cyclopedia_character::gallery::{Entry, Kind, Page};
     let (mut app, outbox) = editor_app()?;
     let original = panel().fields;
-    outbox.outfit_preview_fixture(
+    outbox.owned_outfit_preview_fixture(
         oteryn_client_runtime::character_info_panel::CharacterTitle::from_id(1).ok_or("title")?,
         Page {
             offset: 0,

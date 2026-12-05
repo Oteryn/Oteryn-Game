@@ -255,7 +255,6 @@ struct Fake {
     combats: Arc<Mutex<Vec<CombatCommand>>>,
     /// The answer to each logout in turn; empty answers `None`.
     logouts: Arc<Mutex<VecDeque<Option<LogoutResult>>>>,
-    resources: Option<oteryn_client_runtime::npc_shop::resources::ResourceBalances>,
 }
 
 fn lock_logouts(
@@ -289,17 +288,6 @@ impl Stepper for Fake {
 
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
         Ok(lock_logouts(&self.logouts).pop_front().flatten())
-    }
-
-    fn feature_selected(&self, capability: u32) -> bool {
-        capability == 272
-    }
-
-    async fn npc_resources(
-        &mut self,
-    ) -> Result<Option<oteryn_client_runtime::npc_shop::resources::ResourceBalances>, SessionError>
-    {
-        Ok(self.resources.take())
     }
 
     async fn step(&mut self, _direction: StepDirection) -> Result<StepOutcome, SessionError> {
@@ -338,12 +326,60 @@ fn task(fail_step: bool, fail_serve_after: usize) -> Result<Task, String> {
         drained: Arc::new(AtomicUsize::new(0)),
         combats: Arc::new(Mutex::new(Vec::new())),
         logouts: Arc::default(),
-        resources: None,
     };
     runtime
         .spawn(run_session(fake, commands, events))
         .map_err(|error| error.to_string())?;
     Ok((link, serves, runtime))
+}
+
+struct ResourceFake {
+    inner: Fake,
+    resources: Option<oteryn_client_runtime::npc_shop::resources::ResourceBalances>,
+}
+
+impl Stepper for ResourceFake {
+    fn step(
+        &mut self,
+        direction: StepDirection,
+    ) -> impl Future<Output = Result<StepOutcome, SessionError>> + Send {
+        self.inner.step(direction)
+    }
+
+    fn serve(
+        &mut self,
+        duration: Duration,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.inner.serve(duration)
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        self.inner.drain()
+    }
+
+    fn combat(
+        &mut self,
+        command: CombatCommand,
+    ) -> impl Future<Output = Result<CombatReport, SessionError>> + Send {
+        self.inner.combat(command)
+    }
+
+    fn logout(
+        &mut self,
+    ) -> impl Future<Output = Result<Option<LogoutResult>, SessionError>> + Send {
+        self.inner.logout()
+    }
+
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == 272
+    }
+
+    async fn npc_resources(
+        &mut self,
+    ) -> Result<Option<oteryn_client_runtime::npc_shop::resources::ResourceBalances>, SessionError>
+    {
+        Ok(self.resources.take())
+    }
 }
 
 #[test]
@@ -368,14 +404,16 @@ fn resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values_obse
         resources::decode_reply(&resources::encode_reply(&value))
             .map_err(|error| format!("{error:?}"))
     };
-    let mut fake = Fake {
-        serves: Arc::new(AtomicUsize::new(0)),
-        fail_step: false,
-        fail_serve_after: usize::MAX,
-        queued: vec![],
-        drained: Arc::new(AtomicUsize::new(0)),
-        combats: Arc::new(Mutex::new(vec![])),
-        logouts: Arc::default(),
+    let mut fake = ResourceFake {
+        inner: Fake {
+            serves: Arc::new(AtomicUsize::new(0)),
+            fail_step: false,
+            fail_serve_after: usize::MAX,
+            queued: vec![],
+            drained: Arc::new(AtomicUsize::new(0)),
+            combats: Arc::new(Mutex::new(vec![])),
+            logouts: Arc::default(),
+        },
         resources: Some(decode(newest)?),
     };
     let runtime = ClientRuntime::new().map_err(|error| error.to_string())?;
@@ -449,7 +487,6 @@ fn a_hotkey_reaches_the_session_task_in_press_order_and_its_answer_reaches_the_v
         drained: Arc::new(AtomicUsize::new(0)),
         combats: Arc::clone(&combats),
         logouts: Arc::default(),
-        resources: None,
     };
     runtime
         .spawn(run_session(fake, commands, events))
@@ -606,7 +643,6 @@ fn owner_drop_stops_session_with_auxiliary_sender_alive() -> Result<(), String> 
                 drained: Arc::default(),
                 combats: Arc::default(),
                 logouts: Arc::default(),
-                resources: None,
             };
             drop(link);
             let completed = tokio::time::timeout(

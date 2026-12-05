@@ -7,51 +7,43 @@
  },
  {
   "id": "L11-119",
-  "test": "apps/client/src/play/audit_c10_tests.rs::depot_reconnect_keeps_item_in_exactly_one_custody_scope_and_terminates_move",
-  "result": "pass",
-  "note": "Production depot reducer terminates the dropped move with an authoritative refusal and an empty unique custody projection."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives an injected refusal without a wire move or custody state"
  },
  {
   "id": "L11-125",
-  "test": "apps/client/src/play/audit_c10_tests.rs::coin_transfer_reconnect_credits_once_and_has_one_terminal_history_frame",
-  "result": "pass",
-  "note": "Real encoded quote and terminal frames traverse the store coin-transfer reducer across reinitialization."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives injected results without a wire credit or history entry"
  },
  {
   "id": "L11-127",
-  "test": "apps/client/src/play/audit_c10_tests.rs::house_transfer_reconnect_has_one_authoritative_house_and_unique_item_custody",
-  "result": "pass",
-  "note": "Encoded handoff acknowledgement traverses the house-transfer reducer and duplicate delivery leaves one authoritative destination."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives duplicate injected destinations without wire custody"
  },
  {
   "id": "L11-132",
-  "test": "apps/client/src/play/audit_c10_tests.rs::offline_training_reconnect_yields_one_disposition_per_character_and_one_skill",
-  "result": "pass",
-  "note": "Training command result traverses the production mailbox reducer and reaches a terminal state."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives empty bytes without a pending wire training request"
  },
  {
   "id": "L11-133",
-  "test": "apps/client/src/play/audit_c10_tests.rs::quest_snapshot_revision_rejects_delayed_stale_progress_delta",
-  "result": "pass",
-  "note": "QuestState production reducer rejects a delayed delta behind revision 2."
+  "result": "blocked",
+  "note": "no production-entry test: reducer is fed injected revisions without wire admission or mission contents"
  },
  {
   "id": "L11-134",
-  "test": "apps/client/src/play/audit_c10_tests.rs::tracked_mission_reordered_before_snapshot_converges_once",
-  "result": "pass",
-  "note": "Tracking delta is rejected before its base snapshot and accepted exactly once after the authoritative base arrives."
+  "result": "blocked",
+  "note": "no production-entry test: reducer is fed injected revisions without wire admission or tracking state"
  },
  {
   "id": "L11-136",
-  "test": "apps/client/src/play/audit_c10_tests.rs::daily_reward_reconnect_delivers_once_and_advances_wall_without_second_claim",
-  "result": "pass",
-  "note": "Claim receipt and refreshed wall traverse the daily-reward reducer, yielding one receipt and a disabled advanced wall."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives one injected receipt with an already-claimed wall"
  },
  {
   "id": "L11-138",
-  "test": "apps/client/src/play/audit_c10_tests.rs::boss_reward_replay_delivers_each_reward_once_and_ends_with_current_empty_snapshot",
-  "result": "pass",
-  "note": "Completed and empty replay frames traverse the boss-reward reducer; only the moved response increments delivery accounting."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives injected moved and empty responses without duplicate wire delivery"
  },
  {
   "id": "L11-139",
@@ -61,14 +53,12 @@
  },
  {
   "id": "L11-150",
-  "test": "apps/client/src/play/audit_c10_tests.rs::exiva_reconnect_keeps_new_role_snapshot_when_old_generation_reply_arrives",
-  "result": "pass",
-  "note": "Authoritative encoded role list survives a delayed original-generation terminal frame through the production exiva reducer."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives invalid delayed bytes rather than a valid stale wire role list"
  },
  {
   "id": "L11-153",
-  "test": "apps/client/src/play/audit_c10_tests.rs::boss_entry_refusal_and_reordered_hazard_update_keep_newer_hazard_revision",
-  "result": "pass",
-  "note": "Boss encounter terminal frame traverses the production reducer and leaves no pending entry request."
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives an empty result without a pending wire request or hazards"
  }
 ]
