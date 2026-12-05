@@ -1,0 +1,1260 @@
+[
+  {
+    "lane": "L12",
+    "capability_id": "O001",
+    "capability": "Login background",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy builds the sign-in surface and its news control in setup.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/login.rs:198; apps/client/src/bevy_shell/login.rs:300",
+    "trace": "Login setup mounts the background and bulletin before admission. This is a local presentation check.",
+    "tibia_behaviour": "The login screen has a dedicated visual surface."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O002",
+    "capability": "Event calendar and news",
+    "command_ids": [
+      64,
+      171,
+      177
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The login bulletin displays operator news and browses calendar months. World event, raid schedule and daily boost reads have separate Bevy key paths.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/bulletin.rs:45; crates/gameplay/dispatch/mechanics/0270-world_event.mechanic:2; crates/gameplay/dispatch/mechanics/0434-raid_schedule.mechanic:2; crates/gameplay/dispatch/mechanics/0351-daily_boost.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/login/bulletin.rs:213",
+    "trace": "owner.rs:448 passes admission news to login/bulletin.rs:15. LoginControl::News opens it. controls.rs:253 and :264 call the live feature input owners, whose forms are mounted by game_ui/feature_forms.rs:147. Contract raid-schedule-v1.md:5 reserves 172 and 173.",
+    "tibia_behaviour": "The Global login client exposes news and an event calendar. Reference docs/architecture/reviews/TIBIA-CLIENT-PARITY-2026-11-08.md:48."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O003",
+    "capability": "FPS and connection diagnostics",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy diagnostics overlay shows measured frame rate and the last observed command round trip.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/diagnostics/overlay.rs:105; apps/client/src/bevy_shell/diagnostics/overlay.rs:257; apps/client/src/bevy_shell/diagnostics/overlay.rs:295",
+    "trace": "The overlay samples the frame pacer and the active play link. Scope here is the player-facing performance display.",
+    "tibia_behaviour": "Global offers a toggle for FPS and connection lag. Reference docs/reference/tibia-manual/controls.md:98."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O004",
+    "capability": "Login and character selection",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Sign-in, character selection and admission enter the Bevy session. A full queue, cancellation and re-entry sequence across a live world transition remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1167",
+    "client_ref": "apps/client/src/bevy_shell/login/interaction.rs:20; apps/client/src/bevy_shell/owner.rs:430",
+    "trace": "Login activate dispatches through the login submission owner. Reentry owns AdmissionWait and HostOwner installs the admitted play instance.",
+    "tibia_behaviour": "Players select a character and can recover from a wait or reconnect."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O004",
+    "capability": "Login World spotlight and population",
+    "command_ids": [
+      6326
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Bevy login screen never requests selected-World population or the daily boost spotlight. The live World endpoint serves those values through a first-frame probe, while the Bevy title screen builds a static hint and the separate daily boost query starts after admission.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/listener.rs:327; crates/gameplay/dispatch/src/gameplay_transport/world_login_info.rs:11; crates/gameplay/dispatch/src/gameplay_transport/world_login_info.rs:80",
+    "client_ref": "apps/client/src/bevy_shell/login/bulletin.rs:59; apps/client/src/bevy_shell/login.rs:300; apps/client/src/bevy_shell/owner.rs:106; apps/client/src/features/0151-daily-boost/input.rs:15",
+    "trace": "rg -n --glob '*.rs' -g '!**/*test*' 'daily_boost::login|WorldLoginInfo|world_login_info|\\b6326\\b|players_online' apps/client/src crates/client-* crates/session/src; rg -n -i 'daily_boost::login|selected.world.*(login|probe)|probe.*world|world.*probe|featured.*(boss|creature)|boosted (creature|boss)' apps/client/src crates/client-ui/src crates/client-runtime/src crates/session/src -g '*.rs' -g '!**/*test*'. Followed the Bevy login setup into bulletin::featured_hint, HostOwner::enter_character and native entry's normal admission, and controls.rs:254 into the admitted daily boost query. The probe is standalone with no capability constant. Its WorldInfo message is defined in crates/protocol-oteryn/src/daily_boost_login.rs:16.",
+    "tibia_behaviour": "Global shows online player count and daily boosted creature on its title screen. Reference docs/reference/tibia-manual/starting.md:68."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O005",
+    "capability": "Interface language",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Options saves the selected language from the current language catalogue. Full translated coverage of the Bevy widgets and the resulting text after restart remain unverified.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/game_ui/options/language.rs:22; apps/client/src/bevy_shell/game_ui/feature_dialogs/guide.rs:115",
+    "trace": "The language buttons write the preferences draft and the save path persists it. Several Bevy screens, including the guide, build inline captions.",
+    "tibia_behaviour": "The reference client has a localized interface. The fork's full list of languages is outside the comparison."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O006",
+    "capability": "Global client options",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has category-specific options and consumers for settings such as HUD, graphics and audio. Live application and persistence of every Global-equivalent preference remain unverified.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/game_ui/options.rs:1; apps/client/src/bevy_shell/game_ui/options/metadata.rs:1; apps/client/src/bevy_shell/render_settings.rs:1",
+    "trace": "Options builds its section metadata and sends edits through the preference draft. Render settings and HUD consume the committed preferences.",
+    "tibia_behaviour": "Global players can configure controls, interface, graphics, audio and gameplay."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O010",
+    "capability": "Toolbar and window buttons",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy toolbar opens game windows through the shared controls and projects current button state.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/ui/toolbar.rs:62; apps/client/src/bevy_shell/ui/toolbar/grid.rs:32",
+    "trace": "The toolbar calls open_toolbar for both dedicated panels and bound shortcut controls. Generic forms are picked up by FeatureForm::all in game_ui/feature_forms.rs:147.",
+    "tibia_behaviour": "The Global interface has a common set of buttons for opening panels."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O011",
+    "capability": "Configurable action bars",
+    "command_ids": [
+      2,
+      3,
+      13,
+      348,
+      6147,
+      6380
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy editor supports item, text, spell and multi-action assignments and configurable rows. Priority and cooldown behavior when mixed actions lose their target or reconnect remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0030-use_item.mechanic:2; crates/gameplay/dispatch/mechanics/0040-spell.mechanic:2; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2; crates/gameplay/dispatch/mechanics/0460-hotkey_equip.mechanic:2; crates/gameplay/dispatch/mechanics/0463-action_bar_cooldowns.mechanic:2; crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:254; apps/client/src/bevy_shell/game_ui/actions/projection.rs:145; apps/client/src/bevy_shell/game_ui/actions/dragdrop.rs:35",
+    "trace": "Assignments flow into the action-bar preferences. The bar activation uses the shared spell and item action owners, and the cooldown projection reads the session bar. The command 6147 producer is action_bar_cooldowns.mechanic:2.",
+    "tibia_behaviour": "Global action bars support assignment, placement and prioritized multi-actions. Reference docs/reference/tibia-manual/interface.md:262."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O012",
+    "capability": "Hunt and combat analysers",
+    "command_ids": [
+      133,
+      734,
+      735,
+      6357,
+      6358,
+      6359,
+      6360
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy exposes dedicated analyser views, party interval controls, and boss and drop tracking. Party valuation across member churn and lost replies remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/analyser.rs:142; apps/client/src/bevy_shell/game_ui/analyser.rs:303; apps/client/src/bevy_shell/game_ui/analyser/widgets.rs:203",
+    "trace": "Configuration clicks submit through the analyser PlayLink. apps/client/src/features/0010-analyser/protocol.rs:25 routes party responses and :36 routes NPC price replies. The output handler exports the current settlement snapshot.",
+    "tibia_behaviour": "Global displays hunt, party, loot, supply, damage, XP, drop and boss cooldown analyses. Reference docs/reference/tibia-manual/interface.md:153."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O014",
+    "capability": "Battle list and targeting",
+    "command_ids": [
+      11,
+      12,
+      103,
+      155,
+      740
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has multiple battle lists, actor filters, target cycling and live attacks. Same-frame visibility and metadata changes while selecting a target remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0200-attack.mechanic:2; crates/gameplay/dispatch/mechanics/0210-fight_modes.mechanic:2; crates/gameplay/dispatch/mechanics/0320-pvp_expert.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0710-battle_metadata.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/battle.rs:121; apps/client/src/bevy_shell/game_ui/hud/battle.rs:215; apps/client/src/bevy_shell/game_ui/hud/battle.rs:319",
+    "trace": "Row activation uses the actor-bound Attack action. Filtered rows are built from the live panel and saved preferences, and play/session_loop.rs:299 routes battle metadata replies.",
+    "tibia_behaviour": "The Global battle list shows health and marks and supports filtered and sorted secondary lists. Reference docs/reference/tibia-manual/interface.md:116."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O015",
+    "capability": "Blessings and death protection",
+    "command_ids": [
+      388,
+      664,
+      6330,
+      6331
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Blessing history shows the date, operation and blessing names. Players cannot see where a blessing was acquired because the history reply carries no acquisition location.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:156; crates/protocol-oteryn/src/cyclopedia_character/blessings_dialog.rs:9; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2; crates/gameplay/dispatch/mechanics/0639-death_protection.mechanic:2; crates/gameplay/dispatch/mechanics/6330-blessings_holdings.mechanic:2; crates/gameplay/dispatch/mechanics/6331-death_report.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/blessings.rs:200; crates/client-ui/src/features/0199-cyclopedia-character/protocol/blessings.rs:83",
+    "trace": "The Blessings button polls blessings_request, command 388 selects the details snapshot, and BlessingsPanel::text formats each HistoryEntry. The history entry has time, acquisition flag and keys only.",
+    "tibia_behaviour": "Global shows when and where blessings were acquired and which death consumed them. Reference docs/reference/tibia-manual/interface.md:65."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O016",
+    "capability": "In-game bug report",
+    "command_ids": [
+      93
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy reviews the current report draft before sending and displays acceptance, invalid fields, self-report, existing report and rate-limit feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_report.rs:23; crates/gameplay/dispatch/mechanics/0285-player_report.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/bug_report.rs:129; apps/client/src/bevy_shell/game_ui/bug_report.rs:206; apps/client/src/features/0076-player-report/bug.rs:97; crates/client-ui/src/features/0076-player-report/protocol.rs:33",
+    "trace": "The Bevy finish system reads only settled text and the reviewed payload must still equal the exact submitted bytes. The reply reducer exhaustively matches the typed codes. The view clears pending UI on generation change.",
+    "tibia_behaviour": "The player can send a client bug report from inside the game."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O017",
+    "capability": "Compendium and Player Guide",
+    "command_ids": [],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "The Bevy Compendium opens help, news-related topics and the notice feed. Its Player Guide progress counts locally read articles and resets by session generation, so it does not reflect level-based unlock progress.",
+    "server_ref": "crates/protocol-oteryn/capabilities/0031-tutorial-notices-v1.json:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/feature_dialogs/guide.rs:84; apps/client/src/bevy_shell/game_ui/feature_dialogs/guide.rs:109; apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:235",
+    "trace": "The notices overlay projects guide state. State::select records read bits, State::session resets them, and State::text reads static TOPICS plus tutorial notices.",
+    "tibia_behaviour": "Global progressively unlocks Player Guide content by level. Reference docs/reference/tibia-manual/interface.md:162."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O018",
+    "capability": "Local, private and channel chat",
+    "command_ids": [
+      13,
+      447,
+      6117
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy submits console messages and has channel tabs plus a shared private-channel management form. Full refusal and channel membership replay across re-entry remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2; crates/gameplay/dispatch/mechanics/0587-player_typing.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/chat.rs:352; apps/client/src/bevy_shell/game_ui/chat/submission.rs:1; apps/client/src/features/0080-chat-private-channel/view.rs:23",
+    "trace": "Chat submission preserves the chosen destination. The private-channel form is in apps/client/src/features/0115-mail/form.rs:80, and crates/client-ui/src/features/0007-chat/protocol.rs:277 maps command outcomes to tabs.",
+    "tibia_behaviour": "Global supports local and private speech, joining rooms and managing private channels."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O019",
+    "capability": "Containers and nested backpacks",
+    "command_ids": [
+      21,
+      168,
+      440,
+      6375
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy inventory presents nested containers, navigation, stack moves and Browse Field. Open window reconstruction under container mutation followed by a scope transition remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0050-container_view.mechanic:2; crates/gameplay/dispatch/mechanics/0370-container_sort.mechanic:2; crates/gameplay/dispatch/mechanics/0580-browse_field.mechanic:2; crates/gameplay/dispatch/mechanics/0051-container_pages.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/view.rs:1; apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:1",
+    "trace": "The inventory widgets use the retained container tree. The window actions and world drag paths converge on the play container and item move owners.",
+    "tibia_behaviour": "Global supports opening nested backpacks, container navigation and paging."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O020",
+    "capability": "Spell and group cooldowns",
+    "command_ids": [
+      3,
+      6147,
+      6380
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy cooldown strip projects actual spell and group observations and the item-action query has a reducer. Negotiated domain 20 snapshot and cast-result ordering after a resumed session remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/cooldowns.rs:137; crates/gameplay/dispatch/mechanics/0040-spell.mechanic:2; crates/gameplay/dispatch/mechanics/0463-action_bar_cooldowns.mechanic:2; crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/actions/cooldown.rs:44; apps/client/src/features/local-spell-action-bar/protocol.rs:115",
+    "trace": "The native cooldown producer is in connection/serve/cooldowns.rs and the Bevy strip reads cooldown_bar_icons. The older action README predates the current server cooldown owner.",
+    "tibia_behaviour": "Global renders individual and shared cooldowns from server observations."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O021",
+    "capability": "Creature names, bars and marks",
+    "command_ids": [
+      155,
+      740
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy projects overhead names, resource bars and confirmed creature marks. Full coverage of mark changes on reused actor IDs across re-entry remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0710-battle_metadata.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/creature_bars.rs:17; apps/client/src/bevy_shell/game_ui/hud/battle/live_status.rs:1",
+    "trace": "The creature-bar projection reads the current scene and owner, while party-skull state uses the negotiated actor identity and battle rows consume the live state.",
+    "tibia_behaviour": "Global shows names, health bars and applicable party and PvP markers above creatures."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O022",
+    "capability": "Cyclopedia navigation",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy subject bar connects the live Cyclopedia sections and supports a generation-bound Back action.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_navigation.rs:38; apps/client/src/bevy_shell/game_ui/cyclopedia_navigation.rs:100; apps/client/src/bevy_shell/game_ui/cyclopedia_navigation.rs:157",
+    "trace": "The shared SubjectButton observer closes the source window, opens the destination through its real owner and keeps bounded history. Charms and Boss Slots sit inside their related panels.",
+    "tibia_behaviour": "Global connects its encyclopedia sections through a common interface. Reference docs/reference/tibia-manual/interface.md:169."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O024",
+    "capability": "Exaltation Forge",
+    "command_ids": [
+      181,
+      668,
+      6116,
+      6391
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The dedicated Forge window consumes world-open results and offers preview, history and operation controls. The reconciliation of an ambiguous paid mutation remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2; crates/gameplay/dispatch/mechanics/5116-forge_preview.mechanic:2; crates/gameplay/dispatch/mechanics/6391-forge_world_open.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/forge.rs:131; apps/client/src/bevy_shell/game_ui/forge.rs:279; apps/client/src/features/0152-item-forge/world_open.rs:44",
+    "trace": "World object activation queues world_open and the Forge activation uses the existing bound preview and mutation model. The widgets require an authoritative quote for pair costs.",
+    "tibia_behaviour": "Global opens the Forge in the world and provides operations, previews and history."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O025",
+    "capability": "HP and mana arcs and Monk HUD",
+    "command_ids": [
+      492
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy renders resource arcs from current vitals and shows Harmony charges and Serene state in the HUD.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs:78; crates/gameplay/dispatch/mechanics/0636-condition_status.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/health_circle.rs:51; apps/client/src/bevy_shell/health_circle.rs:98; apps/client/src/bevy_shell/game_ui/hud.rs:368; apps/client/src/bevy_shell/game_ui/hud.rs:386",
+    "trace": "Health circle projection reads admitted actor vitals and HUD preferences. The Bevy HUD maps vitals.harmony and vitals.serene into separate widgets. Both use current play state.",
+    "tibia_behaviour": "Global provides character-centered resource presentation and Monk status indicators."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O026",
+    "capability": "HP, mana, soul and conditions",
+    "command_ids": [
+      492,
+      493,
+      6363,
+      6372
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy HUD consumes live vitals and condition state. Timed status and shield resync when a character moves between activity scopes remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0636-condition_status.mechanic:2; crates/gameplay/dispatch/mechanics/0632-rest_status.mechanic:2; crates/gameplay/dispatch/mechanics/6363-player_status.mechanic:2; crates/gameplay/dispatch/mechanics/0312-mana_shield_remaining.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/status_icons.rs:1; apps/client/src/bevy_shell/health_circle.rs:43; apps/client/src/play/skills_stats.rs:109",
+    "trace": "The HUD and resource circle project current play state. apps/client/src/features/0605-actor-live-state/protocol.rs:134 handles supplemental player status replies.",
+    "tibia_behaviour": "Global displays health, mana, soul, conditions and remaining shield state."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O027",
+    "capability": "Highscores",
+    "command_ids": [
+      14,
+      6244,
+      6245,
+      6329
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy Highscores form sends filtered requests and displays rankings and catalogue choices. Live selection behavior when the world and BattlEye catalogues change during a page request remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0280-highscores.mechanic:2; crates/gameplay/dispatch/mechanics/6329-highscores_battleye.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/highscores.rs:179; apps/client/src/bevy_shell/game_ui/highscores.rs:225; crates/client-ui/src/features/0009-highscores/protocol.rs:212",
+    "trace": "The activation and finish systems operate on the current generation. The ranks reducer accepts catalogue and page variants and the widgets show capability-dependent choices.",
+    "tibia_behaviour": "Global has world, vocation, category and available world-type filters."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O028",
+    "capability": "Hotkey bindings and item actions",
+    "command_ids": [
+      2,
+      3,
+      13,
+      348,
+      6380
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has hotkey capture, object selection and reusable action assignments for equipment and targeted use. A full matrix of chat focus, target loss and profile changes remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0030-use_item.mechanic:2; crates/gameplay/dispatch/mechanics/0040-spell.mechanic:2; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2; crates/gameplay/dispatch/mechanics/0460-hotkey_equip.mechanic:2; crates/gameplay/dispatch/mechanics/0041-spell_parameters.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hotkeys.rs:1; apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:1; apps/client/src/bevy_shell/controls.rs:1",
+    "trace": "The hotkey editor uses the capture and object picker owners. Raw key handling routes through the Bevy controls and PlayLink action-bar item actions.",
+    "tibia_behaviour": "Global offers custom text and object hotkeys with self, current target and crosshair modes."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O030",
+    "capability": "Equipment imbue-duration tracker",
+    "command_ids": [
+      731
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy tracker polls confirmed equipped-item imbue details and offers refresh, time ranges and hide controls.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0704-imbuement_details.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/imbuement_tracker.rs:39; apps/client/src/bevy_shell/game_ui/imbuement_tracker.rs:116; apps/client/src/features/0068-imbue/input/tracker.rs:76",
+    "trace": "The tracker window calls imbue_tracker_poll while play is active. Tracker state belongs to the current owner generation and formatting uses confirmed durations.",
+    "tibia_behaviour": "Global exposes equipped imbuement durations and time filters."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O031",
+    "capability": "Apply and remove imbuements",
+    "command_ids": [
+      85,
+      731,
+      6327,
+      6328
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy exposes confirmed targeting, application, removal, protection and affordability. Recovery after an answer is lost during an imbuement operation remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0095-imbuement.mechanic:2; crates/gameplay/dispatch/mechanics/0704-imbuement_details.mechanic:2; crates/gameplay/dispatch/mechanics/6327-imbuement_affordability.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/imbuing.rs:190; apps/client/src/bevy_shell/game_ui/imbuing.rs:258; crates/client-ui/src/features/0447-imbuement-details/protocol.rs:130",
+    "trace": "The Bevy form binds selection to the live panel. The detail requests use 731 and the affordability/protection extension has separate result arms.",
+    "tibia_behaviour": "Global has an Imbuing window with resources, costs, success protection and removal."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O032",
+    "capability": "Object and player inspection",
+    "command_ids": [
+      30,
+      153
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy uses a live inspect action and offers player inspection and consent controls. Consent and disclosure across a simultaneous target session change remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0090-item_look.mechanic:2; crates/gameplay/dispatch/mechanics/0367-inspection.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/item_details.rs:30; apps/client/src/bevy_shell/game_ui/item_details.rs:94; apps/client/src/bevy_shell/game_ui/item_details.rs:326",
+    "trace": "The player context checks capability, current actor and UI option before Request::Player reaches PlayLink. The result is displayed by the item details projection.",
+    "tibia_behaviour": "Global supports inspecting objects and inspecting another character with the applicable visibility restrictions."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O033",
+    "capability": "Docking and sidebar layout",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy owns the real HUD panels and provides dock, float, move and layout controls.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud_panes.rs:1; apps/client/src/bevy_shell/game_ui/hud_panes/drag.rs:48; apps/client/src/bevy_shell/game_ui/hud_panes/dock.rs:1; apps/client/src/bevy_shell/game_ui/hud_panes/float.rs:1",
+    "trace": "The HUD pane components own dragging and docking while preference state stores the layout. This is a local presentation check.",
+    "tibia_behaviour": "Global permits arranging and showing sidebar miniwindows. Reference docs/architecture/reviews/TIBIA-CLIENT-PARITY-2026-11-08.md:54."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O034",
+    "capability": "Inventory and item moves",
+    "command_ids": [
+      9,
+      348,
+      6466
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has equipment, item drag, amount prompts and item context actions. The full rule and feedback matrix for a destination changing during a drag remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0080-item_move.mechanic:2; crates/gameplay/dispatch/mechanics/0460-hotkey_equip.mechanic:2; crates/gameplay/dispatch/mechanics/6466-item_rotate.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:1; apps/client/src/bevy_shell/game_ui/inventory/amount/input.rs:1; apps/client/src/bevy_shell/game_ui/inventory/actions.rs:1",
+    "trace": "The world drag and inventory controllers route into the item move owner and fence the original handle, while the amount form retains the requested split.",
+    "tibia_behaviour": "Global supports equipping, moving, splitting and rotating applicable objects."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O036",
+    "capability": "Party loot settlement calculation",
+    "command_ids": [
+      735,
+      6357,
+      6358,
+      6359
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "Party analyser results feed the Bevy settlement and copy controls.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0708-analyser_party.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/analyser/widgets.rs:203; apps/client/src/bevy_shell/game_ui/analyser/output.rs:49",
+    "trace": "The party analyser reply owner in apps/client/src/features/0010-analyser/protocol.rs:25 updates party state, and the analyser passes that state to its calculation and export paths. The scope is the Global-relevant party analyser.",
+    "tibia_behaviour": "Global party hunt analysis shows individual and group economic results. Reference docs/reference/tibia-manual/interface.md:153."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O037",
+    "capability": "Configurable main shortcuts",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy shortcut panel exposes configured buttons that open the active game panels.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:1; apps/client/src/bevy_shell/ui/toolbar/manager.rs:1; apps/client/src/bevy_shell/ui/toolbar.rs:62",
+    "trace": "Toolbar manager changes layout and shortcut projection reads it. Activation goes through open_toolbar and real panel owners.",
+    "tibia_behaviour": "Global can show, hide and reorder inventory shortcuts. Reference docs/reference/tibia-manual/interface.md:105."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O038",
+    "capability": "Market catalogue, offers and history",
+    "command_ids": [
+      6126
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The main Market view collapses typed catalogue and statistics refusals into “Market query refused or mismatched.” Players see the same message for unavailable metadata and a rate-limited statistics request.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/market/details.rs:54; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/market.rs:24; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/market/actions.rs:239; apps/client/src/features/0063-market/protocol/details.rs:130; crates/client-ui/src/features/0063-market/state/details.rs:235; apps/client/src/bevy_shell/game_ui/market/widgets.rs:302",
+    "trace": "The Bevy Details button submits Query::Statistics, and Browse submits Query::Catalogue. The producer sends an accepted envelope containing Reply::Refused. Market details decodes it and then sends it to the same fallback as a mismatched page. The independent Task Board and stash helpers do not handle refusal feedback for the main Market window.",
+    "tibia_behaviour": "Global provides separate Market item browsing and transaction feedback."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O038",
+    "capability": "Market offers and history",
+    "command_ids": [
+      80,
+      6126
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Market browse, own offers, history and confirmed offer clicks are mounted in Bevy. A lost acceptance reply after partial fulfilment remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0300-market.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/market/mod.rs:103; apps/client/src/bevy_shell/game_ui/market/mod.rs:234; apps/client/src/bevy_shell/game_ui/market/purchase.rs:176",
+    "trace": "The Market activation loads the selected offer, applies the bound purchase form and uses the retained Market reply owner for order book and history views.",
+    "tibia_behaviour": "Global supports order books, offers and history."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O039",
+    "capability": "Minimap, waypoints and navigation",
+    "command_ids": [
+      1,
+      741
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy minimap combines live tiles, personal map marks and navigation input. Recovery of the server marker baseline after a refused refresh or area handoff remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0717-personal_map_marks.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/minimap.rs:72; apps/client/src/bevy_shell/game_ui/minimap.rs:423; apps/client/src/play/session_loop.rs:136",
+    "trace": "The session loop requests marks, and apps/client/src/features/0451-personal-map-marks/protocol.rs:12 decodes and publishes them. Minimap navigation applies the current input through PlayLink.",
+    "tibia_behaviour": "Global offers a minimap with flags, floor navigation and map-click travel."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O040",
+    "capability": "Server-driven dialogs",
+    "command_ids": [
+      736,
+      737
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy modal projects server dialog revisions and submits matching choices, text, cancel and remember state. Full live coverage of terminal and extended replies for all producers remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0709-server_modal.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:97; apps/client/src/bevy_shell/game_ui/feature_dialogs/submission.rs:19; crates/client-ui/src/features/0450-server-modal/protocol.rs:109",
+    "trace": "Submission preserves the same generation and dialog revision while text edits settle. The reducer handles matching acknowledgements and negotiated Accepted terminal acknowledgements. docs/contracts/protocol-oteryn/v1/server-modal-v1.md:36 requires Accepted for the terminal branch.",
+    "tibia_behaviour": "Global displays server-defined choices, buttons, text fields and image dialogs."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O041",
+    "capability": "Game banners and notices",
+    "command_ids": [],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy notices overlay and banner queue display delivered game events. A full overlap and expiration sequence for all producer types during reconnect remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/refresh.rs:166",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs:24; apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:235; apps/client/src/play/mailbox/events.rs:171",
+    "trace": "The play mailbox consumes session events and Bevy projects the latest notices and queued banners. Live cue refresh runs on the connection cadence.",
+    "tibia_behaviour": "Global displays game announcements and prominent notifications."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O042",
+    "capability": "NPC conversation and shops",
+    "command_ids": [
+      7,
+      8,
+      97
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has conversation, buy and sell controls and renders shop refusal reasons. Feature negotiation and atomic container allocation for bulk buy-in-backpacks remain unverified end to end.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0180-npc.mechanic:2; crates/gameplay/dispatch/mechanics/0190-npc_trade.mechanic:2; crates/gameplay/dispatch/mechanics/0192-npc_shop.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/npc_shop.rs:223; apps/client/src/bevy_shell/game_ui/npc_shop/widgets.rs:118; crates/client-ui/src/features/0081-npc-shop/mod.rs:61",
+    "trace": "NPC interaction opens the conversation owner. Buy in backpacks is gated by negotiated options and separate from open existing backpack. The session result updates the shop panel.",
+    "tibia_behaviour": "Global NPC shops have amount, capacity and backpack controls, and NPC speech remains visible in its conversation."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O043",
+    "capability": "Outfit and addon selection",
+    "command_ids": [
+      25,
+      6324,
+      6325
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy provides an appearance catalogue, color and addon choices, preview and Apply. Gallery availability and refusal presentation after entitlement changes remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0240-appearance.mechanic:2; crates/gameplay/dispatch/mechanics/6249-familiar_appearance.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/outfit.rs:124; apps/client/src/bevy_shell/game_ui/outfit.rs:263; apps/client/src/bevy_shell/game_ui/outfit/gallery.rs:226",
+    "trace": "The Outfit activation consumes the current projected selection, then calls the live appearance owner. Familiar changes use the separate selected extension.",
+    "tibia_behaviour": "Global shows outfits and addons with a visual preview and lets the player change colors."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O045",
+    "capability": "Death and respawn",
+    "command_ids": [
+      664,
+      6331,
+      6352
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy shows the death overlay and reconciles retained death information through admission queries. Multiple occurrences around a lost connection and a coalesced respawn remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0639-death_protection.mechanic:2; crates/gameplay/dispatch/mechanics/6331-death_report.mechanic:2; crates/gameplay/dispatch/mechanics/6352-combat_occurrences.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:235; apps/client/src/features/local-death-respawn/protocol.rs:280; apps/client/src/features/local-death-respawn/protocol.rs:358",
+    "trace": "The death event reducer retains the receipt and command 664 baseline. The later report and occurrence readback feed the current overlay or report panel.",
+    "tibia_behaviour": "Global shows a death overlay and allows the player to return to play."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O046",
+    "capability": "Mount selection and mounting",
+    "command_ids": [
+      6242
+    ],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy mount key sends a toggle from the current confirmed mount state. Accepted results reconcile with the own-actor motion update and the empty refusal displays a cancel notice.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/mount.rs:23; crates/gameplay/dispatch/mechanics/6242-mount.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:209; apps/client/src/features/0502-actor-motion/protocol.rs:33; apps/client/src/features/0502-actor-motion/protocol.rs:60",
+    "trace": "The Bevy binding reaches PlayLink::mount_input, then the 6242 builder. The current session supplies the actor motion which completes a pending toggle regardless of arrival order. The reducer distinguishes Accepted and Rejected and tracks fresh actor updates. Outfit choices themselves are covered in O043.",
+    "tibia_behaviour": "Global lets eligible players select and toggle their mounts."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O047",
+    "capability": "Player-to-player trade",
+    "command_ids": [
+      78
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy supports trade inspection and accept or cancel against a retained offer. Simultaneous stale agreement and lost acknowledgement across re-entry remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0195-player_trade.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/trade.rs:122; apps/client/src/bevy_shell/game_ui/trade/widgets.rs:399; apps/client/src/bevy_shell/game_ui/trade/README.md:1",
+    "trace": "The trade window uses capability-dependent container contents and indices and dispatches through the live trade owner. The phase and feedback are projected through the trade widgets.",
+    "tibia_behaviour": "Global lets both players inspect and accept or cancel the current offers."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O048",
+    "capability": "Prey selection and bonuses",
+    "command_ids": [
+      160
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The Prey client gives the same refresh-and-retry message when the player lacks wildcards for an option, when a Pick Again price changed, or when another command-level rejection occurs. The server currently flattens these cases at its route boundary too.",
+    "server_ref": "crates/gameplay/durability/src/durability/prey/command.rs:318; crates/gameplay/durability/src/durability/prey/command.rs:341; crates/gameplay/dispatch/src/gameplay_transport/prey.rs:143; crates/gameplay/dispatch/mechanics/0345-prey.mechanic:2",
+    "client_ref": "crates/client-ui/src/features/0140-prey/protocol.rs:104; apps/client/src/bevy_shell/game_ui/prey/view.rs:437",
+    "trace": "The Bevy Prey controls reach Request::SetOption and Request::PickAgain. The durable branches at command.rs:318 and :341 reject, execute returns GuildReply::Rejected, and apply_result displays one generic message for rejected results.",
+    "tibia_behaviour": "Global presents Prey action prices and feedback for Basic Prey. The Prey Hunting Tasks extension is excluded."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O049",
+    "capability": "Weapon proficiency and perks",
+    "command_ids": [
+      378,
+      379,
+      380,
+      392,
+      393,
+      394,
+      395,
+      641,
+      660,
+      732
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy presents ranks, perk choices, drafts and reshape controls. Recovery of an already-committed reshape after a lost reply remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0494-weapon_proficiency_select.mechanic:2; crates/gameplay/dispatch/mechanics/0495-weapon_proficiency_modify.mechanic:2; crates/gameplay/dispatch/mechanics/5117-weapon_proficiency_browse.mechanic:2; crates/gameplay/dispatch/mechanics/0640-weapon_proficiency_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0705-weapon_proficiency_state.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/proficiency.rs:144; apps/client/src/bevy_shell/game_ui/proficiency/track.rs:1; apps/client/src/bevy_shell/game_ui/proficiency/draft.rs:1",
+    "trace": "The Proficiency activation acts on the current catalogue and state and its feature owner queues browse, perk selection and mutation commands.",
+    "tibia_behaviour": "Global grants and displays weapon mastery and equipped perk choices."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O050",
+    "capability": "Quest log and mission tracking",
+    "command_ids": [
+      22,
+      6318
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy opens a dedicated quest list and mission tracker and routes selection and tracking input. Tracker re-entry with changes made while the client was offline remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0140-quest_log.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/journal.rs:106; apps/client/src/bevy_shell/game_ui/journal.rs:344; apps/client/src/bevy_shell/game_ui/journal/tracker.rs:1",
+    "trace": "Journal open queues QuestLogQuery::List, widgets submit selection and track actions and the tracker projects the retained quest panel.",
+    "tibia_behaviour": "Global lists quest and mission progress and lets a player track missions. Reference docs/reference/tibia-manual/interface.md:131."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O051",
+    "capability": "Quick Loot and item filters",
+    "command_ids": [
+      114,
+      6376,
+      6377
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy exposes filters, destinations, and loot and distribution controls. Destination replacement during a concurrent server-side container change remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0331-quick_loot.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/quick_loot.rs:126; apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:1; apps/client/src/bevy_shell/game_ui/bestiary.rs:259",
+    "trace": "Bestiary uses quick_loot_action for per-item filters and inventory action handlers send the negotiated quick-loot requests.",
+    "tibia_behaviour": "Global supports Quick Loot, item filters and managed destinations."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O052",
+    "capability": "Daily Reward Wall",
+    "command_ids": [
+      32,
+      33,
+      354,
+      355,
+      738,
+      6124,
+      6125,
+      6321,
+      6322,
+      6323
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy Reward Wall consumes the current reward state and has claim and remote-access paths. A lost claim acknowledgement across a reward-window reset remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0260-daily_reward.mechanic:2; crates/gameplay/dispatch/mechanics/0464-daily_reward_v2.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/reward_wall.rs:114; apps/client/src/bevy_shell/game_ui/reward_wall.rs:219; apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:111; apps/client/src/features/0182-daily-reward/view.rs:23",
+    "trace": "The window opens through the live reward owner and checks current projected selection before submitting a claim. The Welcome Back shortcut uses the same mounted reward owner with separate Returner query and claim commands.",
+    "tibia_behaviour": "Global offers a daily reward wall and remote access with an appropriate item. Reference docs/reference/tibia-manual/interface.md:156."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O053",
+    "capability": "Rule violation report",
+    "command_ids": [
+      93,
+      6240,
+      6333,
+      6334
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has target-bound reporting, modal input and result presentation. Reply handling and report conversation recovery across reconnect remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0285-player_report.mechanic:2; crates/gameplay/dispatch/mechanics/6240-sanction_record.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/rule_violation.rs:47; apps/client/src/bevy_shell/game_ui/rule_violation.rs:148; apps/client/src/bevy_shell/game_ui/rule_violation.rs:404",
+    "trace": "The context menu routes a live target into the report editor, which dispatches through the report owner and projects status.",
+    "tibia_behaviour": "Global offers reporting of another character and of applicable conversation content."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O057",
+    "capability": "Skills and offline training",
+    "command_ids": [
+      66,
+      67,
+      488,
+      495,
+      640,
+      6369,
+      6370
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has skills and the multi-character training dialog path from use of an eligible object. Full mixed eligibility, skill-list refresh and submission recovery remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/loop_training/multi_statue.rs:82; crates/gameplay/dispatch/mechanics/0010-loop_training.mechanic:2; crates/gameplay/dispatch/mechanics/0628-loyalty_skills.mechanic:2; crates/gameplay/dispatch/mechanics/0634-skill_progress.mechanic:2; crates/gameplay/dispatch/mechanics/0637-skill_display.mechanic:2; crates/gameplay/dispatch/mechanics/0011-offline_training_skills.mechanic:2; crates/gameplay/dispatch/mechanics/0012-offline_training_choose.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/skills.rs:1; apps/client/src/bevy_shell/owner.rs:394; apps/client/src/features/0011-world-interaction/protocol.rs:65",
+    "trace": "The use decoder marks multi_training_offered, HostOwner consumes the generation-bound offer, and the skills and training owners queue their distinct requests. Bevy advertises capability 722 via apps/client/src/native_entry.rs:232.",
+    "tibia_behaviour": "Global displays skill progress and has a multi-character Offline Training dialog. Reference docs/architecture/reviews/TIBIA-CLIENT-PARITY-2026-11-08.md:184 and fork protocolgameparse.cpp:781."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O059",
+    "capability": "Spellbook and search",
+    "command_ids": [
+      733
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy spellbook loads detailed spell pages with search, vocation, group and level controls. Live repaint and retry across a lost reply while changing pages remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0706-spellbook_details.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/journal.rs:117; apps/client/src/bevy_shell/game_ui/journal.rs:414; apps/client/src/features/0287-actor-spell-catalog/book.rs:173",
+    "trace": "Journal opens the spell catalogue owner, book.rs queues the details query when selected, and play/session_loop.rs:241 calls the detailed reducer.",
+    "tibia_behaviour": "Global offers spell details, vocation, learned-only and group filtering. Reference docs/reference/tibia-manual/interface.md:137."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O059",
+    "capability": "Detailed Spellbook learned-only filter",
+    "command_ids": [
+      733
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "Players lose the Learned only filter when the detailed Spellbook capability is selected. The base catalogue has this filter, and the detailed Bevy view exposes an account Premium filter in its place.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/spellbook_details.rs:84; crates/protocol-oteryn/src/spellbook_details.rs:18; crates/protocol-oteryn/src/actor_spell_catalog.rs:24; crates/gameplay/dispatch/mechanics/0706-spellbook_details.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/journal/actions.rs:225; apps/client/src/bevy_shell/game_ui/journal/actions.rs:269; apps/client/src/bevy_shell/game_ui/journal/actions.rs:320; apps/client/src/bevy_shell/game_ui/journal.rs:453",
+    "trace": "rg -n 'CASTABLE|PAGE_SIZE|learned_only|SpellbookQuery|DetailedSpell|CAPABILITY_SPELLBOOK_DETAILS_V1|COMMAND_TYPE_SPELLBOOK_QUERY|\\b733\\b' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src -g '!**/*test*' -g '!**/locales/**'. Followed open_spells through spell_catalog_open, the two book.selected branches of journal::actions::perform, SpellbookFilter into apps/client/src/features/0287-actor-spell-catalog/book.rs:173, and the 733 reducer in apps/client/src/play/session_loop.rs:241. The detailed query has no learned flag and the selected branch projects the server pages without the base learned-only predicate. The returned spell entries do carry learned state.",
+    "tibia_behaviour": "Global offers a learned-only filter in its Spell List. Reference docs/reference/tibia-manual/interface.md:137."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O060",
+    "capability": "Supply Stash",
+    "command_ids": [
+      79,
+      6345,
+      6364
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy presents the stash, row actions and withdrawal confirmation. The complete error and reconciliation matrix for bulk stow and concurrent changes remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0065-stash.mechanic:2; crates/gameplay/dispatch/mechanics/6364-stash_container.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/stash.rs:163; apps/client/src/bevy_shell/game_ui/stash.rs:373; apps/client/src/features/0062-stash/prices.rs:166",
+    "trace": "Stash activation and confirm use the live stash result owner, while the price helper consumes the Market and NPC price reply paths.",
+    "tibia_behaviour": "Global has a browsable stash and can stow or withdraw eligible stacks."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O061",
+    "capability": "Store catalogue, purchases and history",
+    "command_ids": [
+      183,
+      184,
+      185,
+      186,
+      501,
+      6118,
+      6127,
+      6187,
+      6188,
+      6196,
+      6335,
+      6336,
+      6337
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "The Bevy Store presents live browsing, purchases, history, banners and name validation. Delivery of all purchase variants after a lost reply or character switch remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0524-store.mechanic:2; crates/gameplay/dispatch/mechanics/5118-coin-transfer.mechanic:2; crates/gameplay/dispatch/mechanics/5149-store_cosmetic_tokens.mechanic:2; crates/gameplay/dispatch/mechanics/0709-server_modal.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/store.rs:135; apps/client/src/bevy_shell/game_ui/store.rs:255; apps/client/src/bevy_shell/game_ui/store/extensions.rs:34",
+    "trace": "Store activate routes through the selected offer owner, extensions project banners and name-validation state, and Store Inbox has its own claim owner.",
+    "tibia_behaviour": "Global includes browsing, purchases, gifting and transaction history."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O062",
+    "capability": "Task Board and Hunting Task Shop",
+    "command_ids": [
+      89,
+      240,
+      6120,
+      6172,
+      6174,
+      6319
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy mounts Weekly Tasks, Bounties, Shop and Soulseal actions. Paid Shop and confirmed reward state across a lost acknowledgement remain unverified.",
+    "server_ref": "crates/gameplay/quests/src/quest/task_board_full.rs:663; crates/gameplay/dispatch/mechanics/0290-task_board.mechanic:2; crates/gameplay/dispatch/mechanics/0430-arena_catalogue.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/task_board.rs:450; apps/client/src/bevy_shell/game_ui/task_board.rs:522; apps/client/src/bevy_shell/game_ui/task_board/extras.rs:254",
+    "trace": "The Shop confirm sends FullIntent::BuyShop through the Task Board owner and the Soulseal view uses the distinct fight owner. The fork's task shop is Global-relevant and is present.",
+    "tibia_behaviour": "Global spends Hunting Task Points in the Task Shop and starts Weekly/Bounty Tasks from the same board. Reference docs/reference/tibia-manual/combat.md:132."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O063",
+    "capability": "Server text messages",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy projects world and console messages through the current session's text data and display filters.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/target_move.rs:280; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/idle.rs:54",
+    "client_ref": "apps/client/src/bevy_shell/text_messages.rs:105; apps/client/src/bevy_shell/text_messages.rs:177",
+    "trace": "The installed text-message system consumes the session presentation owner. Gameplay banners and persistent notices also have their own owners in game_ui/feature_dialogs.",
+    "tibia_behaviour": "Global shows status and gameplay/system messages in visible channels."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O064",
+    "capability": "Books, writing and item inscriptions",
+    "command_ids": [
+      2,
+      6246,
+      6356
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has paths for viewing and editing inscriptions and showing attribution. Conflict and feedback coverage when another writer changes the item before save remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0030-use_item.mechanic:2; crates/gameplay/dispatch/mechanics/6246-item_inscription.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/gameplay_dialogs.rs:185; apps/client/src/bevy_shell/game_ui/inventory/dialogs.rs:1; apps/client/src/bevy_shell/game_ui/inventory/expiry.rs:1",
+    "trace": "The contextual action opens the item reading owner, inventory dialogs use the live handle and send path, and attribution is requested separately when supported.",
+    "tibia_behaviour": "Global can read books and edit writable texts and lists."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O065",
+    "capability": "Tutorial hints and vocation choice",
+    "command_ids": [
+      6243
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy presents tutorial and vocation controls and the notice overlay. Full delivery and progression for an eligible new character remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/6243-tutorial_vocation.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/tutorial.rs:75; apps/client/src/bevy_shell/game_ui/tutorial.rs:159; apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:235",
+    "trace": "Vocation actions are bound to the current Bevy tutorial owner and hint payloads enter the notice feed. This covers the general tutorial outside the excluded Dawnport scope.",
+    "tibia_behaviour": "Global gives onboarding notices and a vocation selection flow."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O066",
+    "capability": "Unjustified points and PvP situations",
+    "command_ids": [
+      155,
+      6363
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has a dedicated unjustified-points and situations view backed by server status. Status transition behavior around expiry, a relog and a new attacker remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/6363-player_status.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/unjustified_points.rs:65; apps/client/src/bevy_shell/game_ui/unjustified_points.rs:94; apps/client/src/features/0134-party-skull/pvp_status.rs:3",
+    "trace": "Opening the window requests confirmed status and the projection renders counts, timers and current situations.",
+    "tibia_behaviour": "Global shows unjustified counts, skull timers and open PvP situations. Reference docs/reference/tibia-manual/interface.md:140."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O067",
+    "capability": "VIP list, groups and presence",
+    "command_ids": [
+      48,
+      49,
+      50
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has contacts, groups, visibility and presence actions. Rapid presence and consent changes across relog remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0150-vip.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/vip/input.rs:1; apps/client/src/bevy_shell/game_ui/hud/vip/groups.rs:1; apps/client/src/bevy_shell/game_ui/hud/vip/presentation.rs:335",
+    "trace": "The VIP click handlers route through the contact owner and the presentation rebuilds from current VIP and private-channel state.",
+    "tibia_behaviour": "Global shows online status and group and contact management."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O068",
+    "capability": "Walking, turning and following",
+    "command_ids": [
+      1,
+      81,
+      98,
+      6371
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has key movement, map-click walking and follow actions with current actor state. Interleaved correction, manual stop and a session transition remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0310-target_move.mechanic:2; crates/gameplay/dispatch/mechanics/0315-creature_push.mechanic:2; crates/gameplay/dispatch/mechanics/0311-follow_state.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:1; apps/client/src/bevy_shell/game_ui/minimap.rs:423; crates/client-ui/src/features/0605-actor-live-state/protocol.rs:4",
+    "trace": "Bevy routes movement to the paced movement owner, minimap actions reuse navigation commands, and the follow-state extension is a separate session readback.",
+    "tibia_behaviour": "Global supports keyboard steps, turning, map pathing, follow and cancellation."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O069",
+    "capability": "Wheel of Destiny and Gem Atelier",
+    "command_ids": [
+      161,
+      308,
+      309,
+      424,
+      484,
+      6119,
+      6121,
+      6210,
+      6211,
+      6212,
+      6213,
+      6214,
+      6355,
+      6378,
+      6379,
+      6475
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy exposes Wheel allocation, character inspection, Atelier actions and pending reshape resolution. End-to-end recovery of a pending Atelier offer after disconnect remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0295-wheel_allocation.mechanic:2; crates/gameplay/dispatch/mechanics/0447-atelier.mechanic:2; crates/gameplay/dispatch/mechanics/0624-atelier_resources.mechanic:2; crates/gameplay/dispatch/mechanics/0716-wheel_presentation.mechanic:2; crates/gameplay/dispatch/mechanics/0713-gem_presentation.mechanic:2; crates/gameplay/dispatch/mechanics/6210-atelier_v2.mechanic:2; crates/gameplay/dispatch/mechanics/6355-wheel_gift_activation.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/wheel.rs:170; apps/client/src/bevy_shell/game_ui/wheel/inspect.rs:29; apps/client/src/features/0148-wheel-allocation/shared.rs:262",
+    "trace": "The Wheel click handler uses the bound state and shared Wheel controller. The reshape owner uses capability-aware resolution and character inspection uses the dedicated presentation command.",
+    "tibia_behaviour": "Global lets players inspect and manage Wheel allocations and interact with gems in the Atelier."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O071",
+    "capability": "Screenshots and automatic capture",
+    "command_ids": [
+      133,
+      6352,
+      6354
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy supports manual and automatic screenshot capture and an optional backlog. Event triggers under a real rendered re-entry and write failure remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/6352-combat_occurrences.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/screenshots.rs:75; apps/client/src/bevy_shell/screenshots/automatic.rs:93; apps/client/src/bevy_shell/game_ui/options/screenshots.rs:1",
+    "trace": "The capture observer owns asynchronous readback and applies generation and activity checks to automatic saves. Options configure the trigger set.",
+    "tibia_behaviour": "Global has a manual capture and event-triggered screenshots with an optional backlog. Reference docs/architecture/reviews/TIBIA-CLIENT-PARITY-2026-11-08.md:114."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O072",
+    "capability": "Bestiary catalogue",
+    "command_ids": [
+      84,
+      6389
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy presents categories, detail entries, search, drops and associated progress. Coverage of unlock thresholds and refresh after a lost kill update remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2; crates/gameplay/dispatch/mechanics/6389-bestiary_animus_xp.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/bestiary.rs:103; apps/client/src/bevy_shell/game_ui/bestiary.rs:246; apps/client/src/features/0067-bestiary-charm-progression/input/catalogue.rs:236",
+    "trace": "The Bevy Bestiary action requests data through the retained catalogue owner, which publishes updates and Animus XP queries into the same view model.",
+    "tibia_behaviour": "Global reveals Bestiary detail by kill progress. Reference docs/reference/tibia-manual/interface.md:172."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O073",
+    "capability": "Charm assignment and removal",
+    "command_ids": [
+      84
+    ],
+    "class": "MISMATCH",
+    "severity": "S2",
+    "summary": "Bevy quotes a gold fee for Reset All even on the first reset, and the server applies the same fee calculation for every Reset All. Global waives the first reset fee.",
+    "server_ref": "crates/gameplay/durability/src/durability/charm_state.rs:755; crates/gameplay/domain/src/domain/charm.rs:878; crates/gameplay/dispatch/mechanics/0340-charm_progression.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/bestiary.rs:71; apps/client/src/bevy_shell/game_ui/bestiary.rs:294; apps/client/src/bevy_shell/game_ui/bestiary/widgets.rs:476",
+    "trace": "The Bevy confirmation uses level and expansion to calculate current_fee and submits ResetAll. The durability owner calls reset_all_fee without prior-reset state.",
+    "tibia_behaviour": "Global provides the first Reset All free. Reference docs/reference/tibia-manual/interface.md:173."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O074",
+    "capability": "Bosstiary catalogue",
+    "command_ids": [
+      133,
+      491
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy presents boss progress and the associated live cooldown and slot pages. The complete lock and progress matrix across producer updates remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2; crates/gameplay/dispatch/mechanics/0630-bosstiary_slots.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:57; apps/client/src/bevy_shell/game_ui/bosstiary.rs:408",
+    "trace": "The Bosstiary controller exposes retained boss encounter views and navigates through commands bound to current rows.",
+    "tibia_behaviour": "Global has boss information with progression thresholds and category filters. Reference docs/reference/tibia-manual/interface.md:177."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O075",
+    "capability": "Boss slots",
+    "command_ids": [
+      491
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy presents slot choices and reported fees and accepts current slot input. Reconciliation of a same-day slot swap when its result is lost remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0630-bosstiary_slots.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:408; crates/client-ui/src/features/0117-boss-encounter/protocol/auxiliary.rs:60",
+    "trace": "The boss-slot state decodes slot, points, bonus, fee and timers, and the dedicated Bosstiary activation invokes the bound server operation.",
+    "tibia_behaviour": "Global shows slot availability and daily free swap eligibility with an increasing subsequent charge. Reference docs/reference/tibia-manual/interface.md:178."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O076",
+    "capability": "Cyclopedia character and badges",
+    "command_ids": [
+      10,
+      113,
+      387,
+      388,
+      6387
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has the Character page, titles, achievement and related profile views. Individual selector behavior and activity-generation changes in all Character tabs remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0230-achievements.mechanic:2; crates/gameplay/dispatch/mechanics/0330-character-info.mechanic:2; crates/gameplay/dispatch/mechanics/0515-cyclopedia_character.mechanic:2; crates/gameplay/dispatch/mechanics/6387-achievement_completion_filter.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:202; apps/client/src/bevy_shell/game_ui/cyclopedia.rs:463; apps/client/src/bevy_shell/game_ui/feature_forms.rs:162",
+    "trace": "The Cyclopedia controls route to the shared character owner and the titles form mounts inside the Bevy tab. Command 388 multiplexes the individual character tabs.",
+    "tibia_behaviour": "Global presents a Character page with stats, badges, recent combat, achievements, holdings, appearances, Store summary and titles. Reference docs/reference/tibia-manual/interface.md:176."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O077",
+    "capability": "Cyclopedia item catalogue",
+    "command_ids": [
+      153,
+      734,
+      6126,
+      6360
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has item search, detail and link-outs to supported item actions. Full reverse-index and observed price coverage for items with incomplete catalogue data remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0367-inspection.mechanic:2; crates/gameplay/dispatch/mechanics/0707-analyser_catalogue.mechanic:2; crates/gameplay/dispatch/mechanics/0300-market.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_items.rs:140; apps/client/src/bevy_shell/game_ui/cyclopedia_items.rs:245; crates/client-ui/src/features/0132-inspection/protocol/catalogue.rs:104",
+    "trace": "The Cyclopedia Items controls submit to the retained catalogue owner. Inspection and market/valuation helpers supply separate projected data.",
+    "tibia_behaviour": "Global includes item search, sourcing and market values, Drop Tracker and Quick Loot settings. Reference docs/reference/tibia-manual/interface.md:171."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O078",
+    "capability": "Cyclopedia map and discovery",
+    "command_ids": [
+      72,
+      73,
+      6178
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy has map atlas navigation and discovery actions and decodes speed results. The resync of partial geometry pages and a paid area donation remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:62; apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:197; apps/client/src/features/0057-cyclopedia-map/protocol.rs:85",
+    "trace": "Map controls call the atlas and progression owners, including the speed path, and the view projects the current region and layer.",
+    "tibia_behaviour": "Global has region and subarea browsing, discovery and associated donations. Reference docs/reference/tibia-manual/interface.md:174."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O079",
+    "capability": "House catalogue and auctions",
+    "command_ids": [
+      56
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The house action reducer collapses the guildhall-specific bid refusals for non-leader, inactive guild, existing hall, existing bid and stale leadership into a generic refusal.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:122; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:36; crates/gameplay/dispatch/mechanics/0250-house.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses.rs:434; crates/client-ui/src/features/0049-house/state.rs:102",
+    "trace": "Bevy Houses routes bids into the house command owner. The server encodes dispositions 4–7 and 10 and the client reducer maps only conflict, insufficient funds and balance limit before its fallback.",
+    "tibia_behaviour": "Global exposes auction and eligibility feedback in the Houses view. Reference docs/reference/tibia-manual/interface.md:175."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O079",
+    "capability": "House auction catalogue and management",
+    "command_ids": [
+      56,
+      57,
+      76,
+      77,
+      102,
+      6129,
+      6390
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy supports house browsing, ordered auction paging, ownership review and submission. Full purchase and handoff recovery across a lost bid acknowledgement remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0250-house.mechanic:2; crates/gameplay/dispatch/mechanics/0100-house_move_out.mechanic:2; crates/gameplay/dispatch/mechanics/5119-house_sale.mechanic:2; crates/gameplay/dispatch/mechanics/6390-house_auction_list.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses.rs:107; apps/client/src/bevy_shell/game_ui/houses.rs:341; apps/client/src/bevy_shell/game_ui/houses.rs:434; crates/client-ui/src/features/0049-house/state.rs:55",
+    "trace": "House browse chooses the requested ordering. The reducer distinguishes base query and auction-list page encodings and checks its continuation cursor. Ownership actions have a separate controlled review flow.",
+    "tibia_behaviour": "Global supports current home listings, bidding and ownership changes from the Houses view."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O080",
+    "capability": "Magical Archive",
+    "command_ids": [
+      733
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy opens the Archive through its Cyclopedia subject button and uses the retained spell-detail and assignment owners. All spell scaling and artwork cases and assignment restoration after a server catalogue change remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0706-spellbook_details.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_navigation.rs:165; apps/client/src/bevy_shell/game_ui/journal.rs:117; apps/client/src/features/0287-actor-spell-catalog/archive.rs:255",
+    "trace": "The subject button calls journal::open_spells, the detailed query reaches the spellbook route, and the Archive binds live spell identities to slots.",
+    "tibia_behaviour": "Global presents detailed spell requirements, range, recovery, source and scaling in the Magical Archive. Reference docs/reference/tibia-manual/interface.md:180."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O081",
+    "capability": "Bestiary and Bosstiary trackers",
+    "command_ids": [
+      383,
+      384
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy exposes both progress trackers and can update the tracked list. Ordering when new progress arrives alongside untrack and reconnect remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/mechanics/0503-cyclopedia_tracker.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:149; apps/client/src/bevy_shell/game_ui/cyclopedia_tracker.rs:471",
+    "trace": "The tracker projects the current session snapshot and click handlers call the change owner for the bound entry.",
+    "tibia_behaviour": "Global displays tracked kill progress for Bestiary and Bosstiary. Reference docs/reference/tibia-manual/interface.md:182."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O082",
+    "capability": "Party management, shared XP and shields",
+    "command_ids": [
+      13,
+      45,
+      46,
+      155,
+      496
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy exposes party management and live combat rows, with health and mana shown inside the same 30-field range as the server. Full shared XP rejection and re-entry behavior remains unverified.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:500; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2; crates/gameplay/dispatch/mechanics/0160-party.mechanic:2; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2; crates/gameplay/dispatch/mechanics/0635-party_effects.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/party.rs:232; apps/client/src/bevy_shell/game_ui/party/combat.rs:188; apps/client/src/features/0042-party/protocol.rs:136",
+    "trace": "Party controls use the live party owner, shared XP uses CHAT_V1, and party skull data is refreshed by the separate query path.",
+    "tibia_behaviour": "Global supports shared XP, party shields and nearby members' vitals. Reference docs/reference/tibia-manual/interface.md:122."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O083",
+    "capability": "House guest, subowner and door lists",
+    "command_ids": [
+      56,
+      57,
+      6252
+    ],
+    "class": "UNVERIFIED",
+    "severity": null,
+    "summary": "Bevy can open and update house access lists through revision-bound commands. Conflict and readback around a handoff while the editor is pending remain unverified.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/house_query/acl.rs:7; crates/gameplay/dispatch/mechanics/0250-house.mechanic:2; crates/gameplay/dispatch/mechanics/6248-house_guild_acl.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/houses.rs:251; apps/client/src/bevy_shell/game_ui/houses.rs:434; crates/client-ui/src/features/0049-house/state.rs:46",
+    "trace": "The House controls open the list editor and submit its revision. The house reducer applies the ACL snapshot, and play/mailbox/activity_scope.rs resets pending activity state.",
+    "tibia_behaviour": "Global allows house owners to edit guest, subowner and door lists."
+  },
+  {
+    "lane": "L12",
+    "capability_id": "O084",
+    "capability": "Exiva named-guild whitelist",
+    "command_ids": [
+      170
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The Exiva form cannot add, remove or show named guilds on the whitelist. The server accepts guild-ID mutations and enforces the persisted whitelist, while the readback contains only player names and five mode bits.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:92; crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:137; crates/gameplay/durability/src/durability/spell_privacy.rs:115; crates/protocol-oteryn/src/exiva.rs:44; crates/gameplay/dispatch/mechanics/0333-exiva_settings.mechanic:2",
+    "client_ref": "apps/client/src/bevy_shell/controls.rs:246; apps/client/src/features/0147-exiva-settings/view.rs:23; apps/client/src/features/0147-exiva-settings/view.rs:66; apps/client/src/features/0147-exiva-settings/protocol.rs:9; apps/client/src/play/session_adapter.rs:140",
+    "trace": "rg -n -i 'COMMAND_TYPE_EXIVA_SETTINGS|CAPABILITY_EXIVA_SETTINGS_V1|\\b170\\b|ExivaPreferences|ExivaPanel|Operation::(AddGuild|RemoveGuild)|guild_white\\s*list|exiva_(input|request|run|result)' apps/client/src/bevy_shell apps/client/src/play apps/client/src/features crates/client-ui/src crates/client-runtime/src -g '!**/*test*' -g '!**/locales/**'. Followed controls.rs:246 to exiva_input and the shared form registered in apps/client/src/features/0115-mail/form.rs:96. Form actions produce tags 5, 6, 2 and 0. PlayCommand::Exiva reaches exiva_run and immediately re-queries tag 5 after an accepted edit. ExivaPanel decodes only PlayerList. The fork at 6afe8bd96df8c1cf01b48fcbd1086d25e62778ea supplies the named-guild editor in modules/game_console/exiva_option.lua:75 and serializes it in src/client/protocolgamesend.cpp:1517. The working mode switches and named-character add/remove receive the authoritative list and show the server’s single untyped rejection.",
+    "tibia_behaviour": "Global Exiva lets the player whitelist an individual character or a named guild. Reference docs/reference/tibia-manual/interface.md:241."
+  }
+]
