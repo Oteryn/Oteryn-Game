@@ -1,0 +1,549 @@
+[
+  {
+    "lane": "L10",
+    "capability_id": "0020",
+    "capability": "CONNECTION_TRACE_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "Fresh admission discovers the trace in ServerAccepted but drops it when creating the session.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1202",
+    "client_ref": "crates/session/src/session_access.rs:106",
+    "trace": "decode_server_accepted → JoinAcceptance construction at crates/session/src/session_access.rs:125, which carries identity, generation and capabilities but no trace. Searched rg -n 'connection_trace|decode_server_accepted|decode_server_resume_accepted' apps/client/src crates/client-runtime/src crates/session/src -g '*.rs'.",
+    "tibia_behaviour": "Oteryn support correlation extension. No Tibia wire equivalence established."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0020",
+    "capability": "CONNECTION_TRACE_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A traced protocol error becomes the same login message as any other play disconnect. The server error code and support reference are lost before Bevy can display them.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection.rs:2048",
+    "client_ref": "apps/client/src/play/end.rs:8",
+    "trace": "crates/session/src/session_exchange.rs:477 decodes the trace → apps/client/src/play/session_loop.rs:579 → apps/client/src/bevy_shell/owner/play_end.rs:20.",
+    "tibia_behaviour": "A support reference can identify a particular disconnect."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0021",
+    "capability": "LOGOUT_V1",
+    "command_ids": [
+      23
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "When logout closes the transport before the result, the client returns to login with a generic session error. The player gets no indication that the logout result is unresolved.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/route.rs:160",
+    "client_ref": "apps/client/src/play/session_loop.rs:420",
+    "trace": "Error at session_loop.rs:431 → public_class at play/end.rs:8 → bevy_shell/owner/play_end.rs:20. Accepted ends play, InFight rounds up the server duration, Busy displays retry text, and the NoLogout side message is produced at connection/serve/outbound.rs:207 and shown by bevy_shell/text_messages.rs:87.",
+    "tibia_behaviour": "Logout during a fight or in a no-logout zone gets specific feedback. Confirmed logout returns to character selection."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0021",
+    "capability": "LOGOUT_V1",
+    "command_ids": [
+      23
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "An empty command rejection and the typed Busy reply display identical text, even though the former means the request never reached the logout authority.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/logout.rs:182",
+    "client_ref": "apps/client/src/features/0021-logout/protocol.rs:8",
+    "trace": "crates/session/src/session_commands.rs:317 distinguishes an empty rejection from the typed retry response. play/session_loop.rs:426 forwards that distinction before logout_refusal_text collapses it.",
+    "tibia_behaviour": "Players should be told when to retry a temporary logout refusal."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0023",
+    "capability": "PRESENTATION_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The Bevy scene and audio consume visual and sound cues, and the cooldown strip uses authoritative snapshots and deltas.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/native_cues.rs:98; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/cooldowns.rs:29",
+    "client_ref": "apps/client/src/features/0023-presentation/protocol.rs:5; apps/client/src/bevy_shell/game_ui/actions/cooldown.rs:1",
+    "trace": "Session presentation decode at crates/session/src/presentation.rs:184 → generated play dispatch from apps/client/src/features/0023-presentation/play.json:1 → Bevy scene and audio. Transient cues are discarded across scope replacement in apps/client/src/play/mailbox/events.rs:147.",
+    "tibia_behaviour": "Spells, missiles, damage numbers, sound, and cooldowns follow server combat outcomes."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0025",
+    "capability": "APPEARANCE_V1",
+    "command_ids": [
+      25
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "An appearance change without a durable result ends the play session under a generic error. The player gets no indication that the outfit may have committed and should be checked after signing in again.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/appearance_change.rs:351; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/command.rs:529",
+    "client_ref": "apps/client/src/play/session_loop.rs:228; apps/client/src/play/session_loop.rs:579",
+    "trace": "Bevy Send → appearance_request → feature command using negotiated catalogue and shared encoder → properties_result → committed/refused feedback. Catalogue observations update current selection and unlock state at apps/client/src/features/0025-appearance/protocol.rs:99.",
+    "tibia_behaviour": "Set Outfit shows the confirmed appearance and distinguishes an unconfirmed change from a refusal."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0033",
+    "capability": "SPECTATE_V1",
+    "command_ids": [
+      34,
+      35
+    ],
+    "class": "MISSING",
+    "severity": "S3",
+    "summary": "The dormant observer-grant family has no production Bevy surface. The server ships an observer bootstrap refusal, while the registered grant and revoke command IDs are unoffered and unrouted.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/spectate_session.rs:1; crates/gameplay/dispatch/src/gameplay_transport/connection.rs:911",
+    "client_ref": "crates/session/src/capability_support.rs:20",
+    "trace": "rg -n -g '*.rs' -g '!**/tests/**' -g '!**/*test*' 'OBSERVE_GRANT_(SET|REVOKE)|CAPABILITY_SPECTATE_V1|SpectateMessage(V1)?|spectate::|\\b(34|35)\\b' apps/client/src/bevy_shell apps/client/src/play crates/client-ui/src crates/client-runtime/src crates/session/src > /tmp/l10-spectate-rg; rg -n -i 'spectate|observe.grant' /tmp/l10-spectate-rg. Followed native_entry.rs:232 → supported_capabilities in features/0179-hotkey-equip/preferences.rs:21; the live server bootstrap path calls refuse_observer_bootstrap. This family is distinct from Cast V1.",
+    "tibia_behaviour": "The repository reference identifies Tibiadrome roof viewing as the Global equivalent. Remote player grant/revoke is an Oteryn contract, so this dormant family is not a demonstrated Global feature loss."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0051",
+    "capability": "STAFF_V1",
+    "command_ids": [
+      60,
+      61
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A lost staff command reply closes the play session without showing the form's instruction to check the administrator ledger. The operator cannot tell whether the action or receipt committed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/staff.rs:28",
+    "client_ref": "apps/client/src/features/0051-staff/protocol.rs:98; apps/client/src/play/session_loop.rs:579",
+    "trace": "Bevy controls.rs:255 → mail_input → staff_input → features/0051-staff/view.rs:39 → staff request or signed receipt. The reducer maps all StaffCode values at protocol.rs:66, while the transport error exits before apply.",
+    "tibia_behaviour": "Operator-only Oteryn authorization flow. An unknown result should remain distinguishable from a refusal."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0051",
+    "capability": "STAFF_V1",
+    "command_ids": [
+      60,
+      61
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The staff receipt's audit link digest is decoded but never retained or shown in the form. The operator sees the control sequence and result text without the corresponding signed-chain link.",
+    "server_ref": "crates/gameplay/durability/src/durability/staff/executor.rs:80; crates/gameplay/dispatch/src/gameplay_transport/staff.rs:110",
+    "client_ref": "apps/client/src/features/0051-staff/protocol.rs:55; apps/client/src/features/0051-staff/protocol.rs:83",
+    "trace": "Decoded StaffResult includes link_sha256 per crates/protocol-oteryn/src/staff.rs:49. The shared reducer copies result code or action info, control sequence and mute time into the form, then clears the envelope.",
+    "tibia_behaviour": "Oteryn staff audit extension. The link digest is server-supplied receipt data."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0066",
+    "capability": "REFUSAL_DETAIL_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The detailed refusal trailer reaches movement, item use, item move and hotkey-equip feedback through the shipping client, using the shared reference message catalogue.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:9; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:163; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:252",
+    "client_ref": "apps/client/src/play/session_loop.rs:391; apps/client/src/features/0179-hotkey-equip/protocol.rs:17",
+    "trace": "Item use resolves detail at crates/client-runtime/src/features/0011-world-interaction/protocol.rs:435 and item move at crates/client-runtime/src/features/0004-item-view-move/protocol.rs:50. Step → ActionFeedback → Bevy HUD combat_status at apps/client/src/bevy_shell/game_ui/hud.rs:402. Session resets detail on handoff at crates/session/src/activity_scope.rs:181.",
+    "tibia_behaviour": "Failed gameplay actions can explain floor, range, capacity or pickup constraints."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0075",
+    "capability": "SERVER_SAVE_COUNTDOWN_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S1",
+    "summary": "The structured server-save countdown updates the unopened Notices tab and reward-reset timing without displaying an automatic warning. The server emits the separate on-screen warning only for clients that negotiate capability 575, which Bevy does not advertise.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/server_save_countdown_transport.rs:41; crates/gameplay/dispatch/src/gameplay_transport/server_save_countdown_transport.rs:60",
+    "client_ref": "apps/client/src/play/mailbox/events.rs:175; apps/client/src/bevy_shell/game_ui/feature_dialogs/notices.rs:263",
+    "trace": "ServerSaveCountdown → features/0031-tutorial-notices/play.json:1 → save_minutes → guide.text → Bevy projects only when NoticePanel.open. Production capability assembly at apps/client/src/native_entry.rs:232 uses crates/session/src/capability_support.rs:20 without 575.",
+    "tibia_behaviour": "The countdown warns the player in-game before server save even if they never open a notices window."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0076",
+    "capability": "PLAYER_REPORT_V1",
+    "command_ids": [
+      93
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "If the report store is unavailable or the exchange ends without a receipt, the client shows a generic disconnect instead of telling the player that report delivery is unconfirmed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_report.rs:35; crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:92",
+    "client_ref": "apps/client/src/features/0076-player-report/bug.rs:97; apps/client/src/play/session_loop.rs:579",
+    "trace": "Help/shortcut opens bug_report → reviewed payload queues command 93 → all five decoded reply codes map to visible feedback in crates/client-ui/src/features/0076-player-report/protocol.rs:37. The server unavailable outcome exits through the generic play error instead.",
+    "tibia_behaviour": "Bug reports give feedback about whether the report was submitted."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0275",
+    "capability": "EMPTY_OUTFIT_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The entity renderer distinguishes an explicit empty outfit from an unknown look and emits no outfit draw for it.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/appearance_change.rs:54; crates/gameplay/dispatch/src/gameplay_transport/connection/appearance_change.rs:177",
+    "client_ref": "apps/client/src/features/0006-world-spatial-entities/cache.rs:131",
+    "trace": "Negotiated projection → entity appearance state → draw assembly at apps/client/src/features/0006-world-spatial-entities/scene.rs:255 → animated_outfit.",
+    "tibia_behaviour": "A deliberately empty outfit does not produce a fallback creature sprite."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0330",
+    "capability": "STAFF_TOOLS_V1",
+    "command_ids": [
+      560,
+      561
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A timeout or uncertain staff-tools result exits to the generic play failure. The operator loses the pending action and the form's ledger reconciliation prompt.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/staff_tools.rs:27; crates/gameplay/dispatch/src/gameplay_transport/staff_tools.rs:113",
+    "client_ref": "apps/client/src/features/0051-staff/protocol.rs:98; apps/client/src/play/session_loop.rs:579",
+    "trace": "Bevy controls.rs:255 → mail_input → staff_input → FeatureForm submission → staff_tools request/receipt when tools is selected. Successful and duplicate results are decoded at protocol.rs:55, with typed result and available action detail.",
+    "tibia_behaviour": "Oteryn signed tools for staff. Staff need to distinguish unknown completion from authorization refusal."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0330",
+    "capability": "STAFF_TOOLS_V1",
+    "command_ids": [
+      560,
+      561
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The staff receipt's audit link digest is decoded but never retained or shown in the form. The operator sees the control sequence and result text without the corresponding signed-chain link.",
+    "server_ref": "crates/gameplay/durability/src/durability/staff/executor.rs:80; crates/gameplay/dispatch/src/gameplay_transport/staff_tools.rs:144",
+    "client_ref": "apps/client/src/features/0051-staff/protocol.rs:55; apps/client/src/features/0051-staff/protocol.rs:83",
+    "trace": "Decoded StaffResult includes link_sha256 per crates/protocol-oteryn/src/staff.rs:49. The shared reducer copies result code or action info, control sequence and mute time into the form, then clears the envelope.",
+    "tibia_behaviour": "Oteryn staff audit extension. The link digest is server-supplied receipt data."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0382",
+    "capability": "DEATH_PROTECTION_V1",
+    "command_ids": [
+      664
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refusal of the legacy death-protection lookup clears the pending flag but leaves the previous receipt in memory and gives no failure feedback. The player cannot distinguish a failed lookup from missing protection details.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/death_protection.rs:20; crates/gameplay/dispatch/src/gameplay_transport/death_protection.rs:73",
+    "client_ref": "apps/client/src/features/local-death-respawn/protocol.rs:280",
+    "trace": "Actor vitals/admission → receive_command at protocol.rs:334 → command 664 → feature_result.rs:72. Accepted empty receipts clear old protection and committed receipts reach the death display at view.rs:26.",
+    "tibia_behaviour": "Death feedback should distinguish known protection from a failed lookup."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0450",
+    "capability": "SERVER_MODAL_V1",
+    "command_ids": [
+      736
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A rejected or malformed dialog query with no active dialog records an error only in the driver panel. The Bevy bridge suppresses that panel when no descriptor is active, so the player sees no feedback.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/server_modal.rs:39; crates/gameplay/dispatch/src/gameplay_transport/server_modal/owner.rs:279",
+    "client_ref": "crates/client-ui/src/features/0450-server-modal/protocol.rs:66; apps/client/src/features/0450-server-modal/protocol/bridge.rs:89",
+    "trace": "Driver::poll issues 736 every five seconds when eligible. Reply::Dialog opens the window and Reply::None closes it. The bridge returns None before Bevy can read failed query feedback when no dialog exists. Using a bed can create a pending selector at crates/gameplay/dispatch/src/gameplay_transport/server_modal/rules.rs:142 for the next poll.",
+    "tibia_behaviour": "A server-owned choice should either appear or give the player feedback when opening fails."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0450",
+    "capability": "SERVER_MODAL_V1",
+    "command_ids": [
+      737
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "An uncertain modal answer drops the dialog when the driver is destroyed and returns the player to login under a generic session error. For a rule-backed answer, the UI gives no indication that the outcome may already be committed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/server_modal.rs:17; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:61",
+    "client_ref": "apps/client/src/features/0450-server-modal/protocol.rs:69; apps/client/src/features/0450-server-modal/protocol/bridge.rs:75",
+    "trace": "Bevy feature_dialogs.rs:201 queues a revision-bound answer. A normal Answered or AnsweredAndLoggedOut reaches the command completion reducer. Session error exits before driver publish and Drop clears the projection.",
+    "tibia_behaviour": "Closing a gameplay dialog after connectivity loss needs an explicit unknown outcome when the choice can commit."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0450",
+    "capability": "SERVER_MODAL_V1",
+    "command_ids": [
+      6196
+    ],
+    "class": "UNVERIFIED",
+    "severity": "S2",
+    "summary": "The hireling purchase control reaches command 6196 and the Store adapter retains the returned dialog ID. Static inspection did not establish whether the live owner's dialog appears and clears the Store lock across a lost answer or scope replacement.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/server_modal.rs:105; crates/gameplay/dispatch/src/gameplay_transport/server_modal/store.rs:67",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/store/actions.rs:107; crates/client-ui/src/features/0154-store/protocol.rs:215",
+    "trace": "Bevy Store confirmation → store_confirm_purchase → Store adapter emits command 6196 → play/session_loop.rs:307 results → shared modal driver query/answer. The Store lock uses a separate hireling_modal_id, cleared by accepted answer at apps/client/src/features/0154-store/protocol.rs:8.",
+    "tibia_behaviour": "A purchase choice stays tied to its quote and confirmed result when changing sessions."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0462",
+    "capability": "SUPPORT_INTAKE_V1",
+    "command_ids": [
+      6144
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "Bevy on non-Windows has local crash diagnostics but no crash-report consent flow that creates an approved submission. The Windows Bevy startup can reach the same sender through its OS consent prompt.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/support_intake.rs:12",
+    "client_ref": "apps/client/src/desktop_startup.rs:14; apps/client/src/bevy_shell/diagnostics/mod.rs:80",
+    "trace": "rg -n -g '*.rs' -g '!**/tests/**' -g '!**/*test*' 'CRASH_SUBMIT|SURVEY_SUBMIT|CAPABILITY_SUPPORT_INTAKE_V1|SupportDelivery|run_survey|review_pending|approved-(crash|survey)|wire::(CRASH|SURVEY)|\\b(6144|6145)\\b' apps/client/src crates/client-ui/src crates/client-runtime/src crates/session/src. Followed bevy_shell/mod.rs:107 → desktop_startup::prepare → Windows-only review_pending → approved-crash.txt → play/mailbox/operations.rs:243 → support_delivery::queue_support_at → 0462-support-intake/protocol.rs:4 → session_loop.rs:216.",
+    "tibia_behaviour": "The reference client offers crash review and consent before sending diagnostics (support-intake-v1.md)."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0462",
+    "capability": "SUPPORT_INTAKE_V1",
+    "command_ids": [
+      6145
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "On non-Windows the visible Survey control opens a Windows-only notice and cannot capture or approve a response. On Windows the same Bevy control reaches the upload queue through the OS questionnaire.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/support_intake.rs:12",
+    "client_ref": "apps/client/src/bevy_shell/login/interaction.rs:46; apps/client/src/about.rs:56",
+    "trace": "rg -n -g '*.rs' -g '!**/tests/**' -g '!**/*test*' 'CRASH_SUBMIT|SURVEY_SUBMIT|CAPABILITY_SUPPORT_INTAKE_V1|SupportDelivery|run_survey|review_pending|approved-(crash|survey)|wire::(CRASH|SURVEY)|\\b(6144|6145)\\b' apps/client/src crates/client-ui/src crates/client-runtime/src crates/session/src. Followed LoginControl::Survey → run_survey → review_survey_at → approved-survey.txt → support_delivery::queue_support_at → 0462-support-intake/protocol.rs:4 → session_loop.rs:216.",
+    "tibia_behaviour": "The reference flow invites the player to answer a survey and explicitly approve delivery (support-intake-v1.md)."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0462",
+    "capability": "SUPPORT_INTAKE_V1",
+    "command_ids": [
+      6144,
+      6145
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "The upload loop only deletes the approved file on an exact durable acknowledgement. It exposes neither success nor a retained-for-retry outcome to the player.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/support_intake.rs:56; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/support_intake.rs:22",
+    "client_ref": "apps/client/src/support_delivery.rs:49; apps/client/src/play/session_loop.rs:216",
+    "trace": "The server reply distinguishes durable success from refusal/unavailable. The worker silently skips unselected support intake, keeps files for nonmatching replies, and transport failure falls through to the generic session error.",
+    "tibia_behaviour": "The player should know whether consented diagnostics were sent or are awaiting delivery."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0490",
+    "capability": "SERVER_MODAL_INPUT_V1",
+    "command_ids": [],
+    "class": "DEAD",
+    "severity": "S2",
+    "summary": "The modal text, edit, and amount widgets have no production server descriptor producer.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/server_modal/owner.rs:64; crates/gameplay/dispatch/src/gameplay_transport/server_modal/owner.rs:292; crates/gameplay/dispatch/src/gameplay_transport/server_modal/rules.rs:169",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/feature_dialogs/build.rs:122; apps/client/src/bevy_shell/game_ui/feature_dialogs/build.rs:173",
+    "trace": "rg -n -g '*.rs' -g '!**/*test*' -g '!**/tests/**' 'offer_rule_with_input|DialogInput|dont_show_again' crates/gameplay crates/session apps/game-server apps/client/src/bevy_shell crates/client-ui/src. Followed 736/737 server_modal_page → ModalHub → MOTD, bed rule and Store producers. The only production offer_rule_with_input caller supplies None.",
+    "tibia_behaviour": "Reference modal controls can collect text or amounts under server-supplied bounds."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0490",
+    "capability": "SERVER_MODAL_INPUT_V1",
+    "command_ids": [],
+    "class": "DEAD",
+    "severity": "S2",
+    "summary": "The visible Don't show again option sends a value the server never applies as a suppression rule. In particular, the bed rule discards the flag and a later bed use can offer the dialog again.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/server_modal/rules.rs:142; crates/gameplay/dispatch/src/gameplay_transport/server_modal/rules.rs:169",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/feature_dialogs/build.rs:173; apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:201",
+    "trace": "rg -n -g '*.rs' -g '!**/*test*' -g '!**/tests/**' 'offer_rule_with_input|DialogInput|dont_show_again' crates/gameplay crates/session apps/game-server apps/client/src/bevy_shell crates/client-ui/src. Followed InputAnswer flag into check_answer_input → rule_selection → bed callback. Generic and Store answers also have no suppression write.",
+    "tibia_behaviour": "Where offered, Don't show again suppresses a later occurrence of the same prompt."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0500",
+    "capability": "SERVER_INFO_V1",
+    "command_ids": [
+      6241
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A server refusal of the quest or spell information query drops out of the reducer with no visible failure. The journal and tooltip keep fallback or previously loaded data.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/server_info.rs:8; crates/gameplay/dispatch/src/gameplay_transport/server_info.rs:51",
+    "client_ref": "crates/client-ui/src/features/0500-server-info/protocol.rs:18; apps/client/src/features/0500-server-info/protocol.rs:82",
+    "trace": "The journal query path at play/session_loop.rs:349 and spell page enrichment at play/session_loop.rs:242 both send 6241. Successful Quests/Spells update titles and spell metadata. Failed or mismatched results return None with no feedback.",
+    "tibia_behaviour": "The Quest Log and spell tooltips should not silently present incomplete detail as current after a failed lookup."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0503",
+    "capability": "BLESSINGS_DIALOG_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "If the first blessings details query is refused, the details popup stays hidden because there is no holdings snapshot. With cached details, the inventory details pane may continue to show prior protection values with the query failure.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:130; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:158",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/hud/blessings.rs:192; crates/client-ui/src/features/0199-cyclopedia-character/protocol/blessings.rs:136",
+    "trace": "Inventory/Cyclopedia opens blessings → HUD requests session data → command 388 with capability 503 selector → forecast and history reduced and displayed when present. Initial refusal is reduced to generic feedback; the tooltip can expose it on hover at blessings.rs:310.",
+    "tibia_behaviour": "Blessing details include death-loss protection and recorded blessing events."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0505",
+    "capability": "SERVER_MODAL_DEFAULTS_V1",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "Bevy uses the server's default and cancel button IDs for keyboard actions. Buttons use the same revision-bound submit path as click input.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/server_modal.rs:78; crates/gameplay/dispatch/src/gameplay_transport/server_modal/owner.rs:131",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:331; apps/client/src/bevy_shell/game_ui/feature_dialogs.rs:201",
+    "trace": "Driver initializes defaults from selected capabilities at apps/client/src/play/session_loop.rs:29 and reselects them after scope replacement at apps/client/src/play/session_loop/scope_transition.rs:38. The reducer rejects unexpected defaults at crates/client-ui/src/features/0450-server-modal/protocol.rs:90.",
+    "tibia_behaviour": "Enter and Escape follow the modal's assigned confirm and cancel actions."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0575",
+    "capability": "SERVER_MESSAGE_CATEGORY_V1",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "Bevy does not advertise the category extension, so negotiated Global, Raid, System and Team Finder metadata never reaches its message presentation. Its legacy decoder also strips the category from a supplied categorized frame.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/zones_nologout_transport.rs:87; crates/gameplay/dispatch/src/gameplay_transport/raid_notices.rs:165",
+    "client_ref": "apps/client/src/native_entry.rs:232; crates/session/src/server_messages.rs:83",
+    "trace": "rg -n -g '*.rs' 'CAPABILITY_SERVER_MESSAGE_CATEGORY_V1|ServerNotification|ServerMessageCategory|\\b575\\b' apps/client/src crates/client-ui/src crates/client-runtime/src crates/session/src. Followed native_entry.rs:232 → features/0179-hotkey-equip/preferences.rs:21 → CLIENT_SUPPORTED_CAPABILITIES, then session server_messages::apply → protocol decode_server_message at crates/protocol-oteryn/src/zones_nologout.rs:74 → Bevy text_messages.rs:87. Existing severity/kind can still render message text.",
+    "tibia_behaviour": "System and event notices have distinct message presentation. Exact Global category placement was not established."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0579",
+    "capability": "FAMILIAR_APPEARANCE_V1",
+    "command_ids": [
+      6324,
+      6325
+    ],
+    "class": "MISSING",
+    "severity": "S1",
+    "summary": "The outfit window can preview a familiar, but it cannot fetch the character's owned choices or commit the chosen familiar look. The client does not negotiate the server's familiar appearance capability.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/appearance_change/offer.rs:76; crates/gameplay/dispatch/src/gameplay_transport/appearance_change/familiar.rs:16; crates/gameplay/dispatch/src/gameplay_transport/appearance_change/familiar.rs:77",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/outfit/gallery.rs:48; crates/session/src/capability_support.rs:20",
+    "trace": "rg -n -g '*.rs' -g '!**/tests/**' -g '!**/*test*' 'CAPABILITY_FAMILIAR_APPEARANCE_V1|FAMILIAR_APPEARANCE_(QUERY|CHANGE)|appearance::familiar|familiar::(View|Change|QUERY|CHANGE)|\\b(6324|6325)\\b' apps/client/src crates/client-ui/src crates/client-runtime/src crates/session/src. Followed gallery Action::Page into the Cyclopedia catalogue, and Action::Familiar/FamiliarVisibility into local preview layers only. Checked native_entry.rs:232 and the advertised allowlist.",
+    "tibia_behaviour": "A character can choose an owned familiar appearance and have the confirmed look persist."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0584",
+    "capability": "DEATH_AND_BLESSINGS_V1",
+    "command_ids": [
+      6331
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused death-report lookup ends that death's one scheduled attempt and leaves the panel without failure feedback. Later health updates can refresh the legacy lookup but do not request the richer report again for that death.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/death_protection.rs:20; crates/gameplay/dispatch/src/gameplay_transport/death_protection.rs:73",
+    "client_ref": "apps/client/src/features/local-death-respawn/protocol.rs:244; apps/client/src/features/local-death-respawn/protocol.rs:334",
+    "trace": "Respawn and retained receipt paths schedule 6331. The scheduler records query_death and clears refresh before sending. The result reducer handles accepted/duplicate replies and silently exits on rejection. The distinct 6330 path originates at features/0199-cyclopedia-character/view/blessings.rs:10 and renders holdings and Store copies.",
+    "tibia_behaviour": "After death, the player can review the committed losses and consumed blessings."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0584",
+    "capability": "DEATH_AND_BLESSINGS_V1",
+    "command_ids": [
+      6330
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A failed blessing-holdings refresh preserves older holdings, which take precedence over the newly refreshed blessing details. The panel can therefore show current protection detail alongside stale active ownership or Store copy counts.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:115; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/cyclopedia_character.rs:12",
+    "client_ref": "crates/client-ui/src/features/0199-cyclopedia-character/protocol/blessings.rs:39; crates/client-ui/src/features/0199-cyclopedia-character/protocol/blessings.rs:167",
+    "trace": "Inventory/HUD calls blessings_request → 6330 followed by 388 in apps/client/src/features/0199-cyclopedia-character/view/blessings.rs:10. The failure updates holdings_feedback without invalidating extended_holdings. HUD ownership calls holdings at apps/client/src/bevy_shell/game_ui/hud/blessings.rs:282.",
+    "tibia_behaviour": "The Blessings panel should distinguish stale ownership and Store copies from current protection forecasts."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0585",
+    "capability": "RULE_VIOLATION_V1",
+    "command_ids": [
+      6334
+    ],
+    "class": "DEAD",
+    "severity": "S2",
+    "summary": "The Bevy form exposes Continue and Close report conversation, but every well-formed request returns the fixed unavailable refusal. There is no active conversation to continue or close.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:34; crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_report.rs:26",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/rule_violation.rs:300; crates/client-ui/src/features/0076-player-report/protocol.rs:15",
+    "trace": "Report form → rule_violation_request → features/0076-player-report/protocol.rs:70 → command 6334 → unconditional ConversationUnavailable after validation → exact refusal text. docs/contracts/protocol-oteryn/v1/rule-violation-v1.md:31 documents the refusal-only policy.",
+    "tibia_behaviour": "The older report conversation was deprecated. Named report intake remains available."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0585",
+    "capability": "RULE_VIOLATION_V1",
+    "command_ids": [
+      6333
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A named report whose durable result is unavailable produces a generic play disconnect. The reporting player cannot tell that submission remains unconfirmed.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/player_report.rs:35; crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:92",
+    "client_ref": "apps/client/src/bevy_shell/game_ui/rule_violation.rs:509; apps/client/src/play/session_loop.rs:579",
+    "trace": "Player context menu/chat report → rule_violation_send → named command at features/0076-player-report/protocol.rs:49. All five normal report codes reach the shared reducer. Unavailable exits without its command result.",
+    "tibia_behaviour": "Named rule violation reporting should communicate whether the report was accepted."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0594",
+    "capability": "GAMEPLAY_OCCURRENCES_V1",
+    "command_ids": [
+      6355
+    ],
+    "class": "UNHANDLED",
+    "severity": "S2",
+    "summary": "A refused Gift of Life activation lookup is reduced to absent activation data. The Wheel distinguishes a successful empty record from a successful recorded activation, but silently omits the row on refusal.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/wheel_gift_activation.rs:19",
+    "client_ref": "crates/session/src/session_exchange.rs:70; apps/client/src/bevy_shell/game_ui/wheel/widgets.rs:162",
+    "trace": "Click Gift of Life status → features/0148-wheel-allocation/shared.rs:176 → crates/client-runtime/src/features/0148-wheel-allocation/protocol.rs:126 sends 6355 after the status read. A decoded Some reaches the Wheel row at widgets.rs:177. The reward-granted extension on Use reaches window_notice via apps/client/src/features/0011-world-interaction/protocol.rs:72.",
+    "tibia_behaviour": "A Gift of Life report distinguishes a recorded rescue from unavailable information."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "0692",
+    "capability": "DEATH_OUTCOME_V1",
+    "command_ids": [],
+    "class": "UNHANDLED",
+    "severity": "S1",
+    "summary": "Players can dismiss the death dialog as soon as health is restored, before the follow-up report with skill and item losses returns. Once acknowledged, the death display closes and the fallback status text omits those losses.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/death_protection.rs:105",
+    "client_ref": "apps/client/src/features/local-death-respawn/protocol.rs:187; apps/client/src/features/local-death-respawn/view.rs:16",
+    "trace": "Respawn sets respawned and schedules 6331 at protocol.rs:340. Bevy Continue or Enter calls acknowledge_death without waiting for the report. The report stores loss_notice at protocol.rs:253, but only the awaiting-acknowledgement branch renders it.",
+    "tibia_behaviour": "The player can read the death penalty before dismissing the death prompt."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "local-lens-help",
+    "capability": "Lens Help",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The toolbar enters Lens Help, and choosing a HUD or world target displays its help in the console and exits the mode.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/ui/toolbar/grid.rs:443; apps/client/src/bevy_shell/hints.rs:160",
+    "trace": "Lens selection reaches local-lens-help/view.rs:65 and calls open_chat. PlayLink state is local to the play mailbox. No server command, reply or push belongs to this feature.",
+    "tibia_behaviour": "Lens Help lets players identify interface elements and read contextual help."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "local-reference-preferences",
+    "capability": "Reference Preferences",
+    "command_ids": [],
+    "class": "OK",
+    "severity": null,
+    "summary": "The native Options flow edits a scoped draft with Apply, OK and Cancel. The settings owner validates and installs the draft and the Bevy projection reads the active profile.",
+    "server_ref": null,
+    "client_ref": "apps/client/src/bevy_shell/game_ui/options.rs:190; apps/client/src/bevy_shell/owner/options_draft.rs:50",
+    "trace": "The owning options draft checks scope before apply and retains invalid input. Existing production preferences are persisted through the settings owner. The settings flow is local, apart from separately owned account actions such as device sign-out.",
+    "tibia_behaviour": "Options edits apply on confirmation and follow the selected local profile."
+  },
+  {
+    "lane": "L10",
+    "capability_id": "reverse-session-resume",
+    "capability": "Session resume",
+    "command_ids": [],
+    "class": "MISSING",
+    "severity": "S2",
+    "summary": "The server accepts resume of an existing logical session and can send a replacement generation and snapshot. On a play transport error, the Bevy shell leaves play and has no production caller for the session resume API.",
+    "server_ref": "crates/gameplay/dispatch/src/gameplay_transport/connection.rs:918; crates/gameplay/dispatch/src/gameplay_transport/connection.rs:1033",
+    "client_ref": "crates/session/src/recovery.rs:83; apps/client/src/bevy_shell/owner/play_end.rs:14",
+    "trace": "rg -n 'Session::resume|RecoveryState|ClientResume|reconnect_material|recover_session' apps/client/src crates/client-*/src crates/session* -g '*.rs' -g '!**/tests/**' -g '!**/*test*'. Followed play/session_loop.rs:579 → PlayEnd::Ended → finish_play/leave, and new admission at native_entry.rs:232 → admit_detailed_optimized_wrapped. Session::resume sends ClientResume but has no production Bevy caller. rg --files crates/protocol-oteryn/capabilities | rg -i 'reconnect|recover|resume' found no capability fragment.",
+    "tibia_behaviour": "A broken transport should have a recovery path when the logical game session is still recoverable. Exact live Global grace behavior was outside static evidence."
+  }
+]
