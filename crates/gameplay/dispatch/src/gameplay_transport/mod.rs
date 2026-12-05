@@ -48,6 +48,7 @@ mod chat_intent;
 mod chat_relay;
 mod coin_use;
 mod combat_lock_fact;
+mod command_write;
 mod composed_admission;
 #[cfg(any(test, feature = "test-support"))]
 pub mod composed_test_owner;
@@ -332,6 +333,7 @@ use crate::foundation::{
     ControlLossOutcomeV1, ControlLossSourceV1, ReconnectDurabilityErrorV1,
     RecoveryProtectionContinuityV1, RecoveryProtectionRearmV1, RecoveryProtectionUseV1,
 };
+pub(crate) use command_write::{WriteState, advance_write, current_write, with_command_write};
 use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
     ControlLossResult, ControllerBinding, FirstEntryOutcome, FreshAdmissionAttempt,

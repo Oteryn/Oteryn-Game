@@ -183,9 +183,10 @@ async fn finish<A: FreshAdmissionAuthority>(
             transport::park_command(busy);
             return None;
         }
-        ItemMoveStep::RetryPrecommitSql => {
+        ItemMoveStep::RetryPrecommitSql if transport::current_write() == transport::WriteState::Absent => {
             Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
         }
+        ItemMoveStep::RetryPrecommitSql => return None,
         ItemMoveStep::RetryReceiptSql => return None,
         ItemMoveStep::Disconnect => return None,
     })
