@@ -38,6 +38,33 @@ mod tests {
     use super::*;
     use oteryn_client_runtime::vip::CommandStatus;
     #[test]
+    fn vip_rate_limit_feedback_includes_server_wait() -> Result<(), &'static str> {
+        let mut panel = VipPanel {
+            selected: true,
+            revision: 7,
+            view: Some(r#"{"entries":[]}"#.into()),
+            ..VipPanel::default()
+        };
+        request(&mut panel, Intent::Query(0)).ok_or("VIP query")?;
+        apply_result(
+            &mut panel,
+            &VipResponse {
+                status: CommandStatus::Accepted,
+                result: vip::ResultView {
+                    code: 8,
+                    revision: 7,
+                    number: 0,
+                    wait: 3,
+                    view: String::new(),
+                },
+            },
+        );
+        assert!(!panel.pending);
+        assert!(panel_text(&panel).contains("VIP request rate limited. Wait 3 s"));
+        Ok(())
+    }
+
+    #[test]
     fn requests_every_operation_and_displays_refusals() {
         let mut panel = VipPanel {
             selected: true,

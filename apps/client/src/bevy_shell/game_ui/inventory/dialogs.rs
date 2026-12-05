@@ -92,8 +92,25 @@ pub(super) fn context(
     position: Vec2,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    rotate: bool,
 ) {
     let entries = menu_entries(slot, extra, parent);
+    let entries = if rotate {
+        let mut entries = entries;
+        let index = entries
+            .iter()
+            .position(|(_, control)| {
+                matches!(
+                    control,
+                    Control::Write(_) | Control::Timed(_) | Control::QuickLoot(_)
+                )
+            })
+            .unwrap_or(entries.len());
+        entries.insert(index, (popup::Item::entry("Rotate"), Control::Rotate(slot)));
+        entries
+    } else {
+        entries
+    };
     let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
     let look = popup::Look {
         font: skins.font.clone(),

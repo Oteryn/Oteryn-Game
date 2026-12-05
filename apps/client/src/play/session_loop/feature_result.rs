@@ -1,5 +1,6 @@
 //! Applies feature replies that do not need session-loop state.
 use super::Outbox;
+use oteryn_client_runtime::cyclopedia_map::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1;
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_session::GatedCommandResult;
 
@@ -30,6 +31,9 @@ pub(super) fn apply_feature_result(
         53 => outbox.world_event_result(result),
         54 | 55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
         39 | 49 | 57 | 134 | 515 | 614 => outbox.properties_result(command, result),
+        CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1 => {
+            outbox.cyclopedia_raid_warnings_result(result);
+        }
         97 if command.kind == 113 && command.payload == [5] => {
             outbox.premium_game_result(command, result)
         }
@@ -70,16 +74,36 @@ pub(super) fn apply_feature_result(
         280 => outbox.party_effects_result(result),
         381 => outbox.potion_durations_result(result),
         382 => outbox.death_protection_result(result),
+        crate::play::feature_0579_familiar_appearance::protocol::CAPABILITY => {
+            outbox.familiar_result(command, result)
+        }
         584 if command.kind
             == oteryn_session::death_protection::COMMAND_TYPE_DEATH_REPORT_QUERY =>
         {
             outbox.death_report_result(result)
         }
         584 => outbox.blessing_holdings_result(result),
+        #[cfg(bevy_shell)]
+        oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1 => {
+            outbox.stash_row_result(command, result)
+        }
         595 if command.kind == oteryn_session::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE => {
             outbox.death_occurrence_result(result)
         }
         595 => outbox.cyclopedia_character_result(result),
+        #[cfg(bevy_shell)]
+        oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1 => {
+            outbox.managed_move_result(result)
+        }
+        #[cfg(bevy_shell)]
+        oteryn_session::item_rotate::CAPABILITY_ITEM_ROTATE_V1 => outbox.item_rotate_result(result),
+        oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1 => {
+            outbox.quick_loot_destination_result(command.kind, result);
+        }
+        #[cfg(bevy_shell)]
+        oteryn_session::container_batch::CAPABILITY_STASH_CONTAINER_V1 => {
+            outbox.stash_container_result(command, result)
+        }
         _ => {}
     }
 }

@@ -12,6 +12,25 @@ pub fn request(
         let auction_order = panel.auction_order;
         return browse(panel, next, auction_order);
     };
+    mutate(panel, action, None)
+}
+
+pub fn replace_door_acl_with_guild(
+    panel: &mut Panel,
+    action: &Action,
+    rules: &[&str],
+) -> Result<FeatureCommand, &'static str> {
+    if !panel.guild_acl_selected {
+        return Err(tr!("Unavailable in this session"));
+    }
+    mutate(panel, action, Some(rules))
+}
+
+fn mutate(
+    panel: &mut Panel,
+    action: &Action,
+    rules: Option<&[&str]>,
+) -> Result<FeatureCommand, &'static str> {
     ready(panel)?;
     let command = {
         let row = panel
@@ -19,7 +38,7 @@ pub fn request(
             .rows
             .get(panel.index)
             .ok_or(tr!("Select a house"))?;
-        house::mutation(panel.world, &row.house, row.acl_revision, action)?
+        house::mutation_with_door_guild(panel.world, &row.house, row.acl_revision, action, rules)?
     };
     panel.pending_acl_read = false;
     panel.pending_acl = matches!(

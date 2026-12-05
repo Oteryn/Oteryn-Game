@@ -105,6 +105,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
     oteryn_protocol_oteryn::daily_reward::CAPABILITY_DAILY_REWARD_V2,
     oteryn_protocol_oteryn::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
+    oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
     oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
     // CL26s4: personal boss reward commands.
     oteryn_protocol_oteryn::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
@@ -203,10 +204,12 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     // CORPSE48: domain 11 shows up to 48 corpse entries (requires 4).
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
     quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1,
     daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
     oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
     highscores_catalogue::CAPABILITY_BATTLEYE,
@@ -216,6 +219,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
+    stash::CAPABILITY_STASH_ACTIONS_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
     world_object::CAPABILITY_POTION_UTTERANCE_V1,
     world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
@@ -225,10 +229,13 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
     analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
     cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
     oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
     oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
     actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
     property_services::charm_progression::catalogue::quick_loot::CAPABILITY,
     cyclopedia_character::gallery::owned::CAPABILITY,
@@ -236,11 +243,15 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
+    oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
+    oteryn_protocol_oteryn::depot::CAPABILITY_CROSS_TOWN_DEPOT_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     oteryn_protocol_oteryn::highscores_loyalty::CAPABILITY_HIGHSCORES_LOYALTY_V2,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
     death_protection::CAPABILITY_DEATH_OUTCOME_V1,
+    oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1,
     world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
     property_services::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1,
     actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
@@ -385,6 +396,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
     oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
     analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
     analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
@@ -393,14 +405,21 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
     property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
     death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    stash::CAPABILITY_STASH_ACTIONS_V1,
     death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
     oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
     daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
     task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
+    oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {
@@ -408,6 +427,16 @@ pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'sta
         .iter()
         .copied()
         .filter(|(capability, _, _)| CLIENT_GATED_CAPABILITIES.contains(capability))
+}
+
+// Capability 626 extends an existing map command with a single negotiated selector.
+pub(super) fn cyclopedia_raid_warning_query(capability: u32, kind: u32, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::cyclopedia::{COMMAND_TYPE_CYCLOPEDIA_QUERY, raid_warnings};
+
+    capability == raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1
+        && CLIENT_GATED_CAPABILITIES.contains(&capability)
+        && kind == COMMAND_TYPE_CYCLOPEDIA_QUERY
+        && payload == raid_warnings::QUERY
 }
 
 pub(super) fn capability_of_domain(domain_id: u32) -> Option<u32> {

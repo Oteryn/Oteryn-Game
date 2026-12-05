@@ -97,13 +97,8 @@ impl PlayLink {
         displayed: &[oteryn_client_runtime::depot::ItemEntry],
         row: usize,
     ) {
-        if let Some(intent) =
-            oteryn_client_ui::stash::carried_intent(&mailbox.stash, displayed, row)
-            && let Some(command) = request(&mut mailbox.stash, intent)
-            && commands.send(PlayCommand::Stash(command)).is_err()
-        {
-            mailbox.stash.pending = false;
-            mailbox.stash.feedback = Some(tr!("The session has ended").into());
+        if let Some(intent) = oteryn_client_ui::stash::carried_intent(&mailbox.stash, displayed, row) {
+            Self::stash_enqueue_request(mailbox, commands, intent);
         }
     }
 
@@ -140,6 +135,8 @@ impl PlayLink {
     pub fn stash_close(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.stash.open = false;
+        mailbox.stash.market_definition = None;
+        mailbox.stash.container_stow.discard_quote();
         #[cfg(any(test, bevy_shell))]
         mailbox.invalidate_stash_prices();
     }
@@ -157,7 +154,7 @@ impl PlayLink {
         Self::stash_enqueue_request(&mut mailbox, &self.commands, intent)
     }
 
-    fn stash_enqueue_request(
+    pub(in crate::play) fn stash_enqueue_request(
         mailbox: &mut Mailbox,
         commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
         intent: Intent,
@@ -165,8 +162,17 @@ impl PlayLink {
         let Some(command) = request(&mut mailbox.stash, intent) else {
             return false;
         };
+        mailbox.stash_stow_source = command.intent.action.stow_handle().and_then(|handle| {
+            mailbox
+                .stash
+                .carried
+                .iter()
+                .find(|item| item.handle == handle)
+                .copied()
+        });
         if commands.send(PlayCommand::Stash(command)).is_err() {
             mailbox.stash.pending = false;
+            mailbox.stash_stow_source = None;
             mailbox.stash.feedback = Some(tr!("The session has ended").into());
             return false;
         }
@@ -197,6 +203,7 @@ impl PlayLink {
             return;
         }
         mailbox.market_shortcut.cancel();
+        mailbox.stash.container_stow.discard_quote();
         Self::stash_enqueue_request(mailbox, commands, Intent::Refresh);
         mailbox.stash.open = true;
     }

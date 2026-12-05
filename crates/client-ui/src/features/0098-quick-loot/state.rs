@@ -17,7 +17,11 @@ pub struct Panel {
     pub confirmed: Vec<Action>,
     /// Current destinations confirmed in this session, at most one per category.
     pub destinations: Vec<Action>,
+    pub destinations_selected: bool,
+    pub destinations_refresh: bool,
+    pub saved_destinations: Option<QuickLootDestinations>,
     pub managed: bool,
+    pub active_filter_mode: Option<QuickLootFilterMode>,
     pub skipped: std::collections::BTreeSet<u32>,
     pub accepted: std::collections::BTreeSet<u32>,
     pub result: Option<QuickLootResult>,

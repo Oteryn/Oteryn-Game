@@ -2,6 +2,8 @@
 pub use oteryn_session::{CommandStatus, vip};
 use oteryn_session::{Session, SessionError, SessionStream};
 
+const RATE_LIMITED: u8 = 8;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VipCommand {
     pub kind: u32,
@@ -21,6 +23,13 @@ pub struct VipResponse {
     pub result: vip::ResultView,
 }
 
+impl VipResponse {
+    /// A VIP rate-limit refusal reports zero when no retry delay was sent.
+    pub fn rate_limit_wait(&self) -> Option<u8> {
+        (self.result.code == RATE_LIMITED).then_some(self.result.wait)
+    }
+}
+
 pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     command: &VipCommand,
@@ -33,10 +42,19 @@ pub async fn send<S: SessionStream>(
     let result = session
         .gated_command(vip::CAPABILITY_VIP_V1, command.kind, &command.payload)
         .await?;
-    let decoded =
+    let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        vip::ResultView {
+            code: 0,
+            revision: 0,
+            number: 0,
+            wait: 0,
+            view: String::new(),
+        }
+    } else {
         vip::decode_result(&result.payload).map_err(|_| SessionError::CapabilityNotSelected {
             capability: vip::CAPABILITY_VIP_V1,
-        })?;
+        })?
+    };
     Ok(VipResponse {
         status: result.status,
         result: decoded,

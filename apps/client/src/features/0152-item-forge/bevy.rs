@@ -10,6 +10,7 @@ use oteryn_client_ui::item_forge::ItemForgePanel as Panel;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ForgeControl {
     Close,
+    CurrentDust,
     Operation(Operation),
     Convergence,
     First(u64),
@@ -18,6 +19,7 @@ pub(crate) enum ForgeControl {
     Protect,
     Quote,
     Submit,
+    Retry,
     Refresh,
     Next,
     Convert(Operation),
@@ -58,6 +60,14 @@ pub(crate) fn forge_action_enabled(panel: &Panel) -> bool {
             })
 }
 
+pub(crate) fn forge_retry_enabled(panel: &Panel) -> bool {
+    panel.open
+        && panel.selected
+        && !panel.pending
+        && panel.preview.pending.is_none()
+        && panel.retry.is_some()
+}
+
 impl PlayLink {
     pub(crate) fn forge_dispatch_bound(&self, expected: &Panel, control: ForgeControl) -> bool {
         let mut mailbox = lock(&self.mailbox);
@@ -74,6 +84,12 @@ impl PlayLink {
         }
         let action = match control {
             ForgeControl::Close => return false,
+            ForgeControl::CurrentDust => {
+                if panel.resource_dialog.confirming() {
+                    return false;
+                }
+                Action::CurrentDust
+            }
             ForgeControl::Operation(operation) => {
                 if !panel.editing() || !operation.requires_pair() {
                     return false;
@@ -116,6 +132,12 @@ impl PlayLink {
                     return false;
                 }
                 Action::Forge
+            }
+            ForgeControl::Retry => {
+                if !forge_retry_enabled(panel) {
+                    return false;
+                }
+                Action::Retry
             }
             ForgeControl::Refresh => Action::Refresh,
             ForgeControl::Next => Action::Next,
@@ -173,6 +195,13 @@ impl PlayLink {
 impl crate::play::Outbox {
     pub(crate) fn bevy_forge_test_panel(&self, panel: Panel) {
         lock(&self.0).item_forge = panel;
+    }
+    pub(crate) fn bevy_forge_test_preview_result(
+        &self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    ) {
+        self.properties_result(command, result);
     }
     pub(crate) fn bevy_forge_test_result(
         &self,

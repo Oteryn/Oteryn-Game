@@ -2,7 +2,7 @@ use super::*;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
-use oteryn_client_ui::item_forge::{self, resource_dialog::Content};
+use oteryn_client_ui::item_forge::{self, reply::Reply, resource_dialog::Content};
 use oteryn_client_ui_bevy as source;
 use std::cmp::Reverse;
 
@@ -87,6 +87,9 @@ pub(super) fn render(
             &label,
             panel.selected && !panel.pending,
         );
+    }
+    if let Some(Reply::CurrentDust { dust, limit }) = panel.decoded {
+        text(commands, skins, content, format!("Dust: {dust} / {limit}"));
     }
     let body = commands
         .spawn((
@@ -217,6 +220,15 @@ pub(super) fn render(
         skins,
         footer,
         key,
+        Kind::CurrentDust,
+        "Check dust",
+        panel.selected && !panel.pending && !panel.resource_dialog.confirming(),
+    );
+    button(
+        commands,
+        skins,
+        footer,
+        key,
         Kind::Refresh,
         "Refresh items",
         panel.editing() && panel.preview.selected,
@@ -236,9 +248,47 @@ pub(super) fn render(
                 .as_ref()
                 .is_some_and(|page| page.next.is_some()),
     );
+    if panel.retry.is_some() {
+        button(
+            commands,
+            skins,
+            footer,
+            key,
+            Kind::Retry,
+            "Retry",
+            forge_retry_enabled(panel),
+        );
+    }
     button(commands, skins, footer, key, Kind::Close, "Close", true);
 }
 fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {
+    let resources = panel
+        .preview
+        .quote
+        .as_ref()
+        .map(|quote| &quote.resources)
+        .or_else(|| panel.preview.page.as_ref().map(|page| &page.resources));
+    if let Some(resources) = resources {
+        let bank_availability = if resources.bank_spendable {
+            ""
+        } else {
+            " (unavailable)"
+        };
+        text(
+            commands,
+            skins,
+            parent,
+            format!(
+                "Available: {} carried gold; {} bank gold{bank_availability}; {} / {} dust; {} cores; {} slivers",
+                resources.carried_gold,
+                resources.bank_gold,
+                resources.dust,
+                resources.dust_limit,
+                resources.cores,
+                resources.slivers,
+            ),
+        );
+    }
     let convergence = matches!(
         panel.operation,
         Operation::ConvergenceFusion | Operation::ConvergenceTransfer
@@ -377,20 +427,10 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             skins,
             parent,
             format!(
-                "Cost: {} gold, {} dust, {} cores\nAvailable: {} carried gold; {} bank gold{}; {} / {} dust; {} cores\nTarget tier: {}; success: {}%; protection: {}%",
+                "Cost: {} gold, {} dust, {} cores\nTarget tier: {}; success: {}%; protection: {}%",
                 quote.cost.gold,
                 quote.cost.dust,
                 quote.cost.cores,
-                quote.resources.carried_gold,
-                quote.resources.bank_gold,
-                if quote.resources.bank_spendable {
-                    ""
-                } else {
-                    " (unavailable)"
-                },
-                quote.resources.dust,
-                quote.resources.dust_limit,
-                quote.resources.cores,
                 quote.target_tier,
                 quote.success_percent,
                 quote.protection_percent,
@@ -427,7 +467,9 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
     dialog(commands, skins, parent, key, panel);
 }
 fn dialog(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {
-    if let Some(content) = &panel.resource_dialog.content {
+    if let Some(content) = &panel.resource_dialog.content
+        && !matches!(content, Content::Result(Reply::CurrentDust { .. }))
+    {
         text(
             commands,
             skins,

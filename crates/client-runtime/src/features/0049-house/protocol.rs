@@ -135,6 +135,16 @@ pub fn mutation(
     revision: u64,
     action: &Action,
 ) -> Result<FeatureCommand> {
+    mutation_with_door_guild(world, house, revision, action, None)
+}
+
+pub fn mutation_with_door_guild(
+    world: [u8; 16],
+    house: &str,
+    revision: u64,
+    action: &Action,
+    rules: Option<&[&str]>,
+) -> Result<FeatureCommand> {
     id(&world)?;
     text(house.as_bytes())?;
     let positive = !matches!(action, Action::Bid(0) | Action::Notice(0));
@@ -181,10 +191,30 @@ pub fn mutation(
             body.extend(bytes(3, member));
         }
     }
+    if let Some(rules) = rules {
+        require(matches!(action, Action::Door { .. }), "Select a door")?;
+        require(rules.len() <= 100, "At most 100 guild selectors")?;
+        let mut selectors = Vec::new();
+        for rule in rules {
+            require(
+                !rule.is_empty() && rule.len() <= 100,
+                "Guild selectors must be 1 to 100 bytes",
+            )?;
+            selectors.extend(bytes(1, rule.as_bytes()));
+        }
+        body.extend(bytes(4, &selectors));
+    }
+    let payload = [bytes(8, &binding), bytes(tag, &body)].concat();
+    if rules.is_some() {
+        require(
+            payload.len() <= wire::MAX_INTENT_BYTES,
+            "Door access list is too large",
+        )?;
+    }
     Ok(FeatureCommand {
         capability: 49,
         kind: 56,
-        payload: [bytes(8, &binding), bytes(tag, &body)].concat(),
+        payload,
     })
 }
 struct Reader<'a>(&'a [u8]);

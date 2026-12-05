@@ -7,12 +7,33 @@ pub fn request(p: &mut DepotPanel, intent: Intent) -> Option<DepotIntent> {
     if p.pending {
         return None;
     }
-    let town = p.reply.as_ref().and_then(|r| r.town);
+    let mut town = p.reply.as_ref().and_then(|r| r.town);
     let (box_number, page, action) = match intent {
         Intent::Browse { box_number, page } if (1..=17).contains(&box_number) && page <= 468 => {
             (box_number, page, DepotAction::Browse)
         }
         Intent::Browse { .. } => return None,
+        Intent::BrowseTown(target) => {
+            if !p.cross_town_selected {
+                return None;
+            }
+            let Some(target) = target else {
+                p.feedback = "Enter a town ID from 0 to 65535";
+                return None;
+            };
+            town = Some(target);
+            p.held = None;
+            (
+                p.reply.as_ref().map_or(1, |r| r.box_number),
+                0,
+                DepotAction::Browse,
+            )
+        }
+        Intent::BrowseLocal => {
+            town = None;
+            p.held = None;
+            (1, 0, DepotAction::Browse)
+        }
         Intent::Deposit(handle) => {
             town?;
             if !deposit_items(p).iter().any(|item| item.handle == handle) {

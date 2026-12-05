@@ -35,34 +35,23 @@ pub(super) fn project(
     if !book.selected {
         return catalogue_rows(catalogue);
     }
-    let current = book.page.as_ref().and_then(|page| {
-        selected
-            .and_then(|id| {
-                page.entries
-                    .iter()
-                    .position(|entry| entry.spell.cast_index == id)
-            })
-            .or_else(|| (!page.entries.is_empty()).then_some(0))
-    });
-    let selected_spell = book
-        .page
-        .as_ref()
-        .and_then(|page| current.and_then(|row| page.entries.get(row)))
-        .map(|entry| entry.spell.cast_index);
-    let rows = book
-        .page
-        .as_ref()
-        .map(|page| {
-            page.entries
-                .iter()
-                .map(|entry| Row {
-                    id: RowId::Spell(entry.spell.cast_index),
-                    label: format!("{}\n{}", entry.spell.name, entry.spell.words),
-                    selected: Some(entry.spell.cast_index) == selected_spell,
-                })
-                .collect()
+    let mut entries = book.visible_entries();
+    let current = selected
+        .and_then(|id| {
+            entries
+                .clone()
+                .find(|(_, entry)| entry.spell.cast_index == id)
         })
-        .unwrap_or_default();
+        .or_else(|| entries.next());
+    let selected_spell = current.map(|(_, entry)| entry.spell.cast_index);
+    let rows = book
+        .visible_entries()
+        .map(|(_, entry)| Row {
+            id: RowId::Spell(entry.spell.cast_index),
+            label: format!("{}\n{}", entry.spell.name, entry.spell.words),
+            selected: Some(entry.spell.cast_index) == selected_spell,
+        })
+        .collect();
     let status = if book.pending.is_some() {
         "Loading spells; the last confirmed page is retained.".into()
     } else if !book.feedback.is_empty() {
@@ -71,6 +60,9 @@ pub(super) fn project(
         book.page.as_ref().map_or_else(
             || "No spellbook page received.".into(),
             |page| {
+                if book.learned_only {
+                    return book.learned_page_caption(page);
+                }
                 format!(
                     "{} matching spells · Page {} / {}",
                     page.total,
@@ -83,7 +75,7 @@ pub(super) fn project(
     Projection {
         rows,
         missions: Vec::new(),
-        detail: book.text(current.unwrap_or(0)),
+        detail: book.text(current.map_or(0, |(row, _)| row)),
         tracker: String::new(),
         status,
         selected_spell,

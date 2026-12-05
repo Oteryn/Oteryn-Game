@@ -1,5 +1,7 @@
 #[path = "input/atlas.rs"]
 pub(in crate::play) mod atlas;
+#[path = "input/raid_warnings.rs"]
+mod raid_warnings;
 use crate::combat_input::PlayCommand;
 use crate::play::{
     PlayLink,

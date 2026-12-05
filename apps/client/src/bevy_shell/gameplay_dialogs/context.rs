@@ -10,6 +10,12 @@ impl HostOwner {
             .as_ref()
             .and_then(|play| play.view.world_context(tile, &play.link))
             .map(Box::new);
+        let rotation = self.play.as_ref().and_then(|play| {
+            (!from_row && play.link.item_rotate_available())
+                .then(|| play.view.world_rotate_target(tile))
+                .flatten()
+                .map(|target| (tile, target))
+        });
         // Capture the player before opening our own modal, which correctly blocks new world input.
         let party = party::context(self, tile).map(Box::new);
         let report = rule_violation::context(self, tile).map(Box::new);
@@ -66,6 +72,7 @@ impl HostOwner {
         if self.phase == Phase::Playing
             && (attack.is_some()
                 || follow.is_some()
+                || rotation.is_some()
                 || menu.is_some()
                 || npc.is_some()
                 || party.is_some()
@@ -91,6 +98,9 @@ impl HostOwner {
                     follow,
                 },
             );
+            if let Some(request) = &mut self.dialogs.pending {
+                request.rotation = rotation;
+            }
         }
     }
     pub(in crate::bevy_shell) fn request_creature_context(
