@@ -548,10 +548,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                     {
                         Err(CharacterProgressionError::Unavailable(error))
-                            if matches!(
+                            if error.is_holder_unavailable() || matches!(
                                 error,
-                                crate::durability::DurabilityError::RootNotReady
-                                    | crate::durability::DurabilityError::Database(
+                                crate::durability::DurabilityError::Database(
                                         crate::durability::SqlxFailureClass::RetryableStatement
                                     )
                             ) =>

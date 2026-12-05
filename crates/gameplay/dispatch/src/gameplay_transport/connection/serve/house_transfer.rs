@@ -450,7 +450,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await
                 .map_err(|_| ServeEnd::Disconnected)?
             };
-            let replay = if buffered_original
+            let replay = if !limited
+                && buffered_original
                 && selected.command_selected(command.command_type)
                 && matches!(
                     command.command_type,
@@ -460,17 +461,17 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 if permit.is_none() {
                     return Err(ServeEnd::Disconnected);
                 }
-                match crate::gameplay_transport::SQL_RETRY_UNTIL
-                    .scope(
+                let (replayed, write) = crate::gameplay_transport::with_command_write(
+                    write,
+                    crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
                         retry_until,
-                        crate::gameplay_transport::detect_parked_command(services.replay_item(
-                            authority,
-                            &mut admitted,
-                            command,
+                        crate::gameplay_transport::detect_parked_command(Box::pin(
+                            services.replay_item(authority, &mut admitted, command),
                         )),
-                    )
-                    .await
-                {
+                    ),
+                )
+                .await;
+                match replayed {
                     Ok(replay) => replay.map_err(|()| ServeEnd::Disconnected)?,
                     Err(busy) => {
                         queue.park(super::command::park_retry(
@@ -615,7 +616,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due, received_at, true);
+                            queue.buffer(frame, due, received_at, deadline, true);
                             continue;
                         }
                         route::StepAction::HolderBusy(busy) => {
@@ -650,10 +651,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         authority.house_podium_approach(admitted, item).await
                     };
                     match approach {
-                        Approach::Ready => services
-                            .route(authority, &mut admitted, command)
-                            .await
-                            .ok_or(ServeEnd::Disconnected)?,
+                        Approach::Ready => {
+                            Box::pin(services.route(authority, &mut admitted, command))
+                                .await
+                                .ok_or(ServeEnd::Disconnected)?
+                        }
                         Approach::Walk(steps) => {
                             podium = Some(PodiumWalk {
                                 command_id: command.command_id,
@@ -677,17 +679,17 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
-                    match crate::gameplay_transport::SQL_RETRY_UNTIL
-                        .scope(
+                    let (dispatch, write) = crate::gameplay_transport::with_command_write(
+                        write,
+                        crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
                             retry_until,
-                            crate::gameplay_transport::detect_parked_command(services.route(
-                                authority,
-                                &mut admitted,
-                                command,
+                            crate::gameplay_transport::detect_parked_command(Box::pin(
+                                services.route(authority, &mut admitted, command),
                             )),
-                        )
-                        .await
-                    {
+                        ),
+                    )
+                    .await;
+                    match dispatch {
                         Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
                         Err(busy) => {
                             queue.park(super::command::park_retry(
@@ -885,23 +887,22 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
-        let limit = self.busy_deadline.map(|deadline| deadline - PARK_RESERVE);
-        let permit = match limit {
-            Some(limit) => match crate::gameplay_transport::within_operation(
-                limit,
-                Box::pin(authority.enter_input(admitted.game_session_id)),
-            )
-            .await
-            {
-                Ok(permit) => permit,
-                Err(_) => return Ok(PodiumTurn::Finish(refused())),
-            },
-            None => authority.enter_input(admitted.game_session_id).await,
+        let deadline = *self
+            .busy_deadline
+            .get_or_insert_with(|| Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
+        let limit = deadline - PARK_RESERVE;
+        let Ok(permit) = crate::gameplay_transport::within_operation(
+            limit,
+            Box::pin(authority.enter_input(admitted.game_session_id)),
+        )
+        .await
+        else {
+            return Ok(PodiumTurn::Finish(refused()));
         };
         let Some(permit) = permit else {
             return Ok(PodiumTurn::Finish(refused()));
         };
-        if limit.is_some_and(|limit| tokio::time::Instant::now() >= limit) {
+        if Instant::now() >= limit {
             drop(permit);
             return Ok(PodiumTurn::Finish(refused()));
         }
@@ -929,17 +930,11 @@ impl PodiumWalk {
             command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
             payload: &payload,
         };
-        // Semantic passes issued by this STEP are clamped to HOLDER_DEADLINE; pre-issue
-        // waits end at the podium limit, while a published move completes normally.
+        // The limit gates issuance. An issued STEP retains its own completion budget.
         let step = services.step(authority, admitted, command, false);
-        let outcome = match limit {
-            Some(limit) => {
-                crate::gameplay_transport::SQL_RETRY_UNTIL
-                    .scope(limit, crate::durability::with_holder_deadline(limit, step))
-                    .await
-            }
-            None => step.await,
-        };
+        let outcome = crate::gameplay_transport::SQL_RETRY_UNTIL
+            .scope(limit, crate::durability::with_holder_deadline(limit, step))
+            .await;
         drop(permit);
         match outcome {
             route::StepAction::Wait(due) => {
@@ -949,9 +944,9 @@ impl PodiumWalk {
             }
             route::StepAction::HolderBusy(_) => {
                 let now = tokio::time::Instant::now();
-                let deadline = *self
-                    .busy_deadline
-                    .get_or_insert(now + crate::durability::ROOT_RECOVERY_WINDOW);
+                if now >= limit {
+                    return Ok(PodiumTurn::Finish(refused()));
+                }
                 if self.waiter.is_none() {
                     self.waiter = authority
                         .item_move_holder_root()

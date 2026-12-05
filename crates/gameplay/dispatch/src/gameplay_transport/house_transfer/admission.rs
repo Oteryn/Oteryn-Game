@@ -378,10 +378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let house = check.candidate;
                     break (ack, house);
                 }
-                Err(error)
-                    if check.contended
-                        || matches!(error, crate::durability::DurabilityError::RootNotReady) =>
-                {
+                Err(error) if check.contended || error.is_holder_unavailable() => {
                     retain_house_stage(HouseJoinStage::Prepared);
                     if !retry.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);

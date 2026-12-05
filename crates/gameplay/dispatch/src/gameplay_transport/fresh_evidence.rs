@@ -61,6 +61,7 @@ const CLEAR_RESERVE: Duration = Duration::from_millis(1_000);
 pub struct EvidenceUnavailable {
     step: &'static str,
     cause: &'static str,
+    holder_unavailable: bool,
     /// The cause of the last retained-slot replay of this demand that did not
     /// release its slot, when one preceded the failure.
     replay: Option<&'static str>,
@@ -71,19 +72,23 @@ impl EvidenceUnavailable {
         Self {
             step,
             cause,
+            holder_unavailable: false,
             replay: None,
         }
     }
 
     fn durability(step: &'static str, error: &DurabilityError) -> Self {
-        Self::new(step, durability_cause(error))
+        Self {
+            holder_unavailable: error.is_holder_unavailable(),
+            ..Self::new(step, durability_cause(error))
+        }
     }
 
     /// Whether the refresh failed because the durability holder was busy (or not yet ready),
     /// which fails a pass before any SQL runs, so the whole refresh may be run again.
     #[must_use]
     pub fn holder_busy(&self) -> bool {
-        self.cause == durability_cause(&DurabilityError::RootNotReady)
+        self.holder_unavailable
     }
 
     const fn after(mut self, replay: Option<&'static str>) -> Self {

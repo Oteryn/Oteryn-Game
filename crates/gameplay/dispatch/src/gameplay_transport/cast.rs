@@ -218,9 +218,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .character_cast_consent(self.character, self.holder, fence, change)
                         .await
                         .map_err(|error| match error {
-                            crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                                crate::durability::DurabilityError::RootNotReady,
-                            ) => connection::AdmissionRefusal::Unavailable,
+                            crate::durability::character_progression::CharacterProgressionError::Unavailable(error) if error.is_holder_unavailable() => connection::AdmissionRefusal::Unavailable,
                             _ => connection::AdmissionRefusal::Rejected,
                         })
                 })

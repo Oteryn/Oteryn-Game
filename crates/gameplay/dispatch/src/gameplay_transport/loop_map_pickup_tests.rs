@@ -1286,6 +1286,7 @@ async fn refuse_ground_drop_checkout(
     items: &mut SessionItemView,
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{WriteState, with_command_write};
 
     // Park the work charge while the root holder is checked out. Queue another owner
     // before returning it, so the subsequent mint-and-move checkout is refused.
@@ -1302,8 +1303,9 @@ async fn refuse_ground_drop_checkout(
         .execute(&mut *gate)
         .await?;
     super::maintain_ready(owner.root).await?;
-    let operation = DurabilityRoot::with_holder_owner(item_move(
-        owner, actor, command, payload, SELECTION, false, items,
+    let operation = DurabilityRoot::with_holder_owner(with_command_write(
+        WriteState::Absent,
+        item_move(owner, actor, command, payload, SELECTION, false, items),
     ));
     tokio::pin!(operation);
     tokio::select! {
@@ -1319,7 +1321,9 @@ async fn refuse_ground_drop_checkout(
         .holder_waiter()
         .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    assert!(matches!(operation.await, ItemMoveStep::HolderBusy(_)));
+    let (outcome, write) = operation.await;
+    assert!(matches!(outcome, ItemMoveStep::HolderBusy(_)));
+    assert_eq!(write, WriteState::Absent, "refused checkout issued no MINT");
     drop(waiter);
     super::maintain_ready(owner.root).await
 }

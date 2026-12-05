@@ -506,6 +506,7 @@ pub(super) async fn committed_equipment_move(
             }
         }
     }
+    super::advance_write(super::WriteState::Committed);
     let session = command.game_session_id;
     if !admission
         .states
@@ -813,6 +814,7 @@ async fn move_equipment_inner(
         commit().await.checkout_outcome()
     };
     if let super::CheckoutOutcome::Acquired(Ok(receipt)) = &committed {
+        super::advance_write(super::WriteState::Committed);
         admission.commit_moved_imbuements(session, &receipt.removed_from_equipment);
     }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
@@ -836,7 +838,7 @@ async fn move_equipment_inner(
                 super::CheckoutOutcome::Busy(_) => EquipmentMoveResult::Committed,
                 super::CheckoutOutcome::Failed(error) => {
                     error.report();
-                    EquipmentMoveResult::Committed
+                    EquipmentMoveResult::Unknown
                 }
             }
         }
@@ -879,6 +881,13 @@ async fn settle_equipment_move(
         CheckoutOutcome::Acquired(()) => {
             retry
                 .retry_equipment_checkpoint(async || {
+                    #[cfg(test)]
+                    if let Ok(Some((entered, proceed))) =
+                        BEFORE_POST_EQUIP_REFRESH.try_with(std::cell::RefCell::take)
+                    {
+                        entered.notify_one();
+                        proceed.notified().await;
+                    }
                     #[cfg(test)]
                     if FAIL_POST_EQUIP_REFRESH.with(|fail| fail.replace(false)) {
                         return Err(ClockCheckpointError::rejected("post-move refresh"));
@@ -1014,6 +1023,14 @@ async fn apply_noxious_claw_equip(
         .states
         .server_messages
         .send_current(session, ServerMessage::Advance(message.into()));
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static BEFORE_POST_EQUIP_REFRESH: std::cell::RefCell<Option<(
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    )>>;
 }
 
 #[cfg(test)]

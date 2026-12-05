@@ -22,10 +22,7 @@ pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
             .await
         {
             Ok(disposition) => Dispatch::Attack(disposition),
-            Err(
-                crate::durability::DurabilityError::RootNotReady
-                | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-            ) => {
+            Err(error) if error.is_holder_unavailable() || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded) => {
                 // An unexecuted command has no combat changes to refresh.
                 use oteryn_protocol_oteryn::attack::{
                     AttackIntentDisposition, encode_attack_intent_result,

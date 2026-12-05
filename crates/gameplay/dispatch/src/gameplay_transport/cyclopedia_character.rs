@@ -314,7 +314,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .await
                             .map_err(|error| match error {
-                                CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded) => AdmissionRefusal::Unavailable,
+                                CharacterAuthorityError::Unavailable(error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) => AdmissionRefusal::Unavailable,
                                 _ => AdmissionRefusal::Rejected,
                             })
                     })

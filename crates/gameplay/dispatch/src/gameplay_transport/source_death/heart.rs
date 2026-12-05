@@ -33,7 +33,7 @@ fn progression_error_class(
         E::StanceStateMismatch => "stance_state",
         E::FamiliarStateMismatch => "familiar_state",
         E::Calculation(_) => "calculation",
-        E::Unavailable(D::RootNotReady) => "root_unavailable",
+        E::Unavailable(error) if error.is_holder_unavailable() => "root_unavailable",
         E::Unavailable(D::RootPassDeadlineExceeded) => "pass_deadline",
         E::Unavailable(D::CommitOutcomeUnknown) => "commit_unknown",
         E::Unavailable(D::Database(SqlxFailureClass::RetryableStatement)) => "database_retryable",

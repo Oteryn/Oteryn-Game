@@ -11,14 +11,19 @@ fn spell_lane_permit_returns_busy_at_holder_deadline_postgres() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "holder park podium bound fixture panicked")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+#[test]
+fn house_step_prepublication_runtime_wait_stops_after_lane_acquisition() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("house-step-cutoff", || scenario(true))
+}
+
+fn scenario(block_runtime: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "holder_park_podium_bound", true, false)
             .await?;
         prepare_current_session(&h).await?;
@@ -31,6 +36,36 @@ fn scenario() -> TestResult {
         let deps = Dependencies::new()?;
         let owner = deps.owner(&h, &authority);
         deps.initialize(&owner).await;
+
+        if block_runtime {
+            use crate::gameplay_transport::house_transfer::HOUSE_STEP_PREPARED_LANE;
+            use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+            use std::{sync::Arc, time::Duration};
+            use tokio::{sync::Notify, time::Instant};
+
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let cutoff = Instant::now() + Duration::from_secs(1);
+            let prepare = owner.house_paced_step(deps.actor, deps.admitted.game_session_id, StepDirection::East);
+            let mut movement = Box::pin(HOUSE_STEP_PREPARED_LANE.scope(
+                Arc::clone(&barrier),
+                crate::durability::with_holder_deadline(cutoff, prepare),
+            ));
+            tokio::select! {
+                result = &mut movement => return Err(format!("STEP finished before acquiring its spell lane: {result:?}").into()),
+                () = barrier.0.notified() => {}
+            }
+            let runtime = deps.runtime.lock().await;
+            barrier.1.notify_one();
+            let (outcome, _) = tokio::time::timeout_at(cutoff + Duration::from_millis(250), movement)
+                .await.map_err(|_| "STEP exceeded its prepublication deadline while waiting for the runtime")?;
+            assert_eq!(outcome.disposition, StepDisposition::Rejected);
+            drop(runtime);
+            assert!(owner.spell_lane.try_acquire().is_some(), "the expired STEP must release the lane");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
 
         // Another owner holds the spell lane for longer than the podium limit.
         let lane = owner.spell_lane.try_acquire().ok_or("spell lane")?;

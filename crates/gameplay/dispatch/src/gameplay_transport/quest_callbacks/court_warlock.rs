@@ -36,12 +36,13 @@ async fn retry_source_boss_reconcile<T>(
     let budget = super::super::AdmissionRetryBudget::for_command(root);
     loop {
         match attempt().await {
-            Err(DurabilityError::RootNotReady)
-                if budget
-                    .retries_unavailable(
-                        crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
-                    )
-                    .await => {}
+            Err(error)
+                if error.is_holder_unavailable()
+                    && budget
+                        .retries_unavailable(
+                            crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                        )
+                        .await => {}
             result => return result,
         }
     }
@@ -267,7 +268,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(fence)) => Ok(fence),
-            Err(DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded) => {
+            Err(error)
+                if error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
+            {
                 Err(UseDisposition::Exhausted)
             }
             _ => Err(UseDisposition::Rejected),
@@ -454,8 +458,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return UseDisposition::Rejected;
             }
-            Err(DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded)
-                if staged.get().is_none() =>
+            Err(error)
+                if (error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded))
+                    && staged.get().is_none() =>
             {
                 return UseDisposition::Exhausted;
             }

@@ -492,7 +492,7 @@ async fn familiar_login_checkout<T, E: From<DurabilityError>>(
 }
 
 fn familiar_checkout_unavailable(error: &DurabilityError) -> bool {
-    matches!(error, DurabilityError::RootNotReady)
+    error.is_holder_unavailable()
 }
 
 fn familiar_progression_checkout_unavailable(error: &CharacterProgressionError) -> bool {
@@ -2312,19 +2312,18 @@ impl FamiliarLoginError {
     pub(in crate::gameplay_transport) fn retryable(&self) -> bool {
         matches!(
             self,
-            Self::Preparation(
-                _,
-                DurabilityError::RootNotReady | DurabilityError::Unavailable
-            )
+            Self::Preparation(_, error)
+                if error.is_holder_unavailable() || matches!(error, DurabilityError::Unavailable)
         )
     }
 
     fn retry_retained_finish(&self) -> bool {
-        matches!(
-            self,
-            Self::WriteCheckoutUnavailable
-                | Self::FinalFence(DurabilityError::RootNotReady | DurabilityError::Unavailable)
-        )
+        matches!(self, Self::WriteCheckoutUnavailable)
+            || matches!(
+                self,
+                Self::FinalFence(error)
+                    if error.is_holder_unavailable() || matches!(error, DurabilityError::Unavailable)
+            )
     }
 
     pub(in crate::gameplay_transport) fn unavailable(&self) -> bool {
@@ -2994,7 +2993,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(value) => value,
                 // The Familiar writer emits RootNotReady only for checkout, before BEGIN.
                 // Preserve the original reservation while the admission budget waits.
-                Err(CharacterProgressionError::Unavailable(DurabilityError::RootNotReady)) => {
+                Err(CharacterProgressionError::Unavailable(error))
+                    if error.is_holder_unavailable() =>
+                {
                     return Err(WriteCheckoutUnavailable);
                 }
                 Err(error) => {

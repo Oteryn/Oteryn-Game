@@ -1009,12 +1009,64 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
     })
 }
 
+#[test]
+fn first_podium_step_bounds_input_before_publication() -> Result<(), String> {
+    struct WaitingInput;
+    impl FreshAdmissionAuthority for WaitingInput {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+        async fn enter_input(
+            &self,
+            _: GameSessionId,
+        ) -> Option<crate::gameplay_transport::input_gate::InputPermit<'_>> {
+            tokio::time::sleep(crate::durability::ROOT_RECOVERY_WINDOW * 2).await;
+            Some(crate::gameplay_transport::input_gate::InputPermit::ungated())
+        }
+    }
+    run_command_test(|| async {
+        tokio::time::pause();
+        let (mut admitted, actor) = command_fixture(&[])?;
+        let authority = WaitingInput;
+        let (mut services, _) = house_hireling::State::prepare(&authority, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        let mut walk = PodiumWalk {
+            command_id: 1,
+            item: [7; 16],
+            steps: [StepDirection::East].into(),
+            waiter: None,
+            busy_deadline: None,
+        };
+        let started = tokio::time::Instant::now();
+        let result = walk
+            .advance(
+                &mut tokio::io::sink(),
+                &authority,
+                &mut services,
+                &mut admitted,
+            )
+            .await
+            .map_err(|_| "advance")?;
+        assert!(matches!(
+            result,
+            PodiumTurn::Finish(Dispatch::Reply(CommandStatus::Rejected, _))
+        ));
+        assert!(started.elapsed() <= crate::durability::ROOT_RECOVERY_WINDOW);
+        Ok(())
+    })
+}
+
 // Slice B (#3760) B.4: a House STEP parked on a busy holder retries on each Turn and wakes
 // Expired once its wait reaches `deadline - PARK_RESERVE`. House input carries
 // `WriteState::Absent`, so the command is answered Rejected and the connection stays up.
 #[derive(Default)]
 struct ParkedStepAuthority {
     steps: Cell<u32>,
+    item_move: bool,
 }
 
 impl FreshAdmissionAuthority for ParkedStepAuthority {
@@ -1027,6 +1079,31 @@ impl FreshAdmissionAuthority for ParkedStepAuthority {
 
     async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
         Ok(Some((1, vec![1])))
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::item_view::InventoryItems> {
+        Some(crate::gameplay_transport::item_view::InventoryItems {
+            main_backpack: None,
+            entries: Vec::new(),
+            equipment: Vec::new(),
+        })
+    }
+
+    async fn house_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        if self.item_move {
+            self.steps.set(self.steps.get() + 1);
+            return Err(crate::durability::DurabilityError::HolderBusy(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            ));
+        }
+        Ok(())
     }
 
     async fn paced_step(
@@ -1043,15 +1120,34 @@ impl FreshAdmissionAuthority for ParkedStepAuthority {
 
 #[test]
 fn expired_house_step_without_write_is_refused_in_sequence() -> Result<(), String> {
-    run_command_test(|| async {
+    expired_house_input_without_write(false)
+}
+
+#[test]
+fn expired_house_item_move_refuses_without_entering_receipt_replay() -> Result<(), String> {
+    expired_house_input_without_write(true)
+}
+
+fn expired_house_input_without_write(item_move: bool) -> Result<(), String> {
+    run_command_test(move || async move {
         use oteryn_protocol_oteryn::{
             ClientCommandValue, decode_command_result, encode_client_command,
         };
         use tokio::io::AsyncWriteExt;
 
         tokio::time::pause();
-        let (admitted, _) = command_fixture(&[])?;
-        let authority = ParkedStepAuthority::default();
+        let (admitted, _) = command_fixture(if item_move {
+            &[
+                oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+            ]
+        } else {
+            &[]
+        })?;
+        let authority = ParkedStepAuthority {
+            item_move,
+            ..ParkedStepAuthority::default()
+        };
         let (mut server, mut client) = tokio::io::duplex(1 << 16);
         let serving = async {
             let end = serve(
@@ -1080,14 +1176,29 @@ fn expired_house_step_without_write_is_refused_in_sequence() -> Result<(), Strin
                     break;
                 }
             }
+            let payload = if item_move {
+                use oteryn_protocol_oteryn::item_view::{
+                    ItemMoveDestination, ItemMoveIntent, encode_item_move_intent,
+                };
+                encode_item_move_intent(&ItemMoveIntent {
+                    source: std::num::NonZeroU64::MIN,
+                    destination: ItemMoveDestination::MainBackpack,
+                })
+                .map_err(|e| format!("{e:?}"))?
+            } else {
+                oteryn_protocol_oteryn::world_spatial::encode_step_intent(StepDirection::East)
+                    .to_vec()
+            };
             let frame = encode_client_command(
                 admitted.continuity.connection_generation,
                 &ClientCommandValue {
                     command_id: 1,
-                    command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                    payload: &oteryn_protocol_oteryn::world_spatial::encode_step_intent(
-                        StepDirection::East,
-                    ),
+                    command_type: if item_move {
+                        oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+                    } else {
+                        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                    },
+                    payload: &payload,
                 },
             )
             .map_err(|e| format!("{e:?}"))?;

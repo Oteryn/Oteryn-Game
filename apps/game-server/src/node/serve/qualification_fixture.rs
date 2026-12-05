@@ -813,7 +813,7 @@ async fn prepare_build(
     let current = qualification_build::retry_holder(
         Some(root),
         deadline,
-        |error| matches!(error, DurabilityError::RootNotReady),
+        DurabilityError::is_holder_unavailable,
         async || store.current_session(session).await,
     )
     .await
@@ -1005,12 +1005,8 @@ async fn prepare_items(
             Some(root),
             deadline,
             |error| {
-                matches!(
-                    error,
-                    crate::durability::item_use::ItemUseError::Unavailable(
-                        DurabilityError::RootNotReady
-                    )
-                )
+                matches!(error, crate::durability::item_use::ItemUseError::Unavailable(
+                        error) if error.is_holder_unavailable())
             },
             async || root.read_item_use_inventory(authority, proof, fence).await,
         )
@@ -1027,7 +1023,7 @@ async fn prepare_items(
         let outcome = qualification_build::retry_holder(
             Some(root),
             deadline,
-            |error| matches!(error, DurabilityError::RootNotReady),
+            DurabilityError::is_holder_unavailable,
             async || {
                 root.grant_starter_items(
                     authority,
@@ -1111,12 +1107,8 @@ async fn prepare_items(
             Some(root),
             deadline,
             |error| {
-                matches!(
-                    error,
-                    crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        DurabilityError::RootNotReady
-                    )
-                )
+                matches!(error, crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
+                        error) if error.is_holder_unavailable())
             },
             async || {
                 root.freeze_reward_claim_mint(authority, proof, fence, request.clone())

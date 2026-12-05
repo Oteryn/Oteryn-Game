@@ -517,7 +517,10 @@ async fn drag_with_busy_corpse_publication(
     let registered = Arc::new(Notify::new());
     // Keep the command state out of the nested task-local and select frames.
     let moving = Box::pin(move_loop_item(owner, actor, command, request));
-    let moving = Box::pin(detect_parked_command(moving));
+    let moving = Box::pin(crate::gameplay_transport::with_command_write(
+        crate::gameplay_transport::WriteState::Absent,
+        detect_parked_command(moving),
+    ));
     let mut moving = Box::pin(DurabilityRoot::with_holder_owner(
         HOLDER_TICKET_REGISTERED.scope(
             Arc::clone(&registered),
@@ -560,11 +563,9 @@ async fn drag_with_busy_corpse_publication(
             .ok_or("corpse publication queued while holding the Channel lane")?,
     );
     if exhaust_budget {
-        assert!(
-            tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving)
-                .await?
-                .is_err()
-        );
+        let (result, write) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?;
+        assert!(result.is_err());
+        assert_eq!(write, crate::gameplay_transport::WriteState::Committed);
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert_eq!(
             Box::pin(committed_loop_move(owner, command)).await,
@@ -573,7 +574,7 @@ async fn drag_with_busy_corpse_publication(
     } else {
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert_eq!(
-            tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?,
+            tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?.0,
             Ok(LoopMoveResult::Committed),
         );
     }

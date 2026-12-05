@@ -25,6 +25,8 @@ pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, Save
 mod movement;
 #[cfg(test)]
 pub(super) use movement::HOUSE_STEP_BUSY;
+#[cfg(test)]
+pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
@@ -423,10 +425,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await;
                 #[cfg(test)]
-                if matches!(
-                    attempt,
-                    Err(crate::durability::DurabilityError::RootNotReady)
-                ) && let Some(barrier) = &barrier
+                if attempt
+                    .as_ref()
+                    .is_err_and(|error| error.is_holder_unavailable())
+                    && let Some(barrier) = &barrier
                 {
                     barrier.busy.notify_one();
                 }
@@ -1271,10 +1273,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await;
                 let (_, _, installed) = context;
                 busy |= installed.is_none()
-                    && matches!(
-                        result,
-                        Err(crate::durability::DurabilityError::RootNotReady)
-                    );
+                    && result
+                        .as_ref()
+                        .is_err_and(|error| error.is_holder_unavailable());
                 // SQL cleanup cannot undo a placement already published by the callback.
                 installed.unwrap_or(match result {
                     Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
@@ -1296,7 +1297,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(installed) = installed {
                     installed
                 } else {
-                    busy = matches!(read, Err(crate::durability::DurabilityError::RootNotReady));
+                    busy = read
+                        .as_ref()
+                        .is_err_and(|error| error.is_holder_unavailable());
                     match read {
                         Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
                         _ => Err(Unavailable),

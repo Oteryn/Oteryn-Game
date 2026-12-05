@@ -180,7 +180,7 @@ pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderWaiter,
     IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, holder_deadline,
     holder_wait_forbidden, observe_checkout_refusal, outside_holder_deadline,
-    with_holder_contention, with_holder_deadline, with_holder_trace,
+    with_holder_contention, with_holder_deadline, with_pass_issuance_deadline, with_holder_trace,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
@@ -201,11 +201,7 @@ impl HolderBusy {
 }
 
 pub fn classify_checkout_error(error: &DurabilityError) -> Option<HolderBusy> {
-    match error {
-        DurabilityError::HolderBusy(busy) => Some(*busy),
-        DurabilityError::RootNotReady => Some(HolderBusy(())),
-        _ => None,
-    }
+    error.is_holder_unavailable().then_some(HolderBusy(()))
 }
 
 #[must_use = "handle holder contention before dropping a checkout"]
@@ -231,8 +227,7 @@ impl<T> CheckoutResult<T> {
     pub fn classify(result: Result<T, DurabilityError>) -> Self {
         Self(match result {
             Ok(value) => CheckoutOutcome::Acquired(value),
-            Err(DurabilityError::HolderBusy(busy)) => CheckoutOutcome::Busy(busy),
-            Err(DurabilityError::RootNotReady) => CheckoutOutcome::Busy(HolderBusy(())),
+            Err(error) if error.is_holder_unavailable() => CheckoutOutcome::Busy(HolderBusy(())),
             Err(error) => CheckoutOutcome::Failed(error),
         })
     }
@@ -430,6 +425,12 @@ impl Display for DurabilityError {
 impl std::error::Error for DurabilityError {}
 
 impl DurabilityError {
+    /// A transient holder checkout failure. Neither variant proves a semantic pass ran.
+    #[must_use]
+    pub const fn is_holder_unavailable(&self) -> bool {
+        matches!(self, Self::RootNotReady | Self::HolderBusy(_))
+    }
+
     #[must_use]
     pub fn holder_busy(&self) -> Option<HolderBusy> {
         classify_checkout_error(self)

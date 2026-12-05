@@ -611,7 +611,9 @@ async fn premium_binding_checkout<T, F: Future<Output = Result<T, DurabilityErro
         }
         let result = read().await;
         if let Some(budget) = budget
-            && matches!(result, Err(DurabilityError::RootNotReady))
+            && result
+                .as_ref()
+                .is_err_and(|error| error.is_holder_unavailable())
             && budget
                 .retries_unavailable(super::AdmissionRefusal::Unavailable)
                 .await

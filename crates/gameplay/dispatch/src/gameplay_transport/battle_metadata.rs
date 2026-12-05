@@ -83,9 +83,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .read_battle_guild_allies(self.character, self.holder, fence, &ids)
                         .await
                         .map_err(|error| match error {
-                            crate::durability::guild::GuildError::Unavailable(
-                                crate::durability::DurabilityError::RootNotReady,
-                            ) => AdmissionRefusal::Unavailable,
+                            crate::durability::guild::GuildError::Unavailable(error) if error.is_holder_unavailable() => AdmissionRefusal::Unavailable,
                             _ => AdmissionRefusal::Rejected,
                         })
                 })

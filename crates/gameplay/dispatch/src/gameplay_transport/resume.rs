@@ -1272,7 +1272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .current_session_at(session_id)
                     .await
                     .map_err(|error| match error {
-                        crate::durability::DurabilityError::RootNotReady => Unavailable,
+                        error if error.is_holder_unavailable() => Unavailable,
                         _ => Rejected,
                     })
             })
@@ -1412,7 +1412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(CompleteReconnectOutcomeV1::Ambiguous) => false,
-                Err(error) => matches!(error, crate::durability::DurabilityError::RootNotReady),
+                Err(error) => error.is_holder_unavailable(),
                 Ok(outcome) => return Ok(outcome),
             };
             let reconciled = retry

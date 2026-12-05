@@ -1195,13 +1195,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
     ) -> (StepOutcome, Option<Duration>) {
-        if self
-            .runtime
-            .lock()
-            .await
-            .house_actor_state(actor, session)
-            .is_ok()
-        {
+        let is_house = async {
+            self.runtime
+                .lock()
+                .await
+                .house_actor_state(actor, session)
+                .is_ok()
+        };
+        let is_house = match crate::durability::holder_deadline() {
+            Some(deadline) => match tokio::time::timeout_at(deadline, is_house).await {
+                Ok(is_house) => is_house,
+                Err(_) => return (StepOutcome::rejected(), None),
+            },
+            None => is_house.await,
+        };
+        if is_house {
             return self.house_paced_step(actor, session, direction).await;
         }
         self.tutorial_paced_step(actor, session, direction).await

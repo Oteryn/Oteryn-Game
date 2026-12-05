@@ -1108,6 +1108,9 @@ pub(super) async fn committed_loop_move(
             return None;
         }
     };
+    if replay == LoopMoveReplay::Moved {
+        super::advance_write(super::WriteState::Committed);
+    }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
@@ -1950,6 +1953,9 @@ async fn move_loop_item_attempt(
         },
         Err(error) => Err(error),
     };
+    if matches!(committed, Ok(Ok(_))) {
+        super::advance_write(super::WriteState::Committed);
+    }
     #[cfg(test)]
     if ring_opened
         && dreamer_ring::interrupted_after_commit(command.game_session_id, command.command_id)

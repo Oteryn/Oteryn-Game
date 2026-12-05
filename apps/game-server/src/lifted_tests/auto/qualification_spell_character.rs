@@ -84,6 +84,32 @@ async fn qualification_holder_nonbusy_error_is_final() {
     }
 }
 
+#[tokio::test]
+async fn qualification_current_character_retries_typed_holder_busy() {
+    use crate::durability::{DurabilityError, HolderBusy, character_authority::CharacterAuthorityError};
+    use crate::qualification_spell_character::authority_busy;
+
+    let mut attempts = 0;
+    let result = retry_holder(
+        None,
+        tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+        authority_busy,
+        async || {
+            attempts += 1;
+            if attempts == 1 {
+                Err(CharacterAuthorityError::Unavailable(DurabilityError::HolderBusy(
+                    HolderBusy::deadline(),
+                )))
+            } else {
+                Ok(42)
+            }
+        },
+    )
+    .await;
+    assert!(matches!(result, Ok(42)), "{result:?}");
+    assert_eq!(attempts, 2);
+}
+
 #[test]
 fn source_fixture_matches_known_level_thresholds() -> TestResult {
     for (level, xp) in [(1, 0), (2, 100), (8, 4200), (20, 98800), (100, 15694800)] {

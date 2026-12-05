@@ -438,7 +438,7 @@ impl InspectionRead {
             Ok(current) => current,
             Err(error) => {
                 *retry = match error {
-                    DurabilityError::RootNotReady => InspectionRetry::Holder,
+                    error if error.is_holder_unavailable() => InspectionRetry::Holder,
                     DurabilityError::Database(SqlxFailureClass::RetryableStatement) => InspectionRetry::Changed,
                     _ => InspectionRetry::None,
                 };

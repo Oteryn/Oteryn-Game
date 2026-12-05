@@ -65,9 +65,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fence = match self.current_quest_fence_durable(session).await {
             Ok(Some(fence)) => fence,
-            Err(
-                error @ (DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded),
-            ) => return Err(error),
+            Err(error)
+                if error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
+            {
+                return Err(error);
+            }
             _ => return Ok(result(ChatDisposition::Rejected)),
         };
         let Ok(command) = CommandId::new(command_id) else {

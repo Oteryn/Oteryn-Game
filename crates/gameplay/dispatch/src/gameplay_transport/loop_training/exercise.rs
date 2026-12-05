@@ -362,7 +362,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) => {
                 let deferred = defer_exercise_commit(&error);
                 let kind = match error {
-                    crate::durability::DurabilityError::RootNotReady => "holder_busy",
+                    error if error.is_holder_unavailable() => "holder_busy",
                     crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
                     crate::durability::DurabilityError::CommitOutcomeUnknown => "commit_unknown",
                     crate::durability::DurabilityError::RootTaskFailed => "root_task_failed",
@@ -680,11 +680,11 @@ mod tests {
 }
 
 fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
-    matches!(
-        error,
-        crate::durability::DurabilityError::RootNotReady
-            | crate::durability::DurabilityError::RootPassDeadlineExceeded
-    )
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            crate::durability::DurabilityError::RootPassDeadlineExceeded
+        )
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

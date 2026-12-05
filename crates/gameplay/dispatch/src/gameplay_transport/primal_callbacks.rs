@@ -945,10 +945,16 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         target: ExactActorRef,
         cutoff: u64,
-    ) -> Result<(), ()> {
-        let permit = self.spell_lane_permit().await.ok_or(())?;
-        self.drain_primal_core_prefix_with_permit(&permit, target, cutoff)
-            .await
+    ) -> Result<(), crate::durability::DurabilityError> {
+        let permit = self.queued_spell_lane().await?;
+        super::without_holder_wait(async {
+            Ok(self
+                .drain_primal_core_prefix_with_permit(&permit, target, cutoff)
+                .await)
+        })
+        .await
+        .map_err(crate::durability::DurabilityError::HolderBusy)?
+        .map_err(|()| crate::durability::DurabilityError::Unavailable)
     }
     pub(in crate::gameplay_transport) async fn drain_primal_core_prefix_with_permit(
         &self,

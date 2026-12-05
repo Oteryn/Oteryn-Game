@@ -21,11 +21,11 @@ use crate::foundation::{
 use oteryn_gameplay_domain::domain::soulpit::{self, EXIT_POSITION};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-// RootNotReady is the nonblocking root holder's busy result. All other failures,
+// Holder unavailability means the pass failed at checkout. Other failures,
 // including lost current authority and unknown commits, retain their fail-closed path.
 fn classify_read(error: DurabilityError) -> AdmissionRefusal {
     match error {
-        DurabilityError::RootNotReady => AdmissionRefusal::Unavailable,
+        error if error.is_holder_unavailable() => AdmissionRefusal::Unavailable,
         _ => AdmissionRefusal::Rejected,
     }
 }
@@ -169,7 +169,9 @@ impl SoulpitOwnerPassFailure {
     }
 
     pub(super) fn holder_busy(&self) -> bool {
-        matches!(self.durability_error(), Some(DurabilityError::RootNotReady))
+        self.durability_error()
+            .as_ref()
+            .is_some_and(|error| error.is_holder_unavailable())
     }
 
     pub(in crate::gameplay_transport) fn transient(&self) -> bool {
@@ -180,16 +182,16 @@ impl SoulpitOwnerPassFailure {
                 | SoulpitRuntimeError::Durable(
                     SoulpitWriteError::StaleState | SoulpitWriteError::AuthorityRejected
                 )
-        ) || matches!(
-            self.durability_error(),
-            Some(
-                DurabilityError::RootNotReady
-                    | DurabilityError::RootPassDeadlineExceeded
-                    | DurabilityError::Unavailable
-                    | DurabilityError::CommitTransactionTimeout
-                    | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+        ) || self.holder_busy()
+            || matches!(
+                self.durability_error(),
+                Some(
+                    DurabilityError::RootPassDeadlineExceeded
+                        | DurabilityError::Unavailable
+                        | DurabilityError::CommitTransactionTimeout
+                        | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                )
             )
-        )
     }
 
     pub(in crate::gameplay_transport) fn error_token(&self) -> String {

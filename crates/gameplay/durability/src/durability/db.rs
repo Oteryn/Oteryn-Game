@@ -106,6 +106,7 @@ tokio::task_local! {
 
 tokio::task_local! {
     static HOLDER_DEADLINE: Option<TokioInstant>;
+    static PASS_ISSUANCE_DEADLINE: Option<TokioInstant>;
     static HOLDER_CONTENTION: Option<Arc<AtomicBool>>;
     static CHECKOUT_REFUSED: Option<Arc<AtomicBool>>;
 }
@@ -165,6 +166,16 @@ pub async fn with_holder_deadline<F: Future>(deadline: TokioInstant, future: F) 
 /// Lifecycle compensation has its own budget after the original holder deadline.
 pub async fn outside_holder_deadline<F: Future>(future: F) -> F::Output {
     HOLDER_DEADLINE.scope(None, future).await
+}
+
+/// Bound new holder checkouts without cancelling a pass after issuance.
+pub async fn with_pass_issuance_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
+    let deadline = pass_issuance_deadline().map_or(deadline, |outer| deadline.min(outer));
+    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+}
+
+fn pass_issuance_deadline() -> Option<TokioInstant> {
+    PASS_ISSUANCE_DEADLINE.try_with(|deadline| *deadline).ok().flatten()
 }
 
 pub fn holder_deadline() -> Option<TokioInstant> {
@@ -1702,7 +1713,7 @@ impl DurabilityRoot {
             refused,
             HOLDER_CONTENTION.scope(
                 contention,
-                HOLDER_DEADLINE.scope(holder_deadline(), operation),
+                HOLDER_DEADLINE.scope(holder_deadline(), PASS_ISSUANCE_DEADLINE.scope(pass_issuance_deadline(), operation)),
             ),
         ))
     }
@@ -1810,6 +1821,9 @@ impl DurabilityRoot {
         semantic: bool,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
+        if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
+        }
         if holder_queue::is_background() {
             return self.checkout_background_ready(site, semantic);
         }

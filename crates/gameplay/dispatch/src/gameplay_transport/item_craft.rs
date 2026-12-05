@@ -392,8 +392,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return disposition(result);
             }
             Ok(None) => {}
-            // A failed receipt lookup leaves the original command eligible for replay.
-            Err(_) => return None,
+            // Return holder contention to the outer retry after releasing this lane.
+            Err(error) => {
+                attempt.busy = error.holder_busy();
+                return None;
+            }
         }
         let Some(ItemKey::Instance(source)) = source else {
             return disposition(UseDisposition::StaleState);

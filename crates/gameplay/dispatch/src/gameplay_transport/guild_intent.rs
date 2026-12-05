@@ -245,8 +245,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 fn failure(error: GuildError) -> GuildReply {
     match error {
         // No semantic pass was issued, so this command cannot have committed.
-        GuildError::Unavailable(crate::durability::DurabilityError::RootNotReady)
-        | GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
+        GuildError::Unavailable(error) if error.is_holder_unavailable() => GuildReply::Rejected,
+        GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
             GuildReply::Rejected
         }
         // Never sequence an unknown commit as a rejection. Disconnect; the retained command

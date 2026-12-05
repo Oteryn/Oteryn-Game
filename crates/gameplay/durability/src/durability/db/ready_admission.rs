@@ -37,6 +37,7 @@ impl DurabilityRoot {
         let deadline = budget
             .into_iter()
             .chain(holder_deadline())
+            .chain(super::pass_issuance_deadline())
             .fold(recovery_deadline, Instant::min);
         // From the first refusal on, a returned holder goes to this owner before owners
         // refused later (see `HolderWaiter`).
@@ -55,7 +56,7 @@ impl DurabilityRoot {
             };
             match pass {
                 Ok(pass) => return Ok(pass),
-                Err(DurabilityError::RootNotReady) if !holder_wait_forbidden() => {}
+                Err(error) if error.is_holder_unavailable() && !holder_wait_forbidden() => {}
                 Err(error) => return Err(error),
             }
             let _ = waiter.get_or_insert_with(|| self.holder_waiter_by(deadline));
@@ -68,9 +69,8 @@ impl DurabilityRoot {
                 continue;
             }
             match tokio::time::timeout_at(deadline, self.await_ready()).await {
-                Ok(Ok(()))
-                | Ok(Err(DurabilityError::RootNotReady))
-                | Ok(Err(DurabilityError::Database(SqlxFailureClass::Pool))) => {}
+                Ok(Ok(())) | Ok(Err(DurabilityError::Database(SqlxFailureClass::Pool))) => {}
+                Ok(Err(error)) if error.is_holder_unavailable() => {}
                 Ok(Err(error)) => return Err(error),
                 Err(_) => {
                     // Cancelling maintenance must not lose its recovery demand.

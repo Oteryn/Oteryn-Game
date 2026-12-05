@@ -2325,22 +2325,14 @@ fn s2_parts(
 /// Any database answer, refusal or stored-state failure is definite and ends the boot.
 fn boot_step_retryable(error: &crate::durability::DurabilityError) -> bool {
     use crate::durability::DurabilityError;
-    matches!(
-        error,
-        DurabilityError::RootNotReady
-            | DurabilityError::HolderBusy(_)
-            | DurabilityError::RootPassDeadlineExceeded
-            | DurabilityError::CommitOutcomeUnknown
-    )
+    error.is_holder_unavailable()
+        || matches!(error, DurabilityError::RootPassDeadlineExceeded)
+        || matches!(error, DurabilityError::CommitOutcomeUnknown)
 }
 
 /// Whether a boot step only found the single holder busy.
 const fn root_busy(error: &crate::durability::DurabilityError) -> bool {
-    matches!(
-        error,
-        crate::durability::DurabilityError::RootNotReady
-            | crate::durability::DurabilityError::HolderBusy(_)
-    )
+    error.is_holder_unavailable()
 }
 
 /// [`boot_step_retryable`] for the Character authority open.
@@ -3051,10 +3043,7 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 
 /// Whether a Character authority step found the durability holder busy.
 const fn holder_busy(error: &CharacterAuthorityError) -> bool {
-    matches!(
-        error,
-        CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady)
-    )
+    matches!(error, CharacterAuthorityError::Unavailable(error) if error.is_holder_unavailable())
 }
 
 // Only static stage/reason classes reach diagnostics. Never format the intent,

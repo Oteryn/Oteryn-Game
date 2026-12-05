@@ -213,9 +213,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match load.await {
             Ok(()) => {}
             // The draw could not obtain a holder or its bounded SQL locks.
-            Err(DurabilityError::RootNotReady
-                | DurabilityError::RootPassDeadlineExceeded
-                | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
+            Err(error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) || matches!(error, DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
                 return DailyBoostReply::Busy;
             }
             Err(_) => return DailyBoostReply::Unavailable,

@@ -557,10 +557,8 @@ fn activity_unavailable<T>(stage: &str) -> Option<T> {
 
 fn boss_room_read_error(kind: u32, error: DurabilityError) -> BossActivityResult {
     if kind == wire::COMMAND_TYPE_BOSS_LEVER
-        && matches!(
-            error,
-            DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded
-        )
+        && (error.is_holder_unavailable()
+            || matches!(error, DurabilityError::RootPassDeadlineExceeded))
     {
         return refusal(ActivityRefusal::ContentUnavailable);
     }

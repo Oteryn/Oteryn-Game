@@ -1719,7 +1719,7 @@ fn fixture_checkout<T>(
 ) -> Result<T, crate::durability::DurabilityError> {
     match checkout.checkout_outcome() {
         CheckoutOutcome::Acquired(value) => Ok(value),
-        CheckoutOutcome::Busy(busy) => Err(crate::durability::DurabilityError::HolderBusy(busy)),
+        CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
         CheckoutOutcome::Failed(error) => Err(error),
     }
 }
@@ -1970,17 +1970,14 @@ impl<'r> AdmissionRetryBudget<'r> {
         loop {
             attempts += 1;
             match step().await {
-                Err(
-                    error @ (crate::durability::DurabilityError::RootNotReady
-                    | crate::durability::DurabilityError::HolderBusy(_)
-                    | crate::durability::DurabilityError::RootPassDeadlineExceeded),
-                ) => {
-                    let holder_unavailable = matches!(
-                        error,
-                        crate::durability::DurabilityError::RootNotReady
-                            | crate::durability::DurabilityError::HolderBusy(_)
-                    );
-                    let retry = if holder_unavailable {
+                Err(error)
+                    if error.is_holder_unavailable()
+                        || matches!(
+                            error,
+                            crate::durability::DurabilityError::RootPassDeadlineExceeded
+                        ) =>
+                {
+                    let retry = if error.is_holder_unavailable() {
                         self.retries_unavailable(AdmissionRefusal::Unavailable)
                             .await
                     } else {
@@ -2044,7 +2041,7 @@ impl<'r> AdmissionRetryBudget<'r> {
 
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
     match error {
-        crate::durability::DurabilityError::RootNotReady => AdmissionRefusal::Unavailable,
+        error if error.is_holder_unavailable() => AdmissionRefusal::Unavailable,
         _ => AdmissionRefusal::Rejected,
     }
 }

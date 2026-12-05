@@ -96,6 +96,39 @@ mod tests {
             .map_err(|_| "House service queue test thread panicked")?
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn paced_house_step_has_execution_time_when_it_wakes() -> Result<(), &'static str> {
+        let now = tokio::time::Instant::now();
+        let due = now + std::time::Duration::from_millis(50);
+        let (mut server, _client) = tokio::io::duplex(4096);
+        let mut queue = Queue::default();
+        queue.buffer(
+            vec![1],
+            due,
+            now,
+            now + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            true,
+        );
+        let period = std::time::Duration::from_secs(1);
+        let mut cadence = tokio::time::interval_at(due + period, period);
+        let mut services = tokio::time::interval_at(due + period, period);
+        let Event::Input(input) = queue
+            .next(&mut server, 1, &mut cadence, &mut services, None, None)
+            .await
+            .map_err(|_| "House ingress")?
+        else {
+            return Err("expected paced input");
+        };
+        assert_eq!(tokio::time::Instant::now(), due);
+        assert!(
+            tokio::time::timeout_at(input.deadline, tokio::time::sleep(period / 100))
+                .await
+                .is_ok(),
+            "a yielding input acquisition must fit after the pacing wake"
+        );
+        Ok(())
+    }
+
     #[test]
     fn hireling_house_step_buffer_keeps_original_and_bounds_later_wire_frames()
     -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -120,7 +153,14 @@ mod tests {
                 let mut queue = Queue::default();
                 let due = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
                 let original = frame(1)?;
-                queue.buffer(original.clone(), due, tokio::time::Instant::now(), true);
+                let received_at = tokio::time::Instant::now();
+                queue.buffer(
+                    original.clone(),
+                    due,
+                    received_at,
+                    received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    true,
+                );
                 for id in 2..=65 {
                     write_frame(&mut client, &frame(id)?).await?;
                 }
@@ -207,13 +247,14 @@ impl Queue {
         frame: Vec<u8>,
         due: tokio::time::Instant,
         received_at: tokio::time::Instant,
+        deadline: tokio::time::Instant,
         paced: bool,
     ) {
         self.buffered = Some(BufferedStep {
             frame,
             due,
             received_at,
-            deadline: due,
+            deadline,
             holder_waiter: None,
             write: crate::gameplay_transport::WriteState::Absent,
             paced,
@@ -421,15 +462,34 @@ impl State {
                 )
             }
             Ok(direction) => {
-                authority
-                    .yield_chase_to_client(self.actor, admitted.game_session_id)
-                    .await;
-                let wait = match self.pacer.wait_until(tokio::time::Instant::now()) {
-                    Some(due) => Some(due),
-                    None => {
-                        begin_actor_step(&mut self.pacer, authority, self.actor, &self.step_holder)
+                let prepare = async {
+                    authority
+                        .yield_chase_to_client(self.actor, admitted.game_session_id)
+                        .await;
+                    match self.pacer.wait_until(tokio::time::Instant::now()) {
+                        Some(due) => Some(due),
+                        None => {
+                            begin_actor_step(
+                                &mut self.pacer,
+                                authority,
+                                self.actor,
+                                &self.step_holder,
+                            )
                             .await
+                        }
                     }
+                };
+                let wait = match crate::durability::holder_deadline() {
+                    Some(deadline) => match tokio::time::timeout_at(deadline, prepare).await {
+                        Ok(wait) => wait,
+                        Err(_) => {
+                            return route::StepAction::Dispatch(Dispatch::Step(
+                                StepOutcome::rejected(),
+                                0,
+                            ));
+                        }
+                    },
+                    None => prepare.await,
                 };
                 if let Some(due) = wait {
                     return route::StepAction::Wait(due);

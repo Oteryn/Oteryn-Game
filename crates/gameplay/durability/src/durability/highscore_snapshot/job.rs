@@ -1,7 +1,9 @@
 //! One World's HIGHSCORES0 job. The composition root owns its dedicated projection-role Root
 //! and the actual planned-reset notifications. No client command can start or force this job.
 
-use super::{CutLimits, DurabilityError, DurabilityRoot, SnapshotCatalogues, SnapshotError, SnapshotInfo, SnapshotRefresh};
+use super::{CutLimits, DurabilityRoot, SnapshotCatalogues, SnapshotError, SnapshotInfo, SnapshotRefresh};
+#[cfg(test)]
+use super::DurabilityError;
 use crate::foundation::WorldId;
 use std::sync::Arc;
 use std::time::Duration;
@@ -128,10 +130,7 @@ fn retry_soon_after_pass(
 
 /// Whether a failed pass only found the shared Root's single holder busy.
 fn contended(error: &SnapshotError) -> bool {
-    matches!(
-        error,
-        SnapshotError::Unavailable(DurabilityError::RootNotReady)
-    )
+    matches!(error, SnapshotError::Unavailable(error) if error.is_holder_unavailable())
 }
 
 /// The next pass after one failed at `now`. Any failure of a periodic pass, or of a reset whose

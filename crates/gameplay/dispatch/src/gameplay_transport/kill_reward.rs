@@ -3037,6 +3037,7 @@ pub enum SettleVerdict {
     Final,
     /// The outcome is unknown: the entry is requeued and the pass stops.
     Retry,
+    HolderBusy(crate::durability::HolderBusy),
 }
 
 /// One settle's result as the drain needs it.
@@ -3087,7 +3088,7 @@ pub async fn drain_session_kills(
         let _attack = attack.lock().await;
         match report.verdict {
             SettleVerdict::Final => taken.finish(),
-            SettleVerdict::Retry => {
+            SettleVerdict::Retry | SettleVerdict::HolderBusy(_) => {
                 taken.requeue();
                 return DrainOutcome::Deferred;
             }
@@ -3413,18 +3414,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Drain in death-admission order, including other principals: a shared member's
     /// bounty may be changed by any earlier kill. Each entry gets its own current
     /// fence, and no later entry passes an in-flight, parked or retrying predecessor.
-    pub(super) async fn drain_kill_rewards(&self, _session: GameSessionId) -> DrainOutcome {
-        if !self.drain_native_quest_hits().await {
-            return self.kill_reward_deferred("native_quest_hits", None);
+    pub(super) async fn drain_kill_rewards(&self, session: GameSessionId) -> DrainOutcome {
+        self.drain_kill_rewards_typed(session)
+            .await
+            .unwrap_or(DrainOutcome::Deferred)
+    }
+
+    pub(super) async fn drain_kill_rewards_typed(
+        &self,
+        _session: GameSessionId,
+    ) -> Result<DrainOutcome, crate::durability::HolderBusy> {
+        if !self.drain_native_quest_hits_typed().await? {
+            return Ok(self.kill_reward_deferred("native_quest_hits", None));
         }
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
             let principal = self.states.attack.lock().await.kills().ordered_principal();
             let principal = match principal {
                 Ok(Some(principal)) => principal,
-                Ok(None) => return self.reconcile_boss_achievement_queue().await,
-                Err(()) => return self.kill_reward_deferred("ordered_principal", None),
+                Ok(None) => return self.reconcile_boss_achievement_queue_typed().await,
+                Err(()) => return Ok(self.kill_reward_deferred("ordered_principal", None)),
             };
-            let fence = match self.current_quest_fence(principal.0).await {
+            let fence = match self.current_quest_fence_durable(principal.0).await {
                 Ok(Some(fence)) => fence,
                 Ok(None) => {
                     self.states
@@ -3435,12 +3445,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .discard_gone(principal.0, None);
                     continue;
                 }
-                Err(()) => return self.kill_reward_deferred("quest_fence", None),
+                Err(error) => {
+                    if let Some(busy) = error.holder_busy() {
+                        return Err(busy);
+                    }
+                    return Ok(self.kill_reward_deferred("quest_fence", None));
+                }
             };
             let core_head = match self.states.attack.lock().await.kills().core_head() {
                 Ok(Some(head)) => head,
                 Ok(None) => continue,
-                Err(()) => return self.kill_reward_deferred("core_head", None),
+                Err(()) => return Ok(self.kill_reward_deferred("core_head", None)),
             };
             // The actual queued lethal owner clock bounds retained callbacks;
             // an unavailable clock never authorizes skipping a Primal prefix.
@@ -3451,14 +3466,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
             }) {
                 let Some(cutoff) = core_head.2 else {
-                    return self.kill_reward_deferred("primal_cutoff", Some(core_head.0));
+                    return Ok(self.kill_reward_deferred("primal_cutoff", Some(core_head.0)));
                 };
-                if self
+                if let Err(error) = self
                     .drain_primal_core_prefix(core_head.0, cutoff.get())
                     .await
-                    .is_err()
                 {
-                    return self.kill_reward_deferred("primal_callbacks", Some(core_head.0));
+                    if let Some(busy) = error.holder_busy() {
+                        return Err(busy);
+                    }
+                    return Ok(self.kill_reward_deferred("primal_callbacks", Some(core_head.0)));
                 }
             }
             let taken = {
@@ -3487,17 +3504,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if Box::pin(self.drive_head_source_death()).await {
                             continue;
                         }
-                        return self.kill_reward_deferred(
+                        return Ok(self.kill_reward_deferred(
                             "source_callback_unacknowledged",
                             Some(core_head.0),
-                        );
+                        ));
                     }
-                    return self.kill_reward_deferred("capacity_wait", Some(core_head.0));
+                    return Ok(self.kill_reward_deferred("capacity_wait", Some(core_head.0)));
                 }
                 TakeOutcome::Taken(taken) => taken,
             };
             let Some(entry) = taken.entry() else {
-                return self.kill_reward_deferred("missing_taken_entry", Some(core_head.0));
+                return Ok(self.kill_reward_deferred("missing_taken_entry", Some(core_head.0)));
             };
             let report = DurableKillSettle {
                 admission: self,
@@ -3515,28 +3532,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _attack = self.states.attack.lock().await;
             match report.verdict {
                 SettleVerdict::Final => taken.finish(),
+                SettleVerdict::HolderBusy(busy) => {
+                    taken.requeue();
+                    return Err(busy);
+                }
                 SettleVerdict::Retry => {
                     taken.requeue();
-                    return self.kill_reward_deferred("settlement_retry", Some(core_head.0));
+                    return Ok(self.kill_reward_deferred("settlement_retry", Some(core_head.0)));
                 }
             }
         }
         if self.states.attack.lock().await.kills().has_pending() {
-            self.kill_reward_deferred("drain_limit", None)
+            Ok(self.kill_reward_deferred("drain_limit", None))
         } else {
-            DrainOutcome::Drained
+            Ok(DrainOutcome::Drained)
         }
     }
 
-    pub(super) async fn drain_kill_rewards_typed(
-        &self,
-        session: GameSessionId,
-    ) -> Result<DrainOutcome, crate::durability::HolderBusy> {
-        if !self.drain_native_quest_hits_typed().await? {
-            return Ok(self.kill_reward_deferred("native_quest_hits", None));
-        }
-        Ok(self.drain_kill_rewards(session).await)
-    }
     pub(super) async fn reconcile_boss_achievement_queue(&self) -> DrainOutcome {
         self.reconcile_boss_achievement_queue_typed()
             .await
@@ -3819,11 +3831,13 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
 impl DurableKillSettle<'_, '_, '_, '_> {
     async fn settle_soulpit(&self, entry: &PendingKillSettlement) -> SettleReport {
         let admission = self.admission;
-        let Some(permit) = admission.spell_lane_permit().await else {
-            return SettleReport {
-                verdict: SettleVerdict::Retry,
-                no_progression: false,
-            };
+        let retry = |busy: Option<crate::durability::HolderBusy>| SettleReport {
+            verdict: busy.map_or(SettleVerdict::Retry, SettleVerdict::HolderBusy),
+            no_progression: false,
+        };
+        let permit = match admission.queued_spell_lane().await {
+            Ok(permit) => permit,
+            Err(error) => return retry(error.holder_busy()),
         };
         let mut no_progression = false;
         let principal_gone = admission
@@ -3848,12 +3862,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .await
             {
                 Ok(masteries) => masteries,
-                Err(_) => {
-                    return SettleReport {
-                        verdict: SettleVerdict::Retry,
-                        no_progression: false,
-                    };
+                Err(CharacterProgressionError::Unavailable(error)) => {
+                    return retry(error.holder_busy());
                 }
+                Err(_) => return retry(None),
             };
             let base = entry
                 .experience()
@@ -3862,19 +3874,16 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             let mastered = masteries.iter().any(|key| key == &entry.creature);
             let amount = crate::combat::animus_mastery_experience(base, masteries.len(), mastered);
             let Ok(amount) = i64::try_from(amount) else {
-                return SettleReport {
-                    verdict: SettleVerdict::Retry,
-                    no_progression: false,
-                };
+                return retry(None);
             };
             entry.soulpit_experience = Some(oteryn_simulation_determinism::ExactI64::new(amount));
             match admission.settle_party_experience(&permit, &entry).await {
                 Ok(party) => {
-                    if matches!(party.xp, Err(CombatDeathRewardXpError::Progression(_))) {
-                        return SettleReport {
-                            verdict: SettleVerdict::Retry,
-                            no_progression: false,
-                        };
+                    if let Err(CombatDeathRewardXpError::Progression(error)) = &party.xp {
+                        return retry(match error {
+                            CharacterProgressionError::Unavailable(error) => error.holder_busy(),
+                            _ => None,
+                        });
                     }
                     admission
                         .states
@@ -3888,12 +3897,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                             .mark(super::soul_kill_live::soul_hook(xp));
                     }
                 }
-                Err(_) => {
-                    return SettleReport {
-                        verdict: SettleVerdict::Retry,
-                        no_progression: false,
-                    };
+                Err(CharacterProgressionError::Unavailable(error)) => {
+                    return retry(error.holder_busy());
                 }
+                Err(_) => return retry(None),
             }
         } else if !principal_gone {
             no_progression = true;

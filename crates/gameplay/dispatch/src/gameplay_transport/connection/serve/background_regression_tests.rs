@@ -54,6 +54,7 @@ struct MoveOwner {
     step_busy: Cell<bool>,
     hotkey_calls: Cell<usize>,
     hotkey_busy: Cell<bool>,
+    input_delay: Cell<std::time::Duration>,
     sql_attempts: Option<Cell<usize>>,
     transport_only: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
@@ -92,6 +93,16 @@ fn corpse_observation(moved: bool) -> ItemTargetObservation {
 }
 
 impl FreshAdmissionAuthority for MoveOwner {
+    async fn enter_input(
+        &self,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::input_gate::InputPermit<'_>> {
+        let delay = self.input_delay.get();
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        Some(crate::gameplay_transport::input_gate::InputPermit::ungated())
+    }
     async fn begin_actor_step(
         &self,
         actor: ExactActorRef,
@@ -708,6 +719,84 @@ fn parked_hotkey_scenario(admin: Option<String>) -> TestResult {
         })?
         .join()
         .map_err(|_| "parked hotkey test thread panicked")?
+}
+
+#[test]
+fn parked_channel_item_command_refuses_when_input_acquisition_crosses_cutoff() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let authority = MoveOwner {
+                        hotkey_busy: Cell::new(true),
+                        ..MoveOwner::default()
+                    };
+                    let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[4, 6, 12, 14, 179],
+                    )
+                    .ok_or("hotkey capabilities")?;
+                    let actor = admitted.runtime_actor.ok_or("actor")?;
+                    let mut session = setup::prepare(
+                        &mut stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "hotkey setup")?;
+                    let frame = command_frame(
+                        1,
+                        oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+                        &1u32.to_be_bytes(),
+                    )?;
+                    let received_at = tokio::time::Instant::now();
+                    let input = receive(
+                        &mut stream,
+                        &authority,
+                        &mut session,
+                        Next::Held(frame, false, received_at),
+                    )
+                    .await
+                    .map_err(|_| "first ingress")?
+                    .ok_or("first input")?;
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "park")?;
+                    assert_eq!(authority.hotkey_calls.get(), 1);
+                    authority.hotkey_busy.set(false);
+                    let input = receive(
+                        &mut stream,
+                        &authority,
+                        &mut session,
+                        Next::StepDue(ParkWake::Turn),
+                    )
+                    .await
+                    .map_err(|_| "retry ingress")?
+                    .ok_or("retry input")?;
+                    authority
+                        .input_delay
+                        .set((input.deadline - tokio::time::Instant::now()) * 2);
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "expiry")?;
+                    assert_eq!(authority.hotkey_calls.get(), 1);
+                    let (id, status, _, _) = expired_command_result(&mut client).await?;
+                    assert_eq!((id, status), (1, CommandStatus::Rejected));
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "parked command thread panicked")?
 }
 
 // Runs under paused time and returns paused, on every path.

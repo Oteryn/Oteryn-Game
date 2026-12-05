@@ -302,7 +302,6 @@ pub(super) async fn move_map_item(
             )),
             destination,
         };
-        crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Unresolved);
         let result = admission
             .root
             .commit_map_item_loop_drop(
@@ -319,7 +318,10 @@ pub(super) async fn move_map_item(
             )
             .await;
         let result = match result {
-            Err(MapItemLoopDropError::CommitUncertain(_)) => return LoopMoveResult::Unknown,
+            Err(MapItemLoopDropError::CommitUncertain(_)) => {
+                super::super::advance_write(super::super::WriteState::Unresolved);
+                return LoopMoveResult::Unknown;
+            }
             Err(MapItemLoopDropError::NotCommitted(error)) => Err(error),
             Ok(outcome) => Ok(outcome),
         };
@@ -359,7 +361,6 @@ pub(super) async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
-        crate::gameplay_transport::advance_write(crate::gameplay_transport::WriteState::Unresolved);
         let result = admission
             .root
             .commit_map_item_mint(
@@ -407,11 +408,14 @@ pub(super) async fn move_map_item(
                 return LoopMoveResult::Unknown;
             }
             // An uncertain commit keeps the origin hidden until reconciliation proves its state.
-            Err(MapItemMintError::Unavailable(_)) => admission
-                .root
-                .checkout_map_item_mint_receipt(admission.character, &mut candidate)
-                .await
-                .checkout_outcome(),
+            Err(MapItemMintError::Unavailable(_)) => {
+                super::super::advance_write(super::super::WriteState::Unresolved);
+                admission
+                    .root
+                    .checkout_map_item_mint_receipt(admission.character, &mut candidate)
+                    .await
+                    .checkout_outcome()
+            }
             Err(
                 error @ (MapItemMintError::InvalidInput
                 | MapItemMintError::AuthorityRejected

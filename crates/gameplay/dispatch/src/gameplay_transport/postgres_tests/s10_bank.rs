@@ -26,14 +26,23 @@ fn crystal_flavius_postgres_bank_deposit_and_withdraw() -> TestResult {
     run_bank_case("flavius")
 }
 
+#[test]
+fn bank_confirmation_yields_trade_lane_and_retries_first_busy_checkout() -> TestResult {
+    run_bank("eva", true)
+}
+
 fn run_bank_case(stem: &'static str) -> TestResult {
+    run_bank(stem, false)
+}
+
+fn run_bank(stem: &'static str, check_busy: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(stem).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(stem, check_busy).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "S10 bank PostgreSQL thread panicked")??;
     eprintln!(
@@ -43,7 +52,7 @@ fn run_bank_case(stem: &'static str) -> TestResult {
     Ok(())
 }
 
-fn scenario(stem: &str) -> TestResult {
+fn scenario(stem: &str, check_busy: bool) -> TestResult {
     run(async move |admin| {
         reset();
         let h =
@@ -127,6 +136,39 @@ fn scenario(stem: &str) -> TestResult {
             .await?;
         use super::npc_paid_travel_fixtures::{line, talk};
         talk(&owner, &deps, npc, 1, "hi").await?;
+        if check_busy {
+            use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout};
+            use crate::gameplay_transport::npc_command::BANK_CONFIRMATION_ENQUEUE;
+            use tokio::sync::Notify;
+            talk(&owner, &deps, npc, 2, "deposit 20").await?;
+            let entered = Arc::new(Notify::new());
+            let resume = Arc::new(Notify::new());
+            let queued = Arc::new(Notify::new());
+            let confirmation = BANK_CONFIRMATION_ENQUEUE.scope(
+                (Arc::clone(&entered), Arc::clone(&resume)),
+                HOLDER_TICKET_REGISTERED.scope(Arc::clone(&queued), talk(&owner, &deps, npc, 3, "yes")),
+            );
+            let contention = async {
+                entered.notified().await;
+                let held = fixture_checkout(h.root.checkout_semantic_pass())?;
+                resume.notify_one();
+                queued.notified().await;
+                assert!(owner.spell_lane.try_acquire().is_some(), "Bank queued with the spell lane held");
+                held.run(|_, _| Box::pin(async { Ok(()) })).await
+            };
+            let (result, returned) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(confirmation, contention)
+            }).await?;
+            returned?;
+            assert_eq!(line(&result?), "You have deposited 20 gold.");
+            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_npc_bank_confirmations WHERE completed")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(count, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if stem == "eva" {
             talk(&owner, &deps, npc, 2, "deposit 20").await?;
             let mut blocker = h.pool.begin().await?;

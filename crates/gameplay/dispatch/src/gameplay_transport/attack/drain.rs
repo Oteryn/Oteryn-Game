@@ -13,8 +13,8 @@ use super::{
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::exact_actor_resolution::{ExactActorProposal, resolve_exact_actor};
 use crate::combat_attack::{SwingPoll, player_fist_formula, player_melee_formula};
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 use crate::foundation::CharacterId;
 use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -206,9 +206,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.bounty_talisman_for_session(session)
                         .await
                         .map_err(|error| match error {
-                            CharacterProgressionError::Unavailable(
-                                DurabilityError::RootNotReady,
-                            ) => AdmissionRefusal::Unavailable,
+                            CharacterProgressionError::Unavailable(error)
+                                if error.is_holder_unavailable() =>
+                            {
+                                AdmissionRefusal::Unavailable
+                            }
                             _ => AdmissionRefusal::Rejected,
                         })
                 })

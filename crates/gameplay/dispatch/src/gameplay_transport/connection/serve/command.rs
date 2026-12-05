@@ -67,6 +67,7 @@ where
     A: FreshAdmissionAuthority,
 {
     let write = input.write;
+    let parked = matches!(input.park, Some(ParkWake::Turn));
     let sql_retry_until = input.deadline;
     let budget = decode_wire_envelope(&input.frame)
         .ok()
@@ -97,6 +98,9 @@ where
         return crate::gameplay_transport::within_operation(deadline, execute)
             .await
             .map_err(|_| ServeEnd::Disconnected)?;
+    }
+    if parked {
+        return crate::durability::with_pass_issuance_deadline(sql_retry_until, execute).await;
     }
     execute.await
 }
@@ -217,7 +221,8 @@ where
     }
     // Any parked command whose holder deadline passed is refused in sequence; a command
     // whose write state is not Absent may have committed, so it cannot be refused.
-    if park == Some(ParkWake::Expired) {
+    let parked = park == Some(ParkWake::Turn);
+    if park == Some(ParkWake::Expired) || (parked && tokio::time::Instant::now() >= deadline) {
         if write != crate::gameplay_transport::WriteState::Absent {
             return Err(ServeEnd::Disconnected);
         }
@@ -247,6 +252,22 @@ where
             .command_selected(command.command_type);
     // A retained unknown Bank operation must reconcile its original outcome. Rejecting it
     // here could hide committed money work. A replay above always keeps its retained result.
+    let mut parked_permit = None;
+    if parked && !limited {
+        let entered = crate::gameplay_transport::within_operation(
+            deadline,
+            Box::pin(authority.enter_input(session.admitted.game_session_id)),
+        )
+        .await;
+        if tokio::time::Instant::now() >= deadline {
+            if write != crate::gameplay_transport::WriteState::Absent {
+                return Err(ServeEnd::Disconnected);
+            }
+            limited = true;
+        } else {
+            parked_permit = entered.map_err(|_| ServeEnd::Disconnected)?;
+        }
+    }
     if limited && !session.reconcile_original_bank {
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
@@ -297,16 +318,20 @@ where
         )
         .await?
     };
-    let mut input_permit = authority
-        .enter_input(session.admitted.game_session_id)
-        .await;
+    let mut input_permit = if parked {
+        parked_permit
+    } else {
+        authority
+            .enter_input(session.admitted.game_session_id)
+            .await
+    };
     let replay = if replay_item {
         if input_permit.is_none() {
             return Err(ServeEnd::Disconnected);
         }
-        match crate::gameplay_transport::detect_parked_command(replay_parked_item(
+        match crate::gameplay_transport::detect_parked_command(Box::pin(replay_parked_item(
             authority, session, command,
-        ))
+        )))
         .await
         {
             Ok(replay) => replay.map_err(|()| ServeEnd::Disconnected)?,
@@ -329,11 +354,11 @@ where
         None
     };
     let guard_deferred = if replay.is_none() && input_permit.is_some() {
-        match crate::gameplay_transport::detect_parked_command(guards(
+        match crate::gameplay_transport::detect_parked_command(Box::pin(guards(
             authority,
             &mut session.admitted,
             command,
-        ))
+        )))
         .await
         {
             Ok(result) => !result?,
@@ -354,6 +379,16 @@ where
         }
     } else {
         false
+    };
+    let guard_deferred = if parked && replay.is_none() && tokio::time::Instant::now() >= deadline {
+        if crate::gameplay_transport::current_write()
+            != crate::gameplay_transport::WriteState::Absent
+        {
+            return Err(ServeEnd::Disconnected);
+        }
+        true
+    } else {
+        guard_deferred
     };
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
@@ -392,8 +427,14 @@ where
             .selected_capabilities
             .command_selected(command.command_type)
     {
-        return super::house_transfer::execute(stream, authority, session, command, input_permit)
-            .await;
+        return Box::pin(super::house_transfer::execute(
+            stream,
+            authority,
+            session,
+            command,
+            input_permit,
+        ))
+        .await;
     }
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
@@ -924,18 +965,19 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             }
         }
     };
-    let kind = if let Some(busy) = error.holder_busy() {
-        if command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-            || decode_step_intent_selected(
-                admitted.continuity.selected_capabilities.as_slice(),
-                command.payload,
-            )
-            .is_ok()
+    let kind = if error.is_holder_unavailable() {
+        // The typed token reserves the original command. Legacy guard exhaustion
+        // returns the sequenced guard refusal.
+        if let crate::durability::DurabilityError::HolderBusy(busy) = error
+            && (command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                || decode_step_intent_selected(
+                    admitted.continuity.selected_capabilities.as_slice(),
+                    command.payload,
+                )
+                .is_ok())
         {
             crate::gameplay_transport::park_command(busy);
         }
-        "holder_busy"
-    } else if matches!(error, crate::durability::DurabilityError::RootNotReady) {
         "holder_busy"
     } else if matches!(
         error,
