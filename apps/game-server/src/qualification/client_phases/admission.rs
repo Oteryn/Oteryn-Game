@@ -68,7 +68,7 @@ pub(super) async fn admission(
             &encode_step_intent(direction),
         )));
     }
-    let reply = exchange_must_close_paced(address, exact, &segments)
+    let reply = exchange_must_close_paced(address, exact, &segments, Duration::from_secs(20))
         .await
         .outcome?;
     let session =

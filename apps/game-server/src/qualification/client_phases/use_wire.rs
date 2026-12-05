@@ -91,7 +91,8 @@ pub(super) async fn use_wire<'a>(
                     ]),
                 ),
             ];
-            let exchange = exchange_must_close_paced(address, exact, &segments).await;
+            let exchange =
+                exchange_must_close_paced(address, exact, &segments, Duration::from_secs(20)).await;
             if exchange.accepted_session.is_some() {
                 let (session, reply) =
                     enter_use_wire_phase(async { exchange }, |session| async move {
@@ -188,6 +189,85 @@ fn mismatched_door_reply_emits_no_success_evidence() -> TestResult {
         assert!(!emitted.get());
         Ok(())
     })
+}
+
+#[cfg(test)]
+#[test]
+fn use_wire_real_exchange_stall_after_acceptance_releases_accepted_session() -> TestResult {
+    use std::cell::Cell;
+
+    let result = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+                    let certificate = generated.cert.der().clone();
+                    let key = PrivatePkcs8KeyDer::from(generated.signing_key.serialize_der());
+                    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+                        rustls::crypto::aws_lc_rs::default_provider(),
+                    ))
+                    .with_protocol_versions(&[&rustls::version::TLS13])?
+                    .with_no_client_auth()
+                    .with_single_cert(vec![certificate.clone()], key.into())?;
+                    config.alpn_protocols = vec![b"oteryn-game/1".to_vec()];
+                    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let address = listener.local_addr()?;
+                    let accepted = v7(9, 1);
+                    let server = tokio::spawn(async move {
+                        let (tcp, _) = listener.accept().await?;
+                        let mut stream = acceptor.accept(tcp).await?;
+                        let mut bootstrap = [0_u8; 1];
+                        stream.read_exact(&mut bootstrap).await?;
+                        let frame = oteryn_protocol_oteryn::encode_server_accepted(
+                            &oteryn_protocol_oteryn::ServerAcceptedValue {
+                                game_session_id: oteryn_protocol_oteryn::GameSessionId::decode(
+                                    &accepted,
+                                )?,
+                                world_id: WorldId::decode(&v7(9, 2))?,
+                                channel_id: ChannelId::decode(&v7(9, 3))?,
+                                connection_generation: 1,
+                                current_server_sequence: 0,
+                                next_command_id: 1,
+                                schema_revision: 1,
+                                selected_capabilities: &[],
+                            },
+                        )?;
+                        stream.write_all(&framed(&frame)).await?;
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                    });
+                    let connector = connector(&certificate, &EXACT)
+                        .map_err(|error| io::Error::other(error.to_string()))?;
+                    let released = Cell::new(None);
+                    let released_ref = &released;
+                    let error = enter_use_wire_phase(
+                        exchange_must_close_paced(
+                            address,
+                            &connector,
+                            &[(0, vec![0])],
+                            Duration::from_millis(100),
+                        ),
+                        |session| async move {
+                            released_ref.set(Some(session));
+                            Ok(())
+                        },
+                    )
+                    .await
+                    .err()
+                    .ok_or("expected exchange failure")?;
+                    assert_eq!(released.get(), Some(accepted));
+                    assert!(error.to_string().contains("server did not close"));
+                    server.abort();
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "use-wire test thread panicked")?;
+    result.map_err(|error| io::Error::other(error.to_string()).into())
 }
 
 #[cfg(test)]

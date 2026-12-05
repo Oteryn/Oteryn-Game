@@ -898,7 +898,13 @@ async fn exchange_must_close(
     connector: &TlsConnector,
     raw: &[u8],
 ) -> Exchange {
-    exchange_must_close_paced(address, connector, &[(0, raw.to_vec())]).await
+    exchange_must_close_paced(
+        address,
+        connector,
+        &[(0, raw.to_vec())],
+        Duration::from_secs(20),
+    )
+    .await
 }
 
 #[derive(Debug)]
@@ -936,6 +942,7 @@ async fn exchange_must_close_paced(
     address: SocketAddr,
     connector: &TlsConnector,
     segments: &[(usize, Vec<u8>)],
+    close_deadline: Duration,
 ) -> Exchange {
     let mut accepted_session = None;
     let outcome = async {
@@ -989,8 +996,7 @@ async fn exchange_must_close_paced(
             stream.write_all(segment).await?;
             stream.flush().await?;
         }
-        let close =
-            tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut output)).await;
+        let close = tokio::time::timeout(close_deadline, stream.read_to_end(&mut output)).await;
         accepted_session = accepted_session.or_else(|| accepted_session_bytes(&output));
         match close {
             Ok(Ok(_)) => {}

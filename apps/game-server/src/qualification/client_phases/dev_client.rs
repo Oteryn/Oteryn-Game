@@ -63,7 +63,7 @@ pub(super) async fn dev_client<'a>(
     let dev_client_grant = next_grant(&accounts[1], characters[1], dev_client_generation);
     let dev_client_token = sign_grant(&dev_client_grant.borrowed(), now_seconds()?);
     let dev_client_character = crate::foundation::CharacterId::decode(&characters[1])?;
-    let connected = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let attempt = join_dev_client(oteryn_dev_client::JoinRequest {
         address,
         server_name: "localhost",
         root_certificate: certificate,
@@ -74,16 +74,6 @@ pub(super) async fn dev_client<'a>(
         deadline: Duration::from_secs(20),
     })
     .await;
-    let attempt = match connected {
-        Ok(client) => JoinAttempt {
-            accepted_session: Some(*client.join_snapshot().game_session_id.as_bytes()),
-            outcome: Ok(client),
-        },
-        Err(error) => JoinAttempt {
-            accepted_session: None,
-            outcome: Err(format!("dev client join: {error}").into()),
-        },
-    };
     let mut dev_client = enter_dev_client_phase(async { attempt }, |session| async move {
         release_session(url, session, "dev_client").await
     })
@@ -326,6 +316,24 @@ struct JoinAttempt<T> {
     outcome: TestResult<T>,
 }
 
+async fn join_dev_client(
+    request: oteryn_dev_client::JoinRequest<'_>,
+) -> JoinAttempt<oteryn_dev_client::DevClientSession> {
+    match oteryn_dev_client::connect_session_attempt(request).await {
+        Ok(client) => JoinAttempt {
+            accepted_session: Some(*client.join_snapshot().game_session_id.as_bytes()),
+            outcome: Ok(client),
+        },
+        Err(error) => {
+            let accepted_session = error.accepted_session();
+            JoinAttempt {
+                accepted_session,
+                outcome: Err(format!("dev client join: {}", error.into_source()).into()),
+            }
+        }
+    }
+}
+
 async fn enter_dev_client_phase<T>(
     join: impl std::future::Future<Output = JoinAttempt<T>>,
     release: impl AsyncFnOnce([u8; 16]) -> TestResult,
@@ -512,63 +520,89 @@ fn primary_failure_survives_cleanup_failure() -> TestResult {
 
 #[cfg(test)]
 #[test]
-fn dev_client_join_failure_after_server_accepted_releases_retained_id_without_lookup() -> TestResult
-{
+fn dev_client_real_join_stall_after_acceptance_releases_accepted_session() -> TestResult {
     use std::cell::Cell;
 
-    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-    runtime.block_on(async {
-        let accepted = v7(10, 1);
-        let released = Cell::new(None);
-        let released_ref = &released;
-        let error = enter_dev_client_phase(
-            async {
-                JoinAttempt::<()> {
-                    accepted_session: Some(accepted),
-                    outcome: Err("join snapshot failed".into()),
-                }
-            },
-            |session| async move {
-                released_ref.set(Some(session));
-                Err("release failed".into())
-            },
-        )
-        .await
-        .err()
-        .ok_or("expected join failure")?;
-        assert_eq!(released.get(), Some(accepted));
-        assert_eq!(error.to_string(), "join snapshot failed");
-        Ok(())
-    })
-}
-
-#[cfg(test)]
-#[test]
-fn dev_client_join_failure_before_server_accepted_does_not_release() -> TestResult {
-    use std::cell::Cell;
-
-    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-    runtime.block_on(async {
-        let releases = Cell::new(0_u8);
-        let error = enter_dev_client_phase(
-            async {
-                JoinAttempt::<()> {
-                    accepted_session: None,
-                    outcome: Err("server acceptance timed out".into()),
-                }
-            },
-            |_| async {
-                releases.set(releases.get() + 1);
-                Ok(())
-            },
-        )
-        .await
-        .err()
-        .ok_or("expected join failure")?;
-        assert_eq!(releases.get(), 0);
-        assert_eq!(error.to_string(), "server acceptance timed out");
-        Ok(())
-    })
+    let result = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+                    let certificate = generated.cert.der().clone();
+                    let key = PrivatePkcs8KeyDer::from(generated.signing_key.serialize_der());
+                    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+                        rustls::crypto::aws_lc_rs::default_provider(),
+                    ))
+                    .with_protocol_versions(&[&rustls::version::TLS13])?
+                    .with_no_client_auth()
+                    .with_single_cert(vec![certificate.clone()], key.into())?;
+                    config.alpn_protocols = vec![b"oteryn-game/1".to_vec()];
+                    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let address = listener.local_addr()?;
+                    let accepted = v7(10, 1);
+                    let server = tokio::spawn(async move {
+                        let (tcp, _) = listener.accept().await?;
+                        let mut stream = acceptor.accept(tcp).await?;
+                        let mut prefix = [0_u8; 4];
+                        stream.read_exact(&mut prefix).await?;
+                        let mut bootstrap = vec![0_u8; u32::from_be_bytes(prefix) as usize];
+                        stream.read_exact(&mut bootstrap).await?;
+                        let frame = oteryn_protocol_oteryn::encode_server_accepted(
+                            &oteryn_protocol_oteryn::ServerAcceptedValue {
+                                game_session_id: oteryn_protocol_oteryn::GameSessionId::decode(
+                                    &accepted,
+                                )?,
+                                world_id: WorldId::decode(&v7(10, 2))?,
+                                channel_id: ChannelId::decode(&v7(10, 3))?,
+                                connection_generation: 1,
+                                current_server_sequence: 0,
+                                next_command_id: 1,
+                                schema_revision: 1,
+                                selected_capabilities: &[],
+                            },
+                        )?;
+                        stream.write_all(&framed(&frame)).await?;
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                    });
+                    let released = Cell::new(None);
+                    let released_ref = &released;
+                    let error = enter_dev_client_phase(
+                        join_dev_client(oteryn_dev_client::JoinRequest {
+                            address,
+                            server_name: "localhost",
+                            root_certificate: &certificate,
+                            schema_revision: 1,
+                            character_id: crate::foundation::CharacterId::decode(&v7(10, 4))?,
+                            admission_material: b"fixture-grant",
+                            client_build_id: "qualification-test",
+                            deadline: Duration::from_millis(100),
+                        }),
+                        |session| async move {
+                            released_ref.set(Some(session));
+                            Ok(())
+                        },
+                    )
+                    .await
+                    .err()
+                    .ok_or("expected join failure")?;
+                    assert_eq!(released.get(), Some(accepted));
+                    assert!(
+                        error
+                            .to_string()
+                            .contains("timed out waiting for SnapshotBegin")
+                    );
+                    server.abort();
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "dev-client test thread panicked")?;
+    result.map_err(|error| io::Error::other(error.to_string()).into())
 }
 
 #[cfg(test)]
@@ -900,4 +934,65 @@ mod initial_pushes_tests {
         }
         assert!(expect_initial_pushes(&wrong_icon, &expected).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn dev_client_join_failure_after_server_accepted_releases_retained_id_without_lookup() -> TestResult
+{
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let accepted = v7(10, 1);
+        let released = Cell::new(None);
+        let released_ref = &released;
+        let error = enter_dev_client_phase(
+            async {
+                JoinAttempt::<()> {
+                    accepted_session: Some(accepted),
+                    outcome: Err("join snapshot failed".into()),
+                }
+            },
+            |session| async move {
+                released_ref.set(Some(session));
+                Err("release failed".into())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected join failure")?;
+        assert_eq!(released.get(), Some(accepted));
+        assert_eq!(error.to_string(), "join snapshot failed");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn dev_client_join_failure_before_server_accepted_does_not_release() -> TestResult {
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let releases = Cell::new(0_u8);
+        let error = enter_dev_client_phase(
+            async {
+                JoinAttempt::<()> {
+                    accepted_session: None,
+                    outcome: Err("server acceptance timed out".into()),
+                }
+            },
+            |_| async {
+                releases.set(releases.get() + 1);
+                Ok(())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected join failure")?;
+        assert_eq!(releases.get(), 0);
+        assert_eq!(error.to_string(), "server acceptance timed out");
+        Ok(())
+    })
 }
