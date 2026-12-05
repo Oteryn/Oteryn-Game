@@ -108,14 +108,6 @@ pub fn apply_result(p: &mut Panel, r: &GatedCommandResult) -> bool {
                 p.feedback = Some(tr!("You do not own this hireling"));
                 return false;
             };
-            if !p
-                .entries
-                .iter()
-                .any(|entry| entry.hireling == binding.hireling)
-            {
-                p.feedback = Some(tr!("Select an owned hireling"));
-                return false;
-            }
             p.identity = Some(binding.hireling);
             p.feedback = None;
             true

@@ -121,6 +121,8 @@ impl Mailbox {
         self.party_notice_refresh.cancel_query();
         self.hireling.pending = Default::default();
         self.hireling_management.pending = Default::default();
+        self.hireling_management_refresh_queued = false;
+        self.hireling_management_refresh_pending = false;
         self.market.pending = Default::default();
         self.market.details = Default::default();
         self.market.hand_pending = None;
