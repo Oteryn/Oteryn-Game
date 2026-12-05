@@ -107,6 +107,14 @@ fn invitation(i: &GuildInvitation) -> Vec<u8> {
     num(&mut b, 3, i.expires_at_unix_ms);
     b
 }
+fn outgoing_invitation(i: &GuildOutgoingInvitation) -> Vec<u8> {
+    let mut b = Vec::new();
+    put(&mut b, 1, &i.guild);
+    put(&mut b, 2, &i.character);
+    put(&mut b, 3, i.name.as_bytes());
+    num(&mut b, 4, i.expires_at_unix_ms);
+    b
+}
 pub fn encode_guild_query_result(r: &GuildQueryResult) -> WireResult<Vec<u8>> {
     let mut out = Vec::new();
     let mut b = Vec::new();
@@ -157,13 +165,23 @@ pub fn encode_guild_query_result(r: &GuildQueryResult) -> WireResult<Vec<u8>> {
             }
             3
         }
+        GuildQueryResult::OutgoingInvitations(entries) => {
+            if entries.len() > 500 {
+                return Err(GuildWireError::LimitExceeded);
+            }
+            for i in entries {
+                bounded(i.name.as_bytes(), 29)?;
+                put(&mut b, 1, &outgoing_invitation(i));
+            }
+            4
+        }
     };
     put(&mut out, tag, &b);
     checked(out, decode_guild_query_result, MAX_GUILD_RESULT_BYTES)
 }
 pub fn decode_guild_query_result(bytes: &[u8]) -> WireResult<GuildQueryResult> {
     bounded(bytes, MAX_GUILD_RESULT_BYTES)?;
-    let (tag, b) = one(bytes, 3)?;
+    let (tag, b) = one(bytes, 4)?;
     match tag {
         1 => Ok(GuildQueryResult::Own(if b.is_empty() {
             None
@@ -224,6 +242,31 @@ pub fn decode_guild_query_result(bytes: &[u8]) -> WireResult<GuildQueryResult> {
                 return bad();
             }
             Ok(GuildQueryResult::Invitations(entries))
+        }
+        4 => {
+            let (rest, entries) = repeated(b, 1, 500)?;
+            if !rest.is_empty() {
+                return bad();
+            }
+            let entries = entries
+                .into_iter()
+                .map(|b| {
+                    let f = fields(b, 4)?;
+                    Ok(GuildOutgoingInvitation {
+                        guild: uuid(required(&f, 1)?)?,
+                        character: uuid(required(&f, 2)?)?,
+                        name: text(required(&f, 3)?, 29)?,
+                        expires_at_unix_ms: scalar(&f, 4)?,
+                    })
+                })
+                .collect::<WireResult<Vec<_>>>()?;
+            if entries
+                .windows(2)
+                .any(|w| (w[0].guild, w[0].character) >= (w[1].guild, w[1].character))
+            {
+                return bad();
+            }
+            Ok(GuildQueryResult::OutgoingInvitations(entries))
         }
         _ => bad(),
     }

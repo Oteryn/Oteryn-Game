@@ -34,6 +34,7 @@ fn guild_codec_intents_queries_results_roundtrip() -> Result<(), GuildWireError>
     for q in [
         GuildQuery::Own,
         GuildQuery::Invitations,
+        GuildQuery::OutgoingInvitations,
         GuildQuery::Roster {
             guild,
             after: Some(GuildRosterCursor {
@@ -83,6 +84,12 @@ fn guild_codec_intents_queries_results_roundtrip() -> Result<(), GuildWireError>
         GuildQueryResult::Invitations(vec![GuildInvitation {
             guild,
             name: "Guild Name".into(),
+            expires_at_unix_ms: 1,
+        }]),
+        GuildQueryResult::OutgoingInvitations(vec![GuildOutgoingInvitation {
+            guild,
+            character,
+            name: "Guest One".into(),
             expires_at_unix_ms: 1,
         }]),
     ] {

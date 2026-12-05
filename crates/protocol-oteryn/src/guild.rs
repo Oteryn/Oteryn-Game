@@ -58,6 +58,7 @@ pub enum GuildQuery {
         after: Option<GuildRosterCursor>,
     },
     Invitations,
+    OutgoingInvitations,
 }
 
 /// Codes 1..=13 correspond to native GuildResult::code()+1; 14 is NAME_INVALID.
@@ -96,6 +97,13 @@ pub struct GuildInvitation {
     pub expires_at_unix_ms: u64,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuildOutgoingInvitation {
+    pub guild: [u8; 16],
+    pub character: [u8; 16],
+    pub name: String,
+    pub expires_at_unix_ms: u64,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GuildQueryResult {
     Own(Option<GuildSummary>),
     Roster {
@@ -105,6 +113,7 @@ pub enum GuildQueryResult {
         next: Option<GuildRosterCursor>,
     },
     Invitations(Vec<GuildInvitation>),
+    OutgoingInvitations(Vec<GuildOutgoingInvitation>),
 }
 
 mod codec;
