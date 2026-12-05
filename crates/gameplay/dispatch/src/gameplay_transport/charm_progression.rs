@@ -341,14 +341,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return GuildReply::Rejected;
         };
-        let fee_quotes = if action == CharmProgressionAction::Query {
-            match port.fee_quotes().await {
-                Ok(quotes) => Some(quotes),
-                Err(_) => return GuildReply::Unavailable,
-            }
-        } else {
-            None
-        };
         let (outcome, fee_gold) = match action {
             CharmProgressionAction::Query => (CharmProgressionOutcome::Query, 0),
             CharmProgressionAction::Unlock {
@@ -424,8 +416,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match wire::encode_charm_progression_reply(&CharmProgressionReply {
             outcome,
             fee_gold,
-            remove_fee_gold: fee_quotes.map(|quotes| quotes.0),
-            reset_all_fee_gold: fee_quotes.map(|quotes| quotes.1),
             bestiary: views.bestiary,
             charms: views.charms,
         }) {

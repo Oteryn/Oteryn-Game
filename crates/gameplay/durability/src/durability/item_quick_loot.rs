@@ -8,7 +8,6 @@ use oteryn_gameplay_items::quick_loot::{
 use oteryn_protocol_oteryn::quick_loot::{
     self as wire, QuickLootAction, QuickLootCategory, QuickLootItemResult, QuickLootRecipient,
     QuickLootDestination, QuickLootDestinations, QuickLootRequest, QuickLootResult,
-    QuickLootFilterProjection, QuickLootFilterMode,
 };
 
 #[derive(Clone, Copy)]
@@ -243,15 +242,6 @@ impl DurabilityRoot {
                                 loot: loot.map(destination_row).collect(),
                                 obtain: obtain.into_iter().map(destination_row).collect(),
                                 fallback_to_main: settings.fallback_to_main,
-                                filter: Some(QuickLootFilterProjection {
-                                    mode: if settings.accept_only {
-                                        QuickLootFilterMode::Accept
-                                    } else {
-                                        QuickLootFilterMode::Skip
-                                    },
-                                    accepted_items: settings.accepted_items.into_iter().collect(),
-                                    skipped_items: settings.skipped_items.into_iter().collect(),
-                                }),
                             };
                             return wire::encode_quick_loot_destinations(&projection)
                                 .map_err(|_| DurabilityError::InvalidStoredState.into());

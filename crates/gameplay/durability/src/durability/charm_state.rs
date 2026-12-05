@@ -453,22 +453,6 @@ pub struct CharacterCharmProgressionSnapshot {
     pub bestiary_counts: BTreeMap<BestiaryRaceKey, u32>,
     pub balance: CharmBalance,
     pub slot_entitlement: CharmSlotEntitlement,
-    pub level: u64,
-    pub first_reset_used: bool,
-}
-
-impl CharacterCharmProgressionSnapshot {
-    #[must_use]
-    pub fn fee_quotes(&self) -> Option<(u64, u64)> {
-        Some((
-            removal_fee_gold(self.level, self.slot_entitlement)?,
-            if self.first_reset_used {
-                crate::domain::charm::reset_all_fee(self.level, self.slot_entitlement)?
-            } else {
-                0
-            },
-        ))
-    }
 }
 
 #[derive(Debug)]
@@ -574,7 +558,7 @@ impl DurabilityRoot {
                     };
                     let row = sqlx::query(
                         "SELECT character_revision::text, profile_revision, ruleset_revision, \
-                                content_revision, level, EXISTS(SELECT 1 FROM game_character_charm_reset_state r WHERE r.character_id=game_character_progression_state.character_id) AS charm_first_reset_used FROM game_character_progression_state \
+                                content_revision FROM game_character_progression_state \
                           WHERE character_id = encode($1,'hex')::uuid",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
@@ -630,9 +614,6 @@ impl DurabilityRoot {
                         bestiary_counts,
                         balance,
                         slot_entitlement,
-                        level: u64::try_from(row.try_get::<i64, _>("level")?)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?,
-                        first_reset_used: row.try_get("charm_first_reset_used")?,
                     };
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(result))
@@ -695,7 +676,7 @@ impl DurabilityRoot {
                     };
 
                     let state = sqlx::query(
-                        "SELECT character_revision::text, level, total_experience, EXISTS(SELECT 1 FROM game_character_charm_reset_state r WHERE r.character_id=game_character_progression_state.character_id) AS charm_first_reset_used, \
+                        "SELECT character_revision::text, level, total_experience, \
                                 profile_revision, ruleset_revision, content_revision, \
                                 simulation_revision, evidence_revision, declaration_revision, \
                                 policy_revision, reward_revision \
@@ -775,12 +756,8 @@ impl DurabilityRoot {
                             let level = u64::try_from(state.try_get::<i64, _>("level")?)
                                 .map_err(|_| DurabilityError::InvalidStoredState)?;
                             let entitlement = facts.slot_entitlement(&mut tx, fence.character_id).await?;
-                            let fee_gold_units = if state.try_get("charm_first_reset_used")? {
-                                crate::domain::charm::reset_all_fee(level, entitlement)
-                                    .ok_or(DurabilityError::InvalidStoredState)?
-                            } else {
-                                0
-                            };
+                            let fee_gold_units = crate::domain::charm::reset_all_fee(level, entitlement)
+                                .ok_or(DurabilityError::InvalidStoredState)?;
                             (CharmCategory::Major, CharmCommandEffect::Reset { fee_gold_units })
                         }
                         CharmCommand::Remove { charm, .. } => {
@@ -990,45 +967,41 @@ impl DurabilityRoot {
                             if reset {
                                 sqlx::query("DELETE FROM game_character_charm_unlocks WHERE character_id=encode($1,'hex')::uuid")
                                     .bind(fence.character_id.as_bytes().as_slice()).execute(&mut **tx).await?;
-                                sqlx::query("INSERT INTO game_character_charm_reset_state(character_id,first_reset_used) VALUES(encode($1,'hex')::uuid,true) ON CONFLICT DO NOTHING")
-                                    .bind(fence.character_id.as_bytes().as_slice()).execute(&mut **tx).await?;
                             }
                             let (CharmCommand::Remove { fee, .. } | CharmCommand::ResetAll { fee, .. }) = &request.command else {
                                 return Err(DurabilityError::InvalidStoredState);
                             };
-                            if *fee_gold_units != 0 {
-                                let burn = FeeBurnRequest {
-                                    cause: FeeBurnCause::CharmUnassign {
-                                        charm: charm.clone(),
-                                        occurrence: request.occurrence,
-                                    },
-                                    fee_gold_units: *fee_gold_units,
-                                    transaction_id: fee.transaction_id,
-                                    event_id: fee.event_id,
-                                    occurred_at_unix_ms: fee.occurred_at_unix_ms,
-                                    server_build_id: "oteryn-game-server".into(),
-                                    change: fee.change.clone(),
-                                };
-                                match burn_fee_in_transaction(&mut tx, &fence, &burn).await {
-                                    Ok(FeeBurnOutcome::Burned(_)) => (),
-                                    // A new occurrence's fresh fee transaction cannot be retained.
-                                    Ok(FeeBurnOutcome::AlreadyBurned(_)) => {
-                                        return Err(DurabilityError::InvalidStoredState);
-                                    }
-                                    Err(FeeBurnError::InsufficientFunds) => {
-                                        return Ok(Err(CharmStateError::InsufficientGold));
-                                    }
-                                    Err(
-                                        FeeBurnError::ChangeDoesNotFit
-                                        | FeeBurnError::CapacityExceeded,
-                                    ) => return Ok(Err(CharmStateError::FeeChangeDoesNotFit)),
-                                    Err(FeeBurnError::Unavailable(error)) => return Err(error),
-                                    Err(
-                                        FeeBurnError::InvalidInput
-                                        | FeeBurnError::CharacterMismatch
-                                        | FeeBurnError::ConflictingOccurrence,
-                                    ) => return Ok(Err(CharmStateError::InvalidInput)),
+                            let burn = FeeBurnRequest {
+                                cause: FeeBurnCause::CharmUnassign {
+                                    charm: charm.clone(),
+                                    occurrence: request.occurrence,
+                                },
+                                fee_gold_units: *fee_gold_units,
+                                transaction_id: fee.transaction_id,
+                                event_id: fee.event_id,
+                                occurred_at_unix_ms: fee.occurred_at_unix_ms,
+                                server_build_id: "oteryn-game-server".into(),
+                                change: fee.change.clone(),
+                            };
+                            match burn_fee_in_transaction(&mut tx, &fence, &burn).await {
+                                Ok(FeeBurnOutcome::Burned(_)) => (),
+                                // A new occurrence's fresh fee transaction cannot be retained.
+                                Ok(FeeBurnOutcome::AlreadyBurned(_)) => {
+                                    return Err(DurabilityError::InvalidStoredState);
                                 }
+                                Err(FeeBurnError::InsufficientFunds) => {
+                                    return Ok(Err(CharmStateError::InsufficientGold));
+                                }
+                                Err(
+                                    FeeBurnError::ChangeDoesNotFit
+                                    | FeeBurnError::CapacityExceeded,
+                                ) => return Ok(Err(CharmStateError::FeeChangeDoesNotFit)),
+                                Err(FeeBurnError::Unavailable(error)) => return Err(error),
+                                Err(
+                                    FeeBurnError::InvalidInput
+                                    | FeeBurnError::CharacterMismatch
+                                    | FeeBurnError::ConflictingOccurrence,
+                                ) => return Ok(Err(CharmStateError::InvalidInput)),
                             }
                         }
                     }

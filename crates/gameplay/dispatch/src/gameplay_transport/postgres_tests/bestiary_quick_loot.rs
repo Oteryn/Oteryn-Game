@@ -224,31 +224,6 @@ fn scenario() -> TestResult {
                 .bind(admitted.item_fence.ok_or("item fence")?.character_id.as_bytes().as_slice())
                 .bind(gold).fetch_one(&h.pool).await?;
             assert_eq!(exists, present);
-            if present {
-                let review = loot::encode_quick_loot_request(&loot::QuickLootRequest {
-                    action: loot::QuickLootAction::ReviewDestinations,
-                    corpse: None,
-                    category: None,
-                    recipient: None,
-                    recipient_id: None,
-                    fallback_to_main: false,
-                    filter_mode: None,
-                    filter_definition_ref: None,
-                })
-                .map_err(debug)?;
-                let (_, payload) = exchange(
-                    &owner,
-                    &mut admitted,
-                    id + 10,
-                    loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
-                    &review,
-                )
-                .await?;
-                let projection = loot::decode_quick_loot_destinations(&payload).map_err(debug)?;
-                let filter = projection.filter.ok_or("filter projection")?;
-                assert_eq!(filter.mode, loot::QuickLootFilterMode::Skip);
-                assert!(filter.skipped_items.iter().any(|item| item == gold));
-            }
         }
         drop(owner);
         drop(authority);

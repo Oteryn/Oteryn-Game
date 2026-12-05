@@ -331,13 +331,6 @@ impl<'a, 'f, 's, F: CharmFacts + Clone> NativeCharmProgressionPort<'a, 'f, 's, F
         self.content.project(snapshot)
     }
 
-    pub async fn fee_quotes(&self) -> Result<(u64, u64), CharmPortUnavailable> {
-        self.snapshot(self.current_fence().await?)
-            .await?
-            .fee_quotes()
-            .ok_or(CharmPortUnavailable)
-    }
-
     /// Dispatch only the bound runtime session's identity. This prepares the registered adapter;
     /// the connection owner still gates routing and capability advertisement.
     pub async fn dispatch(

@@ -121,27 +121,20 @@ fn charm_progression_reply_round_trips_every_outcome_within_its_bound() {
         let reply = CharmProgressionReply {
             outcome,
             fee_gold: if removed { i64::MAX as u64 } else { 0 },
-            remove_fee_gold: None,
-            reset_all_fee_gold: None,
             bestiary: bestiary.clone(),
             charms: charms.clone(),
         };
         let bytes = encode_charm_progression_reply(&reply).expect("reply");
         assert!(bytes.len() <= MAX_REPLY_BYTES, "{}", bytes.len());
         assert_eq!(decode_charm_progression_reply(&bytes), Ok(reply.clone()));
-        if !matches!(
-            outcome,
-            CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
-        ) {
-            let wrong_fee = CharmProgressionReply {
-                fee_gold: if removed { 0 } else { 100 },
-                ..reply
-            };
-            assert_eq!(
-                encode_charm_progression_reply(&wrong_fee),
-                Err(CyclopediaWireError::Malformed)
-            );
-        }
+        let wrong_fee = CharmProgressionReply {
+            fee_gold: if removed { 0 } else { 100 },
+            ..reply
+        };
+        assert_eq!(
+            encode_charm_progression_reply(&wrong_fee),
+            Err(CyclopediaWireError::Malformed)
+        );
     }
 }
 
@@ -150,8 +143,6 @@ fn charm_progression_reply_refuses_malformed_payloads() {
     let reply = CharmProgressionReply {
         outcome: CharmProgressionOutcome::Remove(CharmRemoveDisposition::Removed),
         fee_gold: 800,
-        remove_fee_gold: None,
-        reset_all_fee_gold: None,
         bestiary: Vec::new(),
         charms: CharmView::default(),
     };
@@ -176,23 +167,6 @@ fn charm_progression_reply_refuses_malformed_payloads() {
         decode_charm_progression_reply(&[0; MAX_REPLY_BYTES + 1]),
         Err(CyclopediaWireError::LimitExceeded)
     );
-}
-
-#[test]
-fn query_reply_round_trips_server_fee_quotes() -> Result<(), CyclopediaWireError> {
-    let reply = CharmProgressionReply {
-        outcome: CharmProgressionOutcome::Query,
-        fee_gold: 0,
-        remove_fee_gold: Some(14_000),
-        reset_all_fee_gold: Some(0),
-        bestiary: Vec::new(),
-        charms: CharmView::default(),
-    };
-    assert_eq!(
-        decode_charm_progression_reply(&encode_charm_progression_reply(&reply)?)?,
-        reply
-    );
-    Ok(())
 }
 
 #[test]
