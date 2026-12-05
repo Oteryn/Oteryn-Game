@@ -246,3 +246,36 @@ fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn market_detail_book_shows_typed_depot_refusal() -> Result<(), String> {
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let command = details::request(
+        &mut panel,
+        details::Query::Book {
+            definition: 42,
+            page: 0,
+        },
+    )
+    .ok_or("book request")?;
+    let payload =
+        oteryn_client_runtime::market::market_details::encode_reply(&details::Reply::Refused {
+            code: 11,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(!details::apply(
+        &mut panel,
+        &command,
+        CommandStatus::Accepted,
+        &payload
+    ));
+    assert!(panel.details.pending.is_none());
+    assert_eq!(
+        panel.details.feedback,
+        Some("Market refused: no depot locker")
+    );
+    Ok(())
+}

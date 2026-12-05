@@ -232,6 +232,10 @@ pub fn apply(
         {
             panel.details.statistics = Some(statistics);
         }
+        (_, Reply::Refused { code }) => {
+            panel.details.feedback = Some(super::protocol::refusal(code));
+            return false;
+        }
         _ => {
             panel.details.feedback = Some("Market query refused or mismatched");
             return false;
