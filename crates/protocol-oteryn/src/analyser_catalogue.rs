@@ -7,6 +7,33 @@ pub const MAX_ITEMS: usize = 16;
 pub const MAX_NAME_BYTES: usize = 120;
 pub const MAX_REPLY_BYTES: usize = 1 + MAX_ITEMS * (4 + 2 + MAX_NAME_BYTES + 8);
 
+/// Why an analyser catalogue or NPC-price request was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CatalogueRefusal {
+    CapabilityRequired = 1,
+    MalformedRequest = 2,
+    AuthorityRejected = 3,
+}
+impl CatalogueRefusal {
+    pub const ALL: [Self; 3] = [
+        Self::CapabilityRequired,
+        Self::MalformedRequest,
+        Self::AuthorityRejected,
+    ];
+    pub const fn encode(self) -> [u8; 1] {
+        [self as u8]
+    }
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [1] => Some(Self::CapabilityRequired),
+            [2] => Some(Self::MalformedRequest),
+            [3] => Some(Self::AuthorityRejected),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemInfo {
     pub item_type: u32,
@@ -193,5 +220,16 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+    #[test]
+    fn refusal_reasons_round_trip() {
+        for reason in CatalogueRefusal::ALL {
+            assert_eq!(CatalogueRefusal::decode(&reason.encode()), Some(reason));
+        }
     }
 }

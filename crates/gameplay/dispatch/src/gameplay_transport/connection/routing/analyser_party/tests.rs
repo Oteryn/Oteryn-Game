@@ -14,13 +14,14 @@ impl FreshAdmissionAuthority for Authority {
     async fn analyser_party_query(
         &self,
         _: AdmittedSession,
-        _: u64,
+        id: u64,
         _: u32,
         request: HuntRequest,
         _: &mut crate::gameplay_transport::party_command::SessionPartyView,
     ) -> Option<Vec<u8>> {
         assert_eq!(request, HuntRequest::Legacy(Vec::new()));
         self.0.set(self.0.get() + 1);
+        if id == 2 { return None; }
         oteryn_protocol_oteryn::analyser_party::encode_reply(&[]).ok()
     }
 }
@@ -66,16 +67,13 @@ fn party_accounting_route_requires_both_capabilities_and_valid_prices()
                     for selected in [&[][..], &[10][..], &[42][..]] {
                         admitted.continuity.selected_capabilities =
                             SelectedCapabilities::select(&offered, selected).ok_or("selection")?;
-                        assert!(matches!(
-                            route(&authority, &admitted, command, &mut view).await,
-                            Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
-                        ));
+                        let Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason) = route(&authority, &admitted, command, &mut view).await else { return Err("capability refusal".into()) };
+                        assert_eq!(oteryn_protocol_oteryn::analyser_party::HuntRefusal::decode(&reason), Some(oteryn_protocol_oteryn::analyser_party::HuntRefusal::CapabilityRequired));
                     }
                     assert_eq!(authority.0.get(), 0);
                     admitted.continuity.selected_capabilities =
                         SelectedCapabilities::select(&offered, &[10, 42]).ok_or("selection")?;
-                    assert!(matches!(
-                        route(
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason) = route(
                             &authority,
                             &admitted,
                             oteryn_protocol_oteryn::ClientCommandView {
@@ -84,15 +82,16 @@ fn party_accounting_route_requires_both_capabilities_and_valid_prices()
                             },
                             &mut view
                         )
-                        .await,
-                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
-                    ));
+                        .await else { return Err("malformed refusal".into()) };
+                    assert_eq!(oteryn_protocol_oteryn::analyser_party::HuntRefusal::decode(&reason), Some(oteryn_protocol_oteryn::analyser_party::HuntRefusal::MalformedRequest));
                     assert_eq!(authority.0.get(), 0);
                     assert!(matches!(
                         route(&authority, &admitted, command, &mut view).await,
                         Dispatch::Reply(crate::foundation::CommandStatus::Accepted, _)
                     ));
                     assert_eq!(authority.0.get(), 1);
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason) = route(&authority, &admitted, oteryn_protocol_oteryn::ClientCommandView { command_id: 2, ..command }, &mut view).await else { return Err("authority refusal".into()) };
+                    assert_eq!(oteryn_protocol_oteryn::analyser_party::HuntRefusal::decode(&reason), Some(oteryn_protocol_oteryn::analyser_party::HuntRefusal::AuthorityRejected));
                     Ok(())
                 })
         })?

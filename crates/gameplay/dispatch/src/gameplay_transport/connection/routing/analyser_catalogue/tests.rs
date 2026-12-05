@@ -19,6 +19,9 @@ impl FreshAdmissionAuthority for Authority {
     }
     async fn analyser_catalogue_query(&self, _: AdmittedSession, ids: &[u32]) -> Option<Vec<u8>> {
         self.0.set(self.0.get() + 1);
+        if ids == [2] {
+            return None;
+        }
         oteryn_protocol_oteryn::analyser_catalogue::encode_reply(
             &ids.iter()
                 .map(|id| oteryn_protocol_oteryn::analyser_catalogue::ItemInfo {
@@ -59,10 +62,8 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                         command_type: 734,
                         payload: &payload,
                     };
-                    assert!(matches!(
-                        route(&authority, &admitted, command).await,
-                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
-                    ));
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason) = route(&authority, &admitted, command).await else { return Err("capability refusal".into()) };
+                    assert_eq!(oteryn_protocol_oteryn::analyser_catalogue::CatalogueRefusal::decode(&reason), Some(oteryn_protocol_oteryn::analyser_catalogue::CatalogueRefusal::CapabilityRequired));
                     assert_eq!(authority.0.get(), 0);
                     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                         &[OfferedCapability {
@@ -72,8 +73,7 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                         &[10],
                     )
                     .ok_or("selection")?;
-                    assert!(matches!(
-                        route(
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason) = route(
                             &authority,
                             &admitted,
                             oteryn_protocol_oteryn::ClientCommandView {
@@ -81,9 +81,8 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                                 ..command
                             }
                         )
-                        .await,
-                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
-                    ));
+                        .await else { return Err("malformed refusal".into()) };
+                    assert_eq!(oteryn_protocol_oteryn::analyser_catalogue::CatalogueRefusal::decode(&reason), Some(oteryn_protocol_oteryn::analyser_catalogue::CatalogueRefusal::MalformedRequest));
                     assert_eq!(authority.0.get(), 0);
                     let Dispatch::Reply(crate::foundation::CommandStatus::Accepted, reply) =
                         route(&authority, &admitted, command).await
@@ -96,6 +95,9 @@ fn analyser_catalogue_route_enforces_selection_and_bounded_request()
                         1
                     );
                     assert_eq!(authority.0.get(), 1);
+                    let refused_payload = oteryn_protocol_oteryn::analyser_catalogue::encode_request(&[2])?;
+                    let Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason) = route(&authority, &admitted, oteryn_protocol_oteryn::ClientCommandView { payload: &refused_payload, ..command }).await else { return Err("authority refusal".into()) };
+                    assert_eq!(oteryn_protocol_oteryn::analyser_catalogue::CatalogueRefusal::decode(&reason), Some(oteryn_protocol_oteryn::analyser_catalogue::CatalogueRefusal::AuthorityRejected));
                     Ok(())
                 })
         })?

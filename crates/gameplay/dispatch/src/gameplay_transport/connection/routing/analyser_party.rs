@@ -3,8 +3,12 @@ use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
 use oteryn_protocol_oteryn::analyser_party::{
     CAPABILITY_ANALYSER_PARTY_INTERVAL_V1, CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
-    COMMAND_TYPE_ANALYSER_PARTY_QUERY, COMMAND_TYPE_ANALYSER_PARTY_VALUATION, HuntRequest,
+    COMMAND_TYPE_ANALYSER_PARTY_QUERY, COMMAND_TYPE_ANALYSER_PARTY_VALUATION, HuntRefusal,
+    HuntRequest,
 };
+fn rejected(reason: HuntRefusal) -> Dispatch {
+    Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason.encode().to_vec())
+}
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
@@ -15,7 +19,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .iter()
         .all(|cap| admitted.continuity.selected_capabilities.contains(*cap))
     {
-        return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
+        return rejected(HuntRefusal::CapabilityRequired);
     }
     let required = match command.command_type {
         COMMAND_TYPE_ANALYSER_PARTY_QUERY => 10,
@@ -23,10 +27,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         _ => CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
     };
     if !admitted.continuity.selected_capabilities.contains(required) {
-        return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
+        return rejected(HuntRefusal::CapabilityRequired);
     }
     let Ok(request) = HuntRequest::decode(command.command_type, command.payload) else {
-        return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
+        return rejected(HuntRefusal::MalformedRequest);
     };
     match authority
         .analyser_party_query(
@@ -39,7 +43,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .await
     {
         Some(payload) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload),
-        None => Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new()),
+        None => rejected(HuntRefusal::AuthorityRejected),
     }
 }
 

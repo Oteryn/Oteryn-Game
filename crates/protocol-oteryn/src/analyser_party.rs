@@ -6,6 +6,33 @@ pub const COMMAND_TYPE_ANALYSER_PARTY_RESET: u32 = 6357;
 pub const COMMAND_TYPE_ANALYSER_PARTY_INTERVAL: u32 = 6358;
 pub const COMMAND_TYPE_ANALYSER_PARTY_VALUATION: u32 = 6359;
 
+/// Why a party analyser interval, reset, or valuation request was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum HuntRefusal {
+    CapabilityRequired = 1,
+    MalformedRequest = 2,
+    AuthorityRejected = 3,
+}
+impl HuntRefusal {
+    pub const ALL: [Self; 3] = [
+        Self::CapabilityRequired,
+        Self::MalformedRequest,
+        Self::AuthorityRejected,
+    ];
+    pub const fn encode(self) -> [u8; 1] {
+        [self as u8]
+    }
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [1] => Some(Self::CapabilityRequired),
+            [2] => Some(Self::MalformedRequest),
+            [3] => Some(Self::AuthorityRejected),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum ValuationSource {
@@ -351,6 +378,12 @@ pub fn decode_reply(bytes: &[u8]) -> Result<Vec<Member>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn party_hunt_refusals_round_trip() {
+        for reason in HuntRefusal::ALL {
+            assert_eq!(HuntRefusal::decode(&reason.encode()), Some(reason));
+        }
+    }
     #[test]
     fn party_accounting_declared_wire_bounds_include_needed_prices() -> Result<(), &'static str> {
         let prices: Vec<_> = (1..=MAX_PRICES as u32)
