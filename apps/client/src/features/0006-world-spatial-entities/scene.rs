@@ -9,6 +9,11 @@ impl Scene {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn item_rotatable(&self, appearance: u16) -> bool {
+        self.cache.item_rotatable(appearance)
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn smart_item_action(
         &self,
         id: u16,

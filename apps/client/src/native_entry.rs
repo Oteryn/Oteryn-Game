@@ -242,6 +242,9 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         capabilities.retain(|id| {
             *id != oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1
         });
+        #[cfg(not(bevy_shell))]
+        capabilities
+            .retain(|id| *id != oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1);
         capabilities.extend([
             615,
             616,

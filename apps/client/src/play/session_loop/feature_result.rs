@@ -84,6 +84,10 @@ pub(super) fn apply_feature_result(
         oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1 => {
             outbox.managed_move_result(result)
         }
+        #[cfg(bevy_shell)]
+        oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1 => {
+            outbox.item_rotate_result(result)
+        }
         _ => {}
     }
 }

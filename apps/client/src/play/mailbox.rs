@@ -114,6 +114,8 @@ pub(super) struct Mailbox {
     pub(super) properties: super::feature_0115_mail::protocol::Panels,
     #[cfg(bevy_shell)]
     pub(super) managed_move: super::feature_0602_managed_container_move::protocol::State,
+    #[cfg(bevy_shell)]
+    pub(super) item_rotate: super::feature_0693_generic_item_rotate::protocol::State,
     pub(super) containers: oteryn_client_ui::container_tree::ContainerPanel,
     #[cfg(any(bevy_shell, test))]
     pub(super) multi_training_offered: bool,

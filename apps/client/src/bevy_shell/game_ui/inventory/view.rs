@@ -24,6 +24,7 @@ struct Snapshot {
     write: bool,
     timed: bool,
     quick_loot: bool,
+    rotate: bool,
     /// Tibia Global's Manual Sort Mode: orange container titles, and drops name their slot.
     manual_sort: bool,
 }
@@ -109,6 +110,9 @@ pub(super) fn project(
         quick_loot: ui
             .menu
             .is_some_and(|(slot, _)| slot.offers_quick_loot(play)),
+        rotate: ui
+            .menu
+            .is_some_and(|(slot, _)| super::actions::can_rotate(slot, &owner)),
         slots: play.link.equipment_slots(),
         movement,
         selection: ui.selection,
@@ -150,6 +154,7 @@ pub(super) fn project(
             && old.write == snapshot.write
             && old.timed == snapshot.timed
             && old.quick_loot == snapshot.quick_loot
+            && old.rotate == snapshot.rotate
             && old.manual_sort == snapshot.manual_sort
     }) {
         previous.0 = Some(snapshot);
@@ -238,6 +243,7 @@ pub(super) fn project(
             position,
             (snapshot.write, snapshot.timed, snapshot.quick_loot),
             slot.parent_container(&snapshot.containers),
+            snapshot.rotate,
         );
     }
     previous.0 = Some(snapshot);

@@ -22,7 +22,7 @@ pub(crate) enum Status {
 #[derive(Debug, Default)]
 pub(in crate::play) struct State {
     selected: bool,
-    active: Option<(u64, Status)>,
+    pub(in crate::play) active: Option<(u64, Status)>,
 }
 
 impl Outbox {

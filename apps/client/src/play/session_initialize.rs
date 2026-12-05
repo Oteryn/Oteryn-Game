@@ -68,6 +68,10 @@ pub(super) fn initialize<T: Stepper>(
     outbox.managed_move_initialize(session.feature_selected(
         oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
     ));
+    #[cfg(bevy_shell)]
+    outbox.item_rotate_initialize(
+        session.feature_selected(oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1),
+    );
     outbox.container_manual_sort_initialize(session.feature_selected(510));
     outbox.container_initialize_with_house_capacity(
         session.container_views(),

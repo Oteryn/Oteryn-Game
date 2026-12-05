@@ -21,6 +21,7 @@ struct Request {
     id: u64,
     generation: u64,
     content: Content,
+    rotation: Option<(TileCoord, oteryn_protocol_oteryn::world_object::UseTarget)>,
 }
 struct AttackChoice {
     position: oteryn_session::ActorPosition,
@@ -69,6 +70,7 @@ enum Choice {
     Talk,
     NpcTrade,
     Rotate,
+    RotateItem,
     Wrap,
     Attack,
     Follow,
@@ -107,6 +109,7 @@ impl Dialogs {
             id,
             generation,
             content,
+            rotation: None,
         });
     }
 }
@@ -334,6 +337,18 @@ impl HostOwner {
                 },
                 Choice::Report,
             ) => rule_violation::open(self, &target),
+            (Content::Context { .. }, Choice::RotateItem) => {
+                if self.modal_active() {
+                    return false;
+                }
+                self.play.as_ref().is_some_and(|play| {
+                    !play.view.gameplay_input_blocked(&play.link)
+                        && request.rotation.as_ref().is_some_and(|(tile, target)| {
+                            play.view.world_rotate_target(*tile).as_ref() == Some(target)
+                                && play.link.item_rotate(target)
+                        })
+                })
+            }
             (Content::Context { menu, .. }, Choice::Rotate | Choice::Wrap) => {
                 let (rotate, wrap) = self.furniture(menu.as_deref());
                 if self.modal_active() {
