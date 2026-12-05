@@ -191,6 +191,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         // B04: house guild ACL and auction ordering use their gated command routes.
         (515, &[6252], &[]),
         (614, &[6390], &[]),
+        // Raid warnings extend command 72 with a separately gated selector.
+        (626, &[], &[]),
         // B03: Container Pages uses the gated seek command.
         (606, &[6375], &[]),
         (

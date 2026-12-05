@@ -210,6 +210,19 @@ pub(super) fn render(
             panel.pending || !panel.selected,
         );
     }
+    if tab == Tab::Character(CharacterTab::Offence) {
+        button(
+            commands,
+            skin,
+            content,
+            Control {
+                kind: Kind::SpellModifiers,
+                ..control
+            },
+            "Spell modifiers",
+            panel.pending || panel.blessings.pending || !panel.selected,
+        );
+    }
     if tab == Tab::Items {
         use oteryn_client_runtime::cyclopedia_character::items::Location;
         let filters = commands

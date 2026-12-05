@@ -12,7 +12,7 @@ use super::{
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_runtime::cyclopedia_character::CharacterTab;
-use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, Intent};
+use oteryn_client_ui::cyclopedia_character::{AugmentIntent, CyclopediaCharacterPanel, Intent};
 const WINDOW: &str = "0199-cyclopedia-character-open";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -100,10 +100,21 @@ impl Tab {
         if self == Self::KillCredits {
             return panel.kill_credits.can_page(credit_page(next));
         }
-        self.page(next).is_some()
+        self.page(next, panel).is_some()
     }
-    fn page(self, next: bool) -> Option<Intent> {
+    fn page(self, next: bool, panel: &CyclopediaCharacterPanel) -> Option<Intent> {
         Some(match self {
+            Self::Character(CharacterTab::Offence) if panel.augments.open => {
+                let page = panel.augments.page.as_ref()?;
+                let intent = if next && page.has_more() {
+                    AugmentIntent::Next
+                } else if !next && page.query.page > 0 {
+                    AugmentIntent::Previous
+                } else {
+                    return None;
+                };
+                Intent::SpellAugments(intent)
+            }
             Self::KillCredits => Intent::KillCredits(credit_page(next)),
             Self::Items => {
                 if next {
@@ -149,6 +160,7 @@ pub(super) enum Kind {
     Wheel,
     XpBoost,
     Blessings,
+    SpellModifiers,
     GallerySource(Option<oteryn_client_runtime::cyclopedia_character::gallery::owned::Source>),
     HoldingsLayout,
     HoldingsFilter,
@@ -419,6 +431,14 @@ fn perform(
             return;
         }
         Kind::GallerySource(source) => Intent::GallerySource(source),
+        Kind::SpellModifiers if state.tab == Tab::Character(CharacterTab::Offence) => {
+            Intent::SpellAugments(AugmentIntent::Refresh)
+        }
+        Kind::Refresh
+            if state.tab == Tab::Character(CharacterTab::Offence) && panel.augments.open =>
+        {
+            Intent::SpellAugments(AugmentIntent::Refresh)
+        }
         Kind::Refresh => {
             let Some(intent) = state.tab.intent() else {
                 return;
@@ -428,7 +448,7 @@ fn perform(
         Kind::Previous => {
             let Some(intent) = state
                 .tab
-                .page(false)
+                .page(false, &panel)
                 .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(false, &panel))
             else {
                 return;
@@ -438,7 +458,7 @@ fn perform(
         Kind::Next => {
             let Some(intent) = state
                 .tab
-                .page(true)
+                .page(true, &panel)
                 .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(true, &panel))
             else {
                 return;
@@ -450,6 +470,7 @@ fn perform(
         | Kind::XpBoost
         | Kind::Wheel
         | Kind::Blessings
+        | Kind::SpellModifiers
         | Kind::HoldingsLayout
         | Kind::Encyclopedia
         | Kind::HoldingsFilter

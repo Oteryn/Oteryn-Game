@@ -30,6 +30,9 @@ pub(super) fn apply_feature_result(
         53 => outbox.world_event_result(result),
         54 | 55 | 115 | 150 | 207 | 511 | 596 => outbox.properties_result(command, result),
         39 | 49 | 57 | 134 | 515 | 614 => outbox.properties_result(command, result),
+        oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1 => {
+            outbox.cyclopedia_raid_warnings_result(result);
+        }
         97 if command.kind == 113 && command.payload == [5] => {
             outbox.premium_game_result(command, result)
         }
