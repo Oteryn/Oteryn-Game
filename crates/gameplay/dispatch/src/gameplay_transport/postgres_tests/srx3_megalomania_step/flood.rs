@@ -165,7 +165,8 @@ fn flood_case(kill_during_ack: bool) -> TestResult {
                     .ok_or("actual grounded arena tile beside the Player")?
             };
             let boss = if kill_during_ack {
-                for ordinal in 66110..66114 {
+                // These casts precede the remains casts on the same Player command stream.
+                for ordinal in 66097..66101 {
                     actual_corpse(
                         &view,
                         &admitted,
