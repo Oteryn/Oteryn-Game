@@ -59,6 +59,27 @@ impl<S: SessionStream> Session<S> {
             let outcome = self.publish_parameter_spell_result(&result);
             self.poison_on_error(outcome)?;
         }
+        if capability == cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1
+            && result.status == CommandStatus::Accepted
+            && !payload.is_empty()
+            && let Some(tracker) = cyclopedia_tracker::decode_snapshot(&result.payload)
+            && tracker.boss == (command_type == cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER)
+            && let Some(domain) = self.gated_snapshots.iter_mut().find(|snapshot| {
+                snapshot.domain_id == cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER
+            })
+            && let Some((bestiary, bosstiary)) =
+                cyclopedia_tracker::decode_domain_snapshot(&domain.payload)
+        {
+            // The reply refreshes one tracker. Only server deltas advance the domain revision.
+            let refreshed = if tracker.boss {
+                cyclopedia_tracker::encode_domain_snapshot(&bestiary, &tracker)
+            } else {
+                cyclopedia_tracker::encode_domain_snapshot(&tracker, &bosstiary)
+            };
+            if let Some(refreshed) = refreshed {
+                domain.payload = refreshed;
+            }
+        }
         Ok(result)
     }
     fn publish_parameter_spell_result(
