@@ -351,8 +351,6 @@ pub(super) async fn execute(
                     price: 0,
                     state: 0,
                     anonymous: false,
-                    seller_name: None,
-                    expires_at_us: None,
                 });
             }
             seen += 1;
@@ -384,8 +382,6 @@ pub(super) async fn execute(
                     crate::durability::market::OfferState::CreditHeld(_) => 5,
                 },
                 anonymous: offer.anonymous,
-                seller_name: None,
-                expires_at_us: Some(offer.expires_at_us),
             });
         }
     }

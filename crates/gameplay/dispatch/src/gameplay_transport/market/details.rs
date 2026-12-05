@@ -88,7 +88,6 @@ pub(super) fn project(
                     vocations: None,
                     level: None,
                     forge_class: metadata.and_then(|m| m.forge_class),
-                    forge_tier: 0,
                     appearance: None,
                     depot_units: projection.depot.get(key).copied().unwrap_or(0),
                 };

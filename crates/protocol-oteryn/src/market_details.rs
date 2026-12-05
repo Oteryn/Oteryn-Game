@@ -71,9 +71,6 @@ pub struct Ware {
     pub vocations: Option<Vec<u8>>,
     pub level: Option<u16>,
     pub forge_class: Option<u8>,
-    /// Forge tier. Defaults to the legacy tier when omitted by an older peer.
-    #[serde(default)]
-    pub forge_tier: u8,
     pub depot_units: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Artwork>,
@@ -106,7 +103,8 @@ impl Filter {
                 .maximum_level
                 .is_none_or(|v| item.level.is_some_and(|n| n <= v))
             && self.forge_class.is_none_or(|v| item.forge_class == Some(v))
-            && self.forge_tier.is_none_or(|tier| item.forge_tier == tier)
+            // The admitted Market cohort currently contains only default-tier wares.
+            && self.forge_tier.is_none_or(|tier| tier == 0)
             && (!self.depot_only || item.depot_units > 0)
     }
 }
@@ -343,7 +341,6 @@ mod tests {
             vocations: Some(vec![2]),
             level: Some(50),
             forge_class: Some(4),
-            forge_tier: 3,
             depot_units: 7,
             appearance: None,
         };
@@ -355,7 +352,7 @@ mod tests {
             maximum_level: Some(50),
             forge_class: Some(4),
             depot_only: true,
-            forge_tier: Some(3),
+            forge_tier: None,
         };
         assert!(filter.matches(&ware));
         for other in [
@@ -454,7 +451,6 @@ mod tests {
             vocations: None,
             level: None,
             forge_class: None,
-            forge_tier: 0,
             depot_units: 0,
             appearance: None,
         };

@@ -250,7 +250,7 @@ pub fn encode_state_negotiated(
         || (state.phase != 4 && state.partner.is_none())
         || (matches!(state.phase, 2 | 3)
             && (state.trade_id.is_none() || state.own.is_none() || state.counter.is_none()))
-        || (state.counter.is_some() && state.own.is_none() && state.phase != 1)
+        || (state.counter.is_some() && state.own.is_none())
         || state.message.len() > 256
         || state.look.len() > 4096
     {

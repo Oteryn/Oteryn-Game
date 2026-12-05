@@ -237,7 +237,7 @@ impl Book {
                 trade_id: record.id,
                 partner: Some(entity(partner)),
                 own: record.projections[side],
-                counter: record.projections[1 - side],
+                counter: record.projections[side].and(record.projections[1 - side]),
                 accepted: [
                     record.accepts[side].is_some(),
                     record.accepts[1 - side].is_some(),

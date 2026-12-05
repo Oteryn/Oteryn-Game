@@ -125,12 +125,6 @@ pub struct MarketRow {
     pub price: u64,
     pub state: u8,
     pub anonymous: bool,
-    /// Public character name; absent for anonymous offers and legacy peers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seller_name: Option<String>,
-    /// Offer expiry in Unix microseconds; absent in legacy projections.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at_us: Option<i64>,
 }
 
 /// Codes: 1 OK, 2 funds, 3 items, 4 Inbox full, 5 offer limit, 6 gone,
@@ -165,18 +159,6 @@ pub fn encode_reply(r: &MarketReply) -> Result<Vec<u8>, Error> {
             (7, u64::from(row.anonymous)),
         ] {
             push_varint_field(&mut bytes, field, n);
-        }
-        if let Some(name) = &row.seller_name {
-            if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
-                return Err(Error::Malformed);
-            }
-            push_message_field(&mut bytes, 8, name.as_bytes());
-        }
-        if let Some(expires) = row.expires_at_us {
-            if expires <= 0 {
-                return Err(Error::Malformed);
-            }
-            push_varint_field(&mut bytes, 9, expires as u64);
         }
         push_message_field(&mut out, 3, &bytes);
     }
@@ -225,8 +207,6 @@ pub fn decode_reply(bytes: &[u8]) -> Result<MarketReply, Error> {
 fn decode_row(bytes: &[u8]) -> Result<MarketRow, Error> {
     let mut values = [None; 6];
     let mut offer = None;
-    let mut seller_name = None;
-    let mut expires_at_us = None;
     let mut at = 0;
     while at < bytes.len() {
         let tag = read_varint(bytes, &mut at)?;
@@ -238,15 +218,6 @@ fn decode_row(bytes: &[u8]) -> Result<MarketRow, Error> {
                     .try_into()
                     .map_err(|_| Error::Malformed)?,
             )?;
-        } else if field == 8 && tag & 7 == 2 {
-            set_once(
-                &mut seller_name,
-                std::str::from_utf8(read_bytes(bytes, &mut at)?)
-                    .map_err(|_| Error::Malformed)?
-                    .to_owned(),
-            )?;
-        } else if field == 9 && tag & 7 == 0 {
-            set_once(&mut expires_at_us, read_varint(bytes, &mut at)?)?;
         } else if (2..=7).contains(&field) && tag & 7 == 0 {
             set_once(
                 &mut values[field as usize - 2],
@@ -269,10 +240,6 @@ fn decode_row(bytes: &[u8]) -> Result<MarketRow, Error> {
         price: values[3].unwrap_or(0),
         state: u8::try_from(values[4].unwrap_or(0)).map_err(|_| Error::Malformed)?,
         anonymous: boolean,
-        seller_name,
-        expires_at_us: expires_at_us
-            .map(|value| i64::try_from(value).map_err(|_| Error::Malformed))
-            .transpose()?,
     })
 }
 #[cfg(test)]
@@ -291,9 +258,7 @@ mod tests {
                 amount: 3,
                 price: 99,
                 state: 2,
-                anonymous: false,
-                seller_name: Some("Trader".into()),
-                expires_at_us: Some(123),
+                anonymous: true,
             }],
         };
         assert_eq!(decode_reply(&encode_reply(&reply)?)?, reply);

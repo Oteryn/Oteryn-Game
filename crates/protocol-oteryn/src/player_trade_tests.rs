@@ -100,28 +100,6 @@ fn player_trade_wire_roundtrip_and_bounds() -> Result<(), Error> {
 }
 
 #[test]
-fn offered_recipient_state_round_trips_partner_item_before_own_offer() -> Result<(), Error> {
-    let state = State {
-        trade_id: Some([9; 16]),
-        partner: Some(EntityRef {
-            identity: [1; 16],
-            generation: 7,
-        }),
-        counter: Some(Offer {
-            definition: 3031,
-            count: 1,
-            sub_type: 0,
-            appearance_id: None,
-        }),
-        phase: 1,
-        reason: 0,
-        ..State::default()
-    };
-    assert_eq!(decode_state(&encode_state(&state)?)?, state);
-    Ok(())
-}
-
-#[test]
 fn trade_contents_are_negotiated_bounded_and_parent_indexed() -> Result<(), Error> {
     let root = Offer {
         appearance_id: None,
