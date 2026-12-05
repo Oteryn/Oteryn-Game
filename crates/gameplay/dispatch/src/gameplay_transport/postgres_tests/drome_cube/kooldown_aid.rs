@@ -113,6 +113,16 @@ pub(super) async fn run(
     );
     assert_eq!(harness.count("game_character_concoction_effects").await?, 1);
     assert_eq!(harness.count("game_drome_cube_uses").await?, 0);
+    let cooldown = owner
+        .action_bar_cooldowns_page(
+            cases::admitted(owner, actor, session)?,
+            &[oteryn_gameplay_items::concoctions::Concoction::KooldownAid.item_id()],
+        )
+        .await
+        .ok_or("action-bar cooldown reply")?;
+    let cooldown = oteryn_protocol_oteryn::action_bar_cooldowns::decode_reply(&cooldown)
+        .ok_or("decode action-bar cooldown reply")?;
+    assert!(cooldown[0].remaining_ms > 0);
 
     // A settled historical result is not permission to reset a later spell.
     let later = armed(after)?;
@@ -210,6 +220,16 @@ pub(super) async fn run(
     drop(authority);
     drop(seal);
     drop(root);
+    let relogged = owner
+        .action_bar_cooldowns_page(
+            cases::admitted(owner, actor, session)?,
+            &[oteryn_gameplay_items::concoctions::Concoction::KooldownAid.item_id()],
+        )
+        .await
+        .ok_or("relogged action-bar cooldown reply")?;
+    let relogged = oteryn_protocol_oteryn::action_bar_cooldowns::decode_reply(&relogged)
+        .ok_or("decode relogged action-bar cooldown reply")?;
+    assert!(relogged[0].remaining_ms > 0);
     assert_eq!(
         snapshot(owner, actor, session).await?,
         later,
@@ -244,6 +264,16 @@ pub(super) async fn run(
     assert_eq!(boundary.results, vec![UseDisposition::Exhausted]);
     assert_eq!(next_quantity(harness).await?, 1);
     effect_clock(harness, 86_400).await?;
+    let expired = owner
+        .action_bar_cooldowns_page(
+            cases::admitted(owner, actor, session)?,
+            &[oteryn_gameplay_items::concoctions::Concoction::KooldownAid.item_id()],
+        )
+        .await
+        .ok_or("expired action-bar cooldown reply")?;
+    let expired = oteryn_protocol_oteryn::action_bar_cooldowns::decode_reply(&expired)
+        .ok_or("decode expired action-bar cooldown reply")?;
+    assert_eq!(expired[0].remaining_ms, 0);
     let ready = wire::exchange(owner, boundary.retained, std::slice::from_ref(&next)).await?;
     assert_eq!(ready.results, vec![UseDisposition::Committed]);
     assert_eq!(ready.notices, vec![TutorialNotice::StatusText(TEXT.into())]);

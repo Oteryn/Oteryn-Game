@@ -30,6 +30,14 @@ pub(super) fn admitted(
             id: 31,
             requires: &[],
         },
+        OfferedCapability {
+            id: 463,
+            requires: &[15, 287],
+        },
+        OfferedCapability {
+            id: 287,
+            requires: &[],
+        },
     ];
     Ok(AdmittedSession {
         game_session_id: session,
@@ -39,7 +47,10 @@ pub(super) fn admitted(
         first_entry: FirstEntryOutcome::Positioned,
         controller: None,
         continuity: SessionContinuity {
-            selected_capabilities: SelectedCapabilities::select(&offered, &[4, 14, 15, 31])
+            selected_capabilities: SelectedCapabilities::select(
+                &offered,
+                &[4, 14, 15, 31, 287, 463],
+            )
                 .ok_or("selected capabilities")?,
             ..SessionContinuity::FRESH
         },

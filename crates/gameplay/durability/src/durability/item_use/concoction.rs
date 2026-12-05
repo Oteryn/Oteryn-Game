@@ -19,6 +19,49 @@ pub const WEALTH_DUPLEX_KEY: &str = "oteryn:item.tibia.i36727";
 /// The online hour of one activation (Crystal `config.lua.dist:311`,
 /// `tibiadromeConcoctionDuration = 60 * 60`).
 pub const WEALTH_DUPLEX_ONLINE_MICROS: i64 = 3_600_000_000;
+pub const CONCOCTION_COOLDOWN_MILLIS: i64 = 86_400_000;
+
+impl DurabilityRoot {
+    /// Remaining wall-clock activation cooldown for one concoction kind.
+    pub async fn concoction_cooldown_remaining_ms(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+        concoction: oteryn_gameplay_items::concoctions::Concoction,
+    ) -> Result<u64> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemUseError::AuthorityRejected)?;
+        let name = match concoction {
+            oteryn_gameplay_items::concoctions::Concoction::KooldownAid => "kooldown_aid",
+            oteryn_gameplay_items::concoctions::Concoction::WealthDuplex => "wealth_duplex",
+            _ => return Ok(0),
+        };
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let remaining: i64 = sqlx::query_scalar(
+                        "SELECT COALESCE((SELECT greatest(0, $3-(extract(epoch FROM \
+                         (public.game_daily_effect_now()-started_at))*1000)::bigint) \
+                         FROM game_character_concoction_effects WHERE \
+                         character_id=encode($1,'hex')::uuid AND concoction=$2 \
+                         ORDER BY started_at DESC LIMIT 1),0)",
+                    )
+                    .bind(character_id.as_bytes().as_slice())
+                    .bind(name)
+                    .bind(CONCOCTION_COOLDOWN_MILLIS)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(u64::try_from(remaining)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?))
+                })
+            })
+            .await?
+    }
+}
 
 /// Crystal `concoctions.lua:180-185`: refused while the last activation is inside its 24-hour
 /// cooldown (`config.lua.dist:310`); nothing is burned.

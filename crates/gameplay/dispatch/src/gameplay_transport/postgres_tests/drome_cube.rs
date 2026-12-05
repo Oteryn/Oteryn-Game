@@ -37,6 +37,10 @@ enum Case {
     KooldownAid,
 }
 
+pub(super) fn action_bar_cooldown_scenario() -> TestResult {
+    scenario(Case::KooldownAid)
+}
+
 fn scenario(case: Case) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
