@@ -517,7 +517,12 @@ async fn drag_with_busy_corpse_publication(
     let registered = Arc::new(Notify::new());
     // Keep the command state out of the nested task-local and select frames.
     let moving = Box::pin(move_loop_item(owner, actor, command, request));
-    let moving = Box::pin(detect_parked_command(moving));
+    // #3760 r1 item 6 (T6, corpse half): the command's write state is observed as the
+    // connection observes it when the parked command expires.
+    let moving = Box::pin(crate::gameplay_transport::with_command_write(
+        crate::gameplay_transport::WriteState::Absent,
+        detect_parked_command(moving),
+    ));
     let mut moving = Box::pin(DurabilityRoot::with_holder_owner(
         HOLDER_TICKET_REGISTERED.scope(
             Arc::clone(&registered),
@@ -560,10 +565,17 @@ async fn drag_with_busy_corpse_publication(
             .ok_or("corpse publication queued while holding the Channel lane")?,
     );
     if exhaust_budget {
-        assert!(
-            tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving)
-                .await?
-                .is_err()
+        let (parked, write) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?;
+        assert!(parked.is_err());
+        // The move committed before its custody publication met the busy holder, so the
+        // expired park must not be answered with a sequenced rejection.
+        // RED (by trace) on 161607925: `loop_move.rs` advanced no write after the commit
+        // (the `advance_write(WriteState::Committed)` before `fresh_corpse_busy` is the
+        // fix), so the parked command still read `Absent` here.
+        assert_eq!(
+            write,
+            crate::gameplay_transport::WriteState::Committed,
+            "a committed corpse move parked on its publication keeps its write Committed"
         );
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert_eq!(
@@ -572,10 +584,9 @@ async fn drag_with_busy_corpse_publication(
         );
     } else {
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        assert_eq!(
-            tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?,
-            Ok(LoopMoveResult::Committed),
-        );
+        let (moved, write) = tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?;
+        assert_eq!(moved, Ok(LoopMoveResult::Committed));
+        assert_eq!(write, crate::gameplay_transport::WriteState::Committed);
     }
     assert_eq!(receipts().await?, 1, "only the projection was retried");
     Ok(())

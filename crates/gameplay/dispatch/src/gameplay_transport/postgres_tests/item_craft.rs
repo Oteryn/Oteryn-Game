@@ -246,9 +246,10 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         // Hold the connection only after the earlier USE probes have completed.
         let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+        // The probe runs as the connection runs a command, so a park it flags is observed.
         let probing = crate::gameplay_transport::item_craft::CRAFT_RECEIPT_BARRIER.scope(
             std::cell::RefCell::new(Some(barrier.clone())),
-            owner.use_craft(
+            crate::gameplay_transport::detect_parked_command(owner.use_craft(
                 deps.actor,
                 crate::gameplay_transport::connection::UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -258,7 +259,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
                 intent.clone(),
                 Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(71))),
                 None,
-            ),
+            )),
         );
         let holding = async {
             barrier.wait().await;
@@ -277,10 +278,19 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
                 std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
             )
             .await;
+        let parked = probe.is_err();
+        let probe = probe.unwrap_or(None);
         assert!(
             probe.is_none(),
             "a failed craft receipt read must stay pending"
         );
+        // #3760 r1 item 8 (T8): the root checkout of `craft_item(..., true)` (the receipt
+        // read) was refused for the whole budget; nothing was crafted, so the USE parks
+        // (`CraftAttempt.busy` is set) instead of ending without an outcome.
+        // RED (by trace) on 161607925: the receipt arm was `Err(_) => return None`
+        // (`item_craft.rs:396`), so `CraftAttempt.busy` stayed unset, no park was flagged and
+        // the command finished with no outcome (`Ok(None)` here).
+        assert!(parked, "a craft whose receipt checkout stayed busy must park");
 
         let (end, result, payload) = exchange(&owner, admitted, 1, &payload, reference(dough)).await?;
         assert_eq!(result, UseDisposition::Committed);

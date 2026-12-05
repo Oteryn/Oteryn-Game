@@ -1133,3 +1133,126 @@ fn expired_house_step_without_write_is_refused_in_sequence() -> Result<(), Strin
         Ok(())
     })
 }
+
+// #3760 r1 item 4 (T4): a House ITEM_MOVE_INTENT parked on a busy holder (its input guard
+// meets the busy holder on every Turn) issued no write, so once it expires it is answered
+// Rejected in sequence and the House connection stays up.
+// RED (by trace) on 161607925: the expired original took the buffered-original replay branch
+// in `house_transfer.rs:453` (no `!limited` guard) with no input permit and returned
+// `ServeEnd::Disconnected` instead of the sequenced refusal.
+#[derive(Default)]
+struct ParkedItemMoveAuthority {
+    guards: Cell<u32>,
+}
+
+impl FreshAdmissionAuthority for ParkedItemMoveAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    async fn activity_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        self.guards.set(self.guards.get() + 1);
+        Err(crate::durability::DurabilityError::HolderBusy(
+            crate::gameplay_transport::HolderBusy::for_test(),
+        ))
+    }
+}
+
+#[test]
+fn expired_house_item_move_without_write_is_refused_in_sequence() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+        };
+        use tokio::io::AsyncWriteExt;
+
+        tokio::time::pause();
+        // Capability 4 (item-view-move) selects ITEM_MOVE_INTENT.
+        let (admitted, _) = command_fixture(&[4])?;
+        let authority = ParkedItemMoveAuthority::default();
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &authority,
+                &authority,
+                &mut None,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            // The guard parks before the payload is decoded; the expired original is never
+            // dispatched, so no intent body is needed.
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                    payload: &[],
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            write_frame(&mut client, &frame)
+                .await
+                .map_err(|e| e.to_string())?;
+            let reply = loop {
+                let frame = read_frame(&mut client).await.map_err(|e| {
+                    format!("House closed before answering the expired ITEM_MOVE: {e}")
+                })?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply =
+                        decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                    break (reply.command_id, reply.status);
+                }
+            };
+            client.shutdown().await.map_err(|e| e.to_string())?;
+            while read_frame(&mut client).await.is_ok() {}
+            Ok::<_, String>(reply)
+        };
+        let (end, driven) = tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(serving, driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        assert_eq!(driven?, (1, CommandStatus::Rejected));
+        assert!(
+            authority.guards.get() >= 1,
+            "the ITEM_MOVE never met the busy holder in its input guard"
+        );
+        let Err(end) = end else {
+            return Err("expected the client to end the House stream".into());
+        };
+        let ConnectionEnd::AdmittedThenDisconnected(_) = *end else {
+            return Err("House snapshot was never published".into());
+        };
+        Ok(())
+    })
+}

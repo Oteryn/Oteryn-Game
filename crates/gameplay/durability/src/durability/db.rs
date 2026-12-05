@@ -192,6 +192,67 @@ fn issue_cutoff_passed(now: TokioInstant) -> bool {
     issue_cutoff().is_some_and(|cutoff| now >= cutoff)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    /// Armed checkout refusals of this thread: a caller site file suffix, how many
+    /// checkouts from that site still pass before the refusals, and how many are refused.
+    static FORCED_CHECKOUT_REFUSALS: std::cell::RefCell<Vec<(&'static str, usize, usize)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Test fault seam (#3760): refuses the next `count` holder checkouts on this thread whose
+/// caller site file ends with `site_file` (for example `"durability/animus_mastery.rs"`)
+/// as `Busy`, exactly as a holder kept by another owner is refused. The checkout path is
+/// the production one; only the holder's availability is forced. The dispatch PostgreSQL
+/// harness runs each scenario on a current-thread runtime, so the thread is the scenario.
+#[cfg(any(test, feature = "test-support"))]
+pub fn force_checkout_refusals(site_file: &'static str, count: usize) {
+    force_checkout_refusals_after(site_file, 0, count);
+}
+
+/// As [`force_checkout_refusals`], but the first `skip` checkouts from `site_file` are
+/// issued normally, so a later checkout of the same file (a commit after its reads) is
+/// the refused one.
+#[cfg(any(test, feature = "test-support"))]
+pub fn force_checkout_refusals_after(site_file: &'static str, skip: usize, count: usize) {
+    FORCED_CHECKOUT_REFUSALS.with(|forced| forced.borrow_mut().push((site_file, skip, count)));
+}
+
+/// How many armed refusals for `site_file` this thread has not consumed yet. A test asserts
+/// zero so a scenario that never reached the armed site fails instead of passing.
+#[cfg(any(test, feature = "test-support"))]
+pub fn forced_checkout_refusals_left(site_file: &'static str) -> usize {
+    FORCED_CHECKOUT_REFUSALS.with(|forced| {
+        forced
+            .borrow()
+            .iter()
+            .filter(|(armed, _, _)| *armed == site_file)
+            .map(|(_, _, count)| *count)
+            .sum()
+    })
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn take_forced_checkout_refusal(site: Site) -> bool {
+    let file = site.file().replace('\\', "/");
+    FORCED_CHECKOUT_REFUSALS.with(|forced| {
+        let mut forced = forced.borrow_mut();
+        let Some(armed) = forced
+            .iter_mut()
+            .find(|(armed, _, count)| *count > 0 && file.ends_with(*armed))
+        else {
+            return false;
+        };
+        if armed.1 > 0 {
+            armed.1 -= 1;
+            return false;
+        }
+        armed.2 -= 1;
+        forced.retain(|(_, _, count)| *count > 0);
+        true
+    })
+}
+
 /// Selects the SQL leaf deadline without allowing an expired join to shorten
 /// the existing database-pass bound.
 pub(crate) fn join_leaf_deadline_from(
@@ -1839,6 +1900,12 @@ impl DurabilityRoot {
         semantic: bool,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
+        #[cfg(any(test, feature = "test-support"))]
+        if take_forced_checkout_refusal(site) {
+            note_checkout_refusal();
+            record_refused_checkout(&self.holder_owner, site);
+            return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy(())));
+        }
         if issue_cutoff_passed(TokioInstant::now()) {
             note_checkout_refusal();
             record_refused_checkout(&self.holder_owner, site);
@@ -2383,6 +2450,12 @@ impl DurabilityRoot {
         semantic: bool,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
+        #[cfg(any(test, feature = "test-support"))]
+        if take_forced_checkout_refusal(caller) {
+            note_checkout_refusal();
+            record_refused_checkout(&self.holder_owner, caller);
+            return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy(())));
+        }
         if issue_cutoff_passed(TokioInstant::now()) {
             note_checkout_refusal();
             record_refused_checkout(&self.holder_owner, caller);

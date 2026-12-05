@@ -94,6 +94,19 @@ fn committed_map_mint_with_unavailable_ground_retries_receipt_not_rejection() ->
     scenario_after_mint(AfterMint::UnavailableGround, false, 0, None)
 }
 
+// #3760 r1 item 6 (T6, MINT half): a MINT whose holder checkout is refused issued no write,
+// so the command keeps `WriteState::Absent` (its expiry is refused in sequence) and parks.
+// RED (by trace) on 161607925: `loop_map_pickup.rs:362` advanced the write to `Unresolved`
+// before `commit_map_item_mint`, so the refused checkout left `Unresolved` and the expired
+// command disconnected instead of being refused in sequence.
+#[test]
+fn refused_map_mint_checkout_keeps_the_write_absent_and_parks() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::RefusedMintCheckout, false, 0, None)
+}
+
 #[test]
 fn m06_holder_fifo_uncertain_mint_keeps_origin_and_retries_receipt() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
@@ -222,6 +235,8 @@ enum AfterMint {
     BusyReceipt,
     /// As `Crash`, then the resend's first Ground read fails without holder contention.
     UnavailableGround,
+    /// The MINT commit's holder checkout is refused before anything is written.
+    RefusedMintCheckout,
 }
 
 fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> TestResult {
@@ -1086,6 +1101,54 @@ fn scenario_after_mint(
                 assert_eq!(write, crate::gameplay_transport::WriteState::Committed);
                 assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
                 println!("map pickup slice D: committed MINT retried from its receipt");
+            }
+            if after_mint == AfterMint::RefusedMintCheckout {
+                // A warm Ground keeps the projection reads (some issued from
+                // `map_item_mint.rs`) out of the move, so the MINT's own checkouts there are,
+                // in order: the bound receipt read, the freeze, then the commit's work-unit
+                // charge. The first two are issued; the commit's checkout is refused.
+                crate::gameplay_transport::loop_move::loop_ground(
+                    &owner,
+                    world.base(),
+                    Some(index),
+                )
+                .await
+                .ok_or("warm ground")?;
+                const MINT_SITE: &str = "durability/map_item_mint.rs";
+                crate::durability::force_checkout_refusals_after(MINT_SITE, 2, 1);
+                // A guarded attempt parks on the busy holder instead of waiting inside it,
+                // as the connection's parked command does.
+                let (step, write) = crate::gameplay_transport::with_command_write(
+                    crate::gameplay_transport::WriteState::Absent,
+                    crate::gameplay_transport::holder_attempt(
+                        true,
+                        item_move(
+                            &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                        ),
+                    ),
+                )
+                .await;
+                assert_eq!(
+                    crate::durability::forced_checkout_refusals_left(MINT_SITE),
+                    0,
+                    "the move never reached the MINT commit's checkout"
+                );
+                assert!(
+                    matches!(step, Err(_) | Ok(ItemMoveStep::HolderBusy(_))),
+                    "a refused MINT checkout parks the command: {step:?}"
+                );
+                assert_eq!(
+                    write,
+                    crate::gameplay_transport::WriteState::Absent,
+                    "a refused MINT checkout issued no write"
+                );
+                // The freeze reserved the MINT; the refused commit charged and wrote nothing.
+                let refused = footprint(&harness.pool).await?;
+                assert_eq!(refused[0], before[0]);
+                assert_eq!(refused[1], before[1] + 1);
+                assert_eq!(refused[2..], before[2..]);
+                assert_eq!(mint_and_move_counts(&harness.pool).await?, (0, 0, 0));
+                println!("map pickup #3760 T6: refused MINT checkout kept the write Absent");
             }
             if matches!(after_mint, AfterMint::BusyHolder | AfterMint::BusyReceipt) {
                 let ItemKey::MapBase { placement_key, .. } = key else {

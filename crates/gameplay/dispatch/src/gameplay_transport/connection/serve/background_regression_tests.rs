@@ -35,6 +35,17 @@ fn parked_hotkey_whose_input_entry_ends_past_its_deadline_is_refused_in_sequence
     parked_hotkey_scenario(Some(admin), true)
 }
 
+// #3760 r1 item 5 (T5) without PostgreSQL: on the never-connected root the park wakes `Turn`
+// at its reconcile backoff, well before the cutoff, with no live holder; entering input then
+// runs past the absolute deadline. The hotkey is not dispatched again and is refused in
+// sequence. RED (by trace) on 161607925: `command.rs:71-84` gave HOTKEY_EQUIP no budget
+// (`deadline` was `None`), so the late input ran the hotkey a second time.
+#[test]
+fn parked_hotkey_whose_input_entry_ends_past_its_deadline_is_refused_without_postgres() -> TestResult
+{
+    parked_hotkey_scenario(None, true)
+}
+
 #[test]
 fn house_buffered_attempt_does_not_refresh_its_deadline() {
     let house = include_str!("house_transfer.rs");
@@ -684,6 +695,8 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
 // `Turn` at the retry floor whether or not anything returned, so that variant needs routed
 // PostgreSQL. The expired variant never connects: its root is the never-connected fixture
 // and the hotkey still takes its FIFO ticket on it.
+// The late-input variant without one is not advanced: it wakes `Turn` at the reconcile
+// backoff and its input entry then runs past the deadline.
 fn parked_hotkey_scenario(admin: Option<String>, late_input: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -829,7 +842,7 @@ async fn parked_hotkey_turn(
             "the returned holder must be back in the idle pool"
         );
         assert!(tokio::time::Instant::now() < deadline - PARK_RESERVE);
-    } else {
+    } else if !late_input {
         tokio::time::advance(
             deadline - PARK_RESERVE - tokio::time::Instant::now()
                 + std::time::Duration::from_millis(1),
@@ -840,7 +853,7 @@ async fn parked_hotkey_turn(
     let wake = parked_wake(&mut stream, &authority, &mut session).await?;
     assert_eq!(
         wake,
-        if holder_returns {
+        if holder_returns || late_input {
             ParkWake::Turn
         } else {
             ParkWake::Expired

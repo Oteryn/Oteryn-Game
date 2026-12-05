@@ -175,6 +175,10 @@ pub mod world_reset;
 
 pub use admission_journal::AdmissionReconnectJournal;
 #[cfg(any(test, feature = "test-support"))]
+pub use db::{
+    force_checkout_refusals, force_checkout_refusals_after, forced_checkout_refusals_left,
+};
+#[cfg(any(test, feature = "test-support"))]
 pub use db::{with_commit_transport_loss, with_stalled_commit_response};
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderWaiter,
