@@ -4,13 +4,17 @@ use oteryn_protocol_oteryn::guild_war::{self as wire, GuildWarIntent};
 use sha2::{Digest, Sha256};
 
 pub(super) fn owns(kind: u32) -> bool {
-    kind == wire::COMMAND_TYPE_GUILD_WAR_INTENT
+    matches!(
+        kind,
+        wire::COMMAND_TYPE_GUILD_WAR_INTENT | wire::COMMAND_TYPE_GUILD_WAR_LIST
+    )
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn guild_war_wire(
         &self,
         admitted: AdmittedSession,
         id: u64,
+        command_type: u32,
         payload: &[u8],
     ) -> GuildReply {
         let Some(fence) = admitted.item_fence else {
@@ -38,6 +42,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GuildReply::Rejected;
         }
         drop(runtime);
+        if command_type == wire::COMMAND_TYPE_GUILD_WAR_LIST {
+            if !payload.is_empty() {
+                return GuildReply::Rejected;
+            }
+            return match self
+                .root
+                .query_guild_war_list(self.character, self.holder, fence)
+                .await
+            {
+                Ok(list) => wire::encode_guild_war_list(&list)
+                    .map_or(GuildReply::Unavailable, GuildReply::Payload),
+                Err(crate::durability::guild::GuildError::Unavailable(_)) => {
+                    GuildReply::Unavailable
+                }
+                Err(_) => GuildReply::Rejected,
+            };
+        }
         let Ok(intent) = wire::decode_guild_war_intent(payload) else {
             return GuildReply::Rejected;
         };

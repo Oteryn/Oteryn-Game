@@ -1,7 +1,8 @@
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use crate::durability::character_progression::{assert_session_fence, uuid_text};
 use crate::durability::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use crate::durability::guild::GuildError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -9,7 +10,10 @@ use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
 use oteryn_gameplay_social_rules::guild::{GuildWarEnd, guild_war_end, validate_guild_war_terms};
-use oteryn_protocol_oteryn::guild_war::{GuildWarIntent, GuildWarResult};
+use oteryn_protocol_oteryn::guild_war::{
+    GuildWarEntry, GuildWarGuildEntry, GuildWarIntent, GuildWarList, GuildWarResult,
+    MAX_GUILD_WAR_LIST_ENTRIES,
+};
 use sqlx::{Postgres, Row, Transaction};
 
 const GUILD_WAR_PASS_MAX: i64 = 100;
@@ -28,6 +32,91 @@ macro_rules! active_war_predicate {
 pub(super) use active_war_predicate;
 
 impl DurabilityRoot {
+    pub async fn query_guild_war_list(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<GuildWarList, GuildError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let result: Result<GuildWarList, GuildError> = async {
+                        assert_recovery_fence(&mut tx, &recovery).await?;
+                        lock_admission_relations(&mut tx).await?;
+                        if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                            return Err(GuildError::NotCurrent);
+                        }
+                        let world = fence.runtime_scope.world_id();
+                        let actor = fence.character_id.as_bytes();
+                        let actor_guild = leader_guild(&mut tx, actor, world.as_bytes()).await?;
+                        let guild_rows = sqlx::query(
+                            "SELECT guild_id::text,name FROM game_guilds WHERE world_id=encode($1,'hex')::uuid AND state=2 AND guild_id<>encode($2,'hex')::uuid ORDER BY name_key,guild_id LIMIT $3",
+                        )
+                        .bind(world.as_bytes().as_slice())
+                        .bind(actor_guild.as_slice())
+                        .bind(i64::try_from(MAX_GUILD_WAR_LIST_ENTRIES).map_err(|_| GuildError::InvalidInput)?)
+                        .fetch_all(&mut *tx)
+                        .await?;
+                        let guilds = guild_rows
+                            .iter()
+                            .map(|row| {
+                                Ok(GuildWarGuildEntry {
+                                    guild: uuid_text(&row.try_get::<String, _>("guild_id")?)
+                                        .map_err(|_| GuildError::InvalidInput)?,
+                                    name: row.try_get("name")?,
+                                })
+                            })
+                            .collect::<Result<Vec<_>, GuildError>>()?;
+                        let war_rows = sqlx::query(
+                            "SELECT w.war_id::text,w.state,g.guild_id::text,g.name FROM game_guild_wars w JOIN game_guilds g ON g.guild_id=CASE WHEN w.declaring_guild=encode($2,'hex')::uuid THEN w.opposing_guild ELSE w.declaring_guild END WHERE w.world_id=encode($1,'hex')::uuid AND (w.declaring_guild=encode($2,'hex')::uuid OR w.opposing_guild=encode($2,'hex')::uuid) AND w.state IN(1,2) ORDER BY w.war_id LIMIT $3",
+                        )
+                        .bind(world.as_bytes().as_slice())
+                        .bind(actor_guild.as_slice())
+                        .bind(i64::try_from(MAX_GUILD_WAR_LIST_ENTRIES).map_err(|_| GuildError::InvalidInput)?)
+                        .fetch_all(&mut *tx)
+                        .await?;
+                        let wars = war_rows
+                            .iter()
+                            .map(|row| {
+                                Ok(GuildWarEntry {
+                                    war: uuid_text(&row.try_get::<String, _>("war_id")?)
+                                        .map_err(|_| GuildError::InvalidInput)?,
+                                    opponent: uuid_text(&row.try_get::<String, _>("guild_id")?)
+                                        .map_err(|_| GuildError::InvalidInput)?,
+                                    opponent_name: row.try_get("name")?,
+                                    state: u8::try_from(row.try_get::<i16, _>("state")?)
+                                        .map_err(|_| GuildError::InvalidInput)?,
+                                })
+                            })
+                            .collect::<Result<Vec<_>, GuildError>>()?;
+                        Ok(GuildWarList { guilds, wars })
+                    }
+                    .await;
+                    match result {
+                        Ok(list) => {
+                            commit_semantic_read(tx, deadline).await?;
+                            Ok(Ok(list))
+                        }
+                        Err(GuildError::Unavailable(error)) => {
+                            tx.rollback().await?;
+                            Err(error)
+                        }
+                        Err(error) => {
+                            tx.rollback().await?;
+                            Ok(Err(error))
+                        }
+                    }
+                })
+            })
+            .await?
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "independent authority, replay, wire, identity and database-time trust inputs"

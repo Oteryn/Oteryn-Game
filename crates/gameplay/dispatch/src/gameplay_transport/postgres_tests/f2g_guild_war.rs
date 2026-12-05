@@ -21,6 +21,7 @@ enum Case {
     AcceptedWar,
     V1,
     BankHistory,
+    Picker,
 }
 
 #[test]
@@ -38,6 +39,11 @@ fn f2g_guild_bank_history_lists_war_reserve_and_settlement() -> TestResult {
     item_look_fixtures::large_stack(|| scenario(Case::BankHistory))
 }
 
+#[test]
+fn f2g_guild_war_picker_lists_server_guilds_and_wars() -> TestResult {
+    item_look_fixtures::large_stack(|| scenario(Case::Picker))
+}
+
 fn scenario(case: Case) -> TestResult {
     run(async move |admin| {
         reset();
@@ -45,6 +51,7 @@ fn scenario(case: Case) -> TestResult {
             Case::AcceptedWar => "f2g_accepted_war",
             Case::V1 => "f2g_war_v1",
             Case::BankHistory => "f2g_war_history",
+            Case::Picker => "f2g_war_picker",
         };
         let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
         prepare_current_session(&h).await?;
@@ -245,6 +252,27 @@ fn scenario(case: Case) -> TestResult {
                     (3, 1, DEPOSIT - fee - u64::from(stake) / 10)
                 );
             } else {
+                if matches!(case, Case::Picker) {
+                    let command_id = leader.continuity.next_command_id;
+                    let (status, bytes) = guild_wire_fixtures::exchange(
+                        &owner,
+                        &mut leader,
+                        command_id,
+                        war::COMMAND_TYPE_GUILD_WAR_LIST,
+                        &[],
+                    )
+                    .await?;
+                    assert_eq!(status, CommandStatus::Accepted);
+                    let list = war::decode_guild_war_list(&bytes).map_err(debug)?;
+                    assert!(list.guilds.iter().any(|entry| {
+                        entry.guild == opposing && entry.name == "Opposing Guild"
+                    }));
+                    assert!(list.wars.iter().any(|entry| {
+                        entry.war == war
+                            && entry.opponent == opposing
+                            && entry.opponent_name == "Opposing Guild"
+                    }));
+                }
                 assert_eq!(
                     war_command(&owner, &mut opponent, war::GuildWarIntent::Refuse { war })
                         .await?
