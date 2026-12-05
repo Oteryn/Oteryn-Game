@@ -46,15 +46,9 @@ impl Request {
             wire::preview::COMMAND_PREVIEW => {
                 wire::preview::Request::decode(payload).map(Self::Preview)
             }
-            wire::COMMAND_QUERY => match wire::QueryItem::decode(payload)? {
-                wire::QueryItem::Instance(item) => Some(Self::Query(item)),
-                wire::QueryItem::Handle(_) => None,
-            },
+            wire::COMMAND_QUERY => wire::decode_item(payload).map(Self::Query),
             wire::COMMAND_SET => wire::SetRequest::decode(payload).map(Self::Set),
-            wire::COMMAND_PROJECTION => match wire::QueryItem::decode(payload)? {
-                wire::QueryItem::Instance(item) => Some(Self::Projection(item)),
-                wire::QueryItem::Handle(_) => None,
-            },
+            wire::COMMAND_PROJECTION => wire::decode_item(payload).map(Self::Projection),
             _ => None,
         }
     }
