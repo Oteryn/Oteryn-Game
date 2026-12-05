@@ -21,6 +21,11 @@ impl Outbox {
         };
         let mut mailbox = lock(&self.0);
         mailbox.stash.carried = oteryn_client_ui::depot::deposit_items(&sources);
+        mailbox.stash.backpack = sources
+            .items
+            .inventory
+            .main_backpack
+            .map(|item| item.handle);
         mailbox.stash.actions_selected =
             session.feature_selected(oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1);
     }
@@ -58,5 +63,24 @@ impl Outbox {
     }
     pub(crate) fn bevy_stash_result(&self, response: &StashResponse) {
         self.stash_result(response);
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn bevy_stash_carried(&self, handle: oteryn_session::ItemHandle, backpack: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.stash.backpack = backpack.then_some(handle);
+        mailbox.stash.carried = vec![oteryn_client_runtime::depot::ItemEntry {
+            appearance_id: 0,
+            handle,
+            item_definition_ref: std::num::NonZeroU32::MIN,
+            count: if backpack {
+                std::num::NonZeroU32::MIN
+            } else {
+                std::num::NonZeroU32::new(5).unwrap_or(std::num::NonZeroU32::MIN)
+            },
+            sub_type: 0,
+        }];
     }
 }

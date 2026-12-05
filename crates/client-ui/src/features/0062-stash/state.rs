@@ -22,6 +22,7 @@ pub struct StashPanel {
     pub row: Option<usize>,
     /// Live carried inventory and connected bag views, shared with the depot grid.
     pub carried: Vec<oteryn_client_runtime::depot::ItemEntry>,
+    pub backpack: Option<oteryn_client_runtime::stash::ItemHandle>,
     pub pending: bool,
     pub feedback: Option<String>,
 }

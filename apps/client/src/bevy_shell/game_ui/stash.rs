@@ -44,6 +44,10 @@ enum Kind {
     Row(usize),
     RowAction([u8; 16], StashRowAction),
     Stow(usize),
+    StowAmount,
+    StowMatching,
+    StowContents,
+    StowStack,
     Confirm,
     Cancel,
     Market,
@@ -54,8 +58,13 @@ struct Control {
     revision: u64,
     kind: Kind,
 }
+#[derive(Clone, Copy)]
+enum AmountTarget {
+    Withdraw(usize),
+    Stow(oteryn_client_runtime::stash::ItemHandle),
+}
 struct Amount {
-    row: usize,
+    target: AmountTarget,
     value: u32,
     max: u32,
 }
@@ -71,6 +80,7 @@ struct State {
     confirm: Option<Entity>,
     market_available: bool,
     row_menu: Option<[u8; 16]>,
+    carried_menu: Option<(usize, bool)>,
     loot_available: bool,
 }
 pub(super) fn install(app: &mut App) {
@@ -124,6 +134,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         }
         Kind::Row(row) => {
             state.row_menu = None;
+            state.carried_menu = None;
             if state.amount.is_some() {
                 return;
             }
@@ -137,7 +148,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 && let Some(item) = panel.rows.get(*index).filter(|item| item.quantity > 0)
             {
                 state.amount = Some(Amount {
-                    row,
+                    target: AmountTarget::Withdraw(row),
                     value: 1,
                     max: item.quantity,
                 });
@@ -145,6 +156,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             }
         }
         Kind::Cancel => {
+            state.carried_menu = None;
             state.amount = None;
             state.confirm = None;
             state.dirty = true;
@@ -152,19 +164,89 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         Kind::Confirm => {
             if let Some(amount) = state.amount.take()
                 && let Some(panel) = &state.panel
-                && let Some(intent) = visible_withdraw(panel, amount.row, amount.value)
             {
-                play.link.stash_request_bound(panel, intent);
+                let intent = match amount.target {
+                    AmountTarget::Withdraw(row) => visible_withdraw(panel, row, amount.value),
+                    AmountTarget::Stow(handle) => Some(Intent::StowQuantity {
+                        handle,
+                        amount: amount.value,
+                    }),
+                };
+                if let Some(intent) = intent {
+                    play.link.stash_request_bound(panel, intent);
+                }
                 state.dirty = true;
             }
         }
         Kind::Stow(row) if state.amount.is_none() => {
-            if let Some(panel) = &state.panel
-                && let Some(intent) =
-                    oteryn_client_ui::stash::carried_intent(panel, &panel.carried, row)
-            {
-                play.link.stash_request_bound(panel, intent);
+            let Some(panel) = state
+                .panel
+                .as_ref()
+                .filter(|panel| panel.selected && !panel.pending)
+            else {
+                return;
+            };
+            let Some(item) = panel.carried.get(row) else {
+                return;
+            };
+            if panel.actions_selected {
+                let container = panel.backpack == Some(item.handle)
+                    || play.view.scene().container_flag(item.appearance_id) == Some(true)
+                    || play
+                        .link
+                        .container_panel()
+                        .views
+                        .as_ref()
+                        .is_some_and(|views| {
+                            views.views.iter().any(|view| {
+                                view.browse.is_none() && view.container_handle == item.handle
+                            })
+                        });
+                state.row_menu = None;
+                state.carried_menu =
+                    (state.carried_menu != Some((row, container))).then_some((row, container));
+                state.dirty = true;
+            } else {
+                play.link
+                    .stash_request_bound(panel, Intent::Stow(item.handle));
             }
+        }
+        Kind::StowAmount | Kind::StowMatching | Kind::StowContents | Kind::StowStack
+            if state.amount.is_none() =>
+        {
+            let Some((row, container)) = state.carried_menu else {
+                return;
+            };
+            let Some(panel) = state.panel.as_ref().filter(|panel| panel.actions_selected) else {
+                return;
+            };
+            let Some(item) = panel.carried.get(row) else {
+                return;
+            };
+            let handle = item.handle;
+            match kind {
+                Kind::StowAmount if !container => {
+                    state.amount = Some(Amount {
+                        target: AmountTarget::Stow(handle),
+                        value: 1,
+                        max: item.count.get().min(100),
+                    });
+                }
+                Kind::StowMatching if !container => {
+                    play.link
+                        .stash_request_bound(panel, Intent::StowMatching(handle));
+                }
+                Kind::StowContents if container => {
+                    play.link
+                        .stash_request_bound(panel, Intent::StowContents(handle));
+                }
+                Kind::StowStack if !container => {
+                    play.link.stash_request_bound(panel, Intent::Stow(handle));
+                }
+                _ => return,
+            }
+            state.carried_menu = None;
+            state.dirty = true;
         }
         Kind::Reverse if state.amount.is_none() => play.link.stash_reverse(),
         Kind::Sort if state.amount.is_none() => play.link.stash_sort(),
@@ -207,6 +289,7 @@ fn open_row_menu(
         return;
     }
     event.propagate(false);
+    state.carried_menu = None;
     state.row_menu = (state.row_menu != Some(row.0)).then_some(row.0);
     state.dirty = true;
 }
@@ -353,7 +436,8 @@ fn keyboard(
                 }
             }
         } else if event.key_code == KeyCode::Escape && !event.repeat {
-            if state.row_menu.take().is_some() {
+            let menu_open = state.row_menu.take().is_some() | state.carried_menu.take().is_some();
+            if menu_open {
                 state.dirty = true;
             } else {
                 perform(&owner, &mut state, Kind::Close);
@@ -420,6 +504,7 @@ fn project(
     }
     if changed {
         state.row_menu = None;
+        state.carried_menu = None;
         state.amount = None;
         state.filter = None;
         state.confirm = None;

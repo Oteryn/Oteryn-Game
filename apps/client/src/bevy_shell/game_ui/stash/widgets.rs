@@ -54,14 +54,20 @@ pub(super) fn build(
     commands.entity(overlay).add_child(root);
     source::dialog_caption(commands, root, "Supply Stash — Ctrl+S", skins.font.clone());
     if let Some(amount) = &state.amount {
-        if let Some(index) = visible_rows(panel).get(amount.row) {
-            label(
-                commands,
-                skins,
-                root,
-                format!("Withdraw {}", panel.rows[*index].definition_key),
-            );
-        }
+        let caption = match amount.target {
+            AmountTarget::Withdraw(row) => {
+                if let Some(index) = visible_rows(panel).get(row) {
+                    label(
+                        commands,
+                        skins,
+                        root,
+                        format!("Withdraw {}", panel.rows[*index].definition_key),
+                    );
+                }
+                "Withdraw (Enter)"
+            }
+            AmountTarget::Stow(_) => "Stow (Enter)",
+        };
         label(commands, skins, root, format!("Amount (1–{})", amount.max));
         let mut text = EditableText::new(amount.value.to_string());
         text.max_characters = Some(10);
@@ -92,15 +98,7 @@ pub(super) fn build(
             root,
             "Up/Down: ±10 · PageUp: maximum · PageDown: minimum",
         );
-        button(
-            commands,
-            skins,
-            root,
-            state,
-            Kind::Confirm,
-            "Withdraw (Enter)",
-            true,
-        );
+        button(commands, skins, root, state, Kind::Confirm, caption, true);
         button(
             commands,
             skins,
@@ -149,15 +147,23 @@ pub(super) fn build(
         }
         let enabled = panel.selected && !panel.pending;
         supply_controls(commands, skins, root, state, &supply, enabled);
-        label(
-            commands,
-            skins,
-            root,
-            "Carried items — click to stow the whole stack at a depot",
-        );
-        let carried = line(commands, root);
+        label(commands, skins, root, "Carried items");
+        let carried = commands
+            .spawn((
+                ScrollArea,
+                crate::bevy_shell::game_ui::install::RememberScroll("stash", 1),
+                Node {
+                    max_height: px(90.),
+                    overflow: Overflow::scroll_y(),
+                    column_gap: px(5.),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(root).add_child(carried);
         for (row, item) in panel.carried.iter().enumerate() {
-            button(
+            let entity = button(
                 commands,
                 skins,
                 carried,
@@ -166,6 +172,27 @@ pub(super) fn build(
                 &format!("Stow item {} × {}", item.item_definition_ref, item.count),
                 enabled,
             );
+            if state
+                .carried_menu
+                .is_some_and(|(selected, _)| selected == row)
+            {
+                commands.entity(entity).insert(Checked);
+            }
+        }
+        if let Some((_, container)) = state.carried_menu {
+            let menu = line(commands, root);
+            let actions: &[(Kind, &str)] = if container {
+                &[(Kind::StowContents, "Stow contents")]
+            } else {
+                &[
+                    (Kind::StowAmount, "Stow quantity"),
+                    (Kind::StowStack, "Stow stack"),
+                    (Kind::StowMatching, "Stow all matching"),
+                ]
+            };
+            for &(kind, caption) in actions {
+                button(commands, skins, menu, state, kind, caption, enabled);
+            }
         }
         let filters = line(commands, root);
         for (kind, caption) in [

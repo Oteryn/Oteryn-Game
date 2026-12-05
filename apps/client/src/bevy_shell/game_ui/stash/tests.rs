@@ -754,3 +754,46 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
+    let source = std::num::NonZeroU64::MIN;
+    for (button, backpack, expected) in [
+        (
+            "Stow quantity",
+            false,
+            stash::StashAction::StowQuantity {
+                handle: source,
+                amount: 2,
+            },
+        ),
+        (
+            "Stow all matching",
+            false,
+            stash::StashAction::StowMatching(source),
+        ),
+        (
+            "Stow contents",
+            true,
+            stash::StashAction::StowContents(source),
+        ),
+    ] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        outbox.bevy_stash_actions_selected();
+        outbox.bevy_stash_carried(source, backpack);
+        app.update();
+        while commands.try_recv().is_ok() {}
+        click(&mut app, Kind::Stow(0))?;
+        assert!(commands.try_recv().is_err());
+        click_label(&mut app, button)?;
+        if !backpack && button == "Stow quantity" {
+            press(&mut app, KeyCode::ArrowRight);
+            click(&mut app, Kind::Confirm)?;
+        }
+        let PlayCommand::Stash(command) = commands.try_recv()? else {
+            return Err("expected a command 79 stash request".into());
+        };
+        assert_eq!(command.intent.action, expected);
+    }
+    Ok(())
+}
