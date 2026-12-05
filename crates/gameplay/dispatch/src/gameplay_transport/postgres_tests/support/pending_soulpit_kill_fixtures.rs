@@ -18,10 +18,10 @@ use oteryn_gameplay_entities::carrier::soulpit::SoulpitWaveRequest;
 /// killed boss. The Instance is not the owner's runtime, so the caller must stop before the
 /// settlement binds the corpse (it may only drive the queue up to the Animus read).
 pub(super) async fn queue_soulpit_boss_kill(
-    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     fence: &CurrentCharacterGameplayFence,
     actor: ExactActorRef,
-) -> Result<ExactActorRef, String> {
+) -> super::TestResult<ExactActorRef> {
     let world = WorldId::decode(&id(131)).map_err(debug)?;
     let (controller, _) =
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
