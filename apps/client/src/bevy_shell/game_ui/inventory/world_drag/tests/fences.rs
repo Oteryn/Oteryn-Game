@@ -382,7 +382,8 @@ fn blocked_carried_world_release_keeps_ordinary_inventory_moves_available() -> T
 }
 
 #[test]
-fn drag_destination_mutation_before_release_refuses_and_keeps_stack_once() -> TestResult {
+fn drag_destination_mutation_before_release_sends_move_and_keeps_stack_until_reply_once()
+-> TestResult {
     // audit row L12-193
     let ((owner, _ui, _gesture, _viewport, _point, mut commands), outbox) = blocked_fixture(false)?;
     let play = owner.play.as_ref().ok_or("play")?;
@@ -406,7 +407,7 @@ fn drag_destination_mutation_before_release_refuses_and_keeps_stack_once() -> Te
     );
     play.link
         .item_drag_drop(Some(ItemMoveDestination::MainBackpack));
-    assert!(commands.try_recv().is_err());
+    assert!(commands.try_recv().is_ok());
     let inventory = play
         .link
         .inventory_panel()

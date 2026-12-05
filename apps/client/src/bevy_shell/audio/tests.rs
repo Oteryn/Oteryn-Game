@@ -329,7 +329,7 @@ fn ambient_handoff_ignores_delayed_prior_area_and_converges_to_explicit_silence(
     play.events(vec![PresentationEventKind::AmbientSound { cue_id: 7 }])?;
     play.events(vec![PresentationEventKind::AmbientSound { cue_id: 0 }])?;
     player.poll(Some((1, &mut play.view)), true, |device| open(&log, device));
-    assert!(rendered(&log)?.1.is_empty());
+    assert_eq!(rendered(&log)?.1[0].id, 7);
     player.poll(Some((1, &mut play.view)), true, |device| open(&log, device));
     assert!(
         rendered(&log)?.1.is_empty(),

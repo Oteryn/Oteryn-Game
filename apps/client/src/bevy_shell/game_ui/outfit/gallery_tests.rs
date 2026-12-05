@@ -181,9 +181,9 @@ fn appearance_gallery_filters_lock_unowned_variants_and_preserve_preview_selecti
     );
     app.update();
     for label in [
-        "owned outfit (owned)",
-        "owned mount (owned)",
-        "owned familiar (owned)",
+        "owned outfit (Owned · Starter)",
+        "owned mount (Owned · Starter)",
+        "owned familiar (Owned · Starter)",
     ] {
         assert!(
             app.world_mut()

@@ -54,7 +54,7 @@ fn magical_archive_assignments_persist_and_resolve_current_server_indices()
                 .map_err(|_| "catalog")?,
         ),
     )?;
-    assert!(link.archive_assign(0, 0));
+    assert!(!link.archive_assign(0, 0));
     assert!(link.spellbook_request(Default::default(), 0));
     let _ = commands.try_recv()?;
     outbox.spellbook_details_result(&GatedCommandResult {

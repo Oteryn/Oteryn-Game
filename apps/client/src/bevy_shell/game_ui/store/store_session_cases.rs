@@ -40,6 +40,12 @@ fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_
     assert_eq!(command(&mut rx)?.command_type, 501);
     click(&mut app, Kind::Products)?;
     assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+    reply(
+        &outbox,
+        page(250).encode().map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
     click(&mut app, Kind::Buy)?;
     let confirm = app.world_mut().query::<(Entity, &Action)>().iter(app.world())
         .find_map(|(entity, action)| (action.kind == Kind::Confirm).then_some(entity)).ok_or("confirm")?;

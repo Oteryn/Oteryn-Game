@@ -413,6 +413,8 @@ mod audit_reconnect_tests {
         assert!(commands.try_recv().is_ok());
         // The acknowledgement is lost; re-entry supplies the committed offer snapshot.
         outbox.bevy_tutorial_vocation_initialize();
+        link.tutorial_vocation_request(None);
+        assert!(commands.try_recv().is_ok());
         outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
             command_id: 2,
             server_sequence: 2,

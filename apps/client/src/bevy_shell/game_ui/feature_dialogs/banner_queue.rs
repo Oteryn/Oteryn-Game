@@ -453,7 +453,7 @@ mod tests {
                         levels: vec![
                             ProficiencyCatalogueLevel {
                                 selected: None,
-                                perks: vec![],
+                                perks: vec!["Damage: 1".into()],
                             };
                             9
                         ],

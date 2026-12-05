@@ -851,7 +851,7 @@ fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> Te
                 page: 0,
                 has_more: false,
                 rows: vec![AccountAchievementRow {
-                    key: "audit:old".into(),
+                    key: "oteryn:achievement/audit_old".into(),
                     name: "Delayed old achievement".into(),
                     description: "stale".into(),
                     grade: 1,

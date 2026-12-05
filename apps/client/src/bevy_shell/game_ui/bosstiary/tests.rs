@@ -945,7 +945,7 @@ fn reconnect_snapshot_wins_over_reordered_boss_progress_and_cooldown()
             category: 1,
             kills,
             thresholds: [1, 2, 3],
-            points: [1, 2, 3],
+            points: [10, 20, 30],
             look: 1,
             object: false,
         }],

@@ -41,7 +41,7 @@ fn bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_obse
                 category: 1,
                 kills,
                 thresholds: [1, 2, 3],
-                points: [1, 2, 3],
+                points: [10, 20, 30],
                 look: 1,
                 object: false,
             }],

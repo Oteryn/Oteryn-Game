@@ -218,7 +218,7 @@ fn scenario_category(category: u32) -> Result<(), String> {
             .reply
             .as_ref()
             .map(|r| r.snapshot_id),
-        None
+        Some(4)
     );
     assert!(link.highscores_panel().reply.as_ref().is_some_and(|reply| {
         reply

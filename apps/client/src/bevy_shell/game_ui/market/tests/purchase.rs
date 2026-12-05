@@ -423,7 +423,9 @@ fn recovered_partial_fill_agrees_across_book_own_offers_and_history_without_pend
     // audit row L12-194
     let (mut app, mut commands, outbox, confirm) = ready("2")?;
     app.world_mut().trigger(Activate { entity: confirm });
-    let _dropped_acceptance = feature(&mut commands)?;
+    let PlayCommand::Market(_dropped_acceptance) = commands.try_recv()? else {
+        return Err("purchase command".into());
+    };
     let mut reduced = offer();
     reduced.amount = 3;
     replace_book(&app, &mut commands, &outbox, vec![reduced.clone()])?;
