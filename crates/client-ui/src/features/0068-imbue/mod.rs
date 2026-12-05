@@ -124,15 +124,16 @@ impl ImbuePanel {
             && self.item.is_some()
             && !self.pending
             && self.window.as_ref().is_some_and(|window| {
+                let Some(offer) = window.offers.get(self.offer) else {
+                    return false;
+                };
                 self.slot < window.slot_count
-                    && self.offer < window.offers.len()
-                    && !window
-                        .applied
-                        .iter()
-                        .any(|applied| applied.slot == self.slot)
+                    && !window.applied.iter().any(|applied| {
+                        applied.slot == self.slot
+                            || conflict_group(applied.family) == conflict_group(offer.family)
+                    })
                     && (!self.details_selected
                         || self.details.as_ref().is_some_and(|details| {
-                            let offer = &window.offers[self.offer];
                             Some(details.item) == self.item
                                 && details.quotes.iter().any(|quote| {
                                     quote.family == offer.family
@@ -153,6 +154,15 @@ impl ImbuePanel {
                         .iter()
                         .any(|applied| applied.slot == self.slot)
             })
+    }
+}
+
+/// One-based families corresponding to the server's imbuement_category_group.
+fn conflict_group(family: u8) -> u8 {
+    match family {
+        21..=25 => 2,
+        26 => 13,
+        other => other,
     }
 }
 

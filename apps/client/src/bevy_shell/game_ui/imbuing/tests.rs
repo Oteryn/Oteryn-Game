@@ -12,7 +12,7 @@ fn panel() -> ImbuePanel {
             slot_count: 2,
             applied: vec![imbuement::AppliedImbuement {
                 slot: 0,
-                family: 1,
+                family: 3,
                 tier: 2,
                 remaining_ms: 123_000,
             }],

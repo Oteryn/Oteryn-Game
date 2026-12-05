@@ -85,3 +85,17 @@ fn t115_cost_and_chance_detail_follows_the_selected_offer_and_its_quote() {
     panel.details = None;
     assert!(!panel.can_apply());
 }
+
+#[test]
+fn imbuement_parity_rejects_conflicting_families_in_different_slots() {
+    let mut panel = panel();
+    panel.details_selected = false;
+    if let Some(window) = &mut panel.window {
+        window.applied[0].family = 21;
+        window.offers[0].family = 22;
+    }
+    assert!(panel.select_slot(0));
+    assert!(request(&mut panel, Intent::Apply).is_none());
+    assert!(panel.select_offer(1));
+    assert!(request(&mut panel, Intent::Apply).is_some());
+}
