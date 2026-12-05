@@ -243,7 +243,14 @@ macro_rules! authority_methods {
             _payload: Vec<u8>,
         ) -> impl std::future::Future<Output = (oteryn_protocol_oteryn::CommandStatus, Vec<u8>)>
         {
-            async { (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()) }
+            async {
+                (
+                    oteryn_protocol_oteryn::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::store::encode_store_refusal(
+                        oteryn_protocol_oteryn::store::StoreRefusal::CapabilityRequired,
+                    ),
+                )
+            }
         }
     };
 }
@@ -265,6 +272,10 @@ macro_rules! composed_methods {
 pub(super) use composed_methods;
 
 const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, Vec::new());
+
+fn refused(reason: wire::StoreRefusal) -> (CommandStatus, Vec<u8>) {
+    (CommandStatus::Rejected, wire::encode_store_refusal(reason))
+}
 
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -293,7 +304,7 @@ pub(super) async fn execute(
                     .selected_capabilities
                     .contains(wire::browse::CAPABILITY_HOME_V1)
             {
-                return REJECTED;
+                return refused(wire::StoreRefusal::CapabilityRequired);
             }
             let Ok(query) = wire::browse::Query::decode(payload) else {
                 return REJECTED;
@@ -370,7 +381,9 @@ pub(super) async fn execute(
             } else if request.category == catalogue::BLESSING_CATEGORY {
                 BLESSING_CATALOGUE.as_ref()
             } else if wire::cosmetic_tokens::eligible(&request.category) {COSMETIC_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()};
-            let Some(catalogue)=catalogue else {return REJECTED};
+            let Some(catalogue)=catalogue else {
+                return refused(wire::StoreRefusal::CatalogueUnavailable);
+            };
             if let Some(active) = CATALOGUE.as_ref() {
                 if request.page_cursor.is_empty() {
                     prey_retry::recover_on_open(owner, admitted).await;
@@ -378,7 +391,7 @@ pub(super) async fn execute(
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
             }
             let Some(page) = catalogue_page(owner, admitted, catalogue, &request).await else {
-                return REJECTED;
+                return refused(wire::StoreRefusal::CatalogueUnavailable);
             };
             wire::encode_catalogue_page(&page)
         }
@@ -395,10 +408,16 @@ pub(super) async fn execute(
         }
         wire::COMMAND_TYPE_STORE_HISTORY_PAGE => {
             let Ok(request) = wire::decode_coin_history_request(payload) else { return REJECTED; };
-            let Some(account) = admitted.controller.map(|controller| controller.account_id) else { return REJECTED; };
-            let Some(platform) = owner.store.as_ref() else { return REJECTED; };
+            let Some(account) = admitted.controller.map(|controller| controller.account_id) else {
+                return refused(wire::StoreRefusal::HistoryUnavailable);
+            };
+            let Some(platform) = owner.store.as_ref() else {
+                return refused(wire::StoreRefusal::HistoryUnavailable);
+            };
             let mut client = platform.lock().await;
-            let Some(page) = coin_history::page(&mut client, &uuid_text(&account), &request).await else { return REJECTED; };
+            let Some(page) = coin_history::page(&mut client, &uuid_text(&account), &request).await else {
+                return refused(wire::StoreRefusal::HistoryUnavailable);
+            };
             wire::encode_coin_history_page(&page)
         }
         wire::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE => {
@@ -407,7 +426,7 @@ pub(super) async fn execute(
                 .selected_capabilities
                 .contains(wire::CAPABILITY_STORE_PURCHASE_HISTORY_V1)
             {
-                return REJECTED;
+                return refused(wire::StoreRefusal::CapabilityRequired);
             }
             let Ok(request) = wire::decode_history_request(payload) else {
                 return REJECTED;
@@ -416,16 +435,16 @@ pub(super) async fn execute(
                 None
             } else {
                 let Some(cursor) = parse_history_cursor(&request.page_cursor) else {
-                    return REJECTED;
+                    return refused(wire::StoreRefusal::InvalidCursor);
                 };
                 Some(cursor)
             };
             let Some(account) = admitted.controller.map(|controller| controller.account_id) else {
-                return REJECTED;
+                return refused(wire::StoreRefusal::HistoryUnavailable);
             };
             let Ok(mut rows) = owner.root.store_purchase_history_page(account, after, 33).await
             else {
-                return REJECTED;
+                return refused(wire::StoreRefusal::HistoryUnavailable);
             };
             let next_page_cursor = if rows.len() == 33 {
                 format_history_cursor(rows[31].purchased_at_ms, &rows[31].purchase_request_id)

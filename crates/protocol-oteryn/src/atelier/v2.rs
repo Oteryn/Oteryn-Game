@@ -164,6 +164,14 @@ pub struct AtelierReply {
     pub resistance_capped: bool,
 }
 
+/// More specific cause for a refused Atelier v2 operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum AtelierRefusal {
+    AtelierRejected = 1,
+    VesselRejected = 2,
+}
+
 pub fn encode_query() -> Vec<u8> {
     Vec::new()
 }
@@ -302,6 +310,13 @@ pub fn decode_replace_vessel(bytes: &[u8]) -> Result<ReplaceVesselRequest, Error
 }
 
 pub fn encode_reply(value: &AtelierReply) -> Result<Vec<u8>, Error> {
+    encode_reply_with_refusal(value, None)
+}
+
+pub fn encode_reply_with_refusal(
+    value: &AtelierReply,
+    refusal: Option<AtelierRefusal>,
+) -> Result<Vec<u8>, Error> {
     if value.gems.len() > super::MAX_GEMS
         || value.grades.len() > super::MAX_GRADE_ENTRIES
         || value.quality_quotes.len() > 3
@@ -400,6 +415,12 @@ pub fn encode_reply(value: &AtelierReply) -> Result<Vec<u8>, Error> {
     }
     push_varint_field(&mut out, 12, u64::from(value.vessel_node_bonus));
     push_varint_field(&mut out, 13, u64::from(value.resistance_capped));
+    if let Some(reason) = refusal {
+        if !value.refused {
+            return Err(Error::Malformed);
+        }
+        push_varint_field(&mut out, 15, reason as u64);
+    }
     if out.len() > MAX_REPLY_BYTES {
         Err(Error::LimitExceeded)
     } else {
@@ -509,6 +530,10 @@ pub fn decode_reply_for_session(
             114 => {
                 read_bytes(bytes, &mut at)?;
             }
+            120 => match read_varint(bytes, &mut at)? {
+                1 | 2 => {}
+                _ => return Err(Error::Malformed),
+            },
             _ => return Err(Error::Malformed),
         }
     }
@@ -529,6 +554,29 @@ pub fn decode_reply_for_session(
     };
     encode_reply(&value)?;
     Ok((value, offer))
+}
+
+pub fn decode_refusal_reason(bytes: &[u8]) -> Result<Option<AtelierRefusal>, Error> {
+    let mut at = 0;
+    let mut reason = None;
+    while at < bytes.len() {
+        let tag = read_varint(bytes, &mut at)?;
+        if tag == 120 {
+            let value = match read_varint(bytes, &mut at)? {
+                1 => AtelierRefusal::AtelierRejected,
+                2 => AtelierRefusal::VesselRejected,
+                _ => return Err(Error::Malformed),
+            };
+            set_once(&mut reason, value)?;
+        } else if tag & 7 == 2 {
+            read_bytes(bytes, &mut at)?;
+        } else if tag & 7 == 0 {
+            read_varint(bytes, &mut at)?;
+        } else {
+            return Err(Error::Malformed);
+        }
+    }
+    Ok(reason)
 }
 
 fn decode_gem(bytes: &[u8]) -> Result<GemView, Error> {
@@ -680,6 +728,14 @@ mod tests {
             resistance_capped: false,
         };
         assert_eq!(decode_reply(&encode_reply(&refusal)?)?, refusal);
+        for reason in [
+            AtelierRefusal::AtelierRejected,
+            AtelierRefusal::VesselRejected,
+        ] {
+            let bytes = encode_reply_with_refusal(&refusal, Some(reason))?;
+            assert_eq!(decode_reply(&bytes)?, refusal);
+            assert_eq!(decode_refusal_reason(&bytes)?, Some(reason));
+        }
         let mut partial = value.clone();
         partial.vessels.pop();
         assert!(encode_reply(&partial).is_err());

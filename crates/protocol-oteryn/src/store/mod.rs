@@ -18,6 +18,30 @@ pub use purchase::*;
 pub use crate::charm_wire::CyclopediaWireError as StoreWireError;
 use crate::charm_wire::{read_bytes, read_varint, set_once};
 
+/// Machine-readable reason carried by a rejected store command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum StoreRefusal {
+    CapabilityRequired = 1,
+    InvalidCursor = 2,
+    CatalogueUnavailable = 3,
+    HistoryUnavailable = 4,
+}
+
+pub fn encode_store_refusal(reason: StoreRefusal) -> Vec<u8> {
+    vec![8, reason as u8]
+}
+
+pub fn decode_store_refusal(input: &[u8]) -> Result<StoreRefusal, StoreWireError> {
+    match input {
+        [8, 1] => Ok(StoreRefusal::CapabilityRequired),
+        [8, 2] => Ok(StoreRefusal::InvalidCursor),
+        [8, 3] => Ok(StoreRefusal::CatalogueUnavailable),
+        [8, 4] => Ok(StoreRefusal::HistoryUnavailable),
+        _ => Err(StoreWireError::Malformed),
+    }
+}
+
 pub const CAPABILITY_STORE_V1: u32 = 154;
 pub const CAPABILITY_STORE_PURCHASE_HISTORY_V1: u32 = 285;
 pub const COMMAND_TYPE_STORE_CATALOGUE_PAGE: u32 = 183;

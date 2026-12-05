@@ -38,6 +38,19 @@ fn daily_reward_claim_codec_canonicalizes_and_bounds_every_field() -> WireResult
 }
 #[test]
 fn daily_reward_wall_and_result_follow_the_reserved_proto_and_bounds() -> WireResult<()> {
+    for reason in [
+        DailyRewardRefusal::PendingSpellCommit,
+        DailyRewardRefusal::AuthorityRejected,
+        DailyRewardRefusal::RemoteControlRequired,
+        DailyRewardRefusal::RemoteControlUnavailable,
+    ] {
+        let bytes = DailyRewardResult {
+            disposition: 7,
+            transaction_id: None,
+        }
+        .encode_with_refusal(Some(reason))?;
+        assert_eq!(bytes, [8, 7, 24, reason as u8]);
+    }
     let wall = DailyRewardWall {
         lane_day: 30,
         streak: 100_000,

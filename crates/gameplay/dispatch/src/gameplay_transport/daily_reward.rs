@@ -70,6 +70,14 @@ fn refusal(disposition: u8) -> Option<Vec<u8>> {
     .encode()
     .ok()
 }
+fn refusal_reason(reason: wire::DailyRewardRefusal) -> Option<Vec<u8>> {
+    wire::DailyRewardResult {
+        disposition: 7,
+        transaction_id: None,
+    }
+    .encode_with_refusal(Some(reason))
+    .ok()
+}
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     let mut result = base.to_vec();
@@ -283,11 +291,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !runtime
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
-                || self.states.spell_states.lock().await.is_dead(actor)
+            {
+                return if remote_query {
+                    None
+                } else {
+                    refusal_reason(wire::DailyRewardRefusal::RemoteControlRequired)
+                };
+            }
+            if self.states.spell_states.lock().await.is_dead(actor)
                 || super::item_ref_admission::pinned_index(&runtime, self.active_generation)
                     .is_none()
             {
-                return if remote_query { None } else { refusal(7) };
+                return if remote_query {
+                    None
+                } else {
+                    refusal_reason(wire::DailyRewardRefusal::RemoteControlUnavailable)
+                };
             }
         }
         let reachable = self
@@ -376,7 +395,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let states = self.states.spell_states.lock().await;
             if states.has_pending_spell_commit(actor, command.game_session_id) {
-                return refusal(7);
+                return refusal_reason(wire::DailyRewardRefusal::PendingSpellCommit);
             }
         }
         let plan = plan(content, view.lane_day, remote)?;
@@ -415,7 +434,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(DailyRewardClaimOutcome::AlreadyClaimed(_)) => refusal(2),
             Err(DailyRewardClaimError::BindingMismatch) => refusal(6),
             Err(DailyRewardClaimError::InvalidRequest) => refusal(3),
-            Err(DailyRewardClaimError::AuthorityRejected) => refusal(7),
+            Err(DailyRewardClaimError::AuthorityRejected) => {
+                refusal_reason(wire::DailyRewardRefusal::AuthorityRejected)
+            }
             Err(DailyRewardClaimError::InstantAccessUnavailable) => refusal(4),
             Err(_) => refusal(5),
         }
