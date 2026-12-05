@@ -91,3 +91,57 @@ fn native_rotation_decodes_named_catalogue_and_discards_stale_revision()
     assert!(panel.feedback.contains("Invalid furniture response"));
     Ok(())
 }
+
+#[test]
+fn native_rotation_displays_refusals_for_rotation_and_catalogue()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_0445_house_furniture_rotation::protocol::{apply, command};
+    use wire::UseDisposition;
+
+    for (disposition, feedback) in [
+        (UseDisposition::Rejected, "The server refused the action"),
+        (UseDisposition::StaleState, "Furniture or house access changed. Refresh the list"),
+        (UseDisposition::NothingToUse, "That item is no longer available; choose again"),
+        (UseDisposition::TooFar, "Too far away."),
+        (UseDisposition::NotPossible, "Sorry, not possible."),
+        (UseDisposition::Exhausted, "You are exhausted"),
+    ] {
+        for intent in [Intent::Refresh, Intent::Rotate] {
+            let mut panel = Panel {
+                selected: true,
+                choice: "1".into(),
+                catalogue: Some(wire::Catalogue {
+                    page: 0,
+                    more: false,
+                    entries: vec![wire::Entry {
+                        label: "Wooden cupboard".into(),
+                        target: wire::Target::Item {
+                            item: [1; 16],
+                            expected_revision: 8,
+                        },
+                    }],
+                }),
+                ..Default::default()
+            };
+            let command = command(&panel, intent)?;
+            assert!(oteryn_client_ui::house_furniture_rotation::request(
+                &mut panel,
+                command.payload.clone(),
+            ));
+            apply(
+                &mut panel,
+                &command,
+                &GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: CommandStatus::Accepted,
+                    payload: wire::Reply::Applied(disposition).encode().ok_or("encode")?,
+                },
+            );
+            assert!(!panel.pending);
+            assert!(panel.catalogue.is_none());
+            assert_eq!(panel.feedback, feedback);
+        }
+    }
+    Ok(())
+}
