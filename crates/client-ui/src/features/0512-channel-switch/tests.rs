@@ -278,3 +278,41 @@ fn c0512_load_refusal_explains_missing_counts() -> Result<(), &'static str> {
     );
     Ok(())
 }
+
+#[test]
+fn c0512_failed_status_refresh_clears_stale_lock_and_explains_failure() -> Result<(), &'static str>
+{
+    for (status, message) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the channel status query.",
+        ),
+        (
+            CommandStatus::Accepted,
+            "The server sent an invalid channel status reply.",
+        ),
+    ] {
+        let mut p = panel();
+        let combat = SwitchStatus {
+            lock: SwitchLock::Combat,
+            cooldown_left_ms: 0,
+        };
+        apply_status(&mut p, &result(CommandStatus::Accepted, combat)?, 0);
+        assert!(panel_rows(&p, 0)[2].1);
+        request_status(&mut p).ok_or("a status refresh")?;
+        apply_status(
+            &mut p,
+            &GatedCommandResult {
+                command_id: 2,
+                server_sequence: 2,
+                status,
+                payload: Vec::new(),
+            },
+            1,
+        );
+        assert!(!p.pending);
+        assert_eq!(p.error.as_deref(), Some(message));
+        assert!(!panel_rows(&p, 1)[2].1);
+    }
+    Ok(())
+}
