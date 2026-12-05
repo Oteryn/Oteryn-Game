@@ -60,16 +60,25 @@ impl PlayView {
                 .as_ref()
                 .map(|receipt| self.death.receipt_notice(receipt))
         };
-        if let Some(failure) = self.death.occurrence_failure {
-            let feedback = match failure {
-                ReplyFailure::Refused => {
-                    localization::tr("The server refused the death occurrence query.")
-                }
-                ReplyFailure::Invalid => {
-                    localization::tr("The server sent an invalid death occurrence reply.")
-                }
-                ReplyFailure::Expired => localization::tr("The death occurrence reply has expired."),
-            };
+        let occurrence_feedback = self.death.occurrence_failure.map(|failure| match failure {
+            ReplyFailure::Refused => {
+                localization::tr("The server refused the death occurrence query.")
+            }
+            ReplyFailure::Invalid => {
+                localization::tr("The server sent an invalid death occurrence reply.")
+            }
+            ReplyFailure::Expired => localization::tr("The death occurrence reply has expired."),
+        });
+        let report_feedback = self.death.report_failure.map(|failure| match failure {
+            ReplyFailure::Refused => {
+                localization::tr("The server refused the death report query.")
+            }
+            ReplyFailure::Invalid => {
+                localization::tr("The server sent an invalid death report reply.")
+            }
+            ReplyFailure::Expired => localization::tr("The death report reply has expired."),
+        });
+        for feedback in [report_feedback, occurrence_feedback].into_iter().flatten() {
             if let Some(notice) = &mut notice {
                 notice.push('\n');
                 notice.push_str(feedback);
