@@ -394,13 +394,12 @@ fn project(
     for (kind, mut text) in &mut info {
         let next = match kind {
             InfoText::Status => {
-                if owner.settings.preferences.compact_status {
+                let line = if owner.settings.preferences.compact_status {
                     oteryn_client_ui::spell_action_bar::vitals_text(vitals.as_ref())
                 } else {
-                    let line =
-                        status_line(play, playback.as_ref().and_then(|audio| audio.status()));
-                    format!("{line}\n{}", play.view.combat_status())
-                }
+                    status_line(play, playback.as_ref().and_then(|audio| audio.status()))
+                };
+                format!("{line}\n{}", play.view.combat_status())
             }
             InfoText::Analyser => play.link.analyser_text().replace("\r\n", "\n"),
         };
