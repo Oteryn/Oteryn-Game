@@ -304,10 +304,12 @@ fn reply_rejects_every_scalar_above_its_bound() {
         bytes.extend([32, 9, 40, 0]);
         assert_eq!(decode_reply(&bytes), Err(Error::Malformed));
     }
-    assert_eq!(
-        decode_reply(&[8, 14, 16, 0, 32, 9, 40, 0]),
-        Err(Error::Malformed)
-    );
+    let mut status_reply = [8, STATUS_UNAVAILABLE, 16, 0, 32, 9, 40, 0];
+    let decoded = decode_reply(&status_reply).expect("valid PREY status at the bound");
+    assert_eq!(decoded.status, STATUS_UNAVAILABLE);
+    assert_eq!(encode_reply(&decoded), Ok(status_reply.to_vec()));
+    status_reply[1] = STATUS_UNAVAILABLE + 1;
+    assert_eq!(decode_reply(&status_reply), Err(Error::Malformed));
     assert_eq!(
         decode_reply(&[8, 0, 16, 53, 32, 9, 40, 0]),
         Err(Error::Malformed)
