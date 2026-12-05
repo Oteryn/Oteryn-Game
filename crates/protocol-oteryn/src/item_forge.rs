@@ -6,29 +6,6 @@ pub const COMMAND_TYPE_ITEM_FORGE: u32 = 181;
 pub const COMMAND_TYPE_FORGE_DUST_QUERY: u32 = 668;
 pub const MAX_HISTORY: u8 = 50;
 pub const REQUEST_BYTES: usize = 51;
-pub const REQUEST_WITH_FORGE_BYTES: usize = REQUEST_BYTES + 5;
-
-/// World position of the Forge that admitted this mutation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ForgePosition {
-    pub x: u16,
-    pub y: u16,
-    pub z: u8,
-}
-
-/// A mutation refused before any durable Forge work was started.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct MutationRefusal {
-    pub applied: bool,
-    pub reason: MutationRefusalReason,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum MutationRefusalReason {
-    /// The player is no longer adjacent to the Forge used to open the interface.
-    OutOfReach,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -155,36 +132,6 @@ impl Request {
         }
         bytes[50] = self.history_limit;
         Some(bytes)
-    }
-
-    pub fn encode_with_forge(self, forge: ForgePosition) -> Option<Vec<u8>> {
-        let mut bytes = self.encode()?.to_vec();
-        bytes.extend_from_slice(&forge.x.to_le_bytes());
-        bytes.extend_from_slice(&forge.y.to_le_bytes());
-        bytes.push(forge.z);
-        Some(bytes)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LocatedRequest {
-    pub request: Request,
-    pub forge: Option<ForgePosition>,
-}
-
-impl LocatedRequest {
-    pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() != REQUEST_BYTES && bytes.len() != REQUEST_WITH_FORGE_BYTES {
-            return None;
-        }
-        Some(Self {
-            request: Request::decode(&bytes[..REQUEST_BYTES])?,
-            forge: (bytes.len() == REQUEST_WITH_FORGE_BYTES).then(|| ForgePosition {
-                x: u16::from_le_bytes([bytes[51], bytes[52]]),
-                y: u16::from_le_bytes([bytes[53], bytes[54]]),
-                z: bytes[55],
-            }),
-        })
     }
 }
 
@@ -348,7 +295,7 @@ mod tests {
         assert_eq!(&bytes[42..50], &[0; 8]);
         assert_eq!(Request::decode(&bytes), Some(request));
         for index in (26..34).chain(42..50) {
-            let mut malformed = bytes.clone();
+            let mut malformed = bytes;
             malformed[index] = 1;
             assert!(
                 Request::decode(&malformed).is_none(),
@@ -356,7 +303,7 @@ mod tests {
             );
         }
         for range in [18..26, 34..42] {
-            let mut malformed = bytes.clone();
+            let mut malformed = bytes;
             malformed[range].fill(0);
             assert!(
                 Request::decode(&malformed).is_none(),
@@ -367,53 +314,6 @@ mod tests {
         unused_presence[0] = Operation::DustLimit as u8;
         unused_presence[17] = 1;
         assert!(Request::decode(&unused_presence).is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn forge_position_and_out_of_reach_refusal_round_trip() -> Result<(), &'static str> {
-        let request = Request {
-            operation: Operation::DustToSlivers,
-            occurrence: [9; 16],
-            first_item: None,
-            second_item: None,
-            boost: false,
-            protect: false,
-            history_limit: 0,
-        };
-        let bytes = request
-            .encode_with_forge(ForgePosition {
-                x: 0x8123,
-                y: 0x8245,
-                z: 7,
-            })
-            .ok_or("canonical mutation")?;
-        assert_eq!(bytes.len(), REQUEST_WITH_FORGE_BYTES);
-        assert_eq!(
-            LocatedRequest::decode(&bytes),
-            Some(LocatedRequest {
-                request,
-                forge: Some(ForgePosition {
-                    x: 0x8123,
-                    y: 0x8245,
-                    z: 7,
-                }),
-            })
-        );
-
-        let refusal = MutationRefusal {
-            applied: false,
-            reason: MutationRefusalReason::OutOfReach,
-        };
-        let encoded = serde_json::to_vec(&refusal).map_err(|_| "encode refusal")?;
-        assert_eq!(
-            serde_json::from_slice::<MutationRefusal>(&encoded).map_err(|_| "decode refusal")?,
-            refusal
-        );
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&encoded).map_err(|_| "json refusal")?,
-            serde_json::json!({"applied": false, "reason": "OUT_OF_REACH"})
-        );
         Ok(())
     }
 }

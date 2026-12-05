@@ -6,9 +6,7 @@ use super::{
 };
 use crate::durability::character_forge_dust::{ForgeDustLimitError, ForgeResolvedItems};
 use crate::foundation::{CommandId, CommandRef};
-use oteryn_protocol_oteryn::item_forge::{
-    CAPABILITY_ITEM_FORGE_V1, MutationRefusal, MutationRefusalReason, Operation, Request,
-};
+use oteryn_protocol_oteryn::item_forge::{CAPABILITY_ITEM_FORGE_V1, Operation, Request};
 
 macro_rules! authority_methods {
     () => {
@@ -22,24 +20,14 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async { Some(Vec::new()) }
         }
-        fn item_forge_at(
+        fn item_forge(
             &self,
             _admitted: AdmittedSession,
             _command_id: u64,
             _request: oteryn_protocol_oteryn::item_forge::Request,
-            _forge: Option<oteryn_protocol_oteryn::item_forge::ForgePosition>,
             _item_view: Option<&crate::gameplay_transport::item_view::SessionItemView>,
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async { Some(Vec::new()) }
-        }
-        fn item_forge(
-            &self,
-            admitted: AdmittedSession,
-            command_id: u64,
-            request: oteryn_protocol_oteryn::item_forge::Request,
-            item_view: Option<&crate::gameplay_transport::item_view::SessionItemView>,
-        ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
-            self.item_forge_at(admitted, command_id, request, None, item_view)
         }
     };
 }
@@ -59,16 +47,6 @@ macro_rules! composed_methods {
         ) -> Option<Vec<u8>> {
             item_forge::balance(self, admitted, command_id).await
         }
-        async fn item_forge_at(
-            &self,
-            admitted: AdmittedSession,
-            command_id: u64,
-            request: oteryn_protocol_oteryn::item_forge::Request,
-            forge: Option<oteryn_protocol_oteryn::item_forge::ForgePosition>,
-            item_view: Option<&crate::gameplay_transport::item_view::SessionItemView>,
-        ) -> Option<Vec<u8>> {
-            item_forge::execute(self, admitted, command_id, request, forge, item_view).await
-        }
         async fn item_forge(
             &self,
             admitted: AdmittedSession,
@@ -76,8 +54,7 @@ macro_rules! composed_methods {
             request: oteryn_protocol_oteryn::item_forge::Request,
             item_view: Option<&crate::gameplay_transport::item_view::SessionItemView>,
         ) -> Option<Vec<u8>> {
-            self.item_forge_at(admitted, command_id, request, None, item_view)
-                .await
+            item_forge::execute(self, admitted, command_id, request, item_view).await
         }
     };
 }
@@ -140,7 +117,6 @@ pub(super) async fn execute(
     admitted: AdmittedSession,
     command_id: u64,
     request: Request,
-    forge: Option<oteryn_protocol_oteryn::item_forge::ForgePosition>,
     item_view: Option<&SessionItemView>,
 ) -> Option<Vec<u8>> {
     let (Some(fence), Some(actor), Ok(id)) = (
@@ -175,29 +151,6 @@ pub(super) async fn execute(
         }
     }
     let command = CommandRef::new(admitted.game_session_id, id);
-    if request.operation != Operation::QueryHistory {
-        let reachable = {
-            let mut runtime = owner.runtime.lock().await;
-            forge.is_some_and(|forge| {
-                super::bundle_map_position(&mut *runtime, owner.movement_cells(), actor)
-                    .map(|at| {
-                        let wire_position = oteryn_protocol_oteryn::world_spatial::ActorPosition {
-                            floor: oteryn_protocol_oteryn::world_spatial::runtime_floor(at.at.floor),
-                            ..at.at
-                        };
-                        super::forge_world_open::reachable_forge(wire_position, forge).is_ok()
-                    })
-                    .unwrap_or(false)
-            })
-        };
-        if !reachable {
-            return serde_json::to_vec(&MutationRefusal {
-                applied: false,
-                reason: MutationRefusalReason::OutOfReach,
-            })
-            .ok();
-        }
-    }
     // A consumed item, changed content, new trade or cooldown must not change a retained reply.
     // The read independently proves current session, lease, scope and node authority.
     match owner
