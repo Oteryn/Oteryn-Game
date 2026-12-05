@@ -52,6 +52,7 @@ struct Key {
 enum Kind {
     Tab(Tab),
     Close,
+    CurrentDust,
     Convergence,
     First(u64),
     Second(u64),
@@ -261,6 +262,7 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
             return;
         }
         Kind::Close => Intent::Close,
+        Kind::CurrentDust => Intent::CurrentDust,
         Kind::Convergence => Intent::Convergence,
         Kind::First(id) => Intent::First(id),
         Kind::Second(id) => Intent::Second(id),

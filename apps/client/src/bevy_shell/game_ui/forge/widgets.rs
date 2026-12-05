@@ -2,7 +2,7 @@ use super::*;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
-use oteryn_client_ui::item_forge::{self, resource_dialog::Content};
+use oteryn_client_ui::item_forge::{self, reply::Reply, resource_dialog::Content};
 use oteryn_client_ui_bevy as source;
 use std::cmp::Reverse;
 
@@ -87,6 +87,9 @@ pub(super) fn render(
             &label,
             panel.selected && !panel.pending,
         );
+    }
+    if let Some(Reply::CurrentDust { dust, limit }) = panel.decoded {
+        text(commands, skins, content, format!("Dust: {dust} / {limit}"));
     }
     let body = commands
         .spawn((
@@ -212,6 +215,15 @@ pub(super) fn render(
         text(commands, skins, content, feedback);
     }
     let footer = row(commands, content);
+    button(
+        commands,
+        skins,
+        footer,
+        key,
+        Kind::CurrentDust,
+        "Check dust",
+        panel.selected && !panel.pending && !panel.resource_dialog.confirming(),
+    );
     button(
         commands,
         skins,
@@ -427,7 +439,9 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
     dialog(commands, skins, parent, key, panel);
 }
 fn dialog(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {
-    if let Some(content) = &panel.resource_dialog.content {
+    if let Some(content) = &panel.resource_dialog.content
+        && !matches!(content, Content::Result(Reply::CurrentDust { .. }))
+    {
         text(
             commands,
             skins,

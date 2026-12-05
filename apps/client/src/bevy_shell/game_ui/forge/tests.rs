@@ -523,3 +523,49 @@ fn forge_history_pages_received_operations() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn forge_queries_and_displays_current_dust() -> Result<(), Error> {
+    let mut p = panel()?;
+    p.open = true;
+    p.preview.selected = false;
+    p.preview.quote = None;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click_label(&mut app, "Check dust")?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::ServerMechanic(c)
+            if c.command_type == oteryn_client_runtime::cui3::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
+                && c.payload.is_empty()
+    ));
+    outbox.bevy_forge_test_result(
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: br#"{"current_dust":37,"dust_limit":110}"#.to_vec(),
+        },
+    );
+    app.update();
+    assert!(has_text(&mut app, "Dust: 37 / 110"));
+    Ok(())
+}
+
+fn click_label(app: &mut App, label: &str) -> Result<(), Error> {
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
+        .ok_or_else(|| format!("Missing Forge control: {label}"))?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
+fn has_text(app: &mut App, expected: &str) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0.contains(expected))
+}
