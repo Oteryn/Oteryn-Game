@@ -47,6 +47,7 @@ pub struct CyclopediaCharacterPanel {
     /// Last confirmed self vocation, independent of the profile being inspected.
     pub own_vocation_id: Option<u8>,
     pub own_vocation_pending: bool,
+    pub own_vocation_error: Option<&'static str>,
     pub kill_filter: Option<oteryn_client_runtime::cyclopedia_character::KillStatus>,
     pub feedback: Option<&'static str>,
 }
@@ -96,6 +97,7 @@ impl Default for CyclopediaCharacterPanel {
             vocation_id: None,
             own_vocation_id: None,
             own_vocation_pending: false,
+            own_vocation_error: None,
             kill_filter: None,
             feedback: None,
         }
