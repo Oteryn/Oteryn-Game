@@ -32,11 +32,17 @@ async fn send(
     ) {
         return Err(format!("{name} status={:?}", response.status).into());
     }
+    let resources = response
+        .resources
+        .as_ref()
+        .map(Result::as_deref)
+        .transpose()
+        .map_err(|status| format!("{name} resource frame status={status:?}"))?;
     capture(&format!("p06-{name}-receipt.bin"), &response.payload);
     for (suffix, frame) in [
-        ("wheel", &response.wheel),
-        ("atelier", &response.atelier),
-        ("resources", &response.resources),
+        ("wheel", response.wheel.as_deref()),
+        ("atelier", response.atelier.as_deref()),
+        ("resources", resources),
     ] {
         if let Some(bytes) = frame {
             capture(&format!("p06-{name}-{suffix}.bin"), bytes);
