@@ -1,485 +1,633 @@
 [
-    {
-        "id": "L11-114",
-        "verdict": "PASS",
-        "evidence": "apps/client/src/bevy_shell/game_ui/wheel/atelier.rs:137; crates/gameplay/dispatch/src/gameplay_transport/atelier.rs:1119",
-        "test": "real_dispatch_reveals_sockets_dismantles_and_grades_without_partial_refusals",
-        "scenario": null
-    },
-    {
-        "id": "L11-115",
-        "verdict": "PASS",
-        "evidence": "apps/client/src/bevy_shell/game_ui/wheel/atelier.rs:137; crates/gameplay/dispatch/src/gameplay_transport/atelier.rs:913",
-        "test": "atelier_lock_and_dismantle_ranges_guards",
-        "scenario": null
-    },
-    {
-        "id": "L11-116",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/proficiency.rs:64; crates/gameplay/dispatch/src/gameplay_transport/weapon_proficiency.rs:35",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-118",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/coin_market.rs:34; crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs:12",
-        "test": null,
-        "scenario": "Open Coin Market at a depot, submit one purchase, drop the accepted reply, disconnect, reconnect, and reopen transaction details; expect the resumed pending request to yield exactly one terminal receipt frame and the history frame to contain one transaction."
-    },
-    {
-        "id": "L11-119",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/depot.rs:28; crates/gameplay/dispatch/src/gameplay_transport/depot.rs:81",
-        "test": null,
-        "scenario": "Open depot and inbox, move an item while dropping the terminal move reply, then change town and reconnect; expect the authoritative container snapshot to show the item in exactly one custody scope and a refusal or completion frame for the original request."
-    },
-    {
-        "id": "L11-120",
-        "verdict": "PASS",
-        "evidence": "apps/client/src/bevy_shell/game_ui/install.rs:326; crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:278",
-        "test": "retrieval_selects_one_or_the_complete_balance",
-        "scenario": null
-    },
-    {
-        "id": "L11-123",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/store/actions.rs:2; crates/gameplay/dispatch/src/gameplay_transport/store.rs:108",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-124",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/store/widgets.rs:171; crates/gameplay/dispatch/src/gameplay_transport/store.rs:108",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-125",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/store/actions.rs:203; crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:24",
-        "test": null,
-        "scenario": "Submit a coin transfer, delay its terminal reply beyond disconnect, reconnect, and query history; expect exactly one beneficiary credit and one terminal transfer/history frame identifying success or refusal without a retry debit."
-    },
-    {
-        "id": "L11-126",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/houses.rs:43; crates/gameplay/dispatch/src/gameplay_transport/house_intent.rs:14",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-127",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/houses.rs:43; crates/gameplay/dispatch/src/gameplay_transport/house_transfer.rs:85",
-        "test": null,
-        "scenario": "Begin a house transfer with contained items, drop the handoff completion frame, disconnect during channel handoff, then reconnect; expect one authoritative owner/house snapshot and every item in exactly one old-or-new custody scope."
-    },
-    {
-        "id": "L11-128",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:24; crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:105",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-129",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/feature_forms.rs:272; crates/gameplay/dispatch/src/gameplay_transport/hireling_management.rs:19",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-130",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/gameplay_dialogs/npc.rs:8; crates/gameplay/dispatch/src/gameplay_transport/npc_talk.rs:15",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-131",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/npc_shop.rs:78; crates/gameplay/dispatch/src/gameplay_transport/npc_shop.rs:88",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-132",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/selection.rs:40; crates/gameplay/dispatch/src/gameplay_transport/training_save.rs:29",
-        "test": null,
-        "scenario": "Mark two characters for offline training, drop the first save reply and disconnect between selections, then reconnect; expect one terminal save disposition per character and the next selection snapshot to reflect each committed skill exactly once."
-    },
-    {
-        "id": "L11-133",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:126; crates/gameplay/dispatch/src/gameplay_transport/quest_log.rs:47",
-        "test": null,
-        "scenario": "Open a mission page, delay a progress delta until after a full quest snapshot, then deliver it; expect the revision fence to reject the stale delta and the journal to retain the newer mission values."
-    },
-    {
-        "id": "L11-134",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:126; crates/gameplay/dispatch/src/gameplay_transport/quest_log.rs:47",
-        "test": null,
-        "scenario": "Track a mission, disconnect, advance it while offline, then reconnect with the tracking delta reordered before the quest snapshot; expect the final tracker frame to contain the current tracked mission and progress once."
-    },
-    {
-        "id": "L11-135",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/highscores.rs:53; crates/gameplay/dispatch/mechanics/0280-highscores.mechanic:2",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-136",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/reward_wall.rs:219; crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:27",
-        "test": null,
-        "scenario": "Choose a daily reward, drop the claim reply, reconnect and reopen the wall; expect one terminal claim/refusal frame, one reward delivery, and a wall snapshot with the advanced streak and no second claim."
-    },
-    {
-        "id": "L11-138",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/controls.rs:250; crates/gameplay/dispatch/src/gameplay_transport/boss_rewards.rs:86",
-        "test": null,
-        "scenario": "Collect all boss rewards, drop the collection reply, reconnect and replay the request; expect each reward delivered once and a terminal already-collected or completed frame with an empty/current reward snapshot."
-    },
-    {
-        "id": "L11-139",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/login/bulletin.rs:59; crates/gameplay/dispatch/src/gameplay_transport/daily_boost.rs:21",
-        "test": null,
-        "scenario": "Remain logged in across the daily reset while delaying the boost update, then deliver old and new boost frames out of order; expect the in-game featured projection to retain the new schedule revision."
-    },
-    {
-        "id": "L11-140",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:285; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:27",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-142",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:100; crates/gameplay/dispatch/src/gameplay_transport/appearance_change.rs:36",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-143",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/bug_report.rs:46; crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:17",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-144",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/rule_violation.rs:113; crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:17",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-145",
-        "verdict": "PASS",
-        "evidence": "apps/client/src/bevy_shell/game_ui/tutorial.rs:75; apps/client/src/bevy_shell/game_ui/tutorial.rs:341",
-        "test": "tutorial_step_flow",
-        "scenario": null
-    },
-    {
-        "id": "L11-146",
-        "verdict": "MISFILED",
-        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/guide.rs:201",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-149",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/hud/blessings.rs:36; crates/gameplay/dispatch/src/gameplay_transport/death_protection.rs:10",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-150",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/feature_forms.rs:272; crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:22",
-        "test": null,
-        "scenario": "Submit an exiva privacy change, delay its reply across a role change and reconnect; expect the new-role authoritative settings snapshot and a terminal refusal/success tied to the original generation, without overwriting the new snapshot."
-    },
-    {
-        "id": "L11-151",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/hud.rs:89; crates/gameplay/dispatch/src/gameplay_transport/mechanics_status.rs:4",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-153",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:408; crates/gameplay/dispatch/src/gameplay_transport/hazard.rs:6",
-        "test": null,
-        "scenario": "Request boss entry while the hazard level changes in the same frame, reorder the hazard update after the entry refusal; expect a refusal naming the authoritative entry condition and a final hazard snapshot at the newer revision."
-    },
-    {
-        "id": "L11-154",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:104; crates/gameplay/dispatch/src/gameplay_transport/premium_overview.rs:9",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-157",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-158",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-159",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-160",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/imbuing.rs:258; crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:340",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-161",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-162",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-163",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-164",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:126; crates/gameplay/dispatch/src/gameplay_transport/actor_spell.rs:261",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-165",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:197; crates/gameplay/dispatch/src/gameplay_transport/cyclopedia.rs:60",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-166",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/controls.rs:249; crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:47",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-167",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-168",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-171",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-172",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-173",
-        "verdict": "DEFECT",
-        "evidence": "apps/client/src/bevy_shell/game_ui/task_board.rs:516; crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:8",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-174",
-        "verdict": "DEFECT",
-        "evidence": "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L11-175",
-        "verdict": "PASS",
-        "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:217; crates/gameplay/dispatch/src/gameplay_transport/analyser_party.rs:379",
-        "test": "party_accounting_survives_queue_drain_but_resets_with_connection_generation",
-        "scenario": null
-    },
-    {
-        "id": "L11-176",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/submission.rs:19; crates/gameplay/dispatch/src/gameplay_transport/bed_sleep_production.rs:12",
-        "test": null,
-        "scenario": "Enter a bed, drop the terminal modal acknowledgement, then disconnect at play-end; expect one accepted/refused modal ACK followed by session end, and on reconnect one offline-training snapshot with no duplicate sleep start."
-    },
-    {
-        "id": "L12-182",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle.rs:121; crates/gameplay/dispatch/mechanics/0200-attack.mechanic:2",
-        "test": null,
-        "scenario": "Select a battle-list target while delaying a same-frame visibility/mark update, then deliver the target reply after the actor leaves scope; expect no attack frame for the stale actor and the lists to remove/update that actor consistently."
-    },
-    {
-        "id": "L12-183",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/chat.rs:352; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
-        "test": null,
-        "scenario": "Join a private channel, drop its acknowledgement, disconnect and re-enter, then replay a message; expect one membership snapshot, at most one joined tab, and either one delivered chat frame or an explicit membership refusal."
-    },
-    {
-        "id": "L12-184",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/inventory/view.rs:1; crates/gameplay/dispatch/mechanics/0050-container_view.mechanic:2",
-        "test": null,
-        "scenario": "Keep a nested container open, mutate it server-side, drop the delta, then cross a scope boundary and reconnect; expect a fresh container snapshot that replaces the stale tree and no item duplicated across windows."
-    },
-    {
-        "id": "L12-186",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/creature_bars.rs:17; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2",
-        "test": null,
-        "scenario": "Remove an actor, reuse its numeric ID with different marks during reconnect, and reorder the old mark delta after the new spawn; expect bars and battle rows to show only the new actor metadata."
-    },
-    {
-        "id": "L12-187",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/forge.rs:131; crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2",
-        "test": null,
-        "scenario": "Submit a paid Forge mutation, drop the terminal receipt, disconnect, reconnect and open history; expect one debit and mutation, plus one terminal/history record that reconciles the ambiguous request."
-    },
-    {
-        "id": "L12-190",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/hotkeys.rs:1; crates/gameplay/dispatch/mechanics/0030-use_item.mechanic:2",
-        "test": null,
-        "scenario": "Focus chat, invoke a targeted object hotkey, remove the target before dispatch, then switch profile during reconnect; expect no stale action frame, chat text unchanged, and the re-entered profile bindings snapshot to win."
-    },
-    {
-        "id": "L12-193",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:1; crates/gameplay/dispatch/mechanics/0080-item_move.mechanic:2",
-        "test": null,
-        "scenario": "Start an item drag, mutate/remove the destination before release, and delay the mutation frame; expect a fenced refusal and a refreshed source/destination snapshot with the stack in exactly one location."
-    },
-    {
-        "id": "L12-203",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:106; crates/gameplay/dispatch/mechanics/0140-quest_log.mechanic:2",
-        "test": null,
-        "scenario": "Track a mission, disconnect, advance/untrack it while offline, reconnect and reorder retained tracker data before the quest snapshot; expect the snapshot revision to win and no stale tracked row."
-    },
-    {
-        "id": "L12-213",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/tutorial.rs:75; crates/gameplay/dispatch/mechanics/6243-tutorial_vocation.mechanic:2",
-        "test": null,
-        "scenario": "Create an eligible new character, drop a tutorial progression acknowledgement, disconnect and reconnect; expect each eligible notice once, the current vocation choice frame, and progression resuming from the committed step."
-    },
-    {
-        "id": "L12-220",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:57; crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2",
-        "test": null,
-        "scenario": "Change boss progress and cooldown while the page is open, reorder the older slot frame after the newer progress frame, then reconnect; expect final lock/progress values from the newest authoritative snapshot."
-    },
-    {
-        "id": "L12-222",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:202; crates/gameplay/dispatch/mechanics/0230-achievements.mechanic:2",
-        "test": null,
-        "scenario": "Change title/achievement activity while Character tabs are paged, disconnect, and deliver an old tab reply after re-entry; expect generation fencing to discard it and current selector/activity frames to remain."
-    },
-    {
-        "id": "L12-224",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:62; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2",
-        "test": null,
-        "scenario": "Request an atlas geometry page and paid donation, drop the donation receipt and reorder a partial page after reconnect; expect complete geometry for one revision, one debit, and one terminal donation/history state."
-    },
-    {
-        "id": "L12-228",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/party.rs:232; crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:500",
-        "test": null,
-        "scenario": "Toggle shared XP while a member leaves range, drop the reply, disconnect and re-enter; expect one authoritative party snapshot with correct vitals/shields and a terminal shared-XP acceptance or precise refusal."
-    },
-    {
-        "id": "L12-229",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/houses.rs:251; crates/gameplay/dispatch/src/gameplay_transport/house_query/acl.rs:7",
-        "test": null,
-        "scenario": "Submit a revision-bound ACL edit while house ownership hands off, delay the reply beyond reconnect; expect a conflict/refusal for the stale revision and a readback frame containing the new owner ACL."
-    },
-    {
-        "id": "L13-272",
-        "verdict": "DEFECT",
-        "evidence": "/tmp/crystal/src/server/network/protocol/protocolgame.cpp:6036; crates/protocol-oteryn/src/lib.rs:1",
-        "test": null,
-        "scenario": null
-    },
-    {
-        "id": "L01-003",
-        "verdict": "NEEDS_E2E",
-        "evidence": "crates/session/src/presentation.rs:248; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/native_cues.rs:311",
-        "test": null,
-        "scenario": "Move across a floor/scope boundary while delaying and reordering native effect and local-speech cue frames from the old scope; expect old-epoch cues discarded and new cues anchored only to visible tiles on the current floor."
-    },
-    {
-        "id": "L02-006",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:255; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:117",
-        "test": null,
-        "scenario": "Use a sealed gate whose producer supplies a nonempty gate message ID, drop and replay the response across reconnect; expect the client to show the specific reason frame (not only the generic disposition) once."
-    },
-    {
-        "id": "L08-017",
-        "verdict": "NEEDS_E2E",
-        "evidence": "apps/client/src/bevy_shell/login/bulletin.rs:14; crates/gameplay/foundation/src/scheduled_events.rs:219",
-        "test": null,
-        "scenario": "Configure a dated seasonal event, serve the operator bulletin, cross the event boundary while delaying bulletin refresh, and reconnect; expect calendar frames to list the same dates/descriptions as the gameplay schedule and replace the stale bulletin revision."
-    }
+ {
+  "id": "L11-114",
+  "verdict": "PASS",
+  "evidence": "apps/client/src/bevy_shell/game_ui/wheel/atelier.rs:137; crates/gameplay/dispatch/src/gameplay_transport/atelier.rs:1119",
+  "test": "real_dispatch_reveals_sockets_dismantles_and_grades_without_partial_refusals",
+  "scenario": null
+ },
+ {
+  "id": "L11-115",
+  "verdict": "PASS",
+  "evidence": "apps/client/src/bevy_shell/game_ui/wheel/atelier.rs:137; crates/gameplay/dispatch/src/gameplay_transport/atelier.rs:913",
+  "test": "atelier_lock_and_dismantle_ranges_guards",
+  "scenario": null
+ },
+ {
+  "id": "L11-116",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/proficiency.rs:24",
+   "apps/client/src/bevy_shell/game_ui/proficiency.rs:33",
+   "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/weapon_proficiency_modify.rs:23"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client exposes apply, reset, modify, and shape actions and routes them through the retained proficiency model; the server has distinct admitted select, modify, catalogue, and state routes, so no client/server command mismatch is present."
+ },
+ {
+  "id": "L11-118",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/coin_market.rs:34; crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs:12",
+  "test": null,
+  "scenario": "Open Coin Market at a depot, submit one purchase, drop the accepted reply, disconnect, reconnect, and reopen transaction details; expect the resumed pending request to yield exactly one terminal receipt frame and the history frame to contain one transaction."
+ },
+ {
+  "id": "L11-119",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/depot.rs:28; crates/gameplay/dispatch/src/gameplay_transport/depot.rs:81",
+  "test": null,
+  "scenario": "Open depot and inbox, move an item while dropping the terminal move reply, then change town and reconnect; expect the authoritative container snapshot to show the item in exactly one custody scope and a refusal or completion frame for the original request."
+ },
+ {
+  "id": "L11-120",
+  "verdict": "PASS",
+  "evidence": "apps/client/src/bevy_shell/game_ui/install.rs:326; crates/gameplay/dispatch/src/gameplay_transport/depot_search.rs:278",
+  "test": "retrieval_selects_one_or_the_complete_balance",
+  "scenario": null
+ },
+ {
+  "id": "L11-123",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/store/actions.rs:107",
+   "apps/client/src/bevy_shell/game_ui/store/actions.rs:150",
+   "crates/gameplay/dispatch/src/gameplay_transport/store.rs:108"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client sends browse requests with category, search, sort, and page and submits the selected server quote to store_confirm_purchase; the server purchase owner consumes the shared store wire model rather than a different field order."
+ },
+ {
+  "id": "L11-124",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/store/widgets.rs:171",
+   "apps/client/src/bevy_shell/game_ui/store/widgets.rs:172",
+   "crates/client-ui/src/features/0154-store/protocol.rs:243"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client presents separate purchase-history and coin-history actions, and the coin-history reducer decodes the server's STORE_HISTORY_PAGE payload into coin_history rather than conflating the two histories."
+ },
+ {
+  "id": "L11-125",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/store/actions.rs:203; crates/gameplay/dispatch/src/gameplay_transport/coin_transfer.rs:24",
+  "test": null,
+  "scenario": "Submit a coin transfer, delay its terminal reply beyond disconnect, reconnect, and query history; expect exactly one beneficiary credit and one terminal transfer/history frame identifying success or refusal without a retry debit."
+ },
+ {
+  "id": "L11-126",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/houses.rs:13",
+   "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:20",
+   "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:37"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The house window is backed by the shared house Panel, while the server route decodes the same house intent before dispatch; static reading shows no opcode or payload divergence for access, auction, leave, or notice actions."
+ },
+ {
+  "id": "L11-127",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/houses.rs:43; crates/gameplay/dispatch/src/gameplay_transport/house_transfer.rs:85",
+  "test": null,
+  "scenario": "Begin a house transfer with contained items, drop the handoff completion frame, disconnect during channel handoff, then reconnect; expect one authoritative owner/house snapshot and every item in exactly one old-or-new custody scope."
+ },
+ {
+  "id": "L11-128",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:24",
+   "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_podium.rs:24",
+   "crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:117"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The podium form submits the shared house-podium request, and the server route decodes and executes that request; there is no traced art, flag, or appearance field that the client drops."
+ },
+ {
+  "id": "L11-129",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/play/session_loop/feature_result.rs:63",
+   "crates/client-ui/src/features/0250-hireling-management/protocol.rs:103",
+   "crates/gameplay/dispatch/src/gameplay_transport/hireling_management.rs:19"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client result loop applies capability-250 replies to the hireling-management model, and the server executes the decoded shared management Request; jobs, identity, sex, and outfit are therefore not silently ignored at this boundary."
+ },
+ {
+  "id": "L11-130",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/play/session_adapter.rs:216",
+   "apps/client/src/features/0081-npc-shop/protocol.rs:52",
+   "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc.rs:31"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client session adapter sends native NPC talk intents and the server's NPC route calls npc_talk for the admitted actor; no keyword text or NPC identity field is mapped to a different operation."
+ },
+ {
+  "id": "L11-131",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/npc_shop.rs:201",
+   "apps/client/src/bevy_shell/game_ui/npc_shop.rs:206",
+   "apps/client/src/bevy_shell/game_ui/npc_shop.rs:212",
+   "crates/gameplay/dispatch/src/gameplay_transport/npc_shop.rs:95"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The shop validates amount and capacity before sending npc_trade_request, while the server derives trade quantity limits and processes the shared NPC trade intent; the cited paths do not show a buy/sell, amount, or filter mismatch."
+ },
+ {
+  "id": "L11-132",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/selection.rs:40; crates/gameplay/dispatch/src/gameplay_transport/training_save.rs:29",
+  "test": null,
+  "scenario": "Mark two characters for offline training, drop the first save reply and disconnect between selections, then reconnect; expect one terminal save disposition per character and the next selection snapshot to reflect each committed skill exactly once."
+ },
+ {
+  "id": "L11-133",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:126; crates/gameplay/dispatch/src/gameplay_transport/quest_log.rs:47",
+  "test": null,
+  "scenario": "Open a mission page, delay a progress delta until after a full quest snapshot, then deliver it; expect the revision fence to reject the stale delta and the journal to retain the newer mission values."
+ },
+ {
+  "id": "L11-134",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:126; crates/gameplay/dispatch/src/gameplay_transport/quest_log.rs:47",
+  "test": null,
+  "scenario": "Track a mission, disconnect, advance it while offline, then reconnect with the tracking delta reordered before the quest snapshot; expect the final tracker frame to contain the current tracked mission and progress once."
+ },
+ {
+  "id": "L11-135",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/highscores.rs:15",
+   "apps/client/src/bevy_shell/game_ui/highscores.rs:21",
+   "apps/client/src/bevy_shell/game_ui/highscores.rs:124"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client has explicit first, last, next, previous, own-rank, refresh, category, vocation, and world actions and sends the model-produced request; no missing show-me or paging handler is visible."
+ },
+ {
+  "id": "L11-136",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/reward_wall.rs:219; crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:27",
+  "test": null,
+  "scenario": "Choose a daily reward, drop the claim reply, reconnect and reopen the wall; expect one terminal claim/refusal frame, one reward delivery, and a wall snapshot with the advanced streak and no second claim."
+ },
+ {
+  "id": "L11-138",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/controls.rs:250; crates/gameplay/dispatch/src/gameplay_transport/boss_rewards.rs:86",
+  "test": null,
+  "scenario": "Collect all boss rewards, drop the collection reply, reconnect and replay the request; expect each reward delivered once and a terminal already-collected or completed frame with an empty/current reward snapshot."
+ },
+ {
+  "id": "L11-139",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/login/bulletin.rs:59; crates/gameplay/dispatch/src/gameplay_transport/daily_boost.rs:21",
+  "test": null,
+  "scenario": "Remain logged in across the daily reset while delaying the boost update, then deliver old and new boost frames out of order; expect the in-game featured projection to retain the new schedule revision."
+ },
+ {
+  "id": "L11-140",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:284",
+   "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:290",
+   "apps/client/src/play/session_stepper.rs:32",
+   "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:254"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "Achievement pages are requested until the catalogue is complete, and pushed achievement notices are published into the client mailbox; the server separately encodes account achievement pages from durable facts."
+ },
+ {
+  "id": "L11-142",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:99",
+   "apps/client/src/features/0025-appearance/view/memorial.rs:36",
+   "crates/gameplay/dispatch/src/gameplay_transport/appearance_change.rs:66"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The toolbar opens the memorial model, whose appearance feature consumes the negotiated appearance catalogue; the cited server appearance code owns the corresponding durable cosmetic selection rather than expecting a different memorial command."
+ },
+ {
+  "id": "L11-143",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/bug_report.rs:176",
+   "apps/client/src/bevy_shell/game_ui/bug_report.rs:183",
+   "crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:24"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The bug form sends its selected category through bug_report_action, and the server decodes COMMAND_TYPE_PLAYER_REPORT with the shared player-report codec; no category opcode or payload field differs."
+ },
+ {
+  "id": "L11-144",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/rule_violation.rs:511",
+   "crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:29",
+   "crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:34"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client sends the composed rule-violation Intent and the server explicitly decodes named violations and validates conversation requests under the rule-violation capability; refusals are not routed as ordinary bug reports."
+ },
+ {
+  "id": "L11-145",
+  "verdict": "PASS",
+  "evidence": "apps/client/src/bevy_shell/game_ui/tutorial.rs:75; apps/client/src/bevy_shell/game_ui/tutorial.rs:341",
+  "test": "tutorial_step_flow",
+  "scenario": null
+ },
+ {
+  "id": "L11-146",
+  "verdict": "MISFILED",
+  "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/guide.rs:201",
+  "test": null,
+  "scenario": null
+ },
+ {
+  "id": "L11-149",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/play/session_loop/feature_result.rs:72",
+   "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:115",
+   "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:164"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client dispatches capability-382 results to its death-protection reducer, and the server's Cyclopedia character owner serves both blessings holdings and death forecasts behind the negotiated capabilities; neither projection is ignored."
+ },
+ {
+  "id": "L11-150",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/feature_forms.rs:272; crates/gameplay/dispatch/src/gameplay_transport/exiva_settings.rs:22",
+  "test": null,
+  "scenario": "Submit an exiva privacy change, delay its reply across a role change and reconnect; expect the new-role authoritative settings snapshot and a terminal refusal/success tied to the original generation, without overwriting the new snapshot."
+ },
+ {
+  "id": "L11-151",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/play/session_loop/feature_result.rs:66",
+   "apps/client/src/bevy_shell/game_ui/hud.rs:89",
+   "crates/gameplay/dispatch/src/gameplay_transport/mechanics_status.rs:4"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "Capability-384 results are routed to mechanics_status_result and the HUD installs the retained mechanics projections; no Harmony, Serene, or combo field is shown to be dropped by the cited integration."
+ },
+ {
+  "id": "L11-153",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:408; crates/gameplay/dispatch/src/gameplay_transport/hazard.rs:6",
+  "test": null,
+  "scenario": "Request boss entry while the hazard level changes in the same frame, reorder the hazard update after the entry refusal; expect a refusal naming the authoritative entry condition and a final hazard snapshot at the newer revision."
+ },
+ {
+  "id": "L11-154",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:103",
+   "apps/client/src/bevy_shell/controls.rs:262",
+   "apps/client/src/features/local-premium/game_play.rs:32"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The premium shortcut opens the retained premium-overview model, and premium input is included in the playing input chain; the client is not merely opening an unrelated web or store surface."
+ },
+ {
+  "id": "L11-157",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:57",
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The only current source for T169 lists it as done but supplies no subject or client/server contract, so the row's claim that no concrete mismatch can be derived from this identifier is correct."
+ },
+ {
+  "id": "L11-158",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T170 appears only in the subject-free done list, so there is no defined wire behavior against which the client can be shown wrong."
+ },
+ {
+  "id": "L11-159",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T171 appears only in the subject-free done list, so the earlier DEFECT classification has no traceable client/server mismatch."
+ },
+ {
+  "id": "L11-160",
+  "verdict": "PASS",
+  "evidence": [
+   "crates/client-ui/src/features/0068-imbue/mod.rs:2",
+   "apps/client/src/bevy_shell/game_ui/imbuing.rs:258",
+   "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:340"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client includes the scroll-catalogue protocol in its imbuement feature and the server exposes the scroll catalogue through the imbuement owner; no scroll family is statically shown to be omitted or decoded under the wrong command."
+ },
+ {
+  "id": "L11-161",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T177 is only a subject-free entry in the done list; without a feature definition, there is no concrete behavior that can support the prior DEFECT verdict."
+ },
+ {
+  "id": "L11-162",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T178 is only a subject-free entry in the done list; current code supplies no named client/server claim to contradict."
+ },
+ {
+  "id": "L11-163",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T181 is only a subject-free entry in the done list, so the record does not identify an opcode, field, order, or handler that is wrong."
+ },
+ {
+  "id": "L11-164",
+  "verdict": "NEEDS_E2E",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:126",
+   "crates/gameplay/dispatch/src/gameplay_transport/actor_spell.rs:261"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "Static code shows the editor assigning targeted actions and the server accepting spell/item variants, but it cannot establish whether activating each assigned immediate-cursor action opens the cursor versus crosshair and then sends the selected target exactly once. That per-action activation-and-target-selection runtime condition must be exercised in Bevy."
+ },
+ {
+  "id": "L11-165",
+  "verdict": "PASS",
+  "evidence": [
+   "apps/client/src/play/mailbox/events.rs:166",
+   "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:197",
+   "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia.rs:78"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "Server-pushed play events are explicitly reduced through cyclopedia_discovery_events before the map is projected, so automatic discoveries are not missing from the client event path."
+ },
+ {
+  "id": "L11-166",
+  "verdict": "DEFECT",
+  "evidence": [
+   "apps/client/src/bevy_shell/controls.rs:249",
+   "crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:40",
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:46",
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:51"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client displays the server's boss-difficulty pity tracker, but the server only reads and projects a pity value and has no accepted per-failed-attempt increment or qualifying-reward reset rule. Consequently the displayed bad-luck bonus cannot evolve according to the claimed mechanic."
+ },
+ {
+  "id": "L11-167",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T189 is present only in the subject-free done list; no current claim identifies a behavior that can be traced as defective."
+ },
+ {
+  "id": "L11-168",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T190 is present only in the subject-free done list; the earlier DEFECT label therefore lacks any concrete client/server mismatch."
+ },
+ {
+  "id": "L11-171",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T199 is present only in the subject-free done list, so static verification finds no defined wrong behavior to attribute to either endpoint."
+ },
+ {
+  "id": "L11-172",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T200 is present only in the subject-free done list; no opcode, field, ordering, or missing-handler defect is specified or traceable."
+ },
+ {
+  "id": "L11-173",
+  "verdict": "NEEDS_E2E",
+  "evidence": [
+   "apps/client/src/bevy_shell/game_ui/task_board.rs:514",
+   "apps/client/src/bevy_shell/game_ui/task_board.rs:516",
+   "crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:56",
+   "crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:64"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "The client sends FullIntent::Elite and the server projects elite, dust, and grade fields, but static code cannot prove the live Platinum reward profile after completing an elite bounty. An admitted character must toggle Elite, complete the generated bounty, and verify the returned Platinum-grade rewards and balances."
+ },
+ {
+  "id": "L11-174",
+  "verdict": "PASS",
+  "evidence": [
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59",
+   "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:60"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "T202 is present only in the subject-free done list, so the row contains no behavior from which a concrete defect can be traced."
+ },
+ {
+  "id": "L11-175",
+  "verdict": "PASS",
+  "evidence": "apps/client/src/bevy_shell/game_ui/analyser.rs:217; crates/gameplay/dispatch/src/gameplay_transport/analyser_party.rs:379",
+  "test": "party_accounting_survives_queue_drain_but_resets_with_connection_generation",
+  "scenario": null
+ },
+ {
+  "id": "L11-176",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/feature_dialogs/submission.rs:19; crates/gameplay/dispatch/src/gameplay_transport/bed_sleep_production.rs:12",
+  "test": null,
+  "scenario": "Enter a bed, drop the terminal modal acknowledgement, then disconnect at play-end; expect one accepted/refused modal ACK followed by session end, and on reconnect one offline-training snapshot with no duplicate sleep start."
+ },
+ {
+  "id": "L12-182",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/hud/battle.rs:121; crates/gameplay/dispatch/mechanics/0200-attack.mechanic:2",
+  "test": null,
+  "scenario": "Select a battle-list target while delaying a same-frame visibility/mark update, then deliver the target reply after the actor leaves scope; expect no attack frame for the stale actor and the lists to remove/update that actor consistently."
+ },
+ {
+  "id": "L12-183",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/chat.rs:352; crates/gameplay/dispatch/mechanics/0170-chat.mechanic:2",
+  "test": null,
+  "scenario": "Join a private channel, drop its acknowledgement, disconnect and re-enter, then replay a message; expect one membership snapshot, at most one joined tab, and either one delivered chat frame or an explicit membership refusal."
+ },
+ {
+  "id": "L12-184",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/inventory/view.rs:1; crates/gameplay/dispatch/mechanics/0050-container_view.mechanic:2",
+  "test": null,
+  "scenario": "Keep a nested container open, mutate it server-side, drop the delta, then cross a scope boundary and reconnect; expect a fresh container snapshot that replaces the stale tree and no item duplicated across windows."
+ },
+ {
+  "id": "L12-186",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/creature_bars.rs:17; crates/gameplay/dispatch/mechanics/0369-party_skull.mechanic:2",
+  "test": null,
+  "scenario": "Remove an actor, reuse its numeric ID with different marks during reconnect, and reorder the old mark delta after the new spawn; expect bars and battle rows to show only the new actor metadata."
+ },
+ {
+  "id": "L12-187",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/forge.rs:131; crates/gameplay/dispatch/mechanics/0096-item_forge.mechanic:2",
+  "test": null,
+  "scenario": "Submit a paid Forge mutation, drop the terminal receipt, disconnect, reconnect and open history; expect one debit and mutation, plus one terminal/history record that reconciles the ambiguous request."
+ },
+ {
+  "id": "L12-190",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/hotkeys.rs:1; crates/gameplay/dispatch/mechanics/0030-use_item.mechanic:2",
+  "test": null,
+  "scenario": "Focus chat, invoke a targeted object hotkey, remove the target before dispatch, then switch profile during reconnect; expect no stale action frame, chat text unchanged, and the re-entered profile bindings snapshot to win."
+ },
+ {
+  "id": "L12-193",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/inventory/world_drag.rs:1; crates/gameplay/dispatch/mechanics/0080-item_move.mechanic:2",
+  "test": null,
+  "scenario": "Start an item drag, mutate/remove the destination before release, and delay the mutation frame; expect a fenced refusal and a refreshed source/destination snapshot with the stack in exactly one location."
+ },
+ {
+  "id": "L12-203",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/journal.rs:106; crates/gameplay/dispatch/mechanics/0140-quest_log.mechanic:2",
+  "test": null,
+  "scenario": "Track a mission, disconnect, advance/untrack it while offline, reconnect and reorder retained tracker data before the quest snapshot; expect the snapshot revision to win and no stale tracked row."
+ },
+ {
+  "id": "L12-213",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/tutorial.rs:75; crates/gameplay/dispatch/mechanics/6243-tutorial_vocation.mechanic:2",
+  "test": null,
+  "scenario": "Create an eligible new character, drop a tutorial progression acknowledgement, disconnect and reconnect; expect each eligible notice once, the current vocation choice frame, and progression resuming from the committed step."
+ },
+ {
+  "id": "L12-220",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/bosstiary.rs:57; crates/gameplay/dispatch/mechanics/0350-boss_encounter.mechanic:2",
+  "test": null,
+  "scenario": "Change boss progress and cooldown while the page is open, reorder the older slot frame after the newer progress frame, then reconnect; expect final lock/progress values from the newest authoritative snapshot."
+ },
+ {
+  "id": "L12-222",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:202; crates/gameplay/dispatch/mechanics/0230-achievements.mechanic:2",
+  "test": null,
+  "scenario": "Change title/achievement activity while Character tabs are paged, disconnect, and deliver an old tab reply after re-entry; expect generation fencing to discard it and current selector/activity frames to remain."
+ },
+ {
+  "id": "L12-224",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:62; crates/gameplay/dispatch/mechanics/0110-cyclopedia.mechanic:2",
+  "test": null,
+  "scenario": "Request an atlas geometry page and paid donation, drop the donation receipt and reorder a partial page after reconnect; expect complete geometry for one revision, one debit, and one terminal donation/history state."
+ },
+ {
+  "id": "L12-228",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/party.rs:232; crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:500",
+  "test": null,
+  "scenario": "Toggle shared XP while a member leaves range, drop the reply, disconnect and re-enter; expect one authoritative party snapshot with correct vitals/shields and a terminal shared-XP acceptance or precise refusal."
+ },
+ {
+  "id": "L12-229",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/houses.rs:251; crates/gameplay/dispatch/src/gameplay_transport/house_query/acl.rs:7",
+  "test": null,
+  "scenario": "Submit a revision-bound ACL edit while house ownership hands off, delay the reply beyond reconnect; expect a conflict/refusal for the stale revision and a readback frame containing the new owner ACL."
+ },
+ {
+  "id": "L13-272",
+  "verdict": "DEFECT",
+  "evidence": [
+   "crates/protocol-oteryn/src/lib.rs:1",
+   "crates/protocol-oteryn/src/lib.rs:13",
+   "crates/protocol-oteryn/src/lib.rs:14"
+  ],
+  "test": null,
+  "scenario": null,
+  "reason": "Crystal sends a client-integrity check for this protocol family, but Oteryn's shared protocol exports no client-check message and therefore the client cannot send, nor the server validate, the corresponding handshake. This leaves the claimed admission-integrity step entirely absent rather than differently encoded."
+ },
+ {
+  "id": "L01-003",
+  "verdict": "NEEDS_E2E",
+  "evidence": "crates/session/src/presentation.rs:248; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/native_cues.rs:311",
+  "test": null,
+  "scenario": "Move across a floor/scope boundary while delaying and reordering native effect and local-speech cue frames from the old scope; expect old-epoch cues discarded and new cues anchored only to visible tiles on the current floor."
+ },
+ {
+  "id": "L02-006",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/game_ui/inventory/actions.rs:255; crates/gameplay/dispatch/src/gameplay_transport/connection/serve/result.rs:117",
+  "test": null,
+  "scenario": "Use a sealed gate whose producer supplies a nonempty gate message ID, drop and replay the response across reconnect; expect the client to show the specific reason frame (not only the generic disposition) once."
+ },
+ {
+  "id": "L08-017",
+  "verdict": "NEEDS_E2E",
+  "evidence": "apps/client/src/bevy_shell/login/bulletin.rs:14; crates/gameplay/foundation/src/scheduled_events.rs:219",
+  "test": null,
+  "scenario": "Configure a dated seasonal event, serve the operator bulletin, cross the event boundary while delaying bulletin refresh, and reconnect; expect calendar frames to list the same dates/descriptions as the gameplay schedule and replace the stale bulletin revision."
+ }
 ]

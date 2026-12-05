@@ -1,0 +1,233 @@
+[
+  {
+    "id": "L11-116",
+    "verdict": "PASS",
+    "reason": "The client exposes apply, reset, modify, and shape actions and routes them through the retained proficiency model; the server has distinct admitted select, modify, catalogue, and state routes, so no client/server command mismatch is present.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/proficiency.rs:24", "apps/client/src/bevy_shell/game_ui/proficiency.rs:33", "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/weapon_proficiency_modify.rs:23"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-123",
+    "verdict": "PASS",
+    "reason": "The client sends browse requests with category, search, sort, and page and submits the selected server quote to store_confirm_purchase; the server purchase owner consumes the shared store wire model rather than a different field order.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/store/actions.rs:107", "apps/client/src/bevy_shell/game_ui/store/actions.rs:150", "crates/gameplay/dispatch/src/gameplay_transport/store.rs:108"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-124",
+    "verdict": "PASS",
+    "reason": "The client presents separate purchase-history and coin-history actions, and the coin-history reducer decodes the server's STORE_HISTORY_PAGE payload into coin_history rather than conflating the two histories.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/store/widgets.rs:171", "apps/client/src/bevy_shell/game_ui/store/widgets.rs:172", "crates/client-ui/src/features/0154-store/protocol.rs:243"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-126",
+    "verdict": "PASS",
+    "reason": "The house window is backed by the shared house Panel, while the server route decodes the same house intent before dispatch; static reading shows no opcode or payload divergence for access, auction, leave, or notice actions.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/houses.rs:13", "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:20", "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house.rs:37"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-128",
+    "verdict": "PASS",
+    "reason": "The podium form submits the shared house-podium request, and the server route decodes and executes that request; there is no traced art, flag, or appearance field that the client drops.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/feature_forms/podium.rs:24", "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/house_podium.rs:24", "crates/gameplay/dispatch/src/gameplay_transport/house_podium.rs:117"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-129",
+    "verdict": "PASS",
+    "reason": "The client result loop applies capability-250 replies to the hireling-management model, and the server executes the decoded shared management Request; jobs, identity, sex, and outfit are therefore not silently ignored at this boundary.",
+    "evidence": ["apps/client/src/play/session_loop/feature_result.rs:63", "crates/client-ui/src/features/0250-hireling-management/protocol.rs:103", "crates/gameplay/dispatch/src/gameplay_transport/hireling_management.rs:19"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-130",
+    "verdict": "PASS",
+    "reason": "The client session adapter sends native NPC talk intents and the server's NPC route calls npc_talk for the admitted actor; no keyword text or NPC identity field is mapped to a different operation.",
+    "evidence": ["apps/client/src/play/session_adapter.rs:216", "apps/client/src/features/0081-npc-shop/protocol.rs:52", "crates/gameplay/dispatch/src/gameplay_transport/connection/routing/npc.rs:31"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-131",
+    "verdict": "PASS",
+    "reason": "The shop validates amount and capacity before sending npc_trade_request, while the server derives trade quantity limits and processes the shared NPC trade intent; the cited paths do not show a buy/sell, amount, or filter mismatch.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/npc_shop.rs:201", "apps/client/src/bevy_shell/game_ui/npc_shop.rs:206", "apps/client/src/bevy_shell/game_ui/npc_shop.rs:212", "crates/gameplay/dispatch/src/gameplay_transport/npc_shop.rs:95"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-135",
+    "verdict": "PASS",
+    "reason": "The client has explicit first, last, next, previous, own-rank, refresh, category, vocation, and world actions and sends the model-produced request; no missing show-me or paging handler is visible.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/highscores.rs:15", "apps/client/src/bevy_shell/game_ui/highscores.rs:21", "apps/client/src/bevy_shell/game_ui/highscores.rs:124"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-140",
+    "verdict": "PASS",
+    "reason": "Achievement pages are requested until the catalogue is complete, and pushed achievement notices are published into the client mailbox; the server separately encodes account achievement pages from durable facts.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/cyclopedia.rs:284", "apps/client/src/bevy_shell/game_ui/cyclopedia.rs:290", "apps/client/src/play/session_stepper.rs:32", "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:254"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-142",
+    "verdict": "PASS",
+    "reason": "The toolbar opens the memorial model, whose appearance feature consumes the negotiated appearance catalogue; the cited server appearance code owns the corresponding durable cosmetic selection rather than expecting a different memorial command.",
+    "evidence": ["apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:99", "apps/client/src/features/0025-appearance/view/memorial.rs:36", "crates/gameplay/dispatch/src/gameplay_transport/appearance_change.rs:66"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-143",
+    "verdict": "PASS",
+    "reason": "The bug form sends its selected category through bug_report_action, and the server decodes COMMAND_TYPE_PLAYER_REPORT with the shared player-report codec; no category opcode or payload field differs.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/bug_report.rs:176", "apps/client/src/bevy_shell/game_ui/bug_report.rs:183", "crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:24"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-144",
+    "verdict": "PASS",
+    "reason": "The client sends the composed rule-violation Intent and the server explicitly decodes named violations and validates conversation requests under the rule-violation capability; refusals are not routed as ordinary bug reports.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/rule_violation.rs:511", "crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:29", "crates/gameplay/dispatch/src/gameplay_transport/player_report.rs:34"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-149",
+    "verdict": "PASS",
+    "reason": "The client dispatches capability-382 results to its death-protection reducer, and the server's Cyclopedia character owner serves both blessings holdings and death forecasts behind the negotiated capabilities; neither projection is ignored.",
+    "evidence": ["apps/client/src/play/session_loop/feature_result.rs:72", "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:115", "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia_character.rs:164"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-151",
+    "verdict": "PASS",
+    "reason": "Capability-384 results are routed to mechanics_status_result and the HUD installs the retained mechanics projections; no Harmony, Serene, or combo field is shown to be dropped by the cited integration.",
+    "evidence": ["apps/client/src/play/session_loop/feature_result.rs:66", "apps/client/src/bevy_shell/game_ui/hud.rs:89", "crates/gameplay/dispatch/src/gameplay_transport/mechanics_status.rs:4"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-154",
+    "verdict": "PASS",
+    "reason": "The premium shortcut opens the retained premium-overview model, and premium input is included in the playing input chain; the client is not merely opening an unrelated web or store surface.",
+    "evidence": ["apps/client/src/bevy_shell/ui/toolbar/shortcuts.rs:103", "apps/client/src/bevy_shell/controls.rs:262", "apps/client/src/features/local-premium/game_play.rs:32"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-157",
+    "verdict": "PASS",
+    "reason": "The only current source for T169 lists it as done but supplies no subject or client/server contract, so the row's claim that no concrete mismatch can be derived from this identifier is correct.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:57", "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-158",
+    "verdict": "PASS",
+    "reason": "T170 appears only in the subject-free done list, so there is no defined wire behavior against which the client can be shown wrong.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-159",
+    "verdict": "PASS",
+    "reason": "T171 appears only in the subject-free done list, so the earlier DEFECT classification has no traceable client/server mismatch.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-160",
+    "verdict": "PASS",
+    "reason": "The client includes the scroll-catalogue protocol in its imbuement feature and the server exposes the scroll catalogue through the imbuement owner; no scroll family is statically shown to be omitted or decoded under the wrong command.",
+    "evidence": ["crates/client-ui/src/features/0068-imbue/mod.rs:2", "apps/client/src/bevy_shell/game_ui/imbuing.rs:258", "crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:340"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-161",
+    "verdict": "PASS",
+    "reason": "T177 is only a subject-free entry in the done list; without a feature definition, there is no concrete behavior that can support the prior DEFECT verdict.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-162",
+    "verdict": "PASS",
+    "reason": "T178 is only a subject-free entry in the done list; current code supplies no named client/server claim to contradict.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-163",
+    "verdict": "PASS",
+    "reason": "T181 is only a subject-free entry in the done list, so the record does not identify an opcode, field, order, or handler that is wrong.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-164",
+    "verdict": "NEEDS_E2E",
+    "reason": "Static code shows the editor assigning targeted actions and the server accepting spell/item variants, but it cannot establish whether activating each assigned immediate-cursor action opens the cursor versus crosshair and then sends the selected target exactly once. That per-action activation-and-target-selection runtime condition must be exercised in Bevy.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/actions/editor/assign.rs:126", "crates/gameplay/dispatch/src/gameplay_transport/actor_spell.rs:261"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-165",
+    "verdict": "PASS",
+    "reason": "Server-pushed play events are explicitly reduced through cyclopedia_discovery_events before the map is projected, so automatic discoveries are not missing from the client event path.",
+    "evidence": ["apps/client/src/play/mailbox/events.rs:166", "apps/client/src/bevy_shell/game_ui/cyclopedia_map.rs:197", "crates/gameplay/dispatch/src/gameplay_transport/cyclopedia.rs:78"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-166",
+    "verdict": "DEFECT",
+    "reason": "The client displays the server's boss-difficulty pity tracker, but the server only reads and projects a pity value and has no accepted per-failed-attempt increment or qualifying-reward reset rule. Consequently the displayed bad-luck bonus cannot evolve according to the claimed mechanic.",
+    "evidence": ["apps/client/src/bevy_shell/controls.rs:249", "crates/gameplay/dispatch/src/gameplay_transport/boss_difficulty.rs:40", "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:46", "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:51"],
+    "fix_owner": "server"
+  },
+  {
+    "id": "L11-167",
+    "verdict": "PASS",
+    "reason": "T189 is present only in the subject-free done list; no current claim identifies a behavior that can be traced as defective.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-168",
+    "verdict": "PASS",
+    "reason": "T190 is present only in the subject-free done list; the earlier DEFECT label therefore lacks any concrete client/server mismatch.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-171",
+    "verdict": "PASS",
+    "reason": "T199 is present only in the subject-free done list, so static verification finds no defined wrong behavior to attribute to either endpoint.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-172",
+    "verdict": "PASS",
+    "reason": "T200 is present only in the subject-free done list; no opcode, field, ordering, or missing-handler defect is specified or traceable.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L11-173",
+    "verdict": "NEEDS_E2E",
+    "reason": "The client sends FullIntent::Elite and the server projects elite, dust, and grade fields, but static code cannot prove the live Platinum reward profile after completing an elite bounty. An admitted character must toggle Elite, complete the generated bounty, and verify the returned Platinum-grade rewards and balances.",
+    "evidence": ["apps/client/src/bevy_shell/game_ui/task_board.rs:514", "apps/client/src/bevy_shell/game_ui/task_board.rs:516", "crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:56", "crates/gameplay/dispatch/src/gameplay_transport/task_board_projection.rs:64"],
+    "fix_owner": "server"
+  },
+  {
+    "id": "L11-174",
+    "verdict": "PASS",
+    "reason": "T202 is present only in the subject-free done list, so the row contains no behavior from which a concrete defect can be traced.",
+    "evidence": ["docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:59", "docs/architecture/reviews/CLIENT-GAPS-2026-11-10.md:60"],
+    "fix_owner": "client"
+  },
+  {
+    "id": "L13-272",
+    "verdict": "DEFECT",
+    "reason": "Crystal sends a client-integrity check for this protocol family, but Oteryn's shared protocol exports no client-check message and therefore the client cannot send, nor the server validate, the corresponding handshake. This leaves the claimed admission-integrity step entirely absent rather than differently encoded.",
+    "evidence": ["crates/protocol-oteryn/src/lib.rs:1", "crates/protocol-oteryn/src/lib.rs:13", "crates/protocol-oteryn/src/lib.rs:14"],
+    "fix_owner": "server"
+  }
+]
