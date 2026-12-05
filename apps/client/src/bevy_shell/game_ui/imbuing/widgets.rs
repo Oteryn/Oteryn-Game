@@ -103,7 +103,7 @@ pub(super) fn build(
         commands,
         skins,
         left,
-        "Carried items (definition id / count)",
+        "Main backpack (definition id / count)",
     );
     for item in items {
         let selected = if panel.item == Some(item.handle) {
@@ -132,7 +132,7 @@ pub(super) fn build(
         );
     }
     if items.is_empty() {
-        text(commands, skins, left, "No carried items reported.");
+        text(commands, skins, left, "No items in the main backpack.");
     }
     text(commands, skins, left, "Item slots");
     for (index, label) in slot_rows(panel).iter().enumerate() {

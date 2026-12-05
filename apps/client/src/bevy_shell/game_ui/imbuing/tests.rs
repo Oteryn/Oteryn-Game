@@ -569,3 +569,68 @@ fn shrine_widget_shows_material_name_and_quantity() {
             .any(|text| text == "4 × Flask of Embalming Fluid")
     );
 }
+
+#[test]
+fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::depot::{CharacterInventory, ItemEntry, Items};
+
+    let (owner, mut commands, outbox) = host()?;
+    let direct = ItemEntry {
+        appearance_id: 1,
+        handle: 2.try_into()?,
+        item_definition_ref: 1.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    let backpack = ItemEntry {
+        handle: 1.try_into()?,
+        ..direct
+    };
+    let nested = ItemEntry {
+        handle: 3.try_into()?,
+        ..direct
+    };
+    outbox.bevy_depot_items(Items {
+        inventory: CharacterInventory {
+            main_backpack: Some(backpack),
+            entries: vec![direct],
+            equipment: vec![],
+        },
+        views: vec![nested],
+        containers_selected: true,
+    });
+    owner.play.as_ref().ok_or("play")?.link.open_imbue();
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    let items = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .filter_map(|(entity, control)| match control.kind {
+            Kind::Item(handle) => Some((entity, handle)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!items.iter().any(|(_, handle)| *handle == nested.handle));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].1, direct.handle);
+
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert!(!link.imbue_carried_item(nested.handle));
+    assert!(commands.try_recv().is_err());
+    app.world_mut().trigger(Activate { entity: items[0].0 });
+    let PlayCommand::Imbue(query) = commands.try_recv()? else {
+        return Err("shrine query missing".into());
+    };
+    assert_eq!(query.0.item, direct.handle);
+    Ok(())
+}
