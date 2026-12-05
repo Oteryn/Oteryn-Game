@@ -615,12 +615,27 @@ def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
         if target is not None:
             positions.update((tuple(row["position"]), tuple(target)))
     retained_portal_tiles(root, positions)
+    items = item_keys(root)
+    placement_index = json.loads(
+        (root / "content/world/placements/index.json").read_bytes()
+    )
+    placement_source = placement_index.get("source", {})
+    # Retained conversion may run with a fixture Transition index that shares
+    # the donor revision. Only a pinned map source owns the entrance replacement.
+    if (
+        metadata["source"]["revision"] == SOURCE["revision"]
+        and placement_source.get("revision") == SOURCE["revision"]
+        and SOURCE["files"][0] in placement_source.get("files", [])
+    ):
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.patch_transitions(records, items)
     return classic_quest_teleports(
         capture,
         records,
         summary,
         catalogue_keys(root),
-        item_keys(root),
+        items,
         root,
     )
 
@@ -699,6 +714,9 @@ def build(
         import crystal_traversal
 
         tp_records = crystal_traversal.patch_transitions(tp_records)
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.patch_transitions(tp_records, items)
         crystal_traversal.transition_capture(summary, tp_records)
     if capture is not None:
         return classic_quest_teleports(
