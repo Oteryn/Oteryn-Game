@@ -207,3 +207,78 @@ fn frag_limits_and_open_situations_cross_caller_and_clear_on_refusal() -> Result
         .join()
         .map_err(|_| "frag limits client thread")?
 }
+
+#[test]
+fn pvp_status_names_the_visible_incoming_attacker() -> Result<(), Error> {
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityDisplayName, EntityKind, EntityRef, WorldSpatialEntity,
+    };
+
+    let (link, mut commands, outbox) = play_channel();
+    let placement = [17; 16];
+    outbox.entities(vec![WorldSpatialEntity {
+        motion: None,
+        display_name: Some(EntityDisplayName::new("Aldo").checked()?),
+        entity: EntityRef {
+            identity: placement,
+            generation: 1,
+        },
+        kind: EntityKind::Player,
+        position: ActorPosition {
+            x: 101,
+            y: 100,
+            floor: 7,
+        },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 0,
+            health_percent: 100,
+        },
+    }]);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&outbox.0);
+        let panel = &mut mailbox.properties.party_skull;
+        panel.selected = true;
+        panel.situation_identity = true;
+        panel.situation_attacker = true;
+    }
+    link.party_skull_request(Intent::PvpStatus);
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected PvP status query".into());
+    };
+    let status = wire::PvpStatus {
+        points_milli: [0; 3],
+        red_limits_milli: [3000; 3],
+        black_limits_milli: [6000; 3],
+        skull: 0,
+        remaining_ms: 0,
+        situations: vec![
+            wire::PvpSituation {
+                incoming: true,
+                situation_id: Some(1),
+                attacker_placement: Some(placement),
+                remaining_ms: 9000,
+            },
+            wire::PvpSituation {
+                incoming: true,
+                situation_id: Some(2),
+                attacker_placement: Some([18; 16]),
+                remaining_ms: 4000,
+            },
+        ],
+    };
+    crate::play::feature_0134_party_skull::protocol::apply_to_mailbox(
+        &mut crate::play::mailbox::lock(&outbox.0),
+        &command,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: status.encode().checked()?,
+        },
+    );
+    let feedback = link.party_skull_panel().feedback;
+    assert!(feedback.contains("Incoming attack from Aldo: 9s"), "{feedback}");
+    assert!(feedback.contains("Incoming attack: 4s"), "{feedback}");
+    Ok(())
+}

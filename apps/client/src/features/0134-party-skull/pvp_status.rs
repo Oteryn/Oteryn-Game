@@ -80,6 +80,26 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.feedback = "PvP status updated".into();
 }
 
+pub(in crate::play) fn show_incoming_attackers(
+    panel: &mut Panel,
+    entities: &[oteryn_session::WorldSpatialEntity],
+) {
+    for (_, placement, remaining_ms) in &panel.incoming_attackers {
+        let name = entities
+            .iter()
+            .find(|entity| entity.entity.identity == *placement)
+            .and_then(|entity| entity.display_name.as_ref())
+            .and_then(|name| name.as_str().ok());
+        let seconds = remaining_ms.div_ceil(1000);
+        let line = match name {
+            Some(name) => format!("Incoming attack from {name}: {seconds}s at observation"),
+            None => format!("Incoming attack: {seconds}s at observation"),
+        };
+        panel.feedback.push('\n');
+        panel.feedback.push_str(&line);
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn pvp_status_rejects_identity_selection_mismatch() -> Result<(), String> {
