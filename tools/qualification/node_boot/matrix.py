@@ -222,6 +222,20 @@ def plan(
     while len(shards) * int(repeat) > MAX_SHARDS and size < max(indices) + 1:
         size += 1
         shards = base_shards(size)
+    # Optional fixed lanes can leave no room for one shard per custom group at high repeats.
+    # Group shards share the same harness entry point, so combine adjacent selections until every
+    # offered repeat fits without dropping a lane or row.
+    while len(shards) * int(repeat) > MAX_SHARDS:
+        groups = [i for i, item in enumerate(shards)
+                  if item["env"].get("NODE_BOOT_E2E_ONLY", "").split(",")[0] in registry
+                  and item["env"].get("NODE_BOOT_E2E_ONLY") != "rows"]
+        if len(groups) < 2:
+            break
+        left, right = groups[-2:]
+        names = (shards[left]["env"]["NODE_BOOT_E2E_ONLY"].split(",")
+                 + shards[right]["env"]["NODE_BOOT_E2E_ONLY"].split(","))
+        shards[left] = group_shard(names)
+        del shards[right]
     # A timing failure shows on some runs only: each copy runs the same shard on its own machine.
     shards += [{**item, "name": f"{item['name']}-r{copy}"}
                for copy in range(2, int(repeat) + 1) for item in list(shards)]

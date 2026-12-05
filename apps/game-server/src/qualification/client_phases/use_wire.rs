@@ -91,8 +91,12 @@ pub(super) async fn use_wire<'a>(
                     ]),
                 ),
             ];
-            let reply = exchange_must_close_paced(address, exact, &segments).await?;
-            if let Some(session) = accepted_session(&reply) {
+            let exchange = exchange_must_close_paced(address, exact, &segments).await;
+            if let Some(session) = exchange.accepted_session {
+                let reply = match exchange.outcome {
+                    Ok(reply) => reply,
+                    Err(error) => break (session, Err(error)),
+                };
                 let Reply::Frames(frames) = &reply else {
                     break (session, Err("missing frames".into()));
                 };
@@ -104,6 +108,7 @@ pub(super) async fn use_wire<'a>(
                 }
                 break (session, Ok(()));
             }
+            let reply = exchange.outcome?;
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!("use-wire character was not admitted again: {reply:?}").into());
             }

@@ -897,8 +897,14 @@ async fn exchange_must_close(
     address: SocketAddr,
     connector: &TlsConnector,
     raw: &[u8],
-) -> TestResult<Reply> {
+) -> Exchange {
     exchange_must_close_paced(address, connector, &[(0, raw.to_vec())]).await
+}
+
+#[derive(Debug)]
+struct Exchange {
+    accepted_session: Option<[u8; 16]>,
+    outcome: TestResult<Reply>,
 }
 
 /// SPEED-1: more than a player step duration (550 ms at level 1 on default ground), so a step
@@ -930,24 +936,28 @@ async fn exchange_must_close_paced(
     address: SocketAddr,
     connector: &TlsConnector,
     segments: &[(usize, Vec<u8>)],
-) -> TestResult<Reply> {
-    let tcp = TcpStream::connect(address).await?;
-    let mut stream = tokio::time::timeout(
-        Duration::from_secs(30),
-        connector.connect(ServerName::try_from("localhost")?, tcp),
-    )
-    .await
-    .map_err(|_| "TLS connect did not complete")??;
-    let mut output = Vec::new();
-    for (after, segment) in segments {
-        if *after > 0 {
-            let mut chunk = [0_u8; 4096];
-            while complete_frames(&output) < *after {
-                // A close (or reset) here ends the stream as `read_to_end` below treats it, so
-                // the caller's frame assertion reports what the server sent before closing.
-                let read =
-                    match tokio::time::timeout(Duration::from_secs(20), stream.read(&mut chunk))
-                        .await
+) -> Exchange {
+    let mut accepted_session = None;
+    let outcome = async {
+        let tcp = TcpStream::connect(address).await?;
+        let mut stream = tokio::time::timeout(
+            Duration::from_secs(30),
+            connector.connect(ServerName::try_from("localhost")?, tcp),
+        )
+        .await
+        .map_err(|_| "TLS connect did not complete")??;
+        let mut output = Vec::new();
+        for (after, segment) in segments {
+            if *after > 0 {
+                let mut chunk = [0_u8; 4096];
+                while complete_frames(&output) < *after {
+                    // A close (or reset) here ends the stream as `read_to_end` below treats it, so
+                    // the caller's frame assertion reports what the server sent before closing.
+                    let read = match tokio::time::timeout(
+                        Duration::from_secs(20),
+                        stream.read(&mut chunk),
+                    )
+                    .await
                     {
                         Err(_) => break,
                         Ok(result) => match result {
@@ -965,41 +975,51 @@ async fn exchange_must_close_paced(
                             Err(error) => return Err(error.into()),
                         },
                     };
-                if read == 0 {
+                    if read == 0 {
+                        break;
+                    }
+                    output.extend_from_slice(&chunk[..read]);
+                    accepted_session = accepted_session.or_else(|| accepted_session_bytes(&output));
+                }
+                if complete_frames(&output) < *after {
                     break;
                 }
-                output.extend_from_slice(&chunk[..read]);
+                tokio::time::sleep(STEP_PACE).await;
             }
-            if complete_frames(&output) < *after {
-                break;
-            }
-            tokio::time::sleep(STEP_PACE).await;
+            stream.write_all(segment).await?;
+            stream.flush().await?;
         }
-        stream.write_all(segment).await?;
-        stream.flush().await?;
+        let close =
+            tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut output)).await;
+        accepted_session = accepted_session.or_else(|| accepted_session_bytes(&output));
+        match close {
+            Ok(Ok(_)) => {}
+            Ok(Err(error))
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::BrokenPipe
+                ) => {}
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => return Err(format!("server did not close: {:?}", frames(&output)).into()),
+        }
+        let reply = frames(&output);
+        let complete_bytes = match &reply {
+            Reply::Closed => 0,
+            Reply::Frames(frames) => frames.iter().map(|frame| frame.len() + 4).sum(),
+            Reply::TlsRefused => return Err("TLS refusal after a completed handshake".into()),
+        };
+        if complete_bytes != output.len() {
+            return Err("partial or trailing server frame".into());
+        }
+        Ok(reply)
     }
-    match tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut output)).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(error))
-            if matches!(
-                error.kind(),
-                io::ErrorKind::UnexpectedEof
-                    | io::ErrorKind::ConnectionReset
-                    | io::ErrorKind::BrokenPipe
-            ) => {}
-        Ok(Err(error)) => return Err(error.into()),
-        Err(_) => {}
+    .await;
+    Exchange {
+        accepted_session,
+        outcome,
     }
-    let reply = frames(&output);
-    let complete_bytes = match &reply {
-        Reply::Closed => 0,
-        Reply::Frames(frames) => frames.iter().map(|frame| frame.len() + 4).sum(),
-        Reply::TlsRefused => return Err("TLS refusal after a completed handshake".into()),
-    };
-    if complete_bytes != output.len() {
-        return Err("partial or trailing server frame".into());
-    }
-    Ok(reply)
 }
 
 fn frames(output: &[u8]) -> Reply {
@@ -1290,6 +1310,10 @@ fn accepted_session(reply: &Reply) -> Option<[u8; 16]> {
             .game_session_id
             .as_bytes(),
     )
+}
+
+fn accepted_session_bytes(output: &[u8]) -> Option<[u8; 16]> {
+    accepted_session(&frames(output))
 }
 
 async fn join<A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> (A, B) {
@@ -3183,27 +3207,6 @@ async fn session_loss_row(url: &str, session: [u8; 16]) -> TestResult<Option<(i1
     .await?;
     connection.close().await?;
     Ok(row.map(|(state, epoch, grace)| (state, epoch.unwrap_or_default(), grace.unwrap_or(-1))))
-}
-
-async fn active_session_for_character(
-    url: &str,
-    character: [u8; 16],
-) -> TestResult<Option<[u8; 16]>> {
-    let mut connection = sqlx::PgConnection::connect(url).await?;
-    let row: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT uuid_send(game_session_id) FROM game_durability_reconnect_sessions \
-         WHERE character_id = encode($1, 'hex')::uuid AND session_state IN (1, 2)",
-    )
-    .bind(character.as_slice())
-    .fetch_optional(&mut connection)
-    .await?;
-    connection.close().await?;
-    row.map(|bytes| {
-        bytes
-            .try_into()
-            .map_err(|_| "invalid durable session id".into())
-    })
-    .transpose()
 }
 
 /// Owned account for a grant built inside a closure.

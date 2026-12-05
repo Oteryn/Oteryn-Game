@@ -77,16 +77,7 @@ pub(super) async fn dev_client<'a>(
     let mut dev_client = match connected {
         Ok(client) => client,
         Err(error) => {
-            let operation = Err(format!("dev client join: {error}").into());
-            if let Some(session) = active_session_for_character(url, characters[1]).await? {
-                return finish_after_release(
-                    operation,
-                    release_session(url, session, "dev_client"),
-                )
-                .await
-                .map(|()| DevClientOutcome { mechanics: Ok(()) });
-            }
-            return operation.map(|()| DevClientOutcome { mechanics: Ok(()) });
+            return Err(format!("dev client join: {error}").into());
         }
     };
     let dev_client_snapshot = dev_client.join_snapshot().clone();
@@ -326,11 +317,9 @@ pub(super) async fn release_session(url: &str, session: [u8; 16], label: &str) -
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         if let Some((1, epoch, grace)) = session_loss_row(url, session).await? {
-            if epoch
-                .parse::<u64>()
-                .ok()
-                .filter(|epoch| *epoch > 0)
-                .is_none()
+            let parsed_epoch = epoch.parse::<u64>().ok();
+            if (label == "use_wire" && parsed_epoch != Some(1))
+                || (label != "use_wire" && parsed_epoch.filter(|epoch| *epoch > 0).is_none())
                 || !(58..=62).contains(&grace)
             {
                 loss_error = Some(format!("{label} loss epoch={epoch} grace={grace}"));

@@ -68,7 +68,9 @@ pub(super) async fn admission(
             &encode_step_intent(direction),
         )));
     }
-    let reply = exchange_must_close_paced(address, exact, &segments).await?;
+    let reply = exchange_must_close_paced(address, exact, &segments)
+        .await
+        .outcome?;
     let session =
         accepted_session(&reply).ok_or_else(|| format!("admission refused: {reply:?}"))?;
     let Reply::Frames(frames) = &reply else {
@@ -113,7 +115,8 @@ pub(super) async fn admission(
         exact,
         &framed(&resume(&session, b"unissued-reconnect-proof")),
     )
-    .await?;
+    .await
+    .outcome?;
     let after = if let Some(runtime) = runtime {
         Some(runtime.lock().await.player_slot_counts())
     } else {

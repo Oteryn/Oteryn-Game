@@ -86,6 +86,12 @@ class CoverageTests(unittest.TestCase):
         }
         for set_name in matrix.SETS:
             for repeat in "12345":
+                variants = ({}, {"spells": True}, {"game_platform": True},
+                            {"spells": True, "game_platform": True})
+                for optional in variants:
+                    kwargs = {**custom, **optional} if set_name == "custom" else optional
+                    shards = matrix.plan(set_name, repeat=repeat, **kwargs)
+                    self.assertLessEqual(len(shards), matrix.MAX_SHARDS)
                 kwargs = custom if set_name == "custom" else {}
                 shards = matrix.plan(set_name, repeat=repeat, **kwargs)
                 self.assertLessEqual(len(shards), matrix.MAX_SHARDS)
