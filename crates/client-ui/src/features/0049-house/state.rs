@@ -149,3 +149,7 @@ impl Panel {
         *self = Self::default();
     }
 }
+
+#[cfg(test)]
+#[path = "state/catalogue_tests.rs"]
+mod catalogue_tests;
