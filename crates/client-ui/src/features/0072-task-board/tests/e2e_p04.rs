@@ -33,6 +33,7 @@ fn fixture() -> Result<Captured, Error> {
         current: 0,
         rerolls: 0,
         daily_reroll_at: 0,
+        daily_bounty_claimed_for_committed_reset: false,
         offers: Vec::new(),
         active: None,
         lists: Vec::new(),

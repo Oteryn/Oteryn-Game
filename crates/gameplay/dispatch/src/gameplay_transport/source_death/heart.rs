@@ -38,7 +38,7 @@ fn progression_error_class(
         E::Unavailable(D::CommitOutcomeUnknown) => "commit_unknown",
         E::Unavailable(D::Database(SqlxFailureClass::RetryableStatement)) => "database_retryable",
         E::Unavailable(D::Database(_)) => "database",
-        E::Unavailable(_) => "durability_other",
+        E::TaskBoardReadFailed(_) | E::Unavailable(_) => "durability_other",
     }
 }
 

@@ -106,6 +106,7 @@ mod quest_log_transport;
 mod refusal_details;
 mod replacement_snapshot;
 mod session_access;
+pub use oteryn_protocol_oteryn::premium_refusal;
 pub use oteryn_protocol_oteryn::refusal_detail;
 mod session_commands;
 mod session_exchange;

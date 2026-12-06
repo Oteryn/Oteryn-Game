@@ -42,6 +42,13 @@ pub struct TaskBoardData {
 }
 
 impl TaskBoardData {
+    /// A claim on or ahead of the committed day blocks another daily claim.
+    #[must_use]
+    pub fn daily_bounty_claimed_for_committed_reset(&self, reset_day: i64) -> bool {
+        self.daily_bounty_claim_day
+            .is_some_and(|previous| previous >= reset_day)
+    }
+
     /// Crystal iobountytasks.cpp:760-780: bonuses end at the completing kill.
     #[must_use]
     pub fn active_talisman_bonuses(
@@ -627,10 +634,7 @@ fn apply_inner(
             if context.reroll_tokens >= MAX_REROLL_TOKENS {
                 return Err(TaskBoardRefusal::LimitReached);
             }
-            if data
-                .daily_bounty_claim_day
-                .is_some_and(|previous| previous >= day)
-            {
+            if data.daily_bounty_claimed_for_committed_reset(day) {
                 return Err(TaskBoardRefusal::Cooldown);
             }
             data.daily_bounty_claim_day = Some(day);

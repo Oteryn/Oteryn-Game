@@ -39,6 +39,7 @@ fn panel() -> TaskBoardPanel {
                 current: 10,
                 rerolls: 2,
                 daily_reroll_at: 0,
+                daily_bounty_claimed_for_committed_reset: false,
                 offers: (0..3)
                     .map(|grade| BountyOffer {
                         elite: false,
@@ -600,6 +601,7 @@ fn taskboard_talisman_tab_buys_and_upgrades_through_owner_and_shows_reply()
             current: 0,
             rerolls: 0,
             daily_reroll_at: 0,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![],
             active: None,
             lists: vec![],

@@ -133,6 +133,7 @@ fn full_reply() -> task_board::full::Reply {
             current: 0,
             rerolls: 3,
             daily_reroll_at: 0,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![],
             active: None,
             lists: vec![],
