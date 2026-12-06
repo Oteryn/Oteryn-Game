@@ -1,12 +1,14 @@
 # Character Authority services v2 (G-3)
 
-Status: **implemented against Platform PROPOSED revision 2 @a85b5da;
-activation pending**. This records the Game implementation and the resolved
-LCFA interpretation below; it does not activate services.
+Status: **implemented against Platform proposal revision 2 @01fe12b and
+accepted for testing/pre-production; canonical merge and activation pending**. This records
+the Game producer-side contract and the resolved LCFA interpretation below;
+it does not activate services or authorize production.
 
 Owner implementation authorization: 2026-11-13. Source:
-[Platform proposal at the pinned revision](https://github.com/Oteryn/oteryn-platform/blob/a85b5da4de23f3e8633cfb25a2db1ad7f6133acd/docs/contracts/OTERYN_V2_CHARACTER_SERVICES_COMMAND_CONTRACT_PROPOSAL.md).
-The proposal's pending acceptance status is retained.
+[Platform proposal at the pinned revision](https://github.com/Oteryn/oteryn-platform/blob/01fe12b496672089d09e70936f2781f9dded0410/docs/contracts/OTERYN_V2_CHARACTER_SERVICES_COMMAND_CONTRACT_PROPOSAL.md).
+The proposal is accepted with notes for testing and pre-production only.
+Production requires separate authority.
 
 ## Wire implementation
 
@@ -35,8 +37,10 @@ wire; 60 days must not be enforced as a wire invariant.
 The twelve §9 golden blocks are copied byte-for-byte, without a terminal
 newline, into `fixtures/character-services-v2/`. Nine are valid; three are
 intentionally invalid. Other canonical request/response examples are tested
-inline. V1 codecs and decisions are unchanged; their fixture assertions are
-not modified.
+inline. The binding cancellation/finalization examples are in
+`docs/contracts/fixtures/character-authority-commands-v2/`; all decimal u64
+values remain JSON strings and member order is canonical. V1 codecs and
+decisions are unchanged; their fixture assertions are not modified.
 
 ## Decisions and storage
 
@@ -76,10 +80,42 @@ Definite refusals store only
 REJECTED facts; dependencies and ambiguous database outcomes store no refusal.
 Exact replay publishes the original bytes; contradictory binding cannot overwrite it.
 
-Detailed bindings are retained while financial/restore resolution is unknown;
-no automatic premature GC is introduced. As required by §8, the configured
-backup retention/restore horizon must be pinned before activation. No production
-activation or certificate allocation is authorized.
+### Restore/cancel before finalization
+
+The `RestoreCharacter` service operation is represented on this wire by
+`CancelCharacterDeletion`. Game commits it only while the character is in
+`DELETION_PENDING`, trusted service time remains strictly inside the deletion
+grace interval, `deletion_operation_id` matches the pending deletion generation,
+and `expected_character_revision` matches the current CharacterRevision. The
+same ownership, account-security, offline, process and recovery fences described
+above also apply.
+
+On success, Game atomically returns the character to `ACTIVE`, clears the
+pending deletion schedule from current state, advances CharacterRevision and
+the applicable projections, and publishes a `COMMITTED` receipt with
+`CHAR_CMD_OK`. The receipt retains the matched `deletion_operation_id` as the
+immutable audit binding. A revision or deletion-generation mismatch is refused
+with `CHAR_CMD_STALE_PRECONDITION`; a character that is neither pending
+deletion nor finalized is refused with `CHAR_CMD_LIFECYCLE_CONFLICT`; and an
+attempt at or after the grace deadline, or against a finalized character, is
+refused with `CHAR_CMD_DELETION_WINDOW_CLOSED`. The other closed §5 refusal codes continue
+to apply to their named ownership, session, eligibility, expiry and validity
+preconditions.
+
+### Terminal finalization
+
+Finalization is terminal. Once the pending deletion has finalized, no command
+can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
+(restore) against a finalized character is refused with
+`CHAR_CMD_DELETION_WINDOW_CLOSED`, decided before the revision check, the same
+code a cancel receives when the deadline is reached or finalization wins a race
+(`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
+Every other character service command is refused with
+`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check. The character is
+omitted from account/list projections, including LCFA, and the finalization
+receipt and its decided facts are final and replayed byte-for-byte. The refused
+post-finalization golden is a cancel and carries only the REJECTED prefix and
+suffix; this contract introduces no new result code.
 
 ## Standard World transfer
 
@@ -100,6 +136,18 @@ characters to a Hardcore type.
 World-bound item custody and unresolved source obligations defer eligibility
 until their owners provide a safe disposition. Payment and express transfer
 remain Platform concerns.
+
+## Commands outside this activation slice
+
+`ChangeCharacterSex` remains unsupported and flag-off. Its presence in the
+closed v2 vocabulary and its validation/refusal shape do not authorize serving
+or enabling sex changes.
+
+`TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
+World transfer* above, but its activation is a follow-up tracked by
+Oteryn/Oteryn-Platform#320 only. It is outside G-3 and is not enabled or
+authorized by this contract lock; payment, express transfer and rollout
+require their own accepted contract and authority.
 
 ## Consumer and configuration
 
