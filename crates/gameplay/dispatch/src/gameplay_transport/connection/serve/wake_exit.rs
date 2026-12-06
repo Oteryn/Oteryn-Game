@@ -176,6 +176,13 @@ pub(super) fn finish(
         Dispatch::Interrupted(state) => {
             resolve(admitted, command, write.observe(state), false, item_view)
         }
+        // A redispatch can hit a stale source or a preflight refusal before it
+        // can establish the pickup receipt. Keep the original reservation.
+        _ if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
+            && matches!(write, WriteState::IssuedUnknown(_)) =>
+        {
+            resolve(admitted, command, write, false, item_view)
+        }
         result => Ok(result),
     }
 }

@@ -11,6 +11,7 @@ pub(super) enum WalkOutcome {
     Arrived,
     Cancelled,
     NoPath,
+    InputDenied,
     Unavailable,
     HolderBusy(crate::gameplay_transport::HolderBusy),
 }
@@ -136,13 +137,15 @@ where
     let deadline = crate::gameplay_transport::operation_deadline(
         crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
     );
-    let Ok(Some(input)) = crate::gameplay_transport::within_operation(
+    let input = match crate::gameplay_transport::within_operation(
         deadline,
         authority.enter_input(session.admitted.game_session_id),
     )
     .await
-    else {
-        return Ok(WalkOutcome::Unavailable);
+    {
+        Ok(Some(input)) => input,
+        Ok(None) => return Ok(WalkOutcome::InputDenied),
+        Err(_) => return Ok(WalkOutcome::Unavailable),
     };
     let route = crate::gameplay_transport::within_operation(
         deadline,
@@ -190,13 +193,15 @@ where
             crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
         );
         let attempt = crate::durability::with_holder_deadline(deadline, async {
-            let Ok(Some(step_input)) = crate::gameplay_transport::within_operation(
+            let step_input = match crate::gameplay_transport::within_operation(
                 deadline,
                 authority.enter_input(session.admitted.game_session_id),
             )
             .await
-            else {
-                return Err(WalkOutcome::Unavailable);
+            {
+                Ok(Some(input)) => input,
+                Ok(None) => return Err(WalkOutcome::InputDenied),
+                Err(_) => return Err(WalkOutcome::Unavailable),
             };
             let step = crate::gameplay_transport::detect_parked_command(authority.item_walk_step(
                 session.actor,
