@@ -1353,6 +1353,18 @@ impl DurabilityRoot {
                         &request.transaction_id,
                     )
                     .await?;
+                    #[cfg(any(test, feature = "test-support"))]
+                    let (commit, stalled) = if STALL_TRADE_COMMIT.try_with(|_| ()).is_ok() {
+                        super::with_stalled_commit_response(tx.commit(deadline)).await
+                    } else {
+                        (tx.commit(deadline).await, false)
+                    };
+                    #[cfg(any(test, feature = "test-support"))]
+                    {
+                        let _ = STALL_TRADE_COMMIT.try_with(|state| state.set(stalled));
+                        commit?;
+                    }
+                    #[cfg(not(any(test, feature = "test-support")))]
                     tx.commit(deadline).await?;
                     Ok(Ok(NpcTradeOutcome::Committed(CommittedNpcTrade {
                         transaction_id: request.transaction_id,
@@ -1810,6 +1822,22 @@ async fn load_trade(
         minted_gold_units: gold("minted_gold_units")?,
         lines,
     })))
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_TRADE_COMMIT: std::cell::Cell<bool>;
+}
+
+/// Observe a lost COMMIT response for an NPC write without stalling its guards or receipt read.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_trade_commit<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    STALL_TRADE_COMMIT
+        .scope(std::cell::Cell::new(false), async {
+            let result = operation.await;
+            (result, STALL_TRADE_COMMIT.with(std::cell::Cell::get))
+        })
+        .await
 }
 
 #[cfg(test)]

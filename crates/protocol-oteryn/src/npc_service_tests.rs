@@ -930,6 +930,7 @@ fn npc_quote_maximum_respects_bulk_transaction_limit() {
         }],
         details: vec![crate::trade_details::NpcQuoteDetails {
             name: "fish".into(),
+            packed: None,
             maximum_quantity: 10_000,
         }],
     };
@@ -1000,6 +1001,7 @@ fn npc_quote_schema_covers_negotiated_window() {
         details: vec![
             crate::trade_details::NpcQuoteDetails {
                 name: "a".repeat(128),
+                packed: None,
                 maximum_quantity: 1
             };
             200
@@ -1042,4 +1044,38 @@ fn npc_trade_pack_option_requires_selection_and_buy() -> Result<(), NpcServiceWi
     };
     assert!(encode_npc_trade_intent_for(&sell, true).is_err());
     Ok(())
+}
+
+#[test]
+fn packed_quote_fields_require_the_new_capability() {
+    use crate::trade_details::{NpcPackedQuote, NpcQuoteDetails};
+    let mut window = NpcTradeWindow {
+        open: Some((npc(1), 1)),
+        offers: vec![NpcOffer {
+            item_definition_ref: 1,
+            side: NpcTradeSide::Buy,
+            count: 1,
+            unit_price: 1,
+        }],
+        details: vec![NpcQuoteDetails {
+            name: "plate armor".into(),
+            maximum_quantity: 1,
+            packed: None,
+        }],
+    };
+    let legacy = encode_npc_trade_window_for(&window, true).expect("ordinary quote");
+    window.details[0].packed = Some(NpcPackedQuote {
+        maximum_quantity: 40,
+        stack_maximum: core::num::NonZeroU32::MIN,
+    });
+    assert_eq!(encode_npc_trade_window_for(&window, true), Ok(legacy));
+    let bytes = encode_npc_trade_window_selected(&window, true, true).expect("packed quote");
+    assert_eq!(
+        decode_npc_trade_window_for(&bytes, true),
+        Err(NpcServiceWireError::Malformed)
+    );
+    assert_eq!(
+        decode_npc_trade_window_selected(&bytes, true, true),
+        Ok(window)
+    );
 }

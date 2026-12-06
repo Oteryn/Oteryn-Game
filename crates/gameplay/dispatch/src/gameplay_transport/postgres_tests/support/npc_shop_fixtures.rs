@@ -342,6 +342,10 @@ pub(super) enum ShopScenario {
     PackedBuyInsufficientFunds,
     PackedBuyInsufficientCapacity,
     PackedBuyLegacy,
+    PackedBuyOptionsOnlyFunds,
+    PackedBuyOptionsOnlyCapacity,
+    PackedBuyCommitTimeout,
+    PackedBuyHolderBusy,
     EquippedSale,
 }
 
@@ -353,16 +357,26 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
     let wandering_rashid = matches!(case, ShopScenario::Rashid);
     let packed_refusal = match case {
         ShopScenario::PackedBuyInsufficientFunds => Some(NpcIntentDisposition::InsufficientFunds),
-        ShopScenario::PackedBuyInsufficientCapacity => {
-            Some(NpcIntentDisposition::InsufficientCapacity)
-        }
-        ShopScenario::PackedBuyLegacy => Some(NpcIntentDisposition::Rejected),
+        ShopScenario::PackedBuyInsufficientCapacity => Some(NpcIntentDisposition::InsufficientCapacity),
+        ShopScenario::PackedBuyLegacy
+        | ShopScenario::PackedBuyOptionsOnlyFunds
+        | ShopScenario::PackedBuyOptionsOnlyCapacity => Some(NpcIntentDisposition::Rejected),
+        ShopScenario::PackedBuyHolderBusy => Some(NpcIntentDisposition::RateLimited),
         _ => None,
     };
     let legacy = matches!(case, ShopScenario::PackedBuyLegacy);
-    let packed_multiple =
-        matches!(case, ShopScenario::PackedBuyMultiple) || packed_refusal.is_some();
-    let packed = matches!(case, ShopScenario::PackedBuy) || packed_multiple;
+    let options_only = matches!(
+        case,
+        ShopScenario::PackedBuyOptionsOnlyFunds | ShopScenario::PackedBuyOptionsOnlyCapacity
+    );
+    let packed_multiple = matches!(
+        case,
+        ShopScenario::PackedBuyMultiple
+            | ShopScenario::PackedBuyInsufficientFunds
+            | ShopScenario::PackedBuyInsufficientCapacity
+    );
+    let packed = matches!(case, ShopScenario::PackedBuy | ShopScenario::PackedBuyCommitTimeout)
+        || packed_multiple || packed_refusal.is_some();
     let equipped = matches!(case, ShopScenario::EquippedSale);
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
     let suspended = matches!(case, ShopScenario::SuspendedCapacity);
@@ -570,7 +584,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         // Alice retains the synthetic four-gold meat offer for the generic case.
         let sold_item = if wandering_rashid {
             "oteryn:item.tibia.i5917"
-        } else if packed_multiple {
+        } else if packed_multiple || options_only {
             "oteryn:item.tibia.i3357"
         } else if equipped {
             "oteryn:item.tibia.i3447"
@@ -699,7 +713,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             // Exercise the weight boundary separately from the bulk side and quantity limits.
             // The bulk case buys 150 meat, so give that fixture room for the full purchase.
             let level =
-                if matches!(case, ShopScenario::PackedBuyInsufficientCapacity) || weight_limit {
+                if matches!(case, ShopScenario::PackedBuyInsufficientCapacity | ShopScenario::PackedBuyOptionsOnlyCapacity) || weight_limit {
                     1_i64
                 } else if packed_multiple {
                     1_000_i64
@@ -728,14 +742,16 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 .execute(&h.pool)
                 .await?;
             super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), 1000, 180).await?;
-        } else if packed_multiple {
-            let coins = match case {
-                ShopScenario::PackedBuyLegacy => 0,
-                ShopScenario::PackedBuyInsufficientFunds => 25,
-                _ => 100,
+        } else if packed_multiple || options_only || legacy {
+            let mut entries = match case {
+                ShopScenario::PackedBuyLegacy | ShopScenario::PackedBuyOptionsOnlyFunds => Vec::new(),
+                ShopScenario::PackedBuyInsufficientFunds => vec![("oteryn:item.tibia.i3031", 25)],
+                _ => vec![("oteryn:item.tibia.i3031", 100)],
             };
-            let entries = [("oteryn:item.tibia.i3031", coins)];
-            seed_main_backpack(&h, if legacy { &[] } else { &entries }).await?;
+            if matches!(case, ShopScenario::PackedBuyOptionsOnlyCapacity) {
+                entries.extend(std::iter::repeat_n(("oteryn:item.tibia.i3357", 1), 4));
+            }
+            seed_main_backpack(&h, &entries).await?;
         } else if bulk {
             seed_main_backpack(
                 &h,
@@ -775,11 +791,14 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             CAPABILITY_NPC_SHOP_V1,
             oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
             oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+            oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
         ];
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             // Capabilities 3 and 81 are offered by the bundle World only.
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             if legacy {
+                &selected[..selected.len() - 2]
+            } else if options_only || !packed {
                 &selected[..selected.len() - 1]
             } else {
                 &selected
@@ -842,12 +861,14 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             return Ok(());
         }
         if bulk {
-            let purchase = if packed_multiple {
-                (25, Delivery::PackedBeyondQuote)
-            } else if packed {
-                (150, Delivery::Packed)
-            } else {
-                (150, Delivery::Direct)
+            let purchase = match case {
+                ShopScenario::PackedBuyMultiple => (25, Delivery::PackedReplay),
+                ShopScenario::PackedBuyCommitTimeout => (150, Delivery::PackedCommitTimeout),
+                ShopScenario::PackedBuyHolderBusy => (1, Delivery::PackedHolderBusy),
+                _ if packed_multiple => (25, Delivery::Packed),
+                _ if options_only || legacy => (1, Delivery::Packed),
+                _ if packed => (150, Delivery::Packed),
+                _ => (150, Delivery::Direct),
             };
             if interrupt_commit == Some(true) {
                 let before = antidup::totals(&h.pool).await?;
@@ -933,6 +954,12 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                         AND i.definition_production_key=$1 GROUP BY b.item_instance_id ORDER BY count(*) DESC"
                 ).bind(sold_item).fetch_all(&h.pool).await?;
                 assert_eq!(children, vec![(20, 20), (5, 5)]);
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_npc_trades")
+                        .fetch_one(&h.pool)
+                        .await?,
+                    1
+                );
                 let receipt: (i16, i64, i64, i64, i64) = sqlx::query_as(
                     "SELECT shopping_bag_count, total_gold_units, burned_gold_units,
                             minted_gold_units, bank_debit_gold_units FROM game_npc_trades",
@@ -1331,7 +1358,9 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
 enum Delivery {
     Direct,
     Packed,
-    PackedBeyondQuote,
+    PackedReplay,
+    PackedCommitTimeout,
+    PackedHolderBusy,
 }
 
 async fn bulk_exchange(
@@ -1348,8 +1377,19 @@ async fn bulk_exchange(
 )> {
     use oteryn_protocol_oteryn::npc_service as wire;
     let before = *admitted;
+    let packed_quotes = before.continuity.selected_capabilities
+        .contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async { serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await };
+    let serving = async move {
+        let serve = serve_admitted(&mut server, before, owner, IDLE_LIVENESS);
+        if matches!(delivery, Delivery::PackedCommitTimeout) {
+            let (ended, stalled) = crate::durability::npc_trade::with_stalled_trade_commit(serve).await;
+            assert!(stalled, "the packed trade must reach PostgreSQL COMMIT");
+            ended
+        } else {
+            serve.await
+        }
+    };
     let driving = async {
         loop {
             let frame = read_frame(&mut client).await?;
@@ -1399,7 +1439,7 @@ async fn bulk_exchange(
                         .map_err(debug)?;
                     if delta.domain_id == wire::STATE_DOMAIN_NPC_TRADE_WINDOW {
                         shown = Some(
-                            wire::decode_npc_trade_window_for(delta.payload, true)
+                            wire::decode_npc_trade_window_selected(delta.payload, true, packed_quotes)
                                 .map_err(debug)?,
                         );
                     }
@@ -1416,6 +1456,9 @@ async fn bulk_exchange(
         assert!(!window.details[offer_index].name.is_empty());
         let mut shop = oteryn_dev_client::client_ui::npc_shop::LiveShop {
             selected: true,
+            options_selected: before.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+            ),
             ..Default::default()
         };
         oteryn_dev_client::client_ui::trade_details::apply_window(&mut shop, window.clone());
@@ -1433,25 +1476,30 @@ async fn bulk_exchange(
             window.details[offer_index].maximum_quantity
         );
         assert!(!shop.valid_amount(quote, shop.maximum_amount(quote) + 1));
-        // The shared quote describes an unpacked purchase. Exercise the packed extension
-        // directly when the requested amount exceeds the unpacked quote.
-        let intent = if matches!(delivery, Delivery::PackedBeyondQuote) {
-            wire::NpcTradeIntent {
-                npc_actor: npc,
-                catalogue_revision: window.open.ok_or("open shop")?.1,
-                offer_index: u32::try_from(offer_index)?,
-                side,
-                quantity,
-                expected_unit_price: offer.unit_price,
+        let packed = !matches!(delivery, Delivery::Direct);
+        if packed && shop.options_selected {
+            assert!(shop.set_options(oteryn_dev_client::client_ui::npc_shop::ShopOptions {
+                buy_in_backpacks: true,
+                ..Default::default()
+            }));
+        }
+        if matches!(delivery, Delivery::PackedReplay) {
+            assert_eq!(shop.maximum_amount(quote), 40);
+            let total = shop.total(quote, quantity);
+            assert!(total.starts_with("25 items; 65 gold"));
+            assert!(total.contains("40 gold"));
+        }
+        let intent = shop.trade(quote, quantity).ok_or("UI trade within authoritative bound")?;
+        assert_eq!(intent.expected_unit_price, offer.unit_price);
+        let payload = wire::encode_npc_trade_intent_for(&intent, packed).map_err(debug)?;
+        let busy_holder = if matches!(delivery, Delivery::PackedHolderBusy) {
+            match owner.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+                _ => return Err("could not hold the PostgreSQL pass before packed trade".into()),
             }
         } else {
-            assert!(quantity <= window.details[offer_index].maximum_quantity);
-            shop.trade(quote, quantity)
-                .ok_or("UI trade within authoritative bound")?
+            None
         };
-        assert_eq!(intent.expected_unit_price, offer.unit_price);
-        let packed = !matches!(delivery, Delivery::Direct);
-        let payload = wire::encode_npc_trade_intent_for(&intent, packed).map_err(debug)?;
         write_frame(
             &mut client,
             &encode_client_command(
@@ -1479,6 +1527,8 @@ async fn bulk_exchange(
                 );
                 if expected == NpcIntentDisposition::Rejected {
                     assert_eq!(reply.payload, &[0x08, 0x06]);
+                } else if expected == NpcIntentDisposition::RateLimited {
+                    assert_eq!(reply.status, CommandStatus::Rejected);
                 }
                 result = true;
             } else if envelope.message_type() == MessageType::StateDelta {
@@ -1494,8 +1544,9 @@ async fn bulk_exchange(
                 }
             }
         }
+        drop(busy_holder);
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error>>((window, inventory))
+        Ok::<_, Box<dyn std::error::Error>>((window, inventory, payload))
     };
     let (ended, result) = tokio::time::timeout(
         std::time::Duration::from_secs(60),
@@ -1507,7 +1558,22 @@ async fn bulk_exchange(
     {
         *admitted = current;
     }
-    result
+    let (window, inventory, payload) = result?;
+    if matches!(delivery, Delivery::PackedReplay) {
+        owner.states.npc_conversations.forget(admitted.game_session_id);
+        let outcome = crate::gameplay_transport::connection::route_npc_trade_fixture(
+            owner,
+            admitted,
+            oteryn_protocol_oteryn::ClientCommandView {
+                command_id: first + 2,
+                command_type: wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+                payload: &payload,
+            },
+        )
+        .await;
+        assert_eq!(outcome, Some(NpcIntentDisposition::Ok));
+    }
+    Ok((window, inventory))
 }
 
 

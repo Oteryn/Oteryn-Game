@@ -4420,6 +4420,7 @@ fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
         }],
         details: vec![trade_details::NpcQuoteDetails {
             name: "Shield".to_owned(),
+            packed: None,
             maximum_quantity: 1,
         }],
     };

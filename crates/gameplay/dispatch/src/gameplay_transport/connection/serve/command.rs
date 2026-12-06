@@ -417,6 +417,10 @@ where
             }
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
+    } else if routing::npc_trade::packed_command(&session.selected_capabilities, command) {
+        // Packed purchases own their holder retry and receipt reconciliation. Keep
+        // that result even when a read had to wait for availability.
+        start_route(stream, authority, session, command, &mut outcome).await?
     } else {
         match crate::gameplay_transport::detect_parked_command(start_route(
             stream,
@@ -560,6 +564,10 @@ where
             .command_selected(command.command_type)
     {
         let mut refusal = match command.command_type {
+            _ if routing::npc_trade::packed_command(&session.selected_capabilities, command) => {
+                let (status, payload) = packed_trade_rejection();
+                Dispatch::Reply(status, payload)
+            }
             COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
                 ChatIntentResult {
                     disposition: ChatDisposition::Rejected,
@@ -736,6 +744,14 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let kind = match error {
         crate::durability::DurabilityError::RootUnavailable => "holder_busy",
         crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+        crate::durability::DurabilityError::Unavailable
+            if routing::npc_trade::packed_command(
+                &admitted.continuity.selected_capabilities,
+                command,
+            ) =>
+        {
+            "unavailable"
+        }
         _ => {
             operator_event(&format!(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",

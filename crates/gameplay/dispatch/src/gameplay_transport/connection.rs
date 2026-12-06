@@ -12,6 +12,19 @@ use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
 mod routing;
 #[cfg(test)]
+pub(super) async fn route_npc_trade_fixture<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<NpcIntentDisposition> {
+    let actor = admitted.runtime_actor?;
+    match routing::npc_trade::route(authority, actor, admitted, command, &mut None).await? {
+        Dispatch::NpcTrade(disposition, _, _) => Some(disposition),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -1867,6 +1880,8 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
     if let Some(window) = &update.window {
         let details =
             selected.contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+        let packed_quotes = selected
+            .contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1);
         let window = if details {
             authority
                 .npc_quote_window(game_session_id, window)
@@ -1883,8 +1898,12 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
             window_revision,
             to,
             DELTA_TYPE_NPC_TRADE_WINDOW_V1,
-            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_for(&window, details)
-                .ok()?,
+            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_selected(
+                &window,
+                details,
+                packed_quotes,
+            )
+            .ok()?,
         )
         .ok()?;
         (next, window_revision) = (delta_sequence, to);

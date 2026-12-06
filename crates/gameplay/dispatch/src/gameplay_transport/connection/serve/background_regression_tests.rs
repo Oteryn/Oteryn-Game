@@ -10,6 +10,7 @@ struct MoveOwner {
     holder: Option<crate::durability::DurabilityRoot>,
     moved: Cell<bool>,
     purchases: Cell<u8>,
+    npc_unavailable: bool,
     inventory_busy: Cell<bool>,
     refused: Cell<bool>,
     reads: Cell<usize>,
@@ -81,6 +82,16 @@ impl FreshAdmissionAuthority for MoveOwner {
         );
         self.purchases.set(self.purchases.get() + 1);
         NpcTradeStep::Traded
+    }
+
+    async fn activity_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        if self.npc_unavailable {
+            return Err(crate::durability::DurabilityError::Unavailable);
+        }
+        Ok(())
     }
 
     async fn observe_character_equipment(
@@ -461,4 +472,49 @@ fn committed_npc_purchases_keep_command_attribution_through_inventory_read_retry
         })?
         .join()
         .map_err(|_| "NPC purchase retry test thread panicked")?
+}
+
+#[test]
+fn packed_npc_unavailability_sequences_a_typed_refusal() -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+    use oteryn_protocol_oteryn::{decode_command_result, npc_service as wire};
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+            let authority = MoveOwner { npc_unavailable: true, ..Default::default() };
+            let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+            let mut admitted = admitted(false)?;
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES, &[3, 4, 6, 589],
+            ).ok_or("pack capability")?;
+            let actor = admitted.runtime_actor.ok_or("actor")?;
+            let mut session = setup::prepare(
+                &mut stream, &mut admitted, &authority, IDLE_LIVENESS, actor,
+                observation(), integrity::Integrity::default(),
+            ).await.map_err(|_| "setup")?;
+            let payload = wire::encode_npc_trade_intent_for(&wire::NpcTradeIntent {
+                npc_actor: EntityRef { identity: [1; oteryn_protocol_oteryn::world_spatial_entities::ENTITY_IDENTITY_BYTES], generation: 1 },
+                catalogue_revision: 1, offer_index: 0, side: wire::NpcTradeSide::Buy,
+                quantity: 1, expected_unit_price: 10,
+            }, true).map_err(|error| format!("{error:?}"))?;
+            let frame = command_frame(1, wire::COMMAND_TYPE_NPC_TRADE_INTENT, &payload)?;
+            let input = receive(
+                &mut stream, &authority, &mut session,
+                Next::Held(frame, false, tokio::time::Instant::now()),
+            ).await.map_err(|_| "receive NPC purchase")?.ok_or("purchase input")?;
+            assert!(command::execute(&mut stream, &authority, &mut session, input).await.is_ok(),
+                "a packed purchase must sequence a result during temporary storage unavailability");
+            loop {
+                let frame = tokio::time::timeout(std::time::Duration::from_secs(2),
+                    crate::gameplay_transport::tcp_tls::read_frame(&mut client)).await??;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply = decode_command_result(envelope.payload())?;
+                    assert_eq!((reply.command_id, reply.status), (1, CommandStatus::Rejected));
+                    assert_eq!(wire::decode_npc_intent_result(reply.payload),
+                        Ok(wire::NpcIntentDisposition::RateLimited));
+                    return Ok(());
+                }
+            }
+        })
+    })?.join().map_err(|_| "packed NPC refusal test thread")?
 }

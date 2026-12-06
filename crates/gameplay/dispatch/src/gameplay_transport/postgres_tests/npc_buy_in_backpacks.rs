@@ -41,3 +41,34 @@ fn npc_buy_without_shop_options_keeps_the_rejected_wire_bytes() -> TestResult {
         scenario_for(ShopScenario::PackedBuyLegacy)
     })
 }
+
+#[test]
+fn npc_buy_in_backpacks_with_589_only_keeps_both_refusal_bytes() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-cap-589", || {
+        if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+            return Ok(());
+        }
+        scenario_for(ShopScenario::PackedBuyOptionsOnlyFunds)?;
+        scenario_for(ShopScenario::PackedBuyOptionsOnlyCapacity)
+    })
+}
+
+#[test]
+fn npc_buy_in_backpacks_reconciles_a_timed_out_commit_response() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-commit-timeout", || {
+        if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+            return Ok(());
+        }
+        scenario_for(ShopScenario::PackedBuyCommitTimeout)
+    })
+}
+
+#[test]
+fn npc_buy_in_backpacks_holder_busy_is_a_sequenced_refusal() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-holder-busy", || {
+        if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+            return Ok(());
+        }
+        scenario_for(ShopScenario::PackedBuyHolderBusy)
+    })
+}
