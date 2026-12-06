@@ -104,6 +104,7 @@ pub(super) fn catalog_with_visibility(
             } else {
                 None
             },
+            target_or_direction: (!include_other_vocations).then_some(spell.target_or_direction),
         });
     }
     Some(entries)
@@ -205,12 +206,11 @@ pub(super) async fn observe<A: super::connection::FreshAdmissionAuthority>(
     let entries = authority
         .observe_spell_catalog(actor, admitted.game_session_id)
         .await?;
+    let selected = admitted.continuity.selected_capabilities;
     wire::encode_catalog_for_session(
         &entries,
-        admitted
-            .continuity
-            .selected_capabilities
-            .contains(wire::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1),
+        selected.contains(wire::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1),
+        selected.contains(wire::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1),
     )
     .ok()
 }

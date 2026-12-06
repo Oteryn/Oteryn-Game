@@ -170,8 +170,9 @@ fn saved_cursor_binding_uses_facing_for_light_healing() -> Result<(), Error> {
                             cooldown_groups: vec![],
                             rune_item: None,
                             needs_direction,
+                            target_or_direction: None,
                         };
-                        let encoded = encode_catalog_for_session(&[entry], true)
+                        let encoded = encode_catalog_for_session(&[entry], true, false)
                             .map_err(|error| format!("{error:?}"))?;
                         let expected = SpellCastIntent {
                             spell,
@@ -262,8 +263,9 @@ fn saved_cursor_binding_casts_flame_strike_at_the_creature_two_tiles_away()
                         cooldown_groups: vec![],
                         rune_item: None,
                         needs_direction: Some(false),
+                        target_or_direction: None,
                     };
-                    let encoded = encode_catalog_for_session(&[entry], true)
+                    let encoded = encode_catalog_for_session(&[entry], true, false)
                         .map_err(|error| format!("{error:?}"))?;
                     let position = SpellTargetPosition { x: 102, y: 200, floor: 7 };
                     let expected = SpellCastIntent {

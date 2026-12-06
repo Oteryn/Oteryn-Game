@@ -266,14 +266,16 @@ fn ordinary_position_spell(entry: &SpellCatalogEntry) -> bool {
 }
 
 fn cursor_aim_supported(entry: &SpellCatalogEntry) -> bool {
-    // The live catalogue omits target_or_direction. Use the shipped spell definitions for it.
+    // Older sessions omit target_or_direction and use the shipped spell definitions.
     const TARGET_OR_DIRECTION_WORDS: &[&str] =
         include!(concat!(env!("OUT_DIR"), "/spell_target_or_direction.rs"));
     entry.needs_direction == Some(true)
-        || (entry.rune_item.is_none()
-            && TARGET_OR_DIRECTION_WORDS
-                .iter()
-                .any(|words| words.eq_ignore_ascii_case(&entry.words)))
+        || entry.target_or_direction.unwrap_or_else(|| {
+            entry.rune_item.is_none()
+                && TARGET_OR_DIRECTION_WORDS
+                    .iter()
+                    .any(|words| words.eq_ignore_ascii_case(&entry.words))
+        })
 }
 
 fn aim_supported(mailbox: &Mailbox, aim: SpellAim, entry: &SpellCatalogEntry) -> bool {
@@ -409,7 +411,7 @@ fn activate_action(
                         y: cursor.position.y,
                         floor: cursor.position.floor,
                     };
-                    if ordinary_position_spell(entry) {
+                    if entry.target_or_direction != Some(true) && ordinary_position_spell(entry) {
                         crate::combat_input::CombatCommand::CastAt {
                             spell: index,
                             position,
