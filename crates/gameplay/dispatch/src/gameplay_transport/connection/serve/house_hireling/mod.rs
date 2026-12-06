@@ -34,6 +34,12 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn item_handles(
+        &self,
+    ) -> Option<&crate::gameplay_transport::item_view::ItemHandleTable> {
+        self.items.as_ref().map(SessionItemView::table)
+    }
+
     pub(super) async fn route<A: FreshAdmissionAuthority>(
         &mut self,
         authority: &A,
