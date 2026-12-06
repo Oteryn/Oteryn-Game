@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 #[path = "hireling_services/purchase.rs"]
 mod purchase;
 #[cfg(test)]
-pub(super) use purchase::PURCHASE_ACK_LOST;
+pub(in crate::gameplay_transport) use purchase::PURCHASE_ACK_LOST;
 #[path = "hireling_services/trade.rs"]
 mod trade;
 pub(in crate::gameplay_transport) use trade::{authorize_trade, resolve_trade};

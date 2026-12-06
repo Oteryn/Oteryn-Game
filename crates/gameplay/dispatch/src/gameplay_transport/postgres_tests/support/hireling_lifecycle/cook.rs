@@ -29,8 +29,8 @@ pub(super) async fn lost_purchase_ack(
     package: bool,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::connection::ControlLossResult;
-    use crate::gameplay_transport::hireling_services::PURCHASE_ACK_LOST;
+    use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority};
+    use crate::gameplay_transport::npc_command::hireling_services::PURCHASE_ACK_LOST;
     use crate::gameplay_transport::tcp_tls::read_frame;
     use std::{
         sync::{Arc, atomic::{AtomicBool, Ordering}},

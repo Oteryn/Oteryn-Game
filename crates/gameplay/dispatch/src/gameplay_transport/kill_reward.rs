@@ -3461,12 +3461,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 barrier.0.notify_one();
                 barrier.1.notified().await;
-                let crate::durability::CheckoutOutcome::Busy(busy) =
-                    self.root.checkout_semantic_pass().checkout_outcome()
-                else {
-                    panic!("the post-cast reward checkout must see the held pass");
-                };
-                super::flag_busy(busy);
+                let checkout = self.root.checkout_semantic_pass().checkout_outcome();
+                assert!(
+                    matches!(checkout, crate::durability::CheckoutOutcome::Busy(_)),
+                    "the post-cast reward checkout must see the held pass"
+                );
+                if let crate::durability::CheckoutOutcome::Busy(busy) = checkout {
+                    super::flag_busy(busy);
+                }
                 return;
             }
             let _ = self.drain_kill_rewards(session).await;

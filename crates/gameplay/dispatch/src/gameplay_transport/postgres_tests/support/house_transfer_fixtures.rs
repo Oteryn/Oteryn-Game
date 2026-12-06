@@ -473,7 +473,7 @@ pub(super) async fn assert_on_house_entry_threshold(
             cells.scope(),
             crate::content::LogicalCell { x: 32309, y: 32804, z: 7 },
         ),
-        Ok(crate::content::static_cell_engine::CollisionClass::Blocked),
+        Ok(crate::content::CollisionClass::Blocked),
         "the real entry threshold must be closed to normal movement"
     );
     Ok(())

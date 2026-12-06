@@ -524,10 +524,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     let command = admitted.continuity.next_command_id;
     let finish = match case {
-        Case::CancelWalk => FinishConversation::AfterManualStep,
+        Case::CancelWalk => FinishConversation::ManualStep,
         Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed =>
-            FinishConversation::AfterSuccessor,
-        _ => FinishConversation::AfterResult,
+            FinishConversation::Successor,
+        _ => FinishConversation::Result,
     };
     let result = conversation(
         &owner,
@@ -837,7 +837,7 @@ async fn resume_lost_podium_set(
             Arc::clone(&reached),
             Box::pin(conversation(
                 owner, &mut admitted, command, wire::COMMAND_SET, set,
-                FinishConversation::AfterResult, None,
+                FinishConversation::Result, None,
             )),
         )
         .await?;
@@ -1140,7 +1140,7 @@ async fn exchange(
         command_id,
         command_type,
         payload,
-        FinishConversation::AfterResult,
+        FinishConversation::Result,
         None,
     )
     .await?
@@ -1160,9 +1160,9 @@ struct Conversation {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FinishConversation {
-    AfterResult,
-    AfterManualStep,
-    AfterSuccessor,
+    Result,
+    ManualStep,
+    Successor,
 }
 
 async fn conversation(
@@ -1237,7 +1237,7 @@ async fn conversation(
                         .map_err(debug)?;
                     if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
                         steps += 1;
-                        if finish == FinishConversation::AfterManualStep && steps == 1 {
+                        if finish == FinishConversation::ManualStep && steps == 1 {
                             let manual = encode_client_command(
                                 generation,
                                 &ClientCommandValue {
@@ -1256,7 +1256,7 @@ async fn conversation(
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     replies.push((result.command_id, result.status, result.payload.to_vec()));
                     match finish {
-                        FinishConversation::AfterSuccessor if result.command_id == command_id => {
+                        FinishConversation::Successor if result.command_id == command_id => {
                             if let Some(tx) = guard_lock.take() {
                                 tx.rollback().await?;
                             }
@@ -1271,7 +1271,7 @@ async fn conversation(
                             .map_err(debug)?;
                             write_frame(&mut client, &successor).await?;
                         }
-                        FinishConversation::AfterManualStep if steps != 0 => {
+                        FinishConversation::ManualStep if steps != 0 => {
                             if result.command_id == command_id + 1 {
                                 // Keep the socket live through the next ready probe, past the
                                 // canceled retry, to detect late movement or a second result.

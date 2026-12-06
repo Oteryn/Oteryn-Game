@@ -769,7 +769,7 @@ fn house_sale_decline_lost_ack_withholds_result_until_receipt() -> TestResult {
     assert_opaque_house_failure(
         wire::CAPABILITY,
         wire::COMMAND,
-        wire::encode_request(&decline)?,
+        wire::encode_request(&decline).map_err(|error| format!("{error:?}"))?,
         true,
         OpaqueExit::PendingThenReplay,
     )
@@ -809,7 +809,8 @@ fn house_npc_trade_lost_ack_withholds_result_until_receipt() -> TestResult {
         side: wire::NpcTradeSide::Buy,
         quantity: 1,
         expected_unit_price: 1,
-    })?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     assert_opaque_house_failure(
         wire::CAPABILITY_NPC_SERVICE_V1,
         wire::COMMAND_TYPE_NPC_TRADE_INTENT,
@@ -825,7 +826,8 @@ fn house_mail_rewrite_lost_ack_withholds_result_until_receipt() -> TestResult {
     let payload = wire::encode_intent(&wire::MailIntent::WriteText {
         item_handle: 1,
         text: "Letter".into(),
-    })?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     assert_opaque_house_failure(
         u32::from(wire::CAPABILITY_MAIL_V1),
         u32::from(wire::COMMAND_TYPE_MAIL),
@@ -844,7 +846,8 @@ fn house_stash_withdraw_projection_failure_withholds_result_until_receipt() -> T
     let payload = wire::encode_stash_intent(wire::StashIntent {
         action: wire::StashAction::Withdraw { row, amount: 1 },
         page: 0,
-    })?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     assert_opaque_house_failure(
         wire::CAPABILITY_STASH_V1,
         wire::COMMAND_TYPE_STASH_INTENT,
@@ -879,7 +882,8 @@ fn house_npc_sell_all_lost_ack_withholds_result_until_receipt() -> TestResult {
         side: oteryn_protocol_oteryn::npc_service::NpcTradeSide::Sell,
         action: wire::NpcShopAction::SellAll,
         expected_unit_price: 1,
-    })?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     assert_opaque_house_failure(
         wire::CAPABILITY_NPC_SHOP_V1,
         wire::COMMAND_TYPE_NPC_SHOP,
@@ -895,7 +899,8 @@ fn house_stash_loot_list_lost_ack_withholds_result_until_receipt() -> TestResult
     let payload = wire::encode_stash_row_intent(wire::StashRowIntent {
         row: [7; 16],
         action: wire::StashRowAction::LootAdd,
-    })?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     assert_opaque_house_failure(
         wire::CAPABILITY_STASH_ACTIONS_V1,
         wire::COMMAND_TYPE_STASH_ROW_ACTION,
