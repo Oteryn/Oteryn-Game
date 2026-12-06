@@ -748,6 +748,8 @@ async fn test_drink_conditions(
                 );
                 let first_tick = poison.started_at() + 4_000_000;
                 let mut schedule = conditions.clone();
+                // The food fixture has overdue regeneration which uses the shared tick budget.
+                schedule.dispel_key(crate::domain::condition::ConflictKey::FoodRegeneration);
                 assert!(
                     !schedule
                         .take_due(first_tick - 1, TickFacts::default())
