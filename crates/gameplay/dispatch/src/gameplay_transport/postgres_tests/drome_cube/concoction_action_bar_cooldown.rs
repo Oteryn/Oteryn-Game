@@ -21,7 +21,7 @@ pub(super) async fn action_bar(
     use oteryn_protocol_oteryn::action_bar_cooldowns::CAPABILITY_ACTION_BAR_COOLDOWNS_V1;
 
     use crate::durability::fresh_admission::FreshAdmissionStore;
-    use crate::gameplay_transport::connection::{ControllerBinding, LogoutReply, admit_frame};
+    use crate::gameplay_transport::connection::admit_frame;
 
     let (current, _) = FreshAdmissionStore::from_root(harness.root.clone())
         .current_session_at(session)
@@ -35,10 +35,7 @@ pub(super) async fn action_bar(
         .map_err(debug)?;
     let mut admitted = cases::admitted(owner, actor, session)?;
     admitted.item_fence = Some(fence);
-    admitted.controller = Some(ControllerBinding {
-        transport: current.current_transport().ok_or("initial controller")?,
-        account_id: id(40),
-    });
+    let transport = current.current_transport().ok_or("initial controller")?;
     let definition = index
         .definition_ref(
             "Item",
@@ -92,9 +89,30 @@ pub(super) async fn action_bar(
         "expected a durable cooldown after USE, got {duration} ms"
     );
 
+    // Use the durable logout transition and retire the old runtime actor before entry.
+    // The position and condition saves are covered by the logout fixtures.
+    let account = crate::gameplay_transport::canonical_uuid(&id(40));
+    let store = FreshAdmissionStore::from_root(harness.root.clone());
+    let released = store
+        .release_logout_session(session, &account, transport)
+        .await?;
+    assert!(
+        matches!(
+            released,
+            crate::durability::fresh_admission::ExpiredLossReleaseV1::Released { .. }
+        ),
+        "{released:?}"
+    );
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_terminal_session(session, actor)
+        .map_err(debug)?;
+    let (terminal, _) = store.current_session_at(session).await?;
     assert_eq!(
-        owner.logout_session(admitted).await,
-        LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
+        terminal.session_state(),
+        crate::foundation::GameSessionState::Terminal
     );
     let token = super::super::house_transfer_fixtures::RecoverySource::fresh_token(91)?;
     let frame = oteryn_protocol_oteryn::encode_client_bootstrap(
