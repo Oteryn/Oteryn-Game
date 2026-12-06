@@ -20,6 +20,7 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static EXPIRE_MAP_PICKUP_AFTER_MINT: ();
     pub(in crate::gameplay_transport) static MAP_MINT_ACK_LOST:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    pub(in crate::gameplay_transport) static MAP_MINT_ROLLBACK: ();
     pub(in crate::gameplay_transport) static MAP_MINT_RECEIPT_BUSY:
         std::sync::Arc<tokio::sync::Notify>;
 }
@@ -120,7 +121,7 @@ pub(super) async fn move_map_item(
         // The MINT or atomic map drop can commit before the writer sees a receipt.
         admission.mark_item_mutation(
             mint.command,
-            super::super::session_ingress::ItemMutationReceipt::MapPickup,
+            super::super::session_ingress::ItemMutationReceipt::MapPickup(mint.clone()),
         );
     }
     // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
@@ -374,18 +375,33 @@ pub(super) async fn move_map_item(
             .await
             .checkout_outcome()
     } else {
-        let result = admission
-            .root
-            .commit_map_item_mint(
-                permit,
-                admission.character,
-                admission.holder,
-                fence,
-                &mut candidate,
-            )
-            .await;
+        let commit = admission.root.commit_map_item_mint(
+            permit,
+            admission.character,
+            admission.holder,
+            fence,
+            &mut candidate,
+        );
+        #[cfg(not(test))]
+        let result = commit.await;
         #[cfg(test)]
-        let result = if result.is_ok()
+        let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
+            crate::durability::with_commit_transport_loss(
+                Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                commit,
+            )
+            .await
+        } else {
+            commit.await
+        };
+        #[cfg(test)]
+        let result = if (result.is_ok()
+            || matches!(
+                &result,
+                Err(MapItemMintError::Unavailable(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown
+                ))
+            ))
             && let Ok(Some(barrier)) = MAP_MINT_ACK_LOST.try_with(std::cell::RefCell::take)
         {
             barrier.0.notify_one();
@@ -843,6 +859,45 @@ pub(in crate::gameplay_transport) async fn reconcile_ground_origins(
         }
     }
     Ok(Some(()))
+}
+
+/// Settle the original origin before retaining the recovered command result.
+pub(in crate::gameplay_transport) async fn recover_mint_origin(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    mint: &MapItemMintRequest,
+) -> Option<()> {
+    match admission
+        .root
+        .checkout_bound_map_item_mint_receipt(admission.character, &fence, mint)
+        .await
+        .checkout_outcome()
+    {
+        // Both outcomes can drop the speculative reservation. The invalidated
+        // Ground projection reads the durable taken origin if MINT committed.
+        super::super::CheckoutOutcome::Acquired(Some(_))
+        | super::super::CheckoutOutcome::Acquired(None) => {}
+        super::super::CheckoutOutcome::Busy(busy) => {
+            super::super::flag_busy(busy);
+            return None;
+        }
+        super::super::CheckoutOutcome::Failed(error) => {
+            super::super::operator_event(&format!(
+                "event=map_mint_recovery_failed error={error:?}"
+            ));
+            return None;
+        }
+    }
+    let Ok(mut state) = admission.states.loop_ground.state.lock() else {
+        return None;
+    };
+    if state.pending_origins.get(&mint.placement_key) == Some(&mint.command) {
+        state.pending_origins.remove(&mint.placement_key);
+        state.uncertain_origins.remove(&mint.placement_key);
+        state.epoch = state.epoch.wrapping_add(1);
+        state.current = None;
+    }
+    Some(())
 }
 
 fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>) {

@@ -1082,6 +1082,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Rejected);
         }
+        let ingress = &self.states.command_ingress;
+        if let Ok(id) = CommandId::new(recovered.command) {
+            let payload =
+                wire::encode_house_transfer_ack(&recovered.ack).map_err(|_| Unavailable)?;
+            // A live source lost its result before the handoff could publish.
+            // Cold recovery may have no local source ledger.
+            let _ = ingress.complete_house_transfer(
+                CommandRef::new(recovered.source, id),
+                recovered.ack.transfer,
+                false,
+                &payload,
+            );
+        }
         let lease = CharacterLease::new(
             recovered.current.character_id,
             recovered.ack.lease_generation,
@@ -1249,6 +1262,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     record: &placed,
                     doors: doors.blocking_cells(),
                     except: existing.as_ref().map(|(actor, _)| *actor),
+                    allow_entry_threshold: !recovered.admission_restore,
                     retain_hireling_overlap: existing
                         .as_ref()
                         .is_some_and(|(_, held)| held.position == position),
@@ -1468,20 +1482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
         .ok_or(Unavailable)?;
-        let ingress = &self.states.command_ingress;
-        if let Ok(id) = CommandId::new(recovered.command) {
-            let payload =
-                wire::encode_house_transfer_ack(&recovered.ack).map_err(|_| Unavailable)?;
-            // A live source lost its result before the handoff could publish.
-            // Cold recovery may have no local source ledger.
-            let _ = ingress.complete_house_transfer(
-                CommandRef::new(recovered.source, id),
-                recovered.ack.transfer,
-                false,
-                &payload,
-            );
-        }
-        ingress.admit(destination);
+        self.states.command_ingress.admit(destination);
         self.states.gameplay_idle_presence.observe(admitted);
         self.states.gameplay_idle_presence.forget(recovered.source);
         Ok(admitted)

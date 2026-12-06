@@ -4,7 +4,7 @@ use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::{
     RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, create_other_house_owner,
     initialize_transfer_source_for_owner, prepare_owned_session, prepare_transfer_scene,
-    step_to_house_resume_cell,
+    assert_on_house_entry_threshold,
 };
 use crate::foundation::{GameSessionId, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
@@ -149,7 +149,7 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
                 Box::pin(enter_house(&owner, admitted)),
             )
             .await??;
-            step_to_house_resume_cell(&owner, admitted).await?;
+            assert_on_house_entry_threshold(&owner, admitted).await?;
         }
         return Box::pin(resume_rolled_back_transfer(h, &owner, admitted, exit)).await;
     }
@@ -435,6 +435,9 @@ async fn resume_rolled_back_transfer(
         Some(wire::HouseTransferRefusal::Unavailable)
     );
     assert!(!owner.states.command_ingress.pending_reconciliation(command));
+    if exit {
+        assert_on_house_entry_threshold(owner, successor).await?;
+    }
     let actor = successor.runtime_actor.ok_or("resumed actor")?;
     let runtime = owner.runtime.lock().await;
     if exit {

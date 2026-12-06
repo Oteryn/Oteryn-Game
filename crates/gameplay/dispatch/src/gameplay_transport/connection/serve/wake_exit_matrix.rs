@@ -121,6 +121,118 @@ impl FreshAdmissionAuthority for Authority {
         crate::gameplay_transport::house_sale::HouseSaleReply::Unavailable
     }
 
+    async fn hireling_management(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        request: oteryn_protocol_oteryn::hireling::management::Request,
+    ) -> Option<Vec<u8>> {
+        assert!(matches!(
+            request,
+            oteryn_protocol_oteryn::hireling::management::Request::Outfit { .. }
+        ));
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        None
+    }
+
+    async fn npc_trade_with_delivery(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
+        _: bool,
+    ) -> NpcTradeStep {
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        NpcTradeStep::Unknown
+    }
+
+    async fn mail_command(
+        &self,
+        _: ExactActorRef,
+        _: AdmittedSession,
+        _: u64,
+        _: &[u8],
+        item: Option<ItemKey>,
+        _: Option<ItemKey>,
+    ) -> Option<oteryn_protocol_oteryn::mail::MailOutcome> {
+        assert_eq!(item, Some(ItemKey::Instance([7; 16])));
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        None
+    }
+
+    async fn hireling(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        request: oteryn_protocol_oteryn::hireling::Request,
+    ) -> Option<bool> {
+        assert_eq!(request, oteryn_protocol_oteryn::hireling::Request::Dismiss);
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        None
+    }
+
+    async fn npc_shop_with_scope(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        request: oteryn_protocol_oteryn::npc_shop::NpcShopIntent,
+        _: bool,
+    ) -> crate::gameplay_transport::npc_shop::NpcShopStep {
+        assert_eq!(
+            request.action,
+            oteryn_protocol_oteryn::npc_shop::NpcShopAction::SellAll
+        );
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        crate::gameplay_transport::npc_shop::NpcShopStep::Unknown
+    }
+
+    async fn stash_row_action(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        request: oteryn_protocol_oteryn::stash::StashRowIntent,
+        _: bool,
+    ) -> Result<Option<std::num::NonZeroU32>, crate::durability::DurabilityError> {
+        assert!(request.action.changes_loot_list());
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::item_view::InventoryItems> {
+        use crate::gameplay_transport::item_view::{InventoryItems, ViewItem};
+        Some(InventoryItems {
+            main_backpack: Some(ViewItem {
+                appearance_id: 0,
+                key: ItemKey::Instance([7; 16]),
+                item_definition_ref: std::num::NonZeroU32::MIN,
+                count: std::num::NonZeroU32::MIN,
+                sub_type: 0,
+            }),
+            ..InventoryItems::default()
+        })
+    }
+
+    async fn stash_filtered(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        intent: oteryn_protocol_oteryn::stash::StashIntent,
+        _: Option<oteryn_protocol_oteryn::stash::StashFilter>,
+        _: Option<ItemKey>,
+        _: bool,
+    ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
+        assert!(matches!(
+            intent.action,
+            oteryn_protocol_oteryn::stash::StashAction::Withdraw { .. }
+        ));
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        None
+    }
+
     async fn house_furniture_catalogue(
         &self,
         _: AdmittedSession,
@@ -371,6 +483,7 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpaqueExit {
     Pending,
+    PendingThenReplay,
     Rejected,
     RejectedAfterApproach,
 }
@@ -405,6 +518,15 @@ fn assert_opaque_house_failure(
                             &[]
                         },
                     });
+                }
+                if expected == OpaqueExit::PendingThenReplay {
+                    // These routes normally run with the hireling service enabled.
+                    for id in [3, 4, 62, 98, 165, 591] {
+                        if !offers.iter().any(|offer| offer.id == id) {
+                            offers.push(OfferedCapability { id, requires: &[] });
+                        }
+                    }
+                    offers.sort_by_key(|offer| offer.id);
                 }
                 let selected = SelectedCapabilities::select(
                     &offers,
@@ -471,13 +593,55 @@ fn assert_opaque_house_failure(
                     1
                 };
                 assert_eq!(authority.unavailable_calls.get(), expected_calls);
-                assert!(matches!(end?, ConnectionEnd::AdmittedThenDisconnected(_)));
+                let end = end?;
+                assert!(matches!(&end, ConnectionEnd::AdmittedThenDisconnected(_)));
                 let reference = crate::foundation::CommandRef::new(
                     admitted.game_session_id,
                     crate::foundation::CommandId::new(1).map_err(|error| format!("{error:?}"))?,
                 );
-                if expected != OpaqueExit::Pending {
-                    assert!(!authority.commands.pending_reconciliation(reference));
+                match expected {
+                    OpaqueExit::Pending => {}
+                    OpaqueExit::PendingThenReplay => {
+                        assert!(authority.commands.pending_reconciliation(reference));
+                        assert!(!authority.commands.resumable(&admitted));
+                        // The fixture supplies the previously unreadable receipt after EOF.
+                        let recovered_payload = [7, 2, 9];
+                        authority
+                            .commands
+                            .complete_reconciled(reference, false, &recovered_payload)
+                            .ok_or("settle the original command from its receipt")?;
+                        let ConnectionEnd::AdmittedThenDisconnected(mut resumed) = end else {
+                            return Err("lost command stream".into());
+                        };
+                        authority
+                            .commands
+                            .recover_trade_continuity(&mut resumed)
+                            .ok_or("resume settled continuity")?;
+                        assert!(authority.commands.resumable(&resumed));
+                        assert_eq!(resumed.continuity.next_command_id, 2);
+                        resumed.continuity.connection_generation = 2;
+                        let mut stream =
+                            crate::gameplay_transport::session_ingress::SessionCommandStream::open(
+                                Some(&authority.commands),
+                                &resumed,
+                            )
+                            .ok_or("replacement stream")?;
+                        let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(
+                            frame,
+                        )) = stream.begin(1, 2, resumed.continuity.server_sequence, false)
+                        else {
+                            return Err("replacement did not retain the receipt result".into());
+                        };
+                        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+                        let reply =
+                            oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                        assert_eq!(reply.command_id, 1);
+                        assert_eq!(reply.status, CommandStatus::DuplicateReplay);
+                        assert_eq!(reply.payload, recovered_payload);
+                    }
+                    OpaqueExit::Rejected | OpaqueExit::RejectedAfterApproach => {
+                        assert!(!authority.commands.pending_reconciliation(reference));
+                    }
                 }
                 Ok(())
             })
@@ -571,13 +735,147 @@ fn house_wrap_unavailable_catalogue_rejects_without_stranding_the_command() -> T
 }
 
 #[test]
-fn house_sale_legacy_unavailability_preserves_sequenced_refusal() -> TestResult {
+fn house_sale_decline_lost_ack_withholds_result_until_receipt() -> TestResult {
     use oteryn_protocol_oteryn::house_sale as wire;
+    let mut decline = wire::HouseSaleRequest::catalogue(String::new());
+    decline.action = 6;
+    decline.house = "oteryn:content.house.admiral_s_avenue_1".into();
+    decline.expected_revision = 1;
     assert_opaque_house_failure(
         wire::CAPABILITY,
         wire::COMMAND,
-        Vec::new(),
+        wire::encode_request(&decline)?,
         true,
-        OpaqueExit::Rejected,
+        OpaqueExit::PendingThenReplay,
+    )
+}
+
+#[test]
+fn house_hireling_outfit_opaque_exit_withholds_result_until_receipt() -> TestResult {
+    use oteryn_protocol_oteryn::hireling::management as wire;
+    let mut hireling = [7; 16];
+    hireling[6] = 0x70;
+    hireling[8] = 0x80;
+    let payload = wire::Request::Outfit {
+        hireling,
+        look_type: 1108,
+        colors: [1, 2, 3, 4],
+    }
+    .encode();
+    assert_opaque_house_failure(
+        wire::CAPABILITY_HIRELING_MANAGEMENT_V1,
+        wire::COMMAND_TYPE_HIRELING_MANAGEMENT,
+        payload,
+        true,
+        OpaqueExit::PendingThenReplay,
+    )
+}
+
+#[test]
+fn house_npc_trade_lost_ack_withholds_result_until_receipt() -> TestResult {
+    use oteryn_protocol_oteryn::npc_service as wire;
+    let payload = wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
+        npc_actor: WireEntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        catalogue_revision: 1,
+        offer_index: 0,
+        side: wire::NpcTradeSide::Buy,
+        quantity: 1,
+        expected_unit_price: 1,
+    })?;
+    assert_opaque_house_failure(
+        wire::CAPABILITY_NPC_SERVICE_V1,
+        wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+        payload,
+        true,
+        OpaqueExit::PendingThenReplay,
+    )
+}
+
+#[test]
+fn house_mail_rewrite_lost_ack_withholds_result_until_receipt() -> TestResult {
+    use oteryn_protocol_oteryn::mail as wire;
+    let payload = wire::encode_intent(&wire::MailIntent::WriteText {
+        item_handle: 1,
+        text: "Letter".into(),
+    })?;
+    assert_opaque_house_failure(
+        u32::from(wire::CAPABILITY_MAIL_V1),
+        u32::from(wire::COMMAND_TYPE_MAIL),
+        payload,
+        true,
+        OpaqueExit::PendingThenReplay,
+    )
+}
+
+#[test]
+fn house_stash_withdraw_projection_failure_withholds_result_until_receipt() -> TestResult {
+    use oteryn_protocol_oteryn::stash as wire;
+    let mut row = [7; 16];
+    row[6] = 0x70;
+    row[8] = 0x80;
+    let payload = wire::encode_stash_intent(wire::StashIntent {
+        action: wire::StashAction::Withdraw { row, amount: 1 },
+        page: 0,
+    })?;
+    assert_opaque_house_failure(
+        wire::CAPABILITY_STASH_V1,
+        wire::COMMAND_TYPE_STASH_INTENT,
+        payload,
+        true,
+        OpaqueExit::PendingThenReplay,
+    )
+}
+
+#[test]
+fn house_hireling_dismiss_lost_ack_withholds_result_until_receipt() -> TestResult {
+    use oteryn_protocol_oteryn::hireling as wire;
+    assert_opaque_house_failure(
+        wire::CAPABILITY_HIRELING_V1,
+        wire::COMMAND_TYPE_HIRELING,
+        wire::Request::Dismiss.encode(),
+        true,
+        OpaqueExit::PendingThenReplay,
+    )
+}
+
+#[test]
+fn house_npc_sell_all_lost_ack_withholds_result_until_receipt() -> TestResult {
+    use oteryn_protocol_oteryn::npc_shop as wire;
+    let payload = wire::encode_npc_shop_intent(&wire::NpcShopIntent {
+        npc_actor: WireEntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        catalogue_revision: 1,
+        offer_index: 0,
+        side: oteryn_protocol_oteryn::npc_service::NpcTradeSide::Sell,
+        action: wire::NpcShopAction::SellAll,
+        expected_unit_price: 1,
+    })?;
+    assert_opaque_house_failure(
+        wire::CAPABILITY_NPC_SHOP_V1,
+        wire::COMMAND_TYPE_NPC_SHOP,
+        payload,
+        true,
+        OpaqueExit::PendingThenReplay,
+    )
+}
+
+#[test]
+fn house_stash_loot_list_lost_ack_withholds_result_until_receipt() -> TestResult {
+    use oteryn_protocol_oteryn::stash as wire;
+    let payload = wire::encode_stash_row_intent(wire::StashRowIntent {
+        row: [7; 16],
+        action: wire::StashRowAction::LootAdd,
+    })?;
+    assert_opaque_house_failure(
+        wire::CAPABILITY_STASH_ACTIONS_V1,
+        wire::COMMAND_TYPE_STASH_ROW_ACTION,
+        payload,
+        true,
+        OpaqueExit::PendingThenReplay,
     )
 }

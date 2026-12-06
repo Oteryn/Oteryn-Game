@@ -1,7 +1,7 @@
 //! W18: house-podium commands through framed ingress, composed dispatch, and PostgreSQL.
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{
-    RecoverySource, create_other_house_owner, prepare_owned_session, step_to_house_resume_cell,
+    RecoverySource, create_other_house_owner, prepare_owned_session, assert_on_house_entry_threshold,
 };
 use super::{Dependencies, TestResult};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::{
@@ -383,7 +383,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .ok_or("house podium offer")?;
     let mut admitted = enter_podium_house(&owner, admitted, 2).await?;
     if reconnects_after_set {
-        step_to_house_resume_cell(&owner, admitted).await?;
+        assert_on_house_entry_threshold(&owner, admitted).await?;
     }
 
     let boss = matches!(case, Case::Roundtrip { boss: true });
@@ -416,9 +416,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 .bind(id(42).as_slice()).bind(HOUSE).bind(intermediate).execute(&mut *tx).await?;
         }
         [32312, 32804, 7]
-    } else if reconnects_after_set {
-        // The resumed resident and the podium must occupy separate House cells.
-        [POSITION[0] + 1, POSITION[1], POSITION[2]]
     } else if matches!(case, Case::NoPath) {
         [POSITION[0], POSITION[1], POSITION[2] + 1]
     } else {
@@ -822,7 +819,7 @@ async fn resume_lost_podium_set(
         "the receipt must reach its read boundary"
     );
     assert!(owner.states.command_ingress.pending_reconciliation(reference));
-    let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+    let (successor, reply) = super::item_mutation_receipt::resume_replay_command(
         owner,
         admitted,
         reference,
@@ -831,6 +828,7 @@ async fn resume_lost_podium_set(
         admitted.continuity.server_sequence,
     )
     .await?;
+    assert_on_house_entry_threshold(owner, successor).await?;
     assert_eq!(
         wire::SetResult::decode(&reply),
         Some(wire::SetResult::Accepted { revision: 1 })

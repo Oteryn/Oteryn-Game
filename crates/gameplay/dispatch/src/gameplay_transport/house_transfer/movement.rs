@@ -729,6 +729,12 @@ struct HouseBlocker<'a> {
 }
 impl CellBlocker for HouseBlocker<'_> {
     fn blocks(&self, cell: LogicalCell) -> bool {
+        self.blocks_with_entry_threshold(cell, false)
+    }
+}
+
+impl HouseBlocker<'_> {
+    fn blocks_with_entry_threshold(&self, cell: LogicalCell, retain_entry_threshold: bool) -> bool {
         if i16::try_from(cell.z).is_err() {
             return true;
         }
@@ -740,10 +746,11 @@ impl CellBlocker for HouseBlocker<'_> {
             Err(crate::content::static_cell_engine::StaticCellEngineError::Absent) => false,
             Err(_) => true,
         };
-        let door = self.bundle.map_or_else(
-            || self.doors.contains(&cell),
-            |bundle| crate::map::floor::BundleDoors(&bundle.facts).blocks(cell),
-        );
+        let door = !retain_entry_threshold
+            && self.bundle.map_or_else(
+                || self.doors.contains(&cell),
+                |bundle| crate::map::floor::BundleDoors(&bundle.facts).blocks(cell),
+            );
         outside
             || door
             || self
@@ -875,6 +882,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 doors: doors.blocking_cells(),
                                 except: Some(actor),
                                 retain_hireling_overlap: true,
+                                allow_entry_threshold: true,
                             }
                             .validates(
                                 crate::durability::house_transfer::HouseAdmissionRead {
@@ -906,6 +914,7 @@ pub(super) struct PlacementCheck<'a, 'root, 'authority, 'scope> {
     pub doors: &'a BTreeSet<LogicalCell>,
     pub except: Option<ExactActorRef>,
     pub retain_hireling_overlap: bool,
+    pub allow_entry_threshold: bool,
 }
 impl PlacementCheck<'_, '_, '_, '_> {
     pub(super) fn validates(
@@ -944,8 +953,39 @@ impl PlacementCheck<'_, '_, '_, '_> {
             items: &items,
             doors: self.doors,
         };
-        if cells.index().lookup(cells.scope(), at) != Ok(CollisionClass::Walkable)
-            || blocker.blocks(at)
+        // ENTRY can place a resident on the closed threshold. The recorded
+        // origin must still resolve to this exact door in the pinned content.
+        let retain_entry_threshold = self.allow_entry_threshold
+            && self.owner.house_door_destination(
+                &self.candidate.house,
+                movement(self.candidate.origin_position),
+            ) == Some(self.candidate.position);
+        let walkable = match cells.index().lookup(cells.scope(), at) {
+            Ok(CollisionClass::Walkable) => true,
+            Ok(CollisionClass::Blocked) if retain_entry_threshold => self
+                .owner
+                .bundle_map()
+                .zip(super::super::house_query::source_house_id(
+                    &self.candidate.house,
+                ))
+                .is_some_and(|(bundle, house)| {
+                    let (Ok(x), Ok(y), Ok(floor)) = (
+                        u16::try_from(at.x),
+                        u16::try_from(at.y),
+                        i8::try_from(-at.z),
+                    ) else {
+                        return false;
+                    };
+                    bundle.facts.house_threshold_walkable(
+                        bundle.overlay.base(),
+                        crate::map::overlay::TilePos { x, y, floor },
+                        house,
+                    )
+                }),
+            Ok(CollisionClass::Blocked) | Err(_) => false,
+        };
+        if !walkable
+            || blocker.blocks_with_entry_threshold(at, retain_entry_threshold)
             || !is_house_cell(cells, self.owner.bundle_map(), &self.candidate.house, at)
             || !self
                 .runtime

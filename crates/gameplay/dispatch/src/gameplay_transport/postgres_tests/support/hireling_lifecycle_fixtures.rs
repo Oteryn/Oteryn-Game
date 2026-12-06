@@ -95,6 +95,7 @@ pub(super) enum Case {
     Bank,
     GuestAcl,
     Wire,
+    OutfitAckLost,
     LegacyWire,
     Trader,
     Gourmet,
@@ -637,7 +638,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         admitted.continuity.selected_capabilities, source_selection,
         "the native House handoff retains the complete authenticated source selection"
     );
-    if !matches!(case, Case::Wire) {
+    if !matches!(case, Case::Wire | Case::OutfitAckLost) {
         wire::enter_interior(&owner, &mut admitted, deps.actor).await?;
     }
     if matches!(case, Case::Store | Case::StoreClaimAfterRecovery) {
@@ -706,8 +707,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::GuestAcl) {
         return acl::scenario(h, &authority, current, origin).await;
     }
-    if matches!(case, Case::Wire) {
-        let replay = wire::scenario(h, &authority, &owner, admitted, deps.actor).await?;
+    if matches!(case, Case::Wire | Case::OutfitAckLost) {
+        let replay = wire::scenario(
+            h, &authority, &owner, admitted, deps.actor, matches!(case, Case::OutfitAckLost),
+        ).await?;
+        let Some(replay) = replay else { return Ok(()) };
         drop(owner);
         let mut restarted = deps.owner(h, &authority);
         restarted.movement_cells = (&cells).into();

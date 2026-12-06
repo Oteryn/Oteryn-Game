@@ -40,6 +40,11 @@ fn hireling_postgres_client_use_management_durable_replay_and_lost_ingress_refus
     run_case(Case::Wire)
 }
 #[test]
+fn house_hireling_outfit_lost_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::OutfitAckLost)
+}
+
+#[test]
 fn hireling_postgres_command220_durable_replay_and_lost_ingress_refusal() -> TestResult {
     run_case(Case::LegacyWire)
 }

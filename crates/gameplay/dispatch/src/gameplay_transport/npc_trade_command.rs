@@ -89,7 +89,7 @@ const fn side_of(side: NpcTradeSide) -> npc_trade::NpcTradeSide {
 
 /// Whether the committed trade answered this intent: the same kind, offer, side, quantity and price
 /// (the occurrence already binds the NPC actor). A sell-all's stored quantity is the units it sold.
-fn answers(receipt: &NpcTradeReceipt, intent: &NpcTradeIntent, mode: Mode) -> bool {
+pub(super) fn answers(receipt: &NpcTradeReceipt, intent: &NpcTradeIntent, mode: Mode) -> bool {
     let sell_all = matches!(mode, Mode::SellAll { .. });
     receipt.sell_all == sell_all
         && receipt.packed == matches!(mode, Mode::Packed)
@@ -182,6 +182,11 @@ pub(super) async fn trade(
     };
     let command_ref = CommandRef::new(session, command_id);
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
+    admission.mark_house_command(
+        command_ref,
+        fence,
+        super::use_receipt_recovery::HouseCommandReceipt::NpcTrade(intent, mode),
+    );
     match admission
         .root
         .read_npc_trade(

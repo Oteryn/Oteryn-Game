@@ -37,6 +37,7 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
     if !resolve_pending_lamp(owner,actor,admitted.game_session_id).await{return None}
     let house=owner.runtime.lock().await.house_actor_state(actor,admitted.game_session_id).ok()?.house;
     let use_command=UseCommand{game_session_id:admitted.game_session_id,command_id:command,item_fence:Some(fence)};
+    owner.mark_house_command(reference(use_command)?, fence, super::use_receipt_recovery::HouseCommandReceipt::Hireling(request));
     match request {
         wire::Request::Query=>{
             let reply=owner.root.query_legacy_hireling(owner.character,owner.holder,fence,*owner.channel_id.as_bytes(),command).await.ok()?;

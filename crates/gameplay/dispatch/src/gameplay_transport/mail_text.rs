@@ -34,6 +34,13 @@ pub(super) async fn execute(
                 text,
             };
             let binding = request.freeze_receipt_binding(fence.character_id);
+            owner.mark_house_command(
+                command,
+                fence,
+                crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
+                    binding.clone(),
+                ),
+            );
             return match owner
                 .root
                 .reconcile_item_text_rewrite(owner.character, &binding)
@@ -108,6 +115,13 @@ pub(super) async fn execute(
         text,
     };
     let result = if house_origin.is_some() {
+        owner.mark_house_command(
+            command,
+            fence,
+            crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::Mail(
+                request.freeze_receipt_binding(fence.character_id),
+            ),
+        );
         owner
             .root
             .commit_house_item_text_rewrite(

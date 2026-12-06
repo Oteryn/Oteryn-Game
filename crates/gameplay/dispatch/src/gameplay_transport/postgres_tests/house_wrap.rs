@@ -5,7 +5,7 @@ use super::house_wrap_fixtures::{wrap_bundle};
 
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{
-    RecoverySource, prepare_owned_session, step_to_house_resume_cell,
+    RecoverySource, prepare_owned_session, assert_on_house_entry_threshold,
 };
 use super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -361,18 +361,12 @@ async fn scenario(
         .ok_or("wrap offer")?;
         admitted
     };
-    let position = if reconnects {
-        // Keep the first interior tile clear for the resident to resume on it.
-        [POSITION[0] + 1, POSITION[1], POSITION[2]]
-    } else {
-        POSITION
-    };
     let request = wire::Request {
         action: wire::Action::Wrap,
         item: id(71),
         expected_revision: 1,
         acl_revision: 1,
-        position,
+        position: POSITION,
     };
     if handles {
         let (status, refusal, _) = furniture_query(&owner, &mut admitted, 1, 0).await?;
@@ -421,7 +415,7 @@ async fn scenario(
 
     if cask {return house_cask(&owner,h,admitted).await;}
     if reconnects {
-        step_to_house_resume_cell(&owner, admitted).await?;
+        assert_on_house_entry_threshold(&owner, admitted).await?;
     }
 
     // Seed placed furniture and restore every constraint before commands.
@@ -436,7 +430,7 @@ async fn scenario(
         .bind(id(71).as_slice()).bind(id(42).as_slice())
         .bind(if snowman { "oteryn:item.tibia.i10208" } else { "oteryn:item.tibia.i6355" })
         .bind(id(73).as_slice()).execute(&mut *tx).await?;
-    let location: Vec<u8> = position.iter().flat_map(|v| v.to_be_bytes()).collect();
+    let location: Vec<u8> = POSITION.iter().flat_map(|v| v.to_be_bytes()).collect();
     sqlx::query(
         "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
     )
@@ -451,7 +445,7 @@ async fn scenario(
         .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
     // This donor wrap target has no XML name. The panel must still advertise
     // the real festive table using its current, source-qualified display name.
-    let mut festive_position = position;
+    let mut festive_position = POSITION;
     festive_position[0] += 1;
     let festive_position:Vec<u8>=festive_position.iter().flat_map(|v|v.to_be_bytes()).collect();
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i30231','definition-r1',1,1,encode($3,'hex')::uuid)")
@@ -1071,7 +1065,7 @@ async fn resume_lost_wrap(
         );
         assert!(owner.states.command_ingress.pending_reconciliation(reference));
     }
-    let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+    let (successor, reply) = super::item_mutation_receipt::resume_replay_command(
         owner,
         admitted,
         reference,
@@ -1080,6 +1074,7 @@ async fn resume_lost_wrap(
         admitted.continuity.server_sequence,
     )
     .await?;
+    assert_on_house_entry_threshold(owner, successor).await?;
     assert_eq!(
         wire::Reply::decode(&reply),
         Some(wire::Reply::Refused(wire::Refusal::Stale))

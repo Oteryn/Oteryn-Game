@@ -83,10 +83,26 @@ fn map_pickup_lost_mint_ack_with_busy_receipt_settles_on_resume_postgres() -> Te
         .map_err(Into::into)
 }
 
+#[test]
+fn map_pickup_rolled_back_mint_restores_origin_on_resume_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            scenario(false, Some(PickupExpiry::MintRolledBack)).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "rolled-back map pickup recovery panicked")?
+        .map_err(Into::into)
+}
+
 #[derive(Clone, Copy)]
 enum PickupExpiry {
     AfterMint,
     MintAckLost,
+    MintRolledBack,
 }
 
 #[test]
@@ -527,7 +543,7 @@ async fn expire_map_pickup_after_mint(
 ) -> TestResult {
     use crate::gameplay_transport::connection::ControlLossResult;
     use crate::gameplay_transport::loop_move::map_pickup::{
-        EXPIRE_MAP_PICKUP_AFTER_MINT, MAP_MINT_ACK_LOST, MAP_MINT_RECEIPT_BUSY,
+        EXPIRE_MAP_PICKUP_AFTER_MINT, MAP_MINT_ACK_LOST, MAP_MINT_RECEIPT_BUSY, MAP_MINT_ROLLBACK,
     };
     use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
     use std::{cell::RefCell, sync::Arc};
@@ -545,13 +561,17 @@ async fn expire_map_pickup_after_mint(
         ));
         let end = match expiry {
             PickupExpiry::AfterMint => EXPIRE_MAP_PICKUP_AFTER_MINT.scope((), serve).await,
-            PickupExpiry::MintAckLost => {
-                MAP_MINT_RECEIPT_BUSY
+            PickupExpiry::MintAckLost | PickupExpiry::MintRolledBack => {
+                let observe_busy = MAP_MINT_RECEIPT_BUSY
                     .scope(
                         Arc::clone(&receipt_busy),
                         MAP_MINT_ACK_LOST.scope(RefCell::new(Some(Arc::clone(&barrier))), serve),
-                    )
-                    .await
+                    );
+                if matches!(expiry, PickupExpiry::MintRolledBack) {
+                    MAP_MINT_ROLLBACK.scope((), observe_busy).await
+                } else {
+                    observe_busy.await
+                }
             }
         };
         drop(server);
@@ -579,7 +599,7 @@ async fn expire_map_pickup_after_mint(
                                 tile.items.iter().find_map(|item| match item.origin {
                                     oteryn_protocol_oteryn::world_map::MapOrigin::Handle(
                                         handle,
-                                    ) => Some(handle),
+                                    ) => Some((handle, item.definition)),
                                     _ => None,
                                 })
                             });
@@ -590,9 +610,10 @@ async fn expire_map_pickup_after_mint(
                 break;
             }
         }
+        let (handle, definition) = coin.ok_or("authored coin handle")?;
         let payload = encode_item_move_intent_for(
             &ItemMoveIntent {
-                source: coin.ok_or("authored coin handle")?,
+                source: handle,
                 destination: ItemMoveDestination::MainBackpack,
             },
             MOVE_SELECTION,
@@ -605,7 +626,7 @@ async fn expire_map_pickup_after_mint(
             &payload,
         )
         .await?;
-        if matches!(expiry, PickupExpiry::MintAckLost) {
+        if matches!(expiry, PickupExpiry::MintAckLost | PickupExpiry::MintRolledBack) {
             tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
             let holder =
                 tokio::time::timeout(COMMAND_HOLDER_WINDOW, owner.root.issue_ready_semantic_pass())
@@ -640,11 +661,11 @@ async fn expire_map_pickup_after_mint(
         if let Some(result) = command_result {
             return Err(format!("an issued pickup got a terminal result: {result:?}").into());
         }
-        Ok(())
+        Ok(definition)
     };
     let (end, result) =
         tokio::time::timeout(Duration::from_secs(30), join_two(server_flow, client_flow)).await?;
-    result?;
+    let definition = result?;
     assert!(
         matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
         "{end:?}"
@@ -664,11 +685,22 @@ async fn expire_map_pickup_after_mint(
     )
     .fetch_one(&harness.pool)
     .await?;
-    assert_eq!(
-        counts,
-        (1, 0),
-        "only the MINT committed and the coin is still on Ground"
-    );
+    let rolled_back = matches!(expiry, PickupExpiry::MintRolledBack);
+    if rolled_back {
+        assert_eq!(counts, (0, 0), "the MINT and custody move both rolled back");
+        let mints: i64 = sqlx::query_scalar("SELECT count(*) FROM game_map_item_mint_receipts")
+            .fetch_one(&harness.pool)
+            .await?;
+        assert_eq!(mints, 0);
+        let origin = crate::map::view::placement_key(pos(1, 5), 1).ok_or("coin origin")?;
+        assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(Some(command)));
+    } else {
+        assert_eq!(
+            counts,
+            (1, 0),
+            "only the MINT committed and the coin is still on Ground"
+        );
+    }
 
     let (reference, wire, _) = owner
         .states
@@ -702,6 +734,31 @@ async fn expire_map_pickup_after_mint(
             .map_err(debug)?,
         ItemMoveOutcome::Rejected
     );
+    if rolled_back {
+        let origin = crate::map::view::placement_key(pos(1, 5), 1).ok_or("coin origin")?;
+        assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(None));
+        let mut view = crate::gameplay_transport::world_map::SessionMapView::starting_after(
+            successor.continuity.world_map_revision,
+        );
+        let mut items = crate::gameplay_transport::item_view::SessionItemView::resume(
+            successor.continuity.item_view,
+        );
+        let actor = successor.runtime_actor.ok_or("resumed pickup actor")?;
+        let update = owner.observe_world_map(actor, &mut view, &mut items)
+            .await.ok_or("resumed map projection")?.map_err(debug)?;
+        let Some(crate::gameplay_transport::world_map::MapUpdate::Snapshot(snapshot)) = update else {
+            return Err("expected a rebuilt map snapshot".into());
+        };
+        let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload)
+            .map_err(debug)?;
+        let tile = map.tiles.iter().find(|tile| {
+            (tile.position.x, tile.position.y, tile.position.floor) == (1, 5, 7)
+        }).ok_or("original coin tile")?;
+        assert_eq!(tile.items.iter().filter(|item| {
+            item.definition == definition
+                && matches!(item.origin, oteryn_protocol_oteryn::world_map::MapOrigin::Handle(_))
+        }).count(), 1, "the original authored coin is visible and movable again");
+    }
     Ok(())
 }
 

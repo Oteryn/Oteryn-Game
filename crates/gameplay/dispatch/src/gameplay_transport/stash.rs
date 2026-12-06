@@ -61,6 +61,11 @@ pub(super) async fn execute(
         access_refusal: (!reachable).then_some(StashOutcome::NoLocker),
     };
     if intent.action != StashAction::Browse {
+        admission.mark_house_command(
+            request.command,
+            fence,
+            super::use_receipt_recovery::HouseCommandReceipt::Stash(intent),
+        );
         let previous = admission
             .root
             .stash_conversion(
@@ -232,6 +237,15 @@ pub(super) async fn row_action(
         locker_reachable,
         steward: hireling.map(|id| (admission.channel_id, id)),
     };
+    if intent.action.changes_loot_list()
+        && let Some(wire) = &request.wire
+    {
+        admission.mark_house_command(
+            reference,
+            fence,
+            super::use_receipt_recovery::HouseCommandReceipt::StashRow(wire.clone()),
+        );
+    }
     admission
         .root
         .stash_row_action(

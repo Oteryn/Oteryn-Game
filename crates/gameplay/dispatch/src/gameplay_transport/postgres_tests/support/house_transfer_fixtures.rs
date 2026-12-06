@@ -454,28 +454,27 @@ pub(super) async fn resume_same_session(
     Ok(admitted)
 }
 
-/// A handoff can place the actor on the closed entrance threshold. Use the
-/// movement owner to establish the interior position ordinary RESUME requires.
-pub(super) async fn step_to_house_resume_cell(
+/// Verify the resident stayed on the production ENTRY destination.
+pub(super) async fn assert_on_house_entry_threshold(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
-
     let actor = admitted.runtime_actor.ok_or("House resident")?;
-    let (step, _) = Box::pin(owner.house_paced_step(
-        actor,
-        admitted.game_session_id,
-        StepDirection::East,
-    ))
-    .await;
-    assert_eq!(step.disposition, StepDisposition::Moved);
-    assert!(
-        owner
-            .read_house_resume(actor, admitted.game_session_id)
-            .await
-            .map_err(debug)?,
-        "the resident must be on a valid House resume tile"
+    let state = owner
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, admitted.game_session_id)
+        .map_err(debug)?;
+    assert_eq!((state.position.x, state.position.y, state.position.floor), (32309, 32804, 7));
+    let cells = owner.movement_cells();
+    assert_eq!(
+        cells.index().lookup(
+            cells.scope(),
+            crate::content::LogicalCell { x: 32309, y: 32804, z: 7 },
+        ),
+        Ok(crate::content::static_cell_engine::CollisionClass::Blocked),
+        "the real entry threshold must be closed to normal movement"
     );
     Ok(())
 }

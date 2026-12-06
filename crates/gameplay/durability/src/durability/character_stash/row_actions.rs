@@ -23,6 +23,36 @@ fn row_binding(intent: StashRowIntent, wire: Option<&[u8]>) -> Result<Vec<u8>, D
 }
 
 impl DurabilityRoot {
+    /// The original quick-loot receipt after the writer's command lock has settled.
+    pub async fn read_stash_row_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        binding: &[u8],
+    ) -> Result<Option<Vec<u8>>, DurabilityError> {
+        use super::super::item_loop_move::{lock_loop_command, read_quick_loot_receipt};
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let binding = binding.to_vec();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_loop_command(&mut tx, command).await?;
+            let receipt = match read_quick_loot_receipt(
+                &mut tx, command, fence, &binding, COMMAND_TYPE_STASH_ROW_ACTION,
+            ).await? {
+                Some(Ok(payload)) => Some(payload),
+                Some(Err(_conflict)) => return Err(DurabilityError::InvalidStoredState),
+                None => None,
+            };
+            super::super::command_replay::finish_receipt_read(tx, deadline).await?;
+            Ok(receipt)
+        })).await
+    }
+
     pub async fn stash_row_action(
         &self,
         permit: &super::super::spell_owner_commit::SpellLanePermit,

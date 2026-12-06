@@ -366,6 +366,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             doors: doors.blocking_cells(),
                             except: Some(check.actor),
                             retain_hireling_overlap: false,
+                            allow_entry_threshold: false,
                         }
                         .validates(read)
                     },

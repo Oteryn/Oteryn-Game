@@ -51,7 +51,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
-            let digest=if house_only {receipts::binding(b"legacy-query-client-input-v1\0")} else {receipts::binding(&Request::List.encode())};
+            let digest=if house_only {super::legacy_query_binding()} else {receipts::binding(&Request::List.encode())};
             if let Some(reply)=receipts::replay(&mut tx,&current,command,&digest).await? {
                 commit_semantic_transaction(tx,deadline).await?;return Ok(reply)
             }

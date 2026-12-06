@@ -14,6 +14,10 @@ use oteryn_protocol_oteryn::world_object::{
 };
 use sha2::{Digest, Sha256};
 
+#[path = "use_receipt_recovery/house_command.rs"]
+mod house_command;
+pub(super) use house_command::HouseCommandReceipt;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn finish_recovered_terrain_use(&self, admitted: &AdmittedSession) {
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
@@ -124,7 +128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ItemMutationReceipt::Move => {
                 return self.recover_item_move(lost, reference, fence).await;
             }
-            ItemMutationReceipt::MapPickup => {
+            ItemMutationReceipt::MapPickup(mint) => {
                 use super::ReceiptOutcome;
                 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 
@@ -156,6 +160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return None;
                     }
                 };
+                super::loop_move::map_pickup::recover_mint_origin(self, fence, mint).await?;
                 return ingress.complete_item_move(reference, outcome);
             }
             ItemMutationReceipt::HouseMove(house) => {
@@ -428,6 +433,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
         }
+        if let UseReceipt::HouseCommand(original, receipt) = &receipt {
+            if *original != fence {
+                return None;
+            }
+            let (rejected, payload) =
+                Box::pin(self.read_house_command_receipt(reference, fence, receipt)).await?;
+            return ingress.complete_reconciled(reference, rejected, &payload);
+        }
         use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
         if let UseReceipt::HousePodiumSet(original) = receipt {
             use oteryn_protocol_oteryn::house_podium::{COMMAND_SET, SetRefusal, SetResult};
@@ -551,7 +564,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let disposition = match receipt {
             UseReceipt::ItemMutation(_)
             | UseReceipt::HouseTransfer { .. }
-            | UseReceipt::HousePodiumSet(_) => return None,
+            | UseReceipt::HousePodiumSet(_)
+            | UseReceipt::HouseCommand(..) => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?

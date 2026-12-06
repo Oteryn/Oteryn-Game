@@ -91,10 +91,28 @@ impl State {
                 ))),
             };
         }
-        Ok(self
-            .route_selected(authority, admitted, command)
-            .await
-            .unwrap_or_else(Dispatch::Interrupted))
+        if (matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::house_sale::COMMAND
+                | oteryn_protocol_oteryn::hireling::COMMAND_TYPE_HIRELING
+                | oteryn_protocol_oteryn::hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT
+                | oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TRADE_INTENT
+                | oteryn_protocol_oteryn::npc_shop::COMMAND_TYPE_NPC_SHOP
+                | oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT
+                | oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_ROW_ACTION
+        ) || command.command_type == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL))
+            && let Some(ledger) = authority.session_commands()
+        {
+            let ordinal = crate::foundation::CommandId::new(command.command_id)
+                .map_err(|_| ServeEnd::Disconnected)?;
+            ledger
+                .remember_use_wire(
+                    crate::foundation::CommandRef::new(admitted.game_session_id, ordinal),
+                    command.payload,
+                )
+                .ok_or(ServeEnd::Disconnected)?;
+        }
+        self.route_selected(authority, admitted, command).await
     }
 
     async fn route_selected<A: FreshAdmissionAuthority>(
@@ -102,9 +120,11 @@ impl State {
         authority: &A,
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) -> Result<Dispatch, WriteState> {
+    ) -> Result<Dispatch, ServeEnd> {
         use oteryn_protocol_oteryn::{hireling, stash, world_object};
-        let unavailable = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
+        // These legacy owners can lose a write acknowledgement or a later
+        // projection. An opaque failure cannot authorize a terminal refusal.
+        let unavailable = ServeEnd::Disconnected;
         if matches!(
             command.command_type,
             oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
@@ -251,7 +271,7 @@ impl State {
                 if !plain {
                     return Ok(Dispatch::Use(UseOutcome::rejected()));
                 }
-                routing::use_item::route(
+                let result = routing::use_item::route(
                     authority,
                     self.actor,
                     admitted,
@@ -260,7 +280,8 @@ impl State {
                     &mut self.containers,
                     &self.visibility,
                 )
-                .await
+                .await;
+                Ok(result.unwrap_or_else(Dispatch::Interrupted))
             }
             hireling::COMMAND_TYPE_HIRELING => {
                 routing::hireling::route(authority, admitted, command)

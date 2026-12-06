@@ -14,6 +14,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Harvest,
     House,
     HousePodiumSet(CurrentCharacterItemFence),
+    HouseCommand(
+        CurrentCharacterItemFence,
+        std::sync::Arc<super::super::use_receipt_recovery::HouseCommandReceipt>,
+    ),
     HouseTransfer {
         fence: CurrentCharacterItemFence,
         transition: u64,
@@ -35,7 +39,7 @@ pub(in crate::gameplay_transport) enum RotationReply {
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
-    MapPickup,
+    MapPickup(crate::durability::map_item_mint::MapItemMintRequest),
     HouseMove(crate::durability::house_scope_handoff::HouseId),
     HouseWrap {
         house: crate::durability::house_scope_handoff::HouseId,

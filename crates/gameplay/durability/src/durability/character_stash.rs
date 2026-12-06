@@ -70,7 +70,74 @@ fn definition(row: &sqlx::postgres::PgRow) -> Result<TypedDefinitionRef, Durabil
     })
 }
 
+async fn lock_stash_and_read(
+    tx: &mut Transaction<'_, Postgres>,
+    command: CommandRef,
+) -> Result<Option<sqlx::postgres::PgRow>, DurabilityError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:stash:' || encode($1,'hex') || ':' || $2,0))")
+        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut **tx).await?;
+    let previous=sqlx::query("SELECT uuid_send(r.transaction_id) AS transaction, uuid_send(r.character_id) AS character,
+        r.intent,r.outcome,CASE WHEN r.action=2 THEN COALESCE((
+            SELECT sum(e.amount)::bigint FROM game_character_stash_operations batch
+            JOIN game_character_stash_entries e USING(transaction_id)
+            WHERE (batch.game_session_id,batch.command_id)=(r.game_session_id,r.command_id)
+        ),0) ELSE 0 END AS stowed
+        FROM game_character_stash_operations r
+        WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric AND r.batch_ordinal=0 AND r.container_ordinal=0")
+        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
+    Ok(previous)
+}
+
+fn decode_stash_receipt(
+    row: &sqlx::postgres::PgRow,
+    same: bool,
+) -> Result<StashReceipt, DurabilityError> {
+    Ok(StashReceipt {
+        transaction: row.try_get::<Vec<u8>, _>("transaction")?.try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        outcome: if same { outcome_from_code(row.try_get("outcome")?)? } else { StashOutcome::Rejected },
+        stowed_quantity: if same {
+            u32::try_from(row.try_get::<i64, _>("stowed")?).map_err(|_| DurabilityError::InvalidStoredState)?
+        } else { 0 },
+    })
+}
+
+fn matches_stash_receipt(
+    row: &sqlx::postgres::PgRow,
+    fence: CurrentCharacterItemFence,
+    intent: &[u8],
+) -> Result<bool, DurabilityError> {
+    Ok(row.try_get::<Vec<u8>, _>("intent")? == intent
+        && row.try_get::<Vec<u8>, _>("character")? == fence.character_id.as_bytes())
+}
+
 impl DurabilityRoot {
+    /// Read the original mutation before projecting any page on the successor.
+    pub async fn read_stash_conversion_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        intent: StashIntent,
+    ) -> Result<Option<StashReceipt>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id || intent.action == StashAction::Browse {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let intent = encode_stash_intent(intent).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            let receipt = match lock_stash_and_read(&mut tx, command).await? {
+                Some(row) if matches_stash_receipt(&row, fence, &intent)? => Some(decode_stash_receipt(&row, true)?),
+                Some(_) => return Err(DurabilityError::InvalidStoredState),
+                None => None,
+            };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(receipt)
+        })).await
+    }
+
     /// One bounded page, including incompatible revisions so stored value never disappears.
     pub async fn read_stash_page(
         &self,
@@ -180,23 +247,11 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context|Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&record).await?;
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:stash:' || encode($1,'hex') || ':' || $2,0))")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).execute(&mut *tx).await?;
-            let previous=sqlx::query("SELECT uuid_send(r.transaction_id) AS transaction, uuid_send(r.character_id) AS character,
-                r.intent,r.outcome,CASE WHEN r.action=2 THEN COALESCE((
-                    SELECT sum(e.amount)::bigint FROM game_character_stash_operations batch
-                    JOIN game_character_stash_entries e USING(transaction_id)
-                    WHERE (batch.game_session_id,batch.command_id)=(r.game_session_id,r.command_id)
-                ),0) ELSE 0 END AS stowed
-                FROM game_character_stash_operations r
-                WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric AND r.batch_ordinal=0 AND r.container_ordinal=0")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).fetch_optional(&mut *tx).await?;
-            if let Some(previous)=previous {
-                let same=previous.try_get::<Vec<u8>,_>("intent")?==intent && previous.try_get::<Vec<u8>,_>("character")?==fence.character_id.as_bytes();
-                let outcome=if same {outcome_from_code(previous.try_get("outcome")?)?} else {StashOutcome::Rejected};
-                let transaction=previous.try_get::<Vec<u8>,_>("transaction")?.try_into().map_err(|_|DurabilityError::InvalidStoredState)?;
-                super::db::commit_semantic_transaction(tx,deadline).await?;
-                return Ok(Some(StashReceipt {transaction,outcome,stowed_quantity:if same {u32::try_from(previous.try_get::<i64,_>("stowed")?).map_err(|_|DurabilityError::InvalidStoredState)?}else{0}}));
+            if let Some(previous) = lock_stash_and_read(&mut tx, request.command).await? {
+                let same = matches_stash_receipt(&previous, fence, &intent)?;
+                let receipt = decode_stash_receipt(&previous, same)?;
+                super::db::commit_semantic_transaction(tx, deadline).await?;
+                return Ok(Some(receipt));
             }
             if probe {super::db::commit_semantic_transaction(tx,deadline).await?;return Ok(None);}
             if let Some((origin,_))=hireling {context.2.check_channel(fence.runtime_scope.world_id(),origin)?;}

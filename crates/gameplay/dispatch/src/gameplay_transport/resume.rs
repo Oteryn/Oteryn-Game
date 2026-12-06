@@ -338,23 +338,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(invalid_game_proof());
         }
-        if !tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
-                .await
-                && Box::pin(self.prepare_quest_dialogue_resume(lost.game_session_id)).await
-                && self.prepare_grizzly_npc_resume(&lost).await
-                && self
-                    .reconcile_quest_callback_receipts(lost.game_session_id)
-                    .await
-        })
-        .await
-        .unwrap_or(false)
-        {
-            return Err(Unavailable);
-        }
-        if !super::hireling::recover_pending_lamp_ingress(self, &lost).await {
-            return Err(Unavailable);
-        }
         let token = std::str::from_utf8(attempt.recovery_material).map_err(|_| Rejected)?;
         let key_id = if game_key.is_some() {
             None
@@ -642,16 +625,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .house_actor_state(actor, session_id)
             .is_ok();
-        if house_resume
-            && !retry
-                .retry_durability("resume_house_placement_before_prepare", || {
-                    self.read_house_resume(actor, session_id)
-                })
-                .await
-                .map_err(resume_read_refusal)?
-        {
-            return Err(Rejected);
-        }
         let (facts, source_revision) = {
             let runtime = self.runtime.lock().await;
             let facts = if house_resume {
@@ -720,16 +693,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         check_time(sample_time().await?)?;
         // Recover under authenticated replacement authority and the original loss epoch.
+        let recovered_npc = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
+                .await
+                && Box::pin(self.prepare_quest_dialogue_resume(lost.game_session_id)).await
+                && self.prepare_grizzly_npc_resume(&lost).await
+                && self
+                    .reconcile_quest_callback_receipts(lost.game_session_id)
+                    .await
+        })
+        .await;
+        if !matches!(recovered_npc, Ok(true)) {
+            return Err(Unavailable);
+        }
+        if !super::hireling::recover_pending_lamp_ingress(self, &lost).await {
+            return Err(Unavailable);
+        }
         // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
-        if tokio::time::timeout(
+        let recovered_use = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            self.recover_pending_use_receipt(&lost),
+            Box::pin(self.recover_pending_use_receipt(&lost)),
         )
-        .await
-        .ok()
-        .flatten()
-        .is_none()
-        {
+        .await;
+        if !matches!(recovered_use, Ok(Some(()))) {
             return Err(Unavailable);
         }
         self.states
@@ -737,6 +723,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .recover_trade_continuity(&mut lost)
             .ok_or(Rejected)?;
         if !self.states.command_ingress.resumable(&lost) {
+            return Err(Rejected);
+        }
+        if house_resume
+            && !retry
+                .retry_durability("resume_house_placement_before_prepare", || {
+                    self.read_house_resume(actor, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?
+        {
             return Err(Rejected);
         }
         // The client can only resume from what the server already sent.
