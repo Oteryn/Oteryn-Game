@@ -112,6 +112,8 @@ impl ReadPreparedMonsterMap {
                 None => Tile {
                     ground_clear: false,
                     admits: false,
+                    admits_after_item_push: false,
+                    block_path: true,
                     solid: true,
                     source_spawn_admits: false,
                     projectile: true,
