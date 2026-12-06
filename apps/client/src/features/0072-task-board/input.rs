@@ -189,7 +189,7 @@ impl PlayLink {
             return;
         }
         if let Some(command) =
-            oteryn_client_ui::store::browse_entry(&mut mailbox.store, "featured", "Task", 0)
+            oteryn_client_ui::store::browse(&mut mailbox.store, "featured", "Task", 0, 0)
         {
             if self
                 .commands

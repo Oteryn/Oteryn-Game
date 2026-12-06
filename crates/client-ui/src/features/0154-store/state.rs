@@ -32,8 +32,6 @@ pub struct StorePanel {
     pub hireling_modal_selected: bool,
     pub hireling_modal_id: Option<u32>,
     pub open: bool,
-    /// Open the initial catalogue once the current Store exchange finishes.
-    pub browse_on_open: bool,
     pub classic_open: bool,
     pub pending: bool,
     pub pending_action: u32,

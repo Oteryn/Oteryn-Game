@@ -147,10 +147,7 @@ fn project(
     let snapshot = owner
         .play
         .as_ref()
-        .map(|p| {
-            p.link.pump_store_open();
-            Snapshot::read(&p.link)
-        })
+        .map(|p| Snapshot::read(&p.link))
         .filter(|s| s.store.open);
     let Some(snapshot) = snapshot else {
         node.display = Display::None;
@@ -190,7 +187,7 @@ fn project(
             commands.entity(root).despawn();
         }
         *state = State::default();
-        state.fields[3] = snapshot.store.browse_search_draft().into();
+        state.fields[3] = snapshot.store.browser.search.clone();
     } else {
         // Actions already captured their input; do not overwrite a newly selected form.
         if !state.dirty {
@@ -217,7 +214,7 @@ fn project(
         .is_some_and(|seen| seen.store.product_navigation != snapshot.store.product_navigation)
     {
         state.page = Page::Products;
-        state.fields[3] = snapshot.store.browse_search_draft().into();
+        state.fields[3] = snapshot.store.browser.search.clone();
     }
     if focus.get().is_some_and(|id| fields.contains(id)) {
         focus.clear();

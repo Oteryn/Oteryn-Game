@@ -7,72 +7,32 @@ use oteryn_client_runtime::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Browser {
     pub page: Option<b::Page>,
-    pub page_revision: u64,
     pub recent: bool,
     pub category: String,
     pub search: String,
     pub sort: u8,
     pub selected: usize,
     pub cursors: Vec<String>,
-    pending_browse: Option<PendingBrowse>,
-    page_query: Option<b::Query>,
+    pending_cursors: Option<Vec<String>>,
     pub gender: usize,
     pub direction: u8,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PendingBrowse {
-    query: b::Query,
-    recent: bool,
-    cursors: Vec<String>,
-}
-
 impl Default for Browser {
     fn default() -> Self {
         Self {
             page: None,
-            page_revision: 0,
             recent: false,
             category: "featured".into(),
             search: String::new(),
             sort: 0,
             selected: 0,
             cursors: vec![String::new()],
-            pending_browse: None,
-            page_query: None,
+            pending_cursors: None,
             gender: 0,
             direction: 2,
         }
     }
 }
-
-impl Browser {
-    fn commit_query(&mut self, pending: PendingBrowse) {
-        self.recent = pending.recent;
-        self.category = pending.query.category;
-        self.search = pending.query.search;
-        self.sort = pending.query.sort;
-        self.cursors = pending.cursors;
-    }
-}
-
-impl StorePanel {
-    /// Search text for the editor when opening a filtered product view.
-    pub fn browse_search_draft(&self) -> &str {
-        let browser = &self.browser;
-        if self.pending
-            && matches!(
-                self.pending_action,
-                b::COMMAND_TYPE | b::COMMAND_TYPE_RECENT
-            )
-            && let Some(pending) = &browser.pending_browse
-        {
-            return &pending.query.search;
-        }
-        &browser.search
-    }
-}
-
 pub(super) const BLESSINGS_CATEGORY: &str = "consumables.blessings";
 
 pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
@@ -87,13 +47,12 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     panel.category = BLESSINGS_CATEGORY.into();
     panel.catalogue = None;
     let command = if panel.browser.page.is_none() || panel.browser.recent {
-        browse_eager(panel, BLESSINGS_CATEGORY, "", 0, false)?
+        browse(panel, BLESSINGS_CATEGORY, "", 0, 0)?
     } else {
         super::protocol::catalogue(panel)?
     };
     panel.page = super::StorePage::Catalogue;
     panel.open = true;
-    panel.browse_on_open = false;
     panel.product_navigation = panel.product_navigation.wrapping_add(1);
 
     let browser = &mut panel.browser;
@@ -103,7 +62,6 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     browser.sort = 0;
     browser.selected = 0;
     browser.cursors = vec![String::new()];
-    browser.page_query = None;
     if let Some(page) = &mut browser.page {
         page.products.clear();
         page.next.clear();
@@ -145,48 +103,6 @@ pub fn browse(
     browse_page(panel, category, search, sort, step, false)
 }
 
-/// Enter Products with the requested filter as soon as the request is issued.
-pub fn browse_entry(
-    panel: &mut StorePanel,
-    category: &str,
-    search: &str,
-    sort: u8,
-) -> Option<ServerMechanicCommand> {
-    let command = browse_eager(panel, category, search, sort, false)?;
-    panel.browse_on_open = false;
-    panel.product_navigation = panel.product_navigation.wrapping_add(1);
-    Some(command)
-}
-
-/// Refresh the current filter through Products, as on a legacy Store open.
-pub fn refresh_browser(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
-    let browser = &panel.browser;
-    let category = browser.category.clone();
-    let search = browser.search.clone();
-    let sort = browser.sort;
-    browse_eager(panel, &category, &search, sort, false)
-}
-
-pub(super) fn browse_eager(
-    panel: &mut StorePanel,
-    category: &str,
-    search: &str,
-    sort: u8,
-    recent: bool,
-) -> Option<ServerMechanicCommand> {
-    let (command, pending) = request_page(panel, category, search, sort, 0, recent)?;
-    let browser = &mut panel.browser;
-    if browser.recent != recent {
-        browser.page = None;
-        browser.page_query = None;
-        browser.selected = 0;
-        panel.catalogue = None;
-    }
-    browser.commit_query(pending.clone());
-    browser.pending_browse = Some(pending);
-    Some(command)
-}
-
 pub fn browse_recent(
     panel: &mut StorePanel,
     search: &str,
@@ -207,25 +123,12 @@ fn browse_page(
     step: i8,
     recent: bool,
 ) -> Option<ServerMechanicCommand> {
-    let (command, pending) = request_page(panel, category, search, sort, step, recent)?;
-    // Keep the displayed page, query and cursor history together until the reply decodes.
-    panel.browser.pending_browse = Some(pending);
-    Some(command)
-}
-
-fn request_page(
-    panel: &mut StorePanel,
-    category: &str,
-    search: &str,
-    sort: u8,
-    step: i8,
-    recent: bool,
-) -> Option<(ServerMechanicCommand, PendingBrowse)> {
     if !panel.selected || panel.pending {
         return None;
     }
     let browser = &panel.browser;
-    let changed = browser.recent != recent
+    let view_changed = browser.recent != recent;
+    let changed = view_changed
         || browser.category != category
         || browser.search != search
         || browser.sort != sort;
@@ -247,23 +150,11 @@ fn request_page(
         }
         cursors.pop();
     }
-    let cursor = cursors.last()?.clone();
-    let query = if !reset
-        && step > 0
-        && let Some(displayed) = &browser.page_query
-    {
-        // An eager entry can retain a page whose cursor belongs to the previous filter.
-        b::Query {
-            cursor,
-            ..displayed.clone()
-        }
-    } else {
-        b::Query {
-            category: category.into(),
-            search: search.into(),
-            sort,
-            cursor,
-        }
+    let query = b::Query {
+        category: category.into(),
+        search: search.into(),
+        sort,
+        cursor: cursors.last()?.clone(),
     };
     let payload = match query.encode() {
         Ok(payload) => payload,
@@ -288,14 +179,24 @@ fn request_page(
             payload,
         },
     )?;
-    Some((
-        command,
-        PendingBrowse {
-            query,
-            recent,
-            cursors,
-        },
-    ))
+    let browser = &mut panel.browser;
+    if view_changed {
+        browser.page = None;
+        browser.selected = 0;
+        panel.catalogue = None;
+    }
+    browser.recent = recent;
+    browser.category = category.into();
+    browser.search = search.into();
+    browser.sort = sort;
+    if reset {
+        browser.cursors = cursors;
+        browser.pending_cursors = None;
+    } else {
+        // Keep the displayed page's history until its replacement is decoded.
+        browser.pending_cursors = Some(cursors);
+    }
+    Some(command)
 }
 pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     if panel.pending || panel.confirmed_purchase.is_some() {
@@ -326,7 +227,7 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 }
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
-    let pending = panel.browser.pending_browse.take();
+    let cursors = panel.browser.pending_cursors.take();
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -336,23 +237,14 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     }
     match b::Page::decode(&result.payload) {
         Ok(page) => {
-            let view_changed = pending
-                .as_ref()
-                .is_some_and(|request| request.recent != panel.browser.recent);
-            if panel.confirmed_purchase.is_none() || view_changed {
+            if panel.confirmed_purchase.is_none() {
                 panel.catalogue = None;
             }
-            let browser = &mut panel.browser;
-            browser.page_query = pending.as_ref().map(|request| request.query.clone());
-            if let Some(pending) = pending {
-                if !pending.query.cursor.is_empty() && pending.query.search != browser.search {
-                    panel.product_navigation = panel.product_navigation.wrapping_add(1);
-                }
-                browser.commit_query(pending);
+            if let Some(cursors) = cursors {
+                panel.browser.cursors = cursors;
             }
-            browser.page = Some(page);
-            browser.page_revision = browser.page_revision.wrapping_add(1);
-            browser.selected = 0;
+            panel.browser.page = Some(page);
+            panel.browser.selected = 0;
             select_product(panel, 0);
             panel.feedback = None;
         }

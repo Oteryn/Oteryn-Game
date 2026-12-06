@@ -203,7 +203,7 @@ pub(super) struct HoldingsSearch;
 struct State {
     generation: u64,
     serial: u64,
-    xp_request: Option<(u64, u64)>,
+    xp_request: Option<u64>,
     xp_unavailable: bool,
     tab: Tab,
     displayed_tab: Tab,
@@ -307,28 +307,30 @@ fn project(
     parents: Query<&ChildOf>,
     mut search: Query<(Entity, &mut bevy::text::EditableText), With<HoldingsSearch>>,
 ) {
-    if let Some((generation, page_revision)) = state.xp_request {
+    if let Some(generation) = state.xp_request {
         if Some(generation) != owner.play.as_ref().map(|_| owner.generation())
             || owner.phase != Phase::Playing
         {
             state.xp_request = None;
         } else if let Some(play) = &owner.play {
             let store = play.link.store_panel();
-            if !store.open || store.browse_search_draft() != "XP Boost" {
+            if !store.open || store.browser.search != "XP Boost" {
                 state.xp_request = None;
             } else if !store.pending {
                 state.xp_request = None;
-                if let Some(page) = store.browser.page.as_ref().filter(|_| {
-                    store.feedback.is_none() && store.browser.page_revision != page_revision
-                }) {
-                    if page.products.is_empty() {
-                        play.link.store_set_open(false);
+                if store.feedback.is_none()
+                    && store
+                        .browser
+                        .page
+                        .as_ref()
+                        .is_some_and(|page| page.products.is_empty())
+                {
+                    play.link.store_set_open(false);
 
-                        state.xp_unavailable = true;
-                        state.projection_dirty = true;
-                    } else if play.link.cyclopedia_character_panel().open {
-                        play.link.window_toggle(WINDOW, &[]);
-                    }
+                    state.xp_unavailable = true;
+                    state.projection_dirty = true;
+                } else if store.feedback.is_none() && play.link.cyclopedia_character_panel().open {
+                    play.link.window_toggle(WINDOW, &[]);
                 }
             }
         }
@@ -537,8 +539,11 @@ fn perform(
             return;
         }
         Kind::XpBoost if state.tab == Tab::General => {
-            if let Some(page_revision) = play.link.store_open_cyclopedia_xp_boost() {
-                state.xp_request = Some((owner.generation(), page_revision));
+            let store = play.link.store_panel();
+            if store.selected && !store.pending && store.confirmed_purchase.is_none() {
+                state.xp_request = Some(owner.generation());
+                play.link.store_browse("featured", "XP Boost", 0, 0);
+                play.link.store_set_open(true);
             }
             return;
         }

@@ -79,7 +79,8 @@ impl Controls {
     fn discovery(link: &crate::play::PlayLink, events: &[NormalizedInputEvent]) -> bool {
         let handled = link.discovery_input(events);
         if handled && oteryn_client_ui::purchase_history::open_key(events) {
-            link.store_open_purchase_history();
+            link.store_set_open(true);
+            link.purchase_history(false);
         }
         handled
     }
