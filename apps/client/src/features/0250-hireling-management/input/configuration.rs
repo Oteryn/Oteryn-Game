@@ -129,7 +129,10 @@ pub(in crate::play) fn prices(m: &mut Mailbox, commands: &UnboundedSender<PlayCo
     }
     m.store.category = "houses.hirelings".into();
     m.store.catalogue = None;
-    if let Some(command) = oteryn_client_ui::store::catalogue(&mut m.store)
+    if let Some(command) = oteryn_client_ui::store::catalogue_with_origin(
+        &mut m.store,
+        oteryn_client_ui::store::RequestOrigin::BackgroundRefresh,
+    )
         && commands.send(PlayCommand::ServerMechanic(command)).is_err()
     {
         m.store.pending = false;

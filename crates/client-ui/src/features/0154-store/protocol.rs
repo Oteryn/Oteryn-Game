@@ -1,4 +1,7 @@
-use super::{StorePage, StorePanel};
+use super::{
+    StorePage, StorePanel,
+    browser::{CatalogueOutcome, RequestOrigin},
+};
 use oteryn_client_runtime::cui3::store::{self, *};
 use oteryn_client_runtime::server_mechanic::{
     CommandStatus, ServerMechanicCommand, ServerMechanicResponse,
@@ -40,6 +43,13 @@ fn encoded(
 // CLIGAP-W09 accepted transport difference: follow Game's opaque catalogue cursor,
 // reset it on category changes; Crystal sends category offers without this cursor.
 pub fn catalogue(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    catalogue_with_origin(panel, RequestOrigin::UserNavigation)
+}
+
+pub fn catalogue_with_origin(
+    panel: &mut StorePanel,
+    origin: RequestOrigin,
+) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending {
         return None;
     }
@@ -53,14 +63,16 @@ pub fn catalogue(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
         .catalogue
         .as_ref()
         .map_or_else(String::new, |p| p.next_page_cursor.clone());
-    encoded(
+    let command = encoded(
         panel,
         COMMAND_TYPE_STORE_CATALOGUE_PAGE,
         store::encode_catalogue_request(&StoreCatalogueRequest {
             category: panel.category.clone(),
             page_cursor: cursor,
         }),
-    )
+    )?;
+    panel.browser.begin_catalogue(origin, None);
+    Some(command)
 }
 pub fn history(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     panel.page = StorePage::History;
@@ -189,14 +201,7 @@ pub fn request(
     } else {
         store::decode_inbox_query(&command.payload)
     };
-    if matches!(
-        command.command_type,
-        COMMAND_TYPE_STORE_CATALOGUE_PAGE
-            | store::browse::COMMAND_TYPE
-            | store::browse::COMMAND_TYPE_RECENT
-    ) {
-        panel.browser.clear_refused_browse();
-    }
+    panel.browser.discard_pending_catalogue();
     panel.feedback = None;
     Some(command)
 }
@@ -219,6 +224,9 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
+        if panel.pending_action == COMMAND_TYPE_STORE_CATALOGUE_PAGE {
+            let _ = panel.browser.finish_catalogue(CatalogueOutcome::Refused);
+        }
         panel.feedback = Some(lfmt!("Server refused store action: {:?}", result.status));
         return;
     }
@@ -240,8 +248,13 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         store::cosmetic_tokens::BALANCE => store::cosmetic_tokens::decode_balance(&result.payload)
             .map(|balance| panel.cosmetic_tokens = Some(balance)),
         COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
-            store::decode_catalogue_page(&result.payload).map(|v| {
-                panel.browser.clear_refused_browse();
+            let page = store::decode_catalogue_page(&result.payload);
+            let _ = panel.browser.finish_catalogue(if page.is_ok() {
+                CatalogueOutcome::Installed
+            } else {
+                CatalogueOutcome::Invalid
+            });
+            page.map(|v| {
                 if panel.catalogue_category == super::browser::BLESSINGS_CATEGORY
                     && panel.browser.category == super::browser::BLESSINGS_CATEGORY
                 {

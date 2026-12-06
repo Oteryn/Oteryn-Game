@@ -1,5 +1,6 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
+use oteryn_client_ui::store::RequestOrigin;
 
 impl PlayLink {
     /// Shared presentation uses the same server catalogue request as the native window.
@@ -77,15 +78,25 @@ impl PlayLink {
     pub fn store_open_products(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.store.open = true;
-        if let Err(message) = self.open_product_offers(&mut mailbox.store, "") {
+        if let Err(message) =
+            self.open_product_offers(&mut mailbox.store, "", RequestOrigin::UserNavigation)
+        {
             mailbox.store.feedback = Some(message.into());
         }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_open_filtered_products(&self, search: &str) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        self.open_product_offers(&mut mailbox.store, search, RequestOrigin::Shortcut)
+            .is_ok()
     }
 
     pub(in crate::play) fn open_product_offers(
         &self,
         store: &mut oteryn_client_ui::store::StorePanel,
         search: &str,
+        origin: RequestOrigin,
     ) -> Result<(), &'static str> {
         if !store.selected {
             return Err(tr!("Store unavailable in this session"));
@@ -93,7 +104,7 @@ impl PlayLink {
         if store.pending || store.confirmed_purchase.is_some() {
             return Err(tr!("Waiting for the server"));
         }
-        let command = oteryn_client_ui::store::browse(store, "featured", search, 0, 0)
+        let command = oteryn_client_ui::store::browse_with_origin(store, "featured", search, 0, 0, origin)
             .ok_or(tr!("Store unavailable in this session"))?;
         if self
             .commands

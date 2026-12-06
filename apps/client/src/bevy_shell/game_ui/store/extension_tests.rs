@@ -197,6 +197,131 @@ fn scenario(run: impl FnOnce() -> ResultTest + Send + 'static) -> ResultTest {
 
 const FEATURED_QUERY: &[u8] = b"SBQ1\x08\0featured\0\0\0\0\0";
 
+fn first_page_query(category: &str, search: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    browse::Query {
+        category: category.into(),
+        search: search.into(),
+        sort: 0,
+        cursor: String::new(),
+    }
+    .encode()
+    .map_err(|error| format!("{error:?}").into())
+}
+
+async fn finish_home_banners(app: &mut App, peer: &mut DuplexStream) -> ResultTest {
+    let banners = receive(peer, browse::COMMAND_TYPE_BANNERS, b"").await?;
+    let payload = browse::Banners {
+        delay_seconds: 5,
+        images: vec!["home/banner_armouredarcher.png".into()],
+    }
+    .encode()
+    .map_err(|error| format!("{error:?}"))?;
+    respond(peer, banners, &payload).await?;
+    until(|| link(app).is_ok_and(|link| !link.store_panel().pending)).await?;
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn cyclo5_store_rejected_home_keeps_displayed_catalogue_search() -> ResultTest {
+    scenario(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (mut app, mut peer) = fixture(&[154, 586]).await?;
+                link(&app)?.store_browse("cosmetics", "", 0, 0);
+                link(&app)?.store_set_open(true);
+                let cosmetics = first_page_query("cosmetics", "")?;
+                let request = receive(&mut peer, browse::COMMAND_TYPE, &cosmetics).await?;
+                let page = page(250);
+                respond(
+                    &mut peer,
+                    request,
+                    &page.encode().map_err(|error| format!("{error:?}"))?,
+                )
+                .await?;
+                until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
+                app.update();
+
+                click(&mut app, Kind::Home)?;
+                let home = receive(&mut peer, browse::COMMAND_TYPE_RECENT, FEATURED_QUERY).await?;
+                let refusal =
+                    protocol::encode_command_result(1, home, home, CommandStatus::Rejected, b"")?;
+                write_frame(&mut peer, &refusal).await?;
+                finish_home_banners(&mut app, &mut peer).await?;
+                let shown = link(&app)?.store_panel().browser;
+                assert_eq!(shown.category, "cosmetics");
+                assert_eq!(shown.page, Some(page));
+                click(&mut app, Kind::Search)?;
+                receive(&mut peer, browse::COMMAND_TYPE, &cosmetics).await?;
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn cyclo5_store_checkout_refresh_keeps_shortcut_retry() -> ResultTest {
+    scenario(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                for status in [CommandStatus::Rejected, CommandStatus::Accepted] {
+                    let (mut app, mut peer) = fixture(&[63, 154, 586]).await?;
+                    link(&app)?.store_set_open(true);
+                    let home =
+                        receive(&mut peer, browse::COMMAND_TYPE_RECENT, FEATURED_QUERY).await?;
+                    let page = page(250).encode().map_err(|error| format!("{error:?}"))?;
+                    respond(&mut peer, home, &page).await?;
+                    finish_home_banners(&mut app, &mut peer).await?;
+                    click(&mut app, Kind::Close)?;
+
+                    let play = link(&app)?;
+                    play.market_set_open(true);
+                    assert!(play.market_open_potions());
+                    let potions = first_page_query("consumables", "potion")?;
+                    let request = receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
+                    app.update();
+                    refuse(&mut app, &mut peer, request).await?;
+                    assert!(link(&app)?.store_panel().browser.recent);
+
+                    let mut config = crate::NativeLoginConfig::from_env(|name| match name {
+                        "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" | "OTERYN_OAUTH_CLIENT_ID" => {
+                            Some("invalid".into())
+                        }
+                        _ => None,
+                    })?
+                    .ok_or("checkout config")?;
+                    let (presenter, ready, release) =
+                        crate::coin_shop::delivery_tests::store_worker_gate();
+                    config.coin_shop = presenter;
+                    link(&app)?.configure_coin_shop(Some(config), "character");
+                    app.update();
+                    click(&mut app, Kind::CoinCheckout)?;
+                    ready.recv_timeout(DEADLINE)?;
+                    release.send(())?;
+
+                    let refresh = receive(&mut peer, browse::COMMAND_TYPE, FEATURED_QUERY).await?;
+                    let payload = if status == CommandStatus::Accepted {
+                        page.as_slice()
+                    } else {
+                        b""
+                    };
+                    let frame =
+                        protocol::encode_command_result(1, refresh, refresh, status, payload)?;
+                    write_frame(&mut peer, &frame).await?;
+                    until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
+                    app.update();
+                    assert_eq!(app.world().resource::<State>().fields[3], "potion");
+                    click(&mut app, Kind::Search)?;
+                    receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
+                }
+                Ok(())
+            })
+    })
+}
+
 #[test]
 fn store_gap_0586_home() -> ResultTest {
     scenario(|| {
@@ -325,9 +450,11 @@ fn cyclo5_store_refused_market_shortcut_search_stays_in_requested_catalogue() ->
                         .map_err(|error| format!("{error:?}"))?;
                         let request =
                             receive(&mut peer, browse::COMMAND_TYPE_RECENT, &next).await?;
-                        respond(&mut peer, request, &encoded).await?;
-                        until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
-                        app.update();
+                        refuse(&mut app, &mut peer, request).await?;
+                        assert_eq!(
+                            link(&app)?.store_panel().browser.page.as_ref(),
+                            Some(&home_page)
+                        );
                         click(&mut app, Kind::Search)?;
                         let search = browse::Query {
                             category: "featured".into(),

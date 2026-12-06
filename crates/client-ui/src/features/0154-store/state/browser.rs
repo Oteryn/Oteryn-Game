@@ -13,17 +13,35 @@ pub struct Browser {
     pub sort: u8,
     pub selected: usize,
     pub cursors: Vec<String>,
-    pending_browse: Option<PendingBrowse>,
-    refused_browse: Option<BrowseRequest>,
+    pending_catalogue: Option<PendingCatalogue>,
+    refused_shortcut: Option<BrowseRequest>,
     pub gender: usize,
     pub direction: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct PendingBrowse {
+pub(super) struct PendingBrowse {
     request: BrowseRequest,
     cursors: Vec<String>,
-    reset: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestOrigin {
+    UserNavigation,
+    Shortcut,
+    BackgroundRefresh,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingCatalogue {
+    origin: RequestOrigin,
+    browse: Option<PendingBrowse>,
+}
+
+pub(super) enum CatalogueOutcome {
+    Installed,
+    Refused,
+    Invalid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,8 +60,8 @@ impl Default for Browser {
             sort: 0,
             selected: 0,
             cursors: vec![String::new()],
-            pending_browse: None,
-            refused_browse: None,
+            pending_catalogue: None,
+            refused_shortcut: None,
             gender: 0,
             direction: 2,
         }
@@ -51,8 +69,32 @@ impl Default for Browser {
 }
 
 impl Browser {
-    pub(super) fn clear_refused_browse(&mut self) {
-        self.refused_browse = None;
+    pub(super) fn discard_pending_catalogue(&mut self) {
+        self.pending_catalogue = None;
+    }
+
+    pub(super) fn begin_catalogue(&mut self, origin: RequestOrigin, browse: Option<PendingBrowse>) {
+        if origin != RequestOrigin::BackgroundRefresh {
+            self.refused_shortcut = None;
+        }
+        self.pending_catalogue = Some(PendingCatalogue { origin, browse });
+    }
+
+    pub(super) fn finish_catalogue(&mut self, outcome: CatalogueOutcome) -> Option<PendingBrowse> {
+        let PendingCatalogue { origin, browse } = self.pending_catalogue.take()?;
+        match outcome {
+            CatalogueOutcome::Installed => {
+                if origin != RequestOrigin::BackgroundRefresh {
+                    self.refused_shortcut = None;
+                }
+                browse
+            }
+            CatalogueOutcome::Refused if origin == RequestOrigin::Shortcut => {
+                self.refused_shortcut = browse.map(|pending| pending.request);
+                None
+            }
+            CatalogueOutcome::Refused | CatalogueOutcome::Invalid => None,
+        }
     }
 }
 
@@ -61,28 +103,26 @@ impl StorePanel {
     pub fn browse_search_draft(&self) -> &str {
         let browser = &self.browser;
         if self.pending
-            && matches!(
-                self.pending_action,
-                b::COMMAND_TYPE | b::COMMAND_TYPE_RECENT
-            )
-            && let Some(pending) = &browser.pending_browse
+            && let Some(pending) = &browser.pending_catalogue
+            && pending.origin != RequestOrigin::BackgroundRefresh
+            && let Some(browse) = &pending.browse
         {
-            return &pending.request.query.search;
+            return &browse.request.query.search;
         }
         browser
-            .refused_browse
+            .refused_shortcut
             .as_ref()
             .map_or(&browser.search, |request| &request.query.search)
     }
 
-    /// Search the last refused catalogue, or the displayed catalogue when there is no retry.
+    /// Search the refused shortcut's catalogue when a retry is available.
     pub fn browse_search(
         &mut self,
         search: &str,
         sort: Option<u8>,
     ) -> Option<ServerMechanicCommand> {
         let browser = &self.browser;
-        let (recent, category, current_sort) = browser.refused_browse.as_ref().map_or(
+        let (recent, category, current_sort) = browser.refused_shortcut.as_ref().map_or(
             (browser.recent, browser.category.as_str(), browser.sort),
             |request| {
                 (
@@ -169,7 +209,25 @@ pub fn browse(
     sort: u8,
     step: i8,
 ) -> Option<ServerMechanicCommand> {
-    browse_page(panel, category, search, sort, step, false)
+    browse_with_origin(
+        panel,
+        category,
+        search,
+        sort,
+        step,
+        RequestOrigin::UserNavigation,
+    )
+}
+
+pub fn browse_with_origin(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+    sort: u8,
+    step: i8,
+    origin: RequestOrigin,
+) -> Option<ServerMechanicCommand> {
+    browse_page(panel, category, search, sort, step, false, origin)
 }
 
 pub fn browse_recent(
@@ -181,7 +239,15 @@ pub fn browse_recent(
     if !panel.home_supported || panel.confirmed_purchase.is_some() {
         return None;
     }
-    browse_page(panel, "featured", search, sort, step, true)
+    browse_page(
+        panel,
+        "featured",
+        search,
+        sort,
+        step,
+        true,
+        RequestOrigin::UserNavigation,
+    )
 }
 
 fn browse_page(
@@ -191,6 +257,7 @@ fn browse_page(
     sort: u8,
     step: i8,
     recent: bool,
+    origin: RequestOrigin,
 ) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending {
         return None;
@@ -248,11 +315,13 @@ fn browse_page(
         },
     )?;
     // Keep the displayed page, query and cursor history together until the reply decodes.
-    panel.browser.pending_browse = Some(PendingBrowse {
-        request: BrowseRequest { query, recent },
-        cursors,
-        reset,
-    });
+    panel.browser.begin_catalogue(
+        origin,
+        Some(PendingBrowse {
+            request: BrowseRequest { query, recent },
+            cursors,
+        }),
+    );
     Some(command)
 }
 pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
@@ -284,17 +353,17 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 }
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
-    let pending = panel.browser.pending_browse.take();
-    let page = if matches!(
+    if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        b::Page::decode(&result.payload).map_err(|_| "Invalid Store browser reply")
-    } else {
-        Err("Store browse refused; refresh the page")
-    };
-    match page {
+        let _ = panel.browser.finish_catalogue(CatalogueOutcome::Refused);
+        panel.feedback = Some("Store browse refused; refresh the page".into());
+        return;
+    }
+    match b::Page::decode(&result.payload) {
         Ok(page) => {
+            let pending = panel.browser.finish_catalogue(CatalogueOutcome::Installed);
             let view_changed = pending
                 .as_ref()
                 .is_some_and(|pending| pending.request.recent != panel.browser.recent);
@@ -302,11 +371,9 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
                 panel.catalogue = None;
             }
             let browser = &mut panel.browser;
-            browser.clear_refused_browse();
             if let Some(PendingBrowse {
                 request: BrowseRequest { query, recent },
                 cursors,
-                ..
             }) = pending
             {
                 browser.recent = recent;
@@ -320,11 +387,9 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             select_product(panel, 0);
             panel.feedback = None;
         }
-        Err(message) => {
-            if let Some(pending) = pending.filter(|pending| pending.reset) {
-                panel.browser.refused_browse = Some(pending.request);
-            }
-            panel.feedback = Some(message.into());
+        Err(_) => {
+            let _ = panel.browser.finish_catalogue(CatalogueOutcome::Invalid);
+            panel.feedback = Some("Invalid Store browser reply".into());
         }
     }
 }
