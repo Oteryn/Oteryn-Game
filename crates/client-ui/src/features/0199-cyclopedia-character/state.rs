@@ -114,6 +114,7 @@ pub struct OwnStatistics {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnStatisticsStatus {
     Ready,
+    Queued,
     Pending,
     Refused {
         request_id: u64,
@@ -137,6 +138,10 @@ struct StatisticsRequest {
 impl OwnStatistics {
     pub fn pending_id(self) -> Option<u64> {
         self.pending.map(|request| request.id)
+    }
+
+    pub fn lookup_pending(self) -> bool {
+        self.journal_request_id().is_some()
     }
 
     pub fn status(self, hud_request: Option<u64>) -> OwnStatisticsStatus {

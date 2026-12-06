@@ -11,9 +11,27 @@ pub struct ItemSummary {
     pub search: String,
     pub names: std::collections::BTreeMap<String, String>,
     pub pending_offset: Option<u16>,
+    pub refused_request: Option<u64>,
     pending_filters: Option<(String, Option<Location>)>,
 }
 impl ItemSummary {
+    pub fn filter_input(&self) -> (&str, Option<Location>) {
+        self.pending_filters.as_ref().map_or(
+            (self.search.as_str(), self.location),
+            |(search, location)| (search.as_str(), *location),
+        )
+    }
+
+    pub fn refusal_message(&self) -> Option<&'static str> {
+        self.refused_request
+            .map(|_| "The server refused or returned an invalid item summary")
+    }
+
+    pub fn cancel_request(&mut self) {
+        self.pending_offset = None;
+        self.pending_filters = None;
+    }
+
     pub fn display_name<'a>(&'a self, row: &'a Row) -> &'a str {
         self.definition_name(&row.definition)
     }
@@ -82,6 +100,7 @@ fn request_with_filters(
     p.command_kind = 388;
     p.feedback = None;
     p.items.pending_offset = Some(offset);
+    p.items.refused_request = None;
     p.items.pending_filters = filters.map(|(search, location)| (search.into(), location));
     Some(FeatureCommand {
         capability: 199,
@@ -113,7 +132,7 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
     .flatten()
     .filter(|(page, _)| Some(page.offset) == wanted);
     let Some((page, names)) = page else {
-        p.feedback = Some("The server refused or returned an invalid item summary");
+        p.items.refused_request = Some(result.command_id);
         return false;
     };
     p.items.names = page
@@ -127,7 +146,6 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
         p.items.search = search;
         p.items.location = location;
     }
-    p.feedback = None;
     true
 }
 

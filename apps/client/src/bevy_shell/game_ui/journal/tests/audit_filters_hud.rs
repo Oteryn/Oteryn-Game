@@ -14,8 +14,59 @@ use tokio::sync::oneshot;
 
 #[test]
 fn spell_list_my_vocation_explains_pending_blessings_without_writing_feedback() -> Result {
-    use oteryn_client_runtime::cyclopedia_character::StoreSummary;
+    let (mut app, mut commands, outbox) = blessings_fixture()?;
 
+    open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+    );
+    app.update();
+    activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
+    app.update();
+    assert!(matches!(
+        commands.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    let retry_message = "Vocation lookup queued behind another character request.";
+    let retry_is_visible = |app: &mut App| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == retry_message)
+    };
+    assert_eq!(
+        (
+            retry_is_visible(&mut app),
+            journal_play_link(&app)?
+                .cyclopedia_character_panel()
+                .feedback
+        ),
+        (true, None),
+        "A queued vocation lookup should show the live blocker without writing shared feedback"
+    );
+
+    blessings_reply(&outbox)?;
+    app.update();
+    assert!(
+        !retry_is_visible(&mut app),
+        "the retry message should clear with the blocker"
+    );
+    let PlayCommand::Feature(request) = commands.try_recv()? else {
+        return Err("expected queued vocation request".into());
+    };
+    assert_eq!(
+        (request.capability, request.kind, request.payload.as_slice()),
+        (199, 388, &[1, 0, 0, 20][..])
+    );
+    Ok(())
+}
+
+type BlessingsFixture = (
+    App,
+    tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    crate::play::Outbox,
+);
+fn blessings_fixture() -> std::result::Result<BlessingsFixture, Box<dyn std::error::Error>> {
     let (mut app, mut commands, outbox) =
         crate::bevy_shell::game_ui::hud::tests::unstarted_app(false, None)?;
     outbox.bevy_cyclopedia_initialize(true, true, false);
@@ -71,36 +122,10 @@ fn spell_list_my_vocation_explains_pending_blessings_without_writing_feedback() 
             })
     );
 
-    open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
-    assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
-    );
-    app.update();
-    activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
-    app.update();
-    assert!(matches!(
-        commands.try_recv(),
-        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
-    ));
-    let retry_message =
-        "Another character request is pending. Try My vocation again when it finishes.";
-    let retry_is_visible = |app: &mut App| {
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == retry_message)
-    };
-    assert_eq!(
-        (
-            retry_is_visible(&mut app),
-            journal_play_link(&app)?
-                .cyclopedia_character_panel()
-                .feedback
-        ),
-        (true, None),
-        "A declined vocation lookup should show the live blocker without writing shared feedback"
-    );
-
+    Ok((app, commands, outbox))
+}
+fn blessings_reply(outbox: &crate::play::Outbox) -> Result {
+    use oteryn_client_runtime::cyclopedia_character::StoreSummary;
     outbox.bevy_cyclopedia_result(&result(
         TabView::StoreSummary(StoreSummary {
             blessings: vec![],
@@ -111,18 +136,163 @@ fn spell_list_my_vocation_explains_pending_blessings_without_writing_feedback() 
         .encode()
         .map_err(|_| "Blessings reply")?,
     ));
-    app.update();
+    Ok(())
+}
+
+#[test]
+fn my_vocation_click_survives_blessings_completing_before_render() -> Result {
+    let (mut app, mut commands, outbox) = blessings_fixture()?;
+    open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
     assert!(
-        !retry_is_visible(&mut app),
-        "the retry message should clear with the blocker"
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
     );
+    app.update();
     activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
-    let PlayCommand::Feature(request) = commands.try_recv()? else {
-        return Err("expected retried vocation request".into());
+    blessings_reply(&outbox)?;
+    let PlayCommand::Feature(request) = commands
+        .try_recv()
+        .map_err(|_| "reply handler did not send the queued vocation lookup before render")?
+    else {
+        return Err("expected vocation lookup".into());
     };
     assert_eq!(
         (request.capability, request.kind, request.payload.as_slice()),
         (199, 388, &[1, 0, 0, 20][..])
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn holdings_search_during_blessings_refresh_is_sent_and_not_overwritten() -> Result {
+    check_blocked_holdings(false)
+}
+
+#[test]
+fn latest_holdings_intent_wins_while_blessings_is_pending() -> Result {
+    check_blocked_holdings(true)
+}
+
+fn check_blocked_holdings(replace: bool) -> Result {
+    use crate::bevy_shell::game_ui::cyclopedia::{
+        self, Control, HoldingsSearch, Kind as CharacterControl, Tab as CharacterTab,
+    };
+    use oteryn_client_runtime::cyclopedia_character::items::{Location, Page, filtered};
+
+    let (mut app, mut commands, outbox) = blessings_fixture()?;
+    outbox.bevy_holdings_initialize();
+    blessings_reply(&outbox)?;
+    cyclopedia::install(&mut app);
+    // Cyclopedia's modal opens after Blessings has sent the initial request.
+    let event = oteryn_input_actions::NormalizedInputEvent::Key {
+        code: oteryn_input_actions::KeyCode::new(24)?,
+        state: oteryn_input_actions::ButtonState::Pressed,
+        modifiers: oteryn_input_actions::Modifiers::one(oteryn_input_actions::Modifier::Control),
+        repeat: false,
+    };
+    assert!(journal_play_link(&app)?.window_toggle("0199-cyclopedia-character-open", &[event]));
+    app.update();
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.payload == [1, 0, 0, 20])
+    );
+    outbox.bevy_cyclopedia_result(&result(
+        TabView::GeneralStats(GeneralStats::default())
+            .encode()
+            .map_err(|_| "general stats")?,
+    ));
+    app.update();
+    let click = |app: &mut App, kind| -> Result {
+        let control = app
+            .world_mut()
+            .query::<(Entity, &Control)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| (control.kind == kind).then_some(entity))
+            .ok_or("Cyclopedia control")?;
+        app.world_mut().trigger(Activate { entity: control });
+        Ok(())
+    };
+    click(&mut app, CharacterControl::Tab(CharacterTab::Items))?;
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if filtered::Query::decode(&command.payload).is_ok())
+    );
+    let empty_page = || -> std::result::Result<Vec<u8>, &'static str> {
+        filtered::Page {
+            holdings: Page {
+                offset: 0,
+                total: 0,
+                rows: vec![],
+            },
+            names: vec![],
+        }
+        .encode()
+        .map_err(|_| "holdings page")
+    };
+    outbox.bevy_cyclopedia_result(&result(empty_page()?));
+    app.update();
+
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_secs(6),
+    ));
+    app.update();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::ZERO,
+    ));
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.payload == [6, 0, 0, 20])
+    );
+    assert!(journal_play_link(&app)?.blessings_panel().pending);
+
+    let set_search = |app: &mut App, value| -> Result {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&mut EditableText, With<HoldingsSearch>>()
+            .single_mut(world)?
+            .editor_mut()
+            .set_text(value);
+        Ok(())
+    };
+    set_search(&mut app, "first search")?;
+    click(&mut app, CharacterControl::HoldingsFilter)?;
+    app.world_mut().run_schedule(PostUpdate);
+    let expected = if replace {
+        set_search(&mut app, "latest search")?;
+        click(
+            &mut app,
+            CharacterControl::HoldingsLocation(Some(Location::Stash)),
+        )?;
+        app.world_mut().run_schedule(PostUpdate);
+        ("latest search", Some(Location::Stash))
+    } else {
+        ("first search", None)
+    };
+    assert!(commands.try_recv().is_err());
+    blessings_reply(&outbox)?;
+    let sent = commands.try_recv();
+    app.update();
+    let search = app
+        .world_mut()
+        .query_filtered::<&EditableText, With<HoldingsSearch>>()
+        .single(app.world())?
+        .value()
+        .to_string();
+    let actual = sent.ok().and_then(|command| match command {
+        PlayCommand::Feature(command) => filtered::Query::decode(&command.payload).ok(),
+        _ => None,
+    });
+    assert_eq!(
+        (
+            actual
+                .as_ref()
+                .map(|query| (query.search.as_str(), query.location)),
+            search.as_str()
+        ),
+        (Some(expected), expected.0),
+        "the Blessings reply must send the latest holdings intent and the rebuilt field must retain it"
+    );
+    outbox.bevy_cyclopedia_result(&result(empty_page()?));
+    assert!(
+        commands.try_recv().is_err(),
+        "a superseded filter must never send"
     );
     Ok(())
 }

@@ -82,21 +82,19 @@ impl Outbox {
         if mailbox.cyclopedia_character.own_statistics.pending_id() != statistics_request_id {
             return;
         }
-        if mailbox.store_inbox_refresh_pending
-            && mailbox
-                .cyclopedia_character
-                .items
-                .pending_offset
-                .take()
-                .is_some()
+        if mailbox.store_inbox_discard_holdings_reply
+            && mailbox.cyclopedia_character.items.pending_offset.is_some()
         {
+            mailbox.store_inbox_discard_holdings_reply = false;
+            mailbox.cyclopedia_character.items.cancel_request();
             mailbox.cyclopedia_character.pending = false;
-            return;
+        } else {
+            oteryn_client_ui::cyclopedia_character::apply_result(
+                &mut mailbox.cyclopedia_character,
+                result,
+            );
         }
-        oteryn_client_ui::cyclopedia_character::apply_result(
-            &mut mailbox.cyclopedia_character,
-            result,
-        );
+        super::input::after_reply(&mut mailbox);
     }
 
     #[cfg(test)]

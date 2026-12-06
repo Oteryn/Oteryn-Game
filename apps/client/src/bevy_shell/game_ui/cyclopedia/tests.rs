@@ -287,7 +287,7 @@ fn cyclopedia_death_rows() -> TestResult {
 }
 
 #[test]
-fn cyclopedia_pending_and_closed_controls_cannot_send() -> TestResult {
+fn cyclopedia_sends_queued_tab_on_reply_and_removes_closed_controls() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     click(
@@ -296,6 +296,10 @@ fn cyclopedia_pending_and_closed_controls_cannot_send() -> TestResult {
     )?;
     assert!(commands.try_recv().is_err());
     response(&outbox, vec![]);
+    let request = command(&mut commands)?;
+    let query = oteryn_client_runtime::cyclopedia_character::decode_tab_request(&request.payload)
+        .map_err(|_| "queued character tab request")?;
+    assert_eq!(query.tab, CharacterTab::RecentDeaths);
     app.update();
     click(&mut app, Kind::Close)?;
     assert!(

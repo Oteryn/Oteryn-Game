@@ -272,11 +272,10 @@ fn project(
         };
     }
     // Ownership has no pushed wire delta. Reuse the existing query, bounded to one
-    // refresh per five seconds; request_blessings also serializes character queries.
+    // refresh per five seconds through the shared Cyclopedia request queue.
     if state
         .last_refresh
         .is_none_or(|last| now.saturating_sub(last) >= Duration::from_secs(5))
-        && !character.pending
         && !character.blessings.pending
     {
         play.link.blessings_request();

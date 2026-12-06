@@ -11,7 +11,7 @@ use super::{
     modal::ModalGuard,
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
-use oteryn_client_runtime::cyclopedia_character::CharacterTab;
+use oteryn_client_runtime::cyclopedia_character::{CharacterTab, items::Location};
 use oteryn_client_ui::cyclopedia_character::{
     AugmentIntent, BadgeFilter, CyclopediaCharacterPanel, Intent,
 };
@@ -167,7 +167,7 @@ pub(super) enum Kind {
     GallerySource(Option<oteryn_client_runtime::cyclopedia_character::gallery::owned::Source>),
     HoldingsLayout,
     HoldingsFilter,
-    HoldingsLocation(Option<oteryn_client_runtime::cyclopedia_character::items::Location>),
+    HoldingsLocation(Option<Location>),
     Tab(Tab),
     Refresh,
     Previous,
@@ -185,8 +185,7 @@ struct State {
     tab: Tab,
     grid: bool,
     snapshot: Option<CyclopediaCharacterPanel>,
-    /// Shown tab's request that the retained builder refused; resent once it accepts.
-    unsent: Option<Intent>,
+    holdings_input: (String, Option<Location>),
     pending_filter: Option<(Control, Entity)>,
     widgets: Option<widgets::Widgets>,
 }
@@ -254,8 +253,8 @@ fn project(
         .play
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing)
-        .map(|play| play.link.cyclopedia_character_panel())
-        .filter(|p| p.open);
+        .map(|play| play.link.cyclopedia_character_with_holdings_input())
+        .filter(|(panel, _)| panel.open);
     let changed_session = state.generation != owner.generation();
     if panel.is_none() || changed_session {
         if let Some(widgets) = state.widgets.take() {
@@ -265,47 +264,29 @@ fn project(
             commands.entity(widgets.overlay).despawn();
         }
         state.snapshot = None;
-        state.unsent = None;
+        state.pending_filter = None;
         state.generation = owner.generation();
         state.tab = Tab::default();
         state.grid = false;
         state.xp_unavailable = false;
     }
-    let Some(mut panel) = panel else {
+    let Some((mut panel, mut holdings_input)) = panel else {
         return;
     };
     let Some(play) = &owner.play else {
         return;
     };
-    if state.widgets.is_none() {
-        state.unsent = state.tab.intent();
-    }
-    if let Some(intent) = state.unsent
-        && panel.selected
-        && !panel.pending
-        && !panel.blessings.pending
+    if state.widgets.is_none()
+        && let Some(intent) = state.tab.intent()
     {
-        if play.link.cyclopedia_character_request(intent) {
-            state.unsent = None;
-        }
-        panel = play.link.cyclopedia_character_panel();
+        play.link.cyclopedia_character_request(intent);
+        (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
     }
-    if !panel.pending && state.tab == Tab::Character(CharacterTab::Misc) && panel.misc_resources_due
-    {
-        play.link
-            .cyclopedia_character_request(Intent::MiscResources);
-        panel = play.link.cyclopedia_character_panel();
+    // A PostUpdate submission still needs the editor and control from this projection.
+    if state.pending_filter.is_some() {
+        return;
     }
-    if !panel.pending
-        && state.tab == Tab::Character(CharacterTab::Achievements)
-        && panel.achievements.catalog.collecting
-        && panel.achievements.has_next()
-        && panel.achievements.error.is_none()
-    {
-        play.link.cyclopedia_character_request(Intent::Next);
-        panel = play.link.cyclopedia_character_panel();
-    }
-    if state.snapshot.as_ref() == Some(&panel) {
+    if state.snapshot.as_ref() == Some(&panel) && state.holdings_input == holdings_input {
         return;
     }
     let Some(serial) = state.serial.checked_add(1) else {
@@ -334,9 +315,9 @@ fn project(
         &skins,
         widgets.panel,
         control,
-        tab,
-        grid,
+        (tab, grid),
         &panel,
+        (&holdings_input.0, holdings_input.1),
     ));
     if xp_unavailable && let Some(content) = widgets.content {
         widgets::text(
@@ -347,6 +328,7 @@ fn project(
         );
     }
     state.snapshot = Some(panel);
+    state.holdings_input = holdings_input;
 }
 fn perform(
     owner: &HostOwner,
@@ -364,7 +346,12 @@ fn perform(
         return;
     };
     let panel = play.link.cyclopedia_character_panel();
-    if !panel.open || state.snapshot.as_ref() != Some(&panel) {
+    if !panel.open
+        || state
+            .snapshot
+            .as_ref()
+            .is_some_and(|shown| shown.target != panel.target)
+    {
         return;
     }
     if control.kind == Kind::Encyclopedia {
@@ -376,7 +363,7 @@ fn perform(
         play.link.window_toggle(WINDOW, &[]);
         return;
     }
-    if play.view.gameplay_input_blocked(&play.link) || panel.pending || !panel.selected {
+    if play.view.gameplay_input_blocked(&play.link) || !panel.selected {
         return;
     }
     if let Kind::BadgeFilter(filter) = control.kind
@@ -402,7 +389,7 @@ fn perform(
                 play.link.request_own_character_title();
             }
             let Some(intent) = tab.intent() else {
-                state.unsent = None;
+                state.pending_filter = None;
                 state.snapshot = None;
                 return;
             };
@@ -488,7 +475,7 @@ fn perform(
             return;
         }
     };
-    state.unsent = (!play.link.cyclopedia_character_request(intent)).then_some(intent);
+    play.link.cyclopedia_character_request(intent);
     state.snapshot = None;
 }
 fn activate(
@@ -538,9 +525,9 @@ fn finish_filter(
         || control.serial != state.serial
         || owner.modal_active()
         || !panel.open
-        || panel.pending
+        || state.tab != Tab::Items
         || !panel.holdings_selected
-        || state.snapshot.as_ref() != Some(&panel)
+        || panel.target.is_some()
         || !guard.allows(source)
     {
         return;
@@ -563,7 +550,7 @@ fn finish_filter(
     let location = if let Kind::HoldingsLocation(location) = control.kind {
         location
     } else {
-        panel.items.location
+        play.link.cyclopedia_holdings_input().1
     };
     if play
         .link

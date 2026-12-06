@@ -152,10 +152,14 @@ pub(super) struct Mailbox {
     pub(super) boss_difficulty: oteryn_client_ui::boss_difficulty::BossDifficultyPanel,
     pub(super) browse_field: oteryn_client_ui::browse_field::BrowseFieldPanel,
     pub(super) chat_party_room: oteryn_client_ui::chat_party_room::ChatPartyRoomPanel,
-    pub(super) store_inbox_refresh_pending: bool,
+    pub(super) store_inbox_discard_holdings_reply: bool,
     pub(super) store_inbox_query_queued: bool,
     pub(super) cyclopedia_character:
         oteryn_client_ui::cyclopedia_character::CyclopediaCharacterPanel,
+    pub(super) cyclopedia_requests:
+        VecDeque<super::feature_0199_cyclopedia_character::input::PendingRequest>,
+    pub(super) cyclopedia_commands:
+        Option<tokio::sync::mpsc::WeakUnboundedSender<crate::combat_input::PlayCommand>>,
     pub(super) cyclopedia_character_shutdown: bool,
     pub(super) cyclopedia_tracker: oteryn_client_ui::cyclopedia_tracker::CyclopediaTrackerPanel,
     pub(super) world_event: oteryn_client_ui::world_event::WorldEventPanel,

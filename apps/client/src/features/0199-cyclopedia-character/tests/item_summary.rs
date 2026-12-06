@@ -90,7 +90,7 @@ fn t095_item_summary_caller_requests_all_locations_and_filters_confirmed_rows()
     });
     let panel = link.cyclopedia_character_panel();
     assert_eq!(panel.items.page, confirmed);
-    assert!(panel.feedback.is_some());
+    assert_eq!(panel.items.refused_request, Some(2));
     Ok(())
 }
 
@@ -153,7 +153,7 @@ type InboxResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 fn inbox_receives_superseded_stash_reply(keep_open: bool) -> InboxResult {
     use crate::combat_input::{CombatCommand, CombatReport};
-    use crate::play::{PlayView, Stepper, run_session};
+    use crate::play::{Stepper, run_session};
     use oteryn_client_runtime::{
         cyclopedia_character::items::filtered, raw_feature::FeatureCommand,
     };
@@ -211,7 +211,6 @@ fn inbox_receives_superseded_stash_reply(keep_open: bool) -> InboxResult {
                 let (seen, mut received) = mpsc::unbounded_channel();
                 let (reply, replies) = mpsc::unbounded_channel();
                 let task = tokio::spawn(run_session(Peer { seen, replies }, commands, outbox));
-                let mut view = PlayView::new(oteryn_renderer::TileCoord::new(10, 10), -7, &[])?;
                 tokio::time::timeout(WAIT, async {
                     while !link.cyclopedia_character_panel().holdings_selected {
                         tokio::task::yield_now().await;
@@ -257,16 +256,11 @@ fn inbox_receives_superseded_stash_reply(keep_open: bool) -> InboxResult {
                     })
                     .await
                 };
-                wait_for_reply().await?;
-                let items = link.cyclopedia_character_panel().items;
-                assert!(items.page.is_none());
-                assert!(items.location.is_none());
-                assert!(items.search.is_empty());
-                view.tick(&link).map_err(|error| format!("{error:?}"))?;
                 if keep_open {
                     let refresh = tokio::time::timeout(WAIT, received.recv())
                         .await?
                         .ok_or("Store Inbox query")?;
+                    assert!(link.cyclopedia_character_panel().items.page.is_none());
                     assert_eq!((refresh.capability, refresh.kind), (199, 388));
                     let query = filtered::Query::decode(&refresh.payload)
                         .map_err(|error| format!("{error:?}"))?;
@@ -285,9 +279,13 @@ fn inbox_receives_superseded_stash_reply(keep_open: bool) -> InboxResult {
                         4
                     );
                 } else {
-                    assert!(!link.cyclopedia_character_panel().pending);
+                    wait_for_reply().await?;
+                    assert!(link.cyclopedia_character_panel().items.page.is_none());
                     assert!(received.try_recv().is_err());
                 }
+                let items = link.cyclopedia_character_panel().items;
+                assert!(items.location.is_none());
+                assert!(items.search.is_empty());
                 drop(link);
                 tokio::time::timeout(WAIT, task).await??;
                 Ok(())

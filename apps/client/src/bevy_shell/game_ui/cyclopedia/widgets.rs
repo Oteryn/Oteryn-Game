@@ -67,9 +67,12 @@ pub(super) fn render(
     skin: &Skins,
     parent: Entity,
     control: Control,
-    tab: Tab,
-    grid: bool,
+    (tab, grid): (Tab, bool),
     panel: &CyclopediaCharacterPanel,
+    holdings_input: (
+        &str,
+        Option<oteryn_client_runtime::cyclopedia_character::items::Location>,
+    ),
 ) -> Entity {
     let content = commands
         .spawn(Node {
@@ -140,7 +143,7 @@ pub(super) fn render(
                 ..control
             },
             choice.label(),
-            panel.pending || !panel.selected,
+            !panel.selected,
             if choice == tab { 200. } else { 140. },
         );
         if choice == tab {
@@ -166,7 +169,12 @@ pub(super) fn render(
             tab.label()
         },
     );
-    if let Some(feedback) = panel.feedback {
+    let feedback = if tab == Tab::Items {
+        panel.items.refusal_message()
+    } else {
+        panel.feedback
+    };
+    if let Some(feedback) = feedback {
         text(commands, skin, content, feedback);
     }
     if tab == Tab::Character(CharacterTab::Achievements) {
@@ -195,7 +203,7 @@ pub(super) fn render(
                 ..control
             },
             "XP boost shop",
-            panel.pending || !panel.selected,
+            !panel.selected,
         );
     }
     let shortcut = match tab {
@@ -216,7 +224,7 @@ pub(super) fn render(
             content,
             Control { kind, ..control },
             label,
-            panel.pending || !panel.selected,
+            !panel.selected,
         );
     }
     if tab == Tab::Character(CharacterTab::Offence) {
@@ -229,7 +237,7 @@ pub(super) fn render(
                 ..control
             },
             "Spell modifiers",
-            panel.pending || panel.blessings.pending || !panel.selected,
+            !panel.selected,
         );
     }
     if tab == Tab::Items {
@@ -248,7 +256,7 @@ pub(super) fn render(
                 HoldingsSearch,
                 bevy::ui_widgets::TextInput,
                 bevy::input_focus::tab_navigation::TabIndex(0),
-                bevy::text::EditableText::new(&panel.items.search),
+                bevy::text::EditableText::new(holdings_input.0),
                 source::font(skin.font.clone(), false),
                 TextColor(source::TEXT_COLOR),
                 Node {
@@ -258,7 +266,7 @@ pub(super) fn render(
                 },
             ))
             .id();
-        if panel.pending || !panel.holdings_selected {
+        if !panel.holdings_selected || panel.target.is_some() {
             commands.entity(search).insert(InteractionDisabled);
         }
         commands.entity(filters).add_child(search);
@@ -271,7 +279,7 @@ pub(super) fn render(
                 ..control
             },
             "Search holdings",
-            panel.pending || !panel.holdings_selected,
+            !panel.holdings_selected || panel.target.is_some(),
         );
         for (location, label) in [
             (None, "All locations"),
@@ -289,9 +297,9 @@ pub(super) fn render(
                     ..control
                 },
                 label,
-                panel.pending || !panel.holdings_selected,
+                !panel.holdings_selected || panel.target.is_some(),
             );
-            if panel.items.location == location {
+            if holdings_input.1 == location {
                 commands.entity(choice).insert(Checked);
             }
         }
@@ -374,7 +382,7 @@ pub(super) fn render(
                         ..control
                     },
                     &format!("Source: {name}"),
-                    panel.pending || panel.gallery.page.is_none(),
+                    panel.gallery.page.is_none(),
                 );
                 if panel.gallery.outfit_source == source {
                     commands.entity(choice).insert(Checked);
@@ -498,7 +506,7 @@ pub(super) fn render(
                     ..control
                 },
                 &label,
-                panel.pending || !panel.selected,
+                !panel.selected,
             );
         }
     }
@@ -517,8 +525,7 @@ pub(super) fn render(
         (Kind::Close, "Close"),
     ] {
         let disabled = !matches!(kind, Kind::Close | Kind::Encyclopedia)
-            && (panel.pending
-                || !panel.selected
+            && (!panel.selected
                 || (matches!(kind, Kind::Previous | Kind::Next)
                     && !tab.can_page(kind == Kind::Next, panel)));
         button(
@@ -626,7 +633,7 @@ fn badge_filters(
                 ..control
             },
             label,
-            panel.pending || !panel.selected || (needs_visibility && !panel.badge_visibility_known),
+            !panel.selected || (needs_visibility && !panel.badge_visibility_known),
             88.,
         );
         if filter == panel.badge_filter {

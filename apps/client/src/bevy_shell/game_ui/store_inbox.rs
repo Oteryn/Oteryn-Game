@@ -61,7 +61,7 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         return;
     };
     let panel = play.link.cyclopedia_character_panel();
-    if !panel.items.open || state.snapshot.as_ref() != Some(&panel) {
+    if !panel.items.open {
         return;
     }
     if control.kind == Kind::Close {
@@ -72,6 +72,20 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         return;
     }
     let store = play.link.store_panel();
+    if let Some(intent) = match control.kind {
+        Kind::Refresh => Some(Intent::Items),
+        Kind::Previous => Some(Intent::ItemsPrevious),
+        Kind::Next => Some(Intent::ItemsNext),
+        _ => None,
+    } {
+        if control.kind == Kind::Refresh && store.selected {
+            play.link.store_inbox_refresh();
+        }
+        if panel.selected {
+            play.link.cyclopedia_character_request(intent);
+        }
+        return;
+    }
     if state.store.as_ref() != Some(&store) {
         return;
     }
@@ -89,36 +103,18 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         play.link.store_inbox_place_lamp();
         return;
     }
-    if let Kind::Claim(index) = control.kind {
-        if store.selected
-            && !store.pending
-            && !store.inbox.claims_require_channel
-            && let Some(entry) = store.inbox.entries.get(index)
-            && let Ok(payload) = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
-                fulfilment_unit_id: entry.claim_key(),
-            })
-        {
-            play.link
-                .store_request(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload);
-        }
-        return;
+    if let Kind::Claim(index) = control.kind
+        && store.selected
+        && !store.pending
+        && !store.inbox.claims_require_channel
+        && let Some(entry) = store.inbox.entries.get(index)
+        && let Ok(payload) = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
+            fulfilment_unit_id: entry.claim_key(),
+        })
+    {
+        play.link
+            .store_request(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload);
     }
-    if control.kind == Kind::Refresh && store.selected && !store.pending {
-        play.link.store_inbox_refresh();
-    }
-    if !panel.selected || panel.pending || panel.blessings.pending {
-        return;
-    }
-    play.link.cyclopedia_character_request(match control.kind {
-        Kind::Refresh => Intent::Items,
-        Kind::Previous => Intent::ItemsPrevious,
-        Kind::Next => Intent::ItemsNext,
-        Kind::Close
-        | Kind::Claim(_)
-        | Kind::FirstClaimPage
-        | Kind::NextClaims
-        | Kind::PlaceLamp => return,
-    });
 }
 fn activate(
     event: On<Activate>,
@@ -261,8 +257,8 @@ fn project(
     if store.inbox.claims_require_channel && !store.inbox.entries.is_empty() {
         lines.push("Return to the Channel to claim Store items into your backpack.".into());
     }
-    let busy = panel.pending || panel.blessings.pending;
-    let disabled = busy || !panel.selected || panel.target.is_some();
+    let busy = panel.items.pending_offset.is_some();
+    let disabled = !panel.selected || panel.target.is_some();
     if !panel.selected {
         lines.push("Inbox summary is unavailable in this session.".into());
     } else if panel.target.is_some() {
@@ -271,7 +267,7 @@ fn project(
         if busy {
             lines.push("Waiting for the server…".into());
         }
-        if let Some(feedback) = panel.feedback {
+        if let Some(feedback) = panel.items.refusal_message() {
             lines.push(feedback.into());
         }
         if let Some(page) = &panel.items.page {

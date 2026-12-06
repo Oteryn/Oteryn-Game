@@ -21,8 +21,7 @@ use oteryn_client_ui_bevy as source;
 
 const WAITING_FOR_VOCATION: &str =
     "Waiting for character vocation. Try again after character stats arrive.";
-const VOCATION_RETRY: &str =
-    "Another character request is pending. Try My vocation again when it finishes.";
+const VOCATION_QUEUED: &str = "Vocation lookup queued behind another character request.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
@@ -82,7 +81,6 @@ type JournalText = (
     Has<Status>,
     Has<Tracker>,
     Has<Validation>,
-    Has<VocationBlocker>,
 );
 
 #[derive(Component)]
@@ -93,8 +91,6 @@ struct Detail;
 struct Status;
 #[derive(Component)]
 struct Validation;
-#[derive(Component)]
-struct VocationBlocker;
 
 enum ValidationError {
     SearchTooLong,
@@ -341,13 +337,14 @@ fn project(
         );
         state.missions.clone_from(&projection.missions);
     }
-    let (vocation, blocked) = if tab == Tab::Spells {
+    let vocation = if tab == Tab::Spells {
         play.link.own_vocation_status()
     } else {
-        (OwnStatisticsStatus::Ready, false)
+        OwnStatisticsStatus::Ready
     };
     let vocation_status = match vocation {
         OwnStatisticsStatus::Ready => None,
+        OwnStatisticsStatus::Queued => Some(VOCATION_QUEUED),
         OwnStatisticsStatus::Pending => Some(WAITING_FOR_VOCATION),
         OwnStatisticsStatus::Refused { reason, .. } => Some(match reason {
             OwnStatisticsRefusal::Rejected => {
@@ -371,7 +368,7 @@ fn project(
     } else {
         ""
     };
-    for (mut text, detail, status, tracker, validation, vocation_blocker) in &mut text {
+    for (mut text, detail, status, tracker, validation) in &mut text {
         let value = if detail {
             Some(projection.detail.as_str())
         } else if tracker {
@@ -380,8 +377,6 @@ fn project(
             Some(status_text)
         } else if validation {
             Some(validation_text)
-        } else if vocation_blocker {
-            Some(if blocked { VOCATION_RETRY } else { "" })
         } else {
             None
         };

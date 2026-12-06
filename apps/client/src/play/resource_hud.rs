@@ -52,6 +52,10 @@ impl MailboxState {
     pub(super) fn cancel_statistics_request(&mut self) {
         self.pending = None;
     }
+
+    pub(super) fn statistics_pending(&self) -> bool {
+        self.pending.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -114,19 +118,18 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn own_vocation_status(
         &self,
-    ) -> (
-        oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus,
-        bool,
-    ) {
+    ) -> oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus {
         use oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus;
         let mailbox = lock(&self.mailbox);
         let panel = &mailbox.cyclopedia_character;
         if !panel.selected || !panel.extensions.vocation || panel.own_vocation_id.is_some() {
-            return (OwnStatisticsStatus::Ready, false);
+            return OwnStatisticsStatus::Ready;
         }
-        let status = panel.own_statistics.status(mailbox.hud_resource.pending);
-        let blocked = status != OwnStatisticsStatus::Pending && panel.request_pending();
-        (status, blocked)
+        if super::feature_0199_cyclopedia_character::input::vocation_queued(&mailbox) {
+            OwnStatisticsStatus::Queued
+        } else {
+            panel.own_statistics.status(mailbox.hud_resource.pending)
+        }
     }
 
     pub(crate) fn request_hud_stamina(&self) -> bool {
