@@ -118,6 +118,151 @@ mod tests {
         exercise_catalog_refresh(false)
     }
 
+    #[test]
+    fn spell_catalog_target_or_direction_is_negotiated_on_join_and_refresh()
+    -> Result<(), Box<dyn std::error::Error>> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| e.to_string())?
+                    .block_on(exercise_target_or_direction())
+            })?
+            .join()
+            .map_err(|_| "catalog scenario thread panicked")?
+            .map_err(Into::into)
+    }
+
+    async fn exercise_target_or_direction() -> Result<(), String> {
+        use crate::gameplay_transport::actor_spell::tests as fixture;
+        use oteryn_protocol_oteryn as protocol;
+
+        const TARGET_OR_DIRECTION: u32 =
+            wire::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1;
+        let (_, actor, session) = fixture::runtime_with_player(0x70);
+        let content: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/abilities/definitions/player-spells.json"
+        )))
+        .map_err(|e| e.to_string())?;
+        let rows = content["bundles"].as_array().ok_or("spell bundles")?;
+        let mut spells = Vec::new();
+        for words in ["exori flam", "exura"] {
+            let row = rows
+                .iter()
+                .find(|row| row["bundle"]["spell"]["words"] == words)
+                .ok_or("authored spell")?;
+            spells.push(
+                oteryn_gameplay_content::content::spell_data::authoring::spell_from_bundle(
+                    &row["bundle"],
+                    &row["dependencies"],
+                )
+                .map_err(|e| e.to_string())?,
+            );
+        }
+        let authority = Authority {
+            book: crate::spell::SpellBook::canonical(spells).map_err(|e| e.to_string())?,
+            state: RefCell::new(
+                crate::spell::cast::PlayerSpellState::new(fixture::FACTS, 0, 0).ok_or("state")?,
+            ),
+        };
+        for selected in [true, false] {
+            let mut supported = vec![wire::CAPABILITY_ACTOR_SPELL_CATALOG_V1];
+            if selected {
+                supported.push(TARGET_OR_DIRECTION);
+            }
+            let mut admitted = AdmittedSession {
+                game_session_id: session,
+                world_id: actor.world_id(),
+                channel_id: actor.channel_id().ok_or("channel")?,
+                runtime_actor: Some(actor),
+                first_entry: FirstEntryOutcome::Positioned,
+                controller: None,
+                continuity: SessionContinuity::FRESH,
+                item_fence: None,
+            };
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &supported,
+            )
+            .ok_or("selection")?;
+            authority.state.borrow_mut().facts.level = fixture::FACTS.level;
+            let mut domains = Vec::new();
+            let mut catalog = SessionCatalog::initial(&authority, actor, &admitted, &mut domains)
+                .await
+                .map_err(|_| "initial")?
+                .ok_or("catalog")?;
+            assert_eq!(domains.len(), 1);
+            assert_eq!(domains[0].domain_id, wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG);
+            assert_eq!(
+                domains[0].payload,
+                expected_target_or_direction(&authority, actor, session, selected).await?,
+                "snapshot for capability 734 selected={selected}"
+            );
+            assert_eq!(
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(TARGET_OR_DIRECTION),
+                selected
+            );
+
+            authority.state.borrow_mut().facts.level = 1;
+            let (mut server, mut client) = tokio::io::duplex(65536);
+            let mut sequence = 0;
+            catalog
+                .refresh(&mut server, &authority, actor, &mut admitted, &mut sequence)
+                .await
+                .map_err(|_| "refresh")?;
+            assert_eq!(sequence, 1);
+            let length = client.read_u32().await.map_err(|e| e.to_string())?;
+            let mut frame = vec![0; length as usize];
+            client
+                .read_exact(&mut frame)
+                .await
+                .map_err(|e| e.to_string())?;
+            let envelope = protocol::decode_wire_envelope(&frame).map_err(|e| e.to_string())?;
+            let delta =
+                protocol::decode_state_delta(envelope.payload()).map_err(|e| e.to_string())?;
+            assert_eq!(delta.domain_id, wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG);
+            assert_eq!((delta.base_revision, delta.new_revision), (1, 2));
+            assert_eq!(
+                delta.payload,
+                expected_target_or_direction(&authority, actor, session, selected).await?,
+                "delta for capability 734 selected={selected}"
+            );
+        }
+        Ok(())
+    }
+
+    async fn expected_target_or_direction(
+        authority: &Authority,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        selected: bool,
+    ) -> Result<Vec<u8>, String> {
+        let entries = authority
+            .observe_spell_catalog(actor, session)
+            .await
+            .ok_or("entries")?;
+        assert_eq!(entries.len(), 2);
+        let mut expected = Vec::new();
+        for entry in entries {
+            let mut encoded =
+                wire::encode_catalog(std::slice::from_ref(&entry)).map_err(|_| "legacy encode")?;
+            if selected {
+                // These two short fixtures use a one-byte entry length. Append bool field 13.
+                assert!(encoded[1] < 126);
+                encoded[1] += 2;
+                encoded.extend([13 << 3, u8::from(entry.words == "exori flam")]);
+            }
+            expected.extend(encoded);
+        }
+        Ok(expected)
+    }
+
     fn exercise_catalog_refresh(directional: bool) -> Result<(), Box<dyn std::error::Error>> {
         std::thread::Builder::new()
             .stack_size(64 << 20)
@@ -248,6 +393,7 @@ mod tests {
                                     .ok_or("observation")?
                                     .into_iter()
                                     .map(|mut entry| {
+                                        entry.target_or_direction = None;
                                         if !directional {
                                             entry.needs_direction = None;
                                         }

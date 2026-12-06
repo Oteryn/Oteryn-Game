@@ -54,6 +54,9 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(
             oteryn_session::spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
         ),
+        session.feature_selected(
+            oteryn_session::spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+        ),
         session.feature_snapshot(100),
     )?;
     outbox.battle_metadata_initialize(session.server_mechanic_selected(17));

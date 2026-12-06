@@ -20,9 +20,10 @@ fn s6_facing_default_spellbook_slot_one_preserves_explicit_aim() -> Result {
         cooldown_groups: vec![],
         rune_item: None,
         needs_direction: Some(true),
+        target_or_direction: None,
     };
     outbox.bevy_journal_catalogue(
-        encode_catalog_for_session(std::slice::from_ref(&entry), true)
+        encode_catalog_for_session(std::slice::from_ref(&entry), true, false)
             .map_err(|error| format!("{error:?}"))?,
     )?;
     outbox.bevy_journal_spellbook_select();

@@ -11,6 +11,7 @@ fn srx3_drome_hazards_cross_native_session_loop_and_expire_visually() -> Result<
 fn srx3_drome_selected_modifiers_have_native_legend_before_any_marks() -> Result<(), Error> {
     play(true)
 }
+
 fn play(selected_only: bool) -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)

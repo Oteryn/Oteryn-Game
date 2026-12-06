@@ -109,6 +109,8 @@ macro_rules! dispatch {
     };
 }
 pub(in crate::play) use dispatch;
+
+
 impl Outbox {
     pub(in crate::play) fn item_move_result(
         &self,
@@ -133,5 +135,85 @@ impl crate::play::mailbox::Mailbox {
                 oteryn_client_ui::inventory_capacity::apply(&mut self.inventory, delta.value);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod audit_tests {
+    #[test]
+// DEFECT L13-292: expected The per-tier aggregate remains 2/5 and agrees with hotkey counts; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn inventory_definition_aggregate_converges_with_reordered_item_delta_observed_defect_l13_292() -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L13-292
+        use oteryn_protocol_oteryn::item_view::{decode_character_inventory, encode_character_inventory};
+        use oteryn_session::{CharacterInventory, ItemEntry};
+        let entry = |handle, count, sub_type| -> Result<ItemEntry, Box<dyn std::error::Error>> { Ok(ItemEntry {
+            handle: std::num::NonZeroU64::new(handle).ok_or("handle")?,
+            item_definition_ref: std::num::NonZeroU32::new(77).ok_or("definition")?,
+            appearance_id: 100, count: std::num::NonZeroU32::new(count).ok_or("count")?, sub_type,
+        }) };
+        let backpack = ItemEntry { handle: std::num::NonZeroU64::new(99).ok_or("handle")?, item_definition_ref: std::num::NonZeroU32::new(1).ok_or("definition")?, appearance_id: 200, count: std::num::NonZeroU32::MIN, sub_type: 0 };
+        let newer = CharacterInventory { main_backpack: Some(backpack), entries: vec![entry(1, 2, 0)?, entry(2, 5, 1)?], equipment: vec![] };
+        let older = CharacterInventory { main_backpack: Some(backpack), entries: vec![entry(1, 3, 0)?, entry(2, 5, 1)?], equipment: vec![] };
+        let (link, _, outbox) = crate::play::play_channel();
+        for inventory in [newer, older] {
+            let frame = encode_character_inventory(&inventory).map_err(|error| format!("{error:?}"))?;
+            outbox.inventory_initialize(Some(decode_character_inventory(&frame).map_err(|error| format!("{error:?}"))?), true);
+        }
+        let counts = link.inventory_panel().inventory.ok_or("inventory")?.entries.into_iter().map(|item| (item.sub_type, item.count.get())).collect::<Vec<_>>();
+        assert_eq!(counts, [(0, 3), (1, 5)]);
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_snapshot_keeps_committed_equipment_move_exactly_once()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L02-005
+        use oteryn_protocol_oteryn::item_view::{
+            decode_character_inventory_with_equip_drop,
+            encode_character_inventory_with_equip_drop,
+        };
+        use oteryn_session::{
+            CharacterInventory, ItemEntry,
+            item_view::{EquipmentSlot, EquippedItem},
+        };
+        let item = ItemEntry {
+            handle: std::num::NonZeroU64::new(41).ok_or("handle")?,
+            item_definition_ref: std::num::NonZeroU32::new(301).ok_or("definition")?,
+            appearance_id: 0,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        };
+        let (_old_link, _, old_outbox) = crate::play::play_channel();
+        old_outbox.item_move_result(None);
+        let backpack = ItemEntry {
+            handle: std::num::NonZeroU64::new(99).ok_or("backpack handle")?,
+            item_definition_ref: std::num::NonZeroU32::MIN,
+            appearance_id: 200,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        };
+        let snapshot = CharacterInventory {
+            entries: vec![],
+            equipment: vec![EquippedItem {
+                slot: EquipmentSlot::RightHand,
+                item,
+            }],
+            main_backpack: Some(backpack),
+        };
+        let encoded = encode_character_inventory_with_equip_drop(&snapshot, true)
+            .map_err(|e| format!("{e:?}"))?;
+        let (recovered, _, recovery_outbox) = crate::play::play_channel();
+        recovery_outbox.inventory_initialize(
+            Some(
+                decode_character_inventory_with_equip_drop(&encoded, true)
+                    .map_err(|e| format!("{e:?}"))?,
+            ),
+            true,
+        );
+        let inventory = recovered.inventory_panel().inventory.ok_or("inventory snapshot")?;
+        assert!(inventory.entries.is_empty());
+        assert_eq!(inventory.equipment.len(), 1);
+        assert_eq!(inventory.equipment[0].item, item);
+        Ok(())
     }
 }

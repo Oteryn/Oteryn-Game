@@ -17,6 +17,7 @@ fn o059_profession_search_filters_confirmed_catalog_through_real_caller()
         cooldown_groups: vec![1],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     let strike = SpellCatalogEntry {
         cast_index: 2,
@@ -31,6 +32,7 @@ fn o059_profession_search_filters_confirmed_catalog_through_real_caller()
         cooldown_groups: vec![2],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
