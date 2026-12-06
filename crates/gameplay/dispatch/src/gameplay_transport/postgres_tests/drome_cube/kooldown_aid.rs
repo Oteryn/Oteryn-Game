@@ -9,12 +9,51 @@ use std::num::NonZeroU64;
 
 const TEXT: &str = "Your spells are no longer on cooldown.";
 
+pub(super) async fn interrupted_commit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    let open = encode_use_item_intent(NonZeroU64::new(2).ok_or("bag handle")?);
+    let used = encode_use_item_intent(NonZeroU64::new(3).ok_or("concoction handle")?);
+    ComposedFreshAdmission::interrupt_next_kooldown_commit();
+    let result = wire::exchange_commands(
+        owner,
+        cases::admitted(owner, actor, session)?,
+        [(1, &open), (2, &used), (3, &used), (3, &used)],
+        true,
+    )
+    .await?;
+    assert_eq!(
+        result.results,
+        [
+            UseDisposition::Committed,
+            UseDisposition::Rejected,
+            UseDisposition::Committed,
+            UseDisposition::Committed,
+        ]
+    );
+    assert_eq!(
+        result.statuses.last(),
+        Some(&crate::foundation::CommandStatus::DuplicateReplay)
+    );
+    assert_eq!(result.retained.continuity.next_command_id, 4);
+    assert_eq!(harness.count("game_character_concoction_effects").await?, 1);
+    assert_eq!(
+        result.notices,
+        vec![TutorialNotice::StatusText(TEXT.into())]
+    );
+    Ok(())
+}
+
 pub(super) async fn run(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     actor: ExactActorRef,
     session: GameSessionId,
     index: &ItemDefinitionIndex,
+    hold_after_receipt: bool,
 ) -> TestResult {
     let before = armed(owner.owner_now())?;
     install(owner, actor, session, before.clone()).await?;
@@ -54,11 +93,40 @@ pub(super) async fn run(
     assert_eq!(harness.count("game_character_concoction_effects").await?, 0);
     assert_eq!(snapshot(owner, actor, session).await?, before);
 
+    if hold_after_receipt {
+        ComposedFreshAdmission::stall_next_kooldown_ack();
+        ComposedFreshAdmission::hold_next_kooldown_finish();
+        let replayed = wire::exchange_commands(
+            owner,
+            cases::admitted(owner, actor, session)?,
+            [(1, &open), (2, &used), (2, &used)],
+            true,
+        )
+        .await?;
+        assert_eq!(
+            replayed.results,
+            [
+                UseDisposition::Committed,
+                UseDisposition::Committed,
+                UseDisposition::Committed
+            ]
+        );
+        assert_eq!(
+            replayed.statuses.last(),
+            Some(&crate::foundation::CommandStatus::DuplicateReplay)
+        );
+        assert_eq!(replayed.retained.continuity.next_command_id, 3);
+        assert_eq!(replayed.notices, [TutorialNotice::StatusText(TEXT.into())]);
+        assert_eq!(source_quantity(harness).await?, 0);
+        assert_eq!(harness.count("game_item_use_records").await?, 1);
+        return Ok(());
+    }
+
     ComposedFreshAdmission::lose_next_kooldown_ack();
     let lost = wire::exchange(
         owner,
         cases::admitted(owner, actor, session)?,
-        &[open, used.clone()],
+        &[open.clone(), used.clone()],
     )
     .await?;
     assert_eq!(lost.results, vec![UseDisposition::Committed]);
@@ -74,20 +142,20 @@ pub(super) async fn run(
     );
 
     // A historical receipt cannot authorize the instant effect under a stale generation.
-    assert!(
-        owner
-            .use_drome_cube(
-                actor,
-                UseCommand {
-                    command_id: 2,
-                    ..stale
-                },
-                intent.clone(),
-                None,
-            )
-            .await
-            .is_err()
-    );
+    let stale_receipt = owner
+        .use_drome_cube(
+            actor,
+            UseCommand {
+                command_id: 2,
+                ..stale
+            },
+            intent.clone(),
+            None,
+        )
+        .await
+        .map_err(|_| "stale fence must produce a typed refusal")?
+        .ok_or("stale fence result")?;
+    assert_eq!(stale_receipt.disposition, UseDisposition::Rejected);
     assert_eq!(snapshot(owner, actor, session).await?, before);
 
     let replayed = wire::exchange(owner, lost.retained, std::slice::from_ref(&used)).await?;
@@ -198,14 +266,9 @@ pub(super) async fn run(
         crate::foundation::CommandId::new(2).map_err(debug)?,
     );
     assert!(
-        root.read_kooldown_aid_receipt(
-            &authority,
-            item_fence()?,
-            original,
-            Sha256::digest(&used).into()
-        )
-        .await
-        .map_err(debug)?
+        root.read_kooldown_aid_receipt(&authority, item_fence()?, original, used.clone())
+            .await
+            .map_err(debug)?
     );
     drop(authority);
     drop(seal);
@@ -262,10 +325,48 @@ pub(super) async fn run(
         later.groups.get(STAIRHOP_COOLDOWN_KEY)
     );
     eprintln!("KOOLDOWN_AID POSTGRES_CASE_COMPLETED");
+    let command = oteryn_protocol_oteryn::ClientCommandView {
+        command_id: 2,
+        command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        payload: &used,
+    };
+    use crate::durability::command_replay::CommandReceipt;
+    let admitted = cases::admitted(owner, actor, session)?;
+    assert!(
+        owner
+            .replay_or_fence(admitted, command)
+            .await?
+            .is_some_and(|receipt| !matches!(receipt, CommandReceipt::Stale)),
+        "the original Kooldown Aid receipt must replay"
+    );
+    let mut stale = admitted;
+    stale
+        .item_fence
+        .as_mut()
+        .ok_or("fence")?
+        .character_lease_generation += 1;
+    assert!(matches!(
+        owner.replay_or_fence(stale, command).await?,
+        Some(CommandReceipt::Stale)
+    ));
+    let mut changed_wire = used.clone();
+    changed_wire.push(0);
+    assert!(matches!(
+        owner
+            .replay_or_fence(
+                admitted,
+                oteryn_protocol_oteryn::ClientCommandView {
+                    payload: &changed_wire,
+                    ..command
+                }
+            )
+            .await?,
+        Some(CommandReceipt::Stale)
+    ));
     Ok(())
 }
 
-fn armed(now: SemanticTimeMicros) -> TestResult<Cooldowns> {
+pub(super) fn armed(now: SemanticTimeMicros) -> TestResult<Cooldowns> {
     let future = now.checked_add(3_600_000_000).map_err(debug)?;
     Ok(Cooldowns {
         spells: [
@@ -282,7 +383,7 @@ fn armed(now: SemanticTimeMicros) -> TestResult<Cooldowns> {
     })
 }
 
-async fn install(
+pub(super) async fn install(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -345,7 +446,7 @@ async fn next_quantity(harness: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-async fn effect_clock(harness: &Harness, seconds: i64) -> TestResult {
+pub(super) async fn effect_clock(harness: &Harness, seconds: i64) -> TestResult {
     // format(%L) quotes a database timestamp, never interpolated user text.
     let ddl: String = sqlx::query_scalar(
         "SELECT format('CREATE OR REPLACE FUNCTION public.game_daily_effect_now() \

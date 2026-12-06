@@ -20,6 +20,7 @@ pub struct ReceiptKey<'a> {
 pub enum CommandReceipt {
     Stale,
     Committed,
+    KooldownAid,
     HouseItem(ConsumeTransformResult),
     ConditionPotion(PotionCondition),
     Payload(Vec<u8>),
@@ -102,7 +103,10 @@ impl DurabilityRoot {
             let rows = sqlx::query(
                 "SELECT * FROM game_item_route_receipt(encode($1,'hex')::uuid,$2::text::numeric,
                  encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,
-                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12)",
+                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12)
+                 UNION ALL
+                 SELECT kind,NULL::bytea,NULL::jsonb,NULL::text FROM game_consumable_route_receipt(
+                  encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$10,$11,$12)",
             )
             .bind(fence.game_session_id.as_bytes().as_slice())
             .bind(command.command_id().get().to_string())
@@ -121,6 +125,7 @@ impl DurabilityRoot {
                 [row] => Some(match row.try_get::<&str, _>("kind")? {
                     "stale" => CommandReceipt::Stale,
                     "use" => CommandReceipt::Committed,
+                    "kooldown_aid" => CommandReceipt::KooldownAid,
                     "house" => CommandReceipt::HouseItem(ConsumeTransformResult {
                         disposition: world_object::UseDisposition::Committed,
                         fresh: false,

@@ -9,7 +9,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::drome_cube::DromeCubeError;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
+use crate::gameplay_transport::connection::{UseCommand, UseOutcome, reject_unavailable_use};
 use crate::gameplay_transport::item_craft::retry_item_use_holder;
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
 use crate::gameplay_transport::item_view::ItemKey;
@@ -97,15 +97,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .item_uses
             .gate(&runtime, actor, command.game_session_id)
             .ok_or(())?;
-        if gate
-            .cube_pending
-            .as_ref()
-            .is_some_and(|pending| pending.request.command_id == command.command_id)
-            || gate.last.is_some_and(|(id, _)| id >= command.command_id)
+        if let Some(pending) = &gate.cube_pending
+            && pending.request.command_id == command.command_id
         {
+            return if pending.request.kind == ItemUseKind::Concoction {
+                Ok(Some(reject_unavailable_use()))
+            } else {
+                Err(())
+            };
+        }
+        if gate.last.is_some_and(|(id, _)| id >= command.command_id) {
             return Err(());
         }
-        Ok(Some(UseOutcome::rejected()))
+        Ok(Some(reject_unavailable_use()))
+    }
+
+    /// The same retained request still needs its live settlement after the
+    /// shared probe has proven the durable Kooldown Aid activation.
+    pub(in crate::gameplay_transport) async fn pending_kooldown_aid(
+        &self,
+        actor: ExactActorRef,
+        reference: CommandRef,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states
+            .item_uses
+            .gate(&runtime, actor, reference.game_session_id())
+            .and_then(|gate| gate.cube_pending.as_ref())
+            .is_some_and(|pending| {
+                pending.request.command_id == reference.command_id().get()
+                    && pending.concoction_wire.is_some()
+            })
     }
 
     /// None delegates an ordinary item. Errors leave the command open for receipt replay.
@@ -357,16 +380,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         reference: CommandRef,
         wire: &[u8],
+        canonical_cube_wire: &[u8],
     ) -> Option<UseDisposition> {
         let command = UseCommand {
             game_session_id: reference.game_session_id(),
             command_id: reference.command_id().get(),
             item_fence: Some(fence),
         };
-        let binding = Sha256::digest(wire).into();
+        let binding = Sha256::digest(canonical_cube_wire).into();
         if self
             .root
-            .read_kooldown_aid_receipt(self.character, fence, reference, binding)
+            .read_kooldown_aid_receipt(self.character, fence, reference, wire.to_vec())
             .await
             .ok()?
         {
@@ -378,7 +402,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|gate| gate.cube_pending.as_mut())
                 && pending.request.command_id == command.command_id
                 && pending.request.kind == ItemUseKind::Concoction
-                && pending.binding() == Some(binding)
+                && pending.concoction_wire.as_deref() == Some(wire)
             {
                 // The durable effect is proven. Apply its live cooldown reset only
                 // after reconnect restores this actor, including on a later attempt.

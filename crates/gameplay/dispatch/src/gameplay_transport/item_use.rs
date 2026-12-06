@@ -49,6 +49,10 @@ use crate::durability::item_use::promotion_scroll::{
 use crate::durability::item_use::{
     ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseOutcome, ItemUseRequest,
 };
+use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::{
+    ApplicationFacts, ConditionDefinition, ConditionSourceKind, DamageSchedule,
+};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::interaction_chest_use::entry_chest;
 use crate::spell::Vocation;
@@ -69,6 +73,14 @@ pub(super) const ITEMUSE0_RL_04_AMBIGUOUS_MS: u64 = 2_000;
 const POTION_COOLDOWN_MS: u64 = 1_000;
 /// The `food` cooldown. `PARITY_PENDING`: no official value.
 const FOOD_COOLDOWN_MS: u64 = 200;
+
+/// Crystal 201189f8 `data-global/lib/tables/town.lua:3`.
+const DAWNPORT_TOWN: u32 = 2;
+
+#[cfg(test)]
+thread_local! {
+    static STALL_NEXT_CONSUMABLE_ACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 #[cfg(test)]
 thread_local! {
@@ -386,6 +398,16 @@ pub(super) fn hireling_refusal(
 enum Effect {
     Food(u16),
     Potion(Vec<ReferencePotionRestore>),
+}
+
+struct DrinkEffect {
+    restore: Option<ReferencePotionRestore>,
+    condition: Option<DrinkCondition>,
+}
+
+enum DrinkCondition {
+    Drunk,
+    Poison { dawnport: bool },
 }
 
 enum UseSource {
@@ -798,11 +820,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(record) = record
             && let ReferenceItemField::Known(_) = &record.semantics.fluid
         {
-            let fluid = inventory.fluids.get(&source).copied().unwrap_or(0);
-            let definition = entry.item.definition.clone();
-            return self
-                .drink(actor, &command, fence, source, definition, fluid)
-                .await;
+            let change = ItemFluidChange {
+                item_instance_id: source,
+                definition: entry.item.definition.clone(),
+                fluid_before: inventory.fluids.get(&source).copied().unwrap_or(0),
+                fluid_after: 0,
+            };
+            return self.drink(permit, actor, &command, fence, change).await;
         }
         let (kind, effect, flask) = match record.map(|record| &record.semantics.consumption) {
             _ if promotion_scroll::points(
@@ -896,6 +920,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let analyser_supply =
             matches!(kind, ItemUseKind::Potion).then(|| request.source_definition.clone());
         let scroll = kind == ItemUseKind::PromotionScroll;
+        let wealth_receipt = (kind == ItemUseKind::Concoction).then(|| request.clone());
+        let wire = if wealth_receipt.is_some() {
+            original_consumable_wire(command)
+        } else {
+            Vec::new()
+        };
+        let reconcile_wire = wire.clone();
         if scroll {
             self.mark_use_receipt(
                 command,
@@ -937,7 +968,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
             }
             self.root
-                .commit_item_use(self.character, self.holder, fence, request)
+                .commit_item_use_with_wire(self.character, self.holder, fence, request, wire)
                 .await
                 .map(|outcome| {
                     (
@@ -946,14 +977,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 })
         };
-        let bound = Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS);
-        let (disposition, known_commit, ambiguous) = match tokio::time::timeout(bound, commit).await
-        {
+        #[cfg(test)]
+        let commit = async {
+            if STALL_NEXT_CONSUMABLE_ACK.replace(false) {
+                return crate::durability::with_stalled_commit_response(commit)
+                    .await
+                    .0;
+            }
+            commit.await
+        };
+        let written = if wealth_receipt.is_some() {
+            // Let the durability pass finish or classify COMMIT before probing its receipt.
+            Ok(commit.await)
+        } else {
+            tokio::time::timeout(Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS), commit).await
+        };
+        let (disposition, known_commit, ambiguous) = match written {
             Ok(Ok((disposition, written))) => (disposition, written, false),
             Ok(Err(ItemUseError::StaleState)) => (UseDisposition::StaleState, false, false),
             Ok(Err(ItemUseError::Cooldown)) => (UseDisposition::Exhausted, false, false),
             Ok(Err(ItemUseError::Unavailable(_))) | Err(_) => {
-                (UseDisposition::Rejected, false, true)
+                if let Some(request) = wealth_receipt {
+                    // An uncertain COMMIT can retire the holder. Its replacement
+                    // must be awaited outside the spell lane.
+                    drop(permit);
+                    let retry = super::AdmissionRetryBudget::for_command(self.root);
+                    let receipt = super::item_craft::retry_item_use_holder(&retry, async || {
+                        self.root
+                            .read_wealth_duplex_receipt(
+                                self.character,
+                                self.holder,
+                                fence,
+                                request.clone(),
+                                reconcile_wire.clone(),
+                            )
+                            .await
+                    })
+                    .await;
+                    reconcile_consumable(receipt)
+                } else {
+                    (UseDisposition::Rejected, false, true)
+                }
             }
             Ok(Err(_)) => (UseDisposition::Rejected, false, false),
         };
@@ -1022,13 +1086,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// `commit_item_fluid` and only a known commit applies the fluid's effect.
     async fn drink(
         &self,
+        permit: SpellLanePermit,
         actor: ExactActorRef,
         command: &UseCommand,
         fence: CurrentCharacterItemFence,
-        source: [u8; 16],
-        definition: TypedDefinitionRef,
-        fluid: u8,
+        change: ItemFluidChange,
     ) -> Result<UseDisposition, UseDisposition> {
+        let fluid = change.fluid_before;
         if fluid == 0 {
             return Err(UseDisposition::NothingToUse);
         }
@@ -1036,16 +1100,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command_id: command.command_id,
             transaction_id: crate::operator_files::uuid_v7()
                 .map_err(|_| UseDisposition::Rejected)?,
-            change: ItemFluidChange {
-                item_instance_id: source,
-                definition,
-                fluid_before: fluid,
-                fluid_after: 0,
-            },
+            change,
             other: None,
         };
-        self.commit_fluid(actor, command, fence, request, drink_restore(fluid))
-            .await
+        let dawnport = if fluid == 6 {
+            let town = self
+                .root
+                .read_poison_drink_home_town(self.character, self.holder, fence)
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            town.or_else(|| self.bundle_map()?.overlay.base().subareas.default_town)
+                == Some(DAWNPORT_TOWN)
+        } else {
+            false
+        };
+        self.commit_fluid(
+            actor,
+            command,
+            fence,
+            request,
+            Some((drink_effect(fluid, dawnport), permit)),
+        )
+        .await
     }
 
     /// I10a: use a carried fluid container on another carried one (Crystal `fluids.lua:39-48`):
@@ -1312,9 +1388,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: &UseCommand,
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
-        restore: Option<ReferencePotionRestore>,
+        drink: Option<(DrinkEffect, SpellLanePermit)>,
     ) -> Result<UseDisposition, UseDisposition> {
-        self.commit_fluid_at(actor, command, fence, request, None, restore)
+        self.commit_fluid_at(actor, command, fence, request, None, drink)
             .await
     }
 
@@ -1325,7 +1401,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
         splash: Option<ItemFluidSplash>,
-        restore: Option<ReferencePotionRestore>,
+        drink: Option<(DrinkEffect, SpellLanePermit)>,
     ) -> Result<UseDisposition, UseDisposition> {
         let session = command.game_session_id;
         let reserved: Vec<[u8; 16]> = std::iter::once(request.change.item_instance_id)
@@ -1341,16 +1417,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             gate.start_drink(self.owner_ms())?;
         }
-        let analyser_supply = restore.as_ref().map(|_| request.change.definition.clone());
-        let commit =
-            self.root
-                .commit_item_fluid_at(self.character, self.holder, fence, request, splash);
-        let bound = Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS);
-        let (disposition, known_commit, ambiguous) = match tokio::time::timeout(bound, commit).await
-        {
+        let (effect, mut permit) = match drink {
+            Some((effect, permit)) => (Some(effect), Some(permit)),
+            None => (None, None),
+        };
+        let analyser_supply = effect
+            .as_ref()
+            .and_then(|effect| effect.restore.as_ref())
+            .map(|_| request.change.definition.clone());
+        let wire = original_consumable_wire(*command);
+        let commit = self.root.commit_item_fluid_with_wire(
+            self.character,
+            self.holder,
+            fence,
+            request.clone(),
+            splash,
+            wire.clone(),
+        );
+        #[cfg(test)]
+        let commit = async {
+            if STALL_NEXT_CONSUMABLE_ACK.replace(false) {
+                return crate::durability::with_stalled_commit_response(commit)
+                    .await
+                    .0;
+            }
+            commit.await
+        };
+        let written = if permit.is_some() {
+            Ok(commit.await)
+        } else {
+            tokio::time::timeout(Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS), commit).await
+        };
+        let (disposition, known_commit, ambiguous) = match written {
             Ok(Ok(ItemFluidOutcome::Written)) => (UseDisposition::Committed, true, false),
             Ok(Ok(ItemFluidOutcome::AlreadyCommitted)) => (UseDisposition::Committed, false, false),
             Ok(Err(ItemUseError::StaleState)) => (UseDisposition::StaleState, false, false),
+            Ok(Err(ItemUseError::Unavailable(_))) if permit.is_some() => {
+                drop(permit.take());
+                let retry = super::AdmissionRetryBudget::for_command(self.root);
+                let receipt = super::item_craft::retry_item_use_holder(&retry, async || {
+                    self.root
+                        .read_item_fluid_receipt(
+                            self.character,
+                            self.holder,
+                            fence,
+                            request.clone(),
+                            wire.clone(),
+                        )
+                        .await
+                })
+                .await;
+                // Only the current lane owner may apply the instant effect.
+                if matches!(receipt, Ok(true)) {
+                    permit = self.spell_lane_permit().await;
+                }
+                reconcile_consumable(receipt)
+            }
             Ok(Err(ItemUseError::Unavailable(_))) | Err(_) => {
                 (UseDisposition::Rejected, false, true)
             }
@@ -1358,19 +1480,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        if known_commit && let Some(restore) = restore {
-            if let Some(definition) = &analyser_supply {
-                states.analyser.supply(actor, session, definition, 1);
+        if known_commit
+            && permit.is_some()
+            && let Some(effect) = effect
+        {
+            if let Some(restore) = effect.restore {
+                if let Some(definition) = &analyser_supply {
+                    states.analyser.supply(actor, session, definition, 1);
+                }
+                apply_effect(
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    command.command_id,
+                    &Effect::Potion(vec![restore]),
+                    self.owner_ms(),
+                );
             }
-            apply_effect(
-                &runtime,
-                &mut states,
-                actor,
-                session,
-                command.command_id,
-                &Effect::Potion(vec![restore]),
-                self.owner_ms(),
-            );
+            if let Some(condition) = effect.condition {
+                apply_drink_condition(
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    command.command_id,
+                    &condition,
+                    self.owner_now().get(),
+                );
+            }
         }
         if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
             gate.settle(
@@ -1380,6 +1518,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         Ok(disposition)
+    }
+}
+
+fn original_consumable_wire(command: UseCommand) -> Vec<u8> {
+    use crate::foundation::{CommandId, CommandRef};
+    let Ok(id) = CommandId::new(command.command_id) else {
+        return Vec::new();
+    };
+    super::connection::original_wire(
+        CommandRef::new(command.game_session_id, id),
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+    )
+    .unwrap_or_default()
+}
+
+fn reconcile_consumable(receipt: Result<bool, ItemUseError>) -> (UseDisposition, bool, bool) {
+    match receipt {
+        Ok(true) => (UseDisposition::Committed, true, false),
+        Ok(false) => (UseDisposition::Rejected, false, false),
+        Err(_) => (UseDisposition::Rejected, false, true),
     }
 }
 
@@ -1461,10 +1619,7 @@ fn fluid_source_subtype(id: u32) -> Option<u8> {
     }
 }
 
-/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135`: mana fluid (10)
-/// restores `math.random(50, 150)` mana and life fluid (11) `addHealth(60)`.
-/// The drunk (2, 3, 13, 16) and poison (6) conditions are not modelled
-/// (`PARITY_PENDING`); every other fluid is only drunk.
+/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` drink effects.
 fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
     let (resource, min, max) = match fluid {
         10 => (ReferenceRestoreResource::Mana, 50, 150),
@@ -1472,6 +1627,102 @@ fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
         _ => return None,
     };
     Some(ReferencePotionRestore { resource, min, max })
+}
+
+fn drink_effect(fluid: u8, dawnport: bool) -> DrinkEffect {
+    DrinkEffect {
+        restore: drink_restore(fluid),
+        condition: match fluid {
+            2 | 3 | 13 | 16 => Some(DrinkCondition::Drunk),
+            6 => Some(DrinkCondition::Poison { dawnport }),
+            _ => None,
+        },
+    }
+}
+
+impl DrinkCondition {
+    fn definition(&self, health: u32) -> Option<ConditionDefinition> {
+        match self {
+            Self::Drunk => ConditionDefinition::new(
+                "crystal:fluid.drunk",
+                1,
+                crate::domain::condition::ConditionValues::TimedStatus {
+                    kind: crate::domain::condition::StatusKind::Drunk,
+                    duration_ms: 60_000,
+                },
+            ),
+            // Crystal 201189f8 data-global/scripts/actions/other/fluids.lua:48-87.
+            Self::Poison { dawnport } => {
+                let maximum = if *dawnport {
+                    health.checked_sub(10)?.min(120)
+                } else {
+                    120
+                };
+                if maximum == 0 {
+                    return None;
+                }
+                let initial = if maximum < 15 { maximum.isqrt() } else { 5 };
+                ConditionDefinition::new_damage_schedule(
+                    "crystal:fluid.poison",
+                    1,
+                    crate::domain::condition::DotElement::Poison,
+                    DamageSchedule::Decreasing {
+                        minimum: 50.min(maximum),
+                        maximum,
+                        initial: Some(initial),
+                        interval_ms: 4_000,
+                        delayed: true,
+                    },
+                )
+            }
+        }
+    }
+}
+
+fn apply_drink_condition(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    command_id: u64,
+    condition: &DrinkCondition,
+    now_us: u64,
+) {
+    if states.is_dead(actor) {
+        return;
+    }
+    let Some(current) = states.get(runtime, actor, session) else {
+        return;
+    };
+    let Some(definition) = condition.definition(current.vitals().health) else {
+        return;
+    };
+    let mut next = current.clone();
+    let mut conditions = current.owned_conditions().clone();
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let facts = ApplicationFacts {
+        now: now_us,
+        base_speed: u16::try_from(current.owned_base_speed()).unwrap_or(u16::MAX),
+        mana_shield_capacity: 0,
+        target_reentry_protected: false,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &root,
+        occurrence: DecisionOccurrenceId::from_bytes(occurrence(actor, session, command_id)),
+    };
+    let applied = if definition.source_damage_schedule().is_some() {
+        conditions.apply_forced_self_damage_schedule(&definition, &facts)
+    } else {
+        conditions.apply(&definition, None, ConditionSourceKind::SelfUse, &[], &facts)
+    };
+    if applied.is_ok()
+        && next
+            .apply_batch_conditions(current.owned_conditions(), &conditions)
+            .is_ok()
+        && next.advance_batch_revision().is_ok()
+    {
+        let _ = states.commit(runtime, actor, session, next);
+    }
 }
 
 fn unix_ms() -> Result<i64, ()> {
