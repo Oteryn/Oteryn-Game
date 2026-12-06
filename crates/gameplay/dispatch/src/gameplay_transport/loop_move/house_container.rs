@@ -144,6 +144,7 @@ pub(super) async fn observe(
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::gameplay_transport) enum HouseMoveCommitFault {
+    DelayedResponse,
     LostResponse,
     Rollback,
 }
@@ -229,6 +230,12 @@ pub(super) async fn move_item(
     #[cfg(test)]
     let write = async {
         match HOUSE_MOVE_COMMIT_FAULT.try_with(|fault| *fault) {
+            Ok(HouseMoveCommitFault::DelayedResponse) => {
+                let deadline = super::super::item_command_retry_deadline();
+                let result = write.await;
+                tokio::time::sleep_until(deadline + std::time::Duration::from_millis(50)).await;
+                result
+            }
             Ok(HouseMoveCommitFault::LostResponse) => {
                 crate::durability::with_stalled_commit_response(write)
                     .await
@@ -243,6 +250,7 @@ pub(super) async fn move_item(
     };
     let result = write.await.checkout_outcome();
     if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
+        super::super::advance_write(super::super::WriteState::Committed);
         admission
             .states
             .attack

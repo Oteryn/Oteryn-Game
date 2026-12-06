@@ -1532,7 +1532,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
             payload: &[],
         };
         let dispatch =
-            super::super::wake_exit::resolve(&admitted, command, WriteState::Absent, false)
+            super::super::wake_exit::resolve(&admitted, command, WriteState::Absent, false, None)
                 .map_err(|_| format!("guarded command {id} has no exit"))?;
         let (status, _) = house_hireling::result(selected, &dispatch)
             .map_err(|_| format!("guarded command {id} has no wire rejection"))?;
@@ -1542,7 +1542,13 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
             COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP
         ) {
             assert!(matches!(
-                super::super::wake_exit::resolve(&admitted, command, WriteState::Committed, false),
+                super::super::wake_exit::resolve(
+                    &admitted,
+                    command,
+                    WriteState::Committed,
+                    false,
+                    None
+                ),
                 Ok(Dispatch::ItemMove(ItemMoveOutcome::Moved, _, _))
             ));
         }

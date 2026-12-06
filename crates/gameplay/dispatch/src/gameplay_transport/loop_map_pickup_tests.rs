@@ -8,12 +8,17 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
     let compact = route.split_whitespace().collect::<String>();
     // Only a command with no durable write may be refused; after a committed MINT the
     // retry resumes from the receipt (#3760 slice D).
+    assert!(compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::WakeUnavailable"));
     assert!(compact.contains(
-        "ItemMoveStep::RetryPrecommitSqliftransport::current_write()==transport::WriteState::Absent=>{Dispatch::ItemMove(ItemMoveOutcome::Rejected"
+        "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>{Dispatch::ItemMoveReadUnavailable}"
     ));
-    assert!(compact.contains("ItemMoveStep::RetryPrecommitSql=>returnNone"));
-    assert!(route.contains("ItemMoveStep::RetryReceiptSql => return None"));
-    assert!(route.contains("ItemMoveStep::Disconnect => return None"));
+    assert!(compact.contains(
+        "ItemMoveStep::Disconnect=>{transport::advance_write(transport::WriteState::Unresolved);Dispatch::WakeUnavailable}"
+    ));
+    let exit = include_str!("connection/serve/wake_exit.rs");
+    assert!(exit.contains("WriteState::Absent => {}"));
+    assert!(exit.contains("WriteState::Committed | WriteState::Unresolved =>"));
+    assert!(exit.contains("ServeEnd::CommandRecovery(\"command_receipt_unresolved\")"));
 }
 
 #[test]

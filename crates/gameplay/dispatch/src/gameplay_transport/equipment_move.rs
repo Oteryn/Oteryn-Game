@@ -853,6 +853,7 @@ async fn move_equipment_inner(
                 error,
                 crate::durability::DurabilityError::CommitOutcomeUnknown
             ) {
+                super::advance_write(super::WriteState::Unresolved);
                 EquipmentMoveResult::Unknown
             } else {
                 refused(RejectionStage::EquipmentCommit)

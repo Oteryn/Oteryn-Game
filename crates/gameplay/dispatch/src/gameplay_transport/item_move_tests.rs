@@ -660,14 +660,14 @@ fn replay_first_answers_moved_for_a_stale_handle_without_a_transfer() -> TestRes
 }
 
 #[test]
-fn an_unknown_replay_disconnects_and_a_conflicting_one_is_rejected() -> TestResult {
+fn unavailable_and_conflicting_receipt_reads_have_distinct_outcomes() -> TestResult {
     run(async {
         let mut view = opened();
         let source = entry(&view, 5);
         let authority = MoveAuthority::new(Replay::Unavailable, Vec::new());
         assert_eq!(
             step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::ReceiptUnavailable
         );
         let authority = MoveAuthority::new(Replay::Conflicting, Vec::new());
         assert_eq!(
@@ -1431,7 +1431,7 @@ fn a_refused_loop_move_answers_its_outcome_without_deltas() -> TestResult {
 }
 
 /// Replay first: a committed loop receipt answers `MOVED` for a stale handle without a move, a
-/// receipt of another Character is `REJECTED` and an unreadable one disconnects.
+/// receipt of another Character is `REJECTED`, and an unreadable one reports a failed read.
 #[test]
 fn the_loop_replay_answers_moved_for_a_stale_handle_without_a_move() -> TestResult {
     run(async {
@@ -1440,7 +1440,7 @@ fn the_loop_replay_answers_moved_for_a_stale_handle_without_a_move() -> TestResu
                 Some(LoopMoveReplay::Conflicting),
                 result(ItemMoveOutcome::Rejected),
             ),
-            (None, ItemMoveStep::Disconnect),
+            (None, ItemMoveStep::ReceiptUnavailable),
         ] {
             let mut view = wearing(inventory(&[1]));
             let mut authority = MoveAuthority::new(Replay::Nothing, Vec::new());
@@ -1492,7 +1492,7 @@ fn the_equipment_replay_answers_moved_for_a_stale_handle_without_a_move() -> Tes
         authority.equip_replay = None;
         assert_eq!(
             step(&authority, &mut view, &worn_two, EQUIP).await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::ReceiptUnavailable
         );
         assert!(authority.equip_moves.borrow().is_empty());
         Ok(())

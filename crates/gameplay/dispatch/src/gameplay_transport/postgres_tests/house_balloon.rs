@@ -38,6 +38,12 @@ fn house_container_slotted_move_over_connection_postgres() -> TestResult {
 }
 
 #[test]
+fn house_container_move_awaits_acknowledgement_past_issuance_deadline_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(Some(HouseMoveCommitFault::DelayedResponse)))
+}
+
+#[test]
 fn house_container_committed_move_recovers_from_lost_response_postgres() -> TestResult {
     use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
     run_case(Case::ContainerMove(Some(

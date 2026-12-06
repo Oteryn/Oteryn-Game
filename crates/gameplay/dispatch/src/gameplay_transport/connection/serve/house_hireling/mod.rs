@@ -13,7 +13,7 @@ pub(super) struct State {
     spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     actor: ExactActorRef,
     enabled: bool,
-    items: Option<SessionItemView>,
+    pub(super) items: Option<SessionItemView>,
     world_map: Option<SessionMapView>,
     containers: Option<ContainerViewState>,
     visibility: Option<SessionVisibility>,

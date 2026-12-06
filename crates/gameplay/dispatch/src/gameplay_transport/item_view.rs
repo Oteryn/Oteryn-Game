@@ -878,6 +878,11 @@ impl SessionItemView {
         ])
     }
 
+    pub(super) fn defer_move_projection(&mut self) {
+        self.inventory_refresh_pending = true;
+        self.corpse_refresh_pending = self.open.is_some();
+    }
+
     pub(super) fn npc_purchase_attribution_full(&self) -> bool {
         self.pending_npc_purchase_command_ids.len()
             >= oteryn_protocol_oteryn::MAX_NPC_PURCHASE_COMMAND_IDS

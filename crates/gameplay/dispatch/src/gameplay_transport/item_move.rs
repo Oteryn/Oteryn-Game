@@ -20,9 +20,9 @@
 //!   source answer `NOT_SUPPORTED`; the main backpack itself is a container (`SLOT_MISMATCH`).
 //! - **Deltas.** After `MOVED` the open corpse's domain 11 delta and then the domain 9 delta
 //!   follow the result; under capability 12 domain 9 carries the equipment.
-//! - **Unknown outcome.** When the TRANSFER or the replay read cannot tell whether the command
-//!   committed, the connection ends before its CommandId is sequenced. Projection failures after
-//!   a known commit do not change the result.
+//! - **Outcome recovery.** An uncertain write keeps its CommandId for receipt recovery. A failed
+//!   receipt read on a parked command can return a refusal when no write was issued. A known
+//!   commit keeps its result and any deferred projection is retried on the visibility cadence.
 
 use super::connection::{FreshAdmissionAuthority, UseCommand};
 use super::item_view::corpse_open::within_reach;
@@ -205,8 +205,9 @@ pub(super) enum ItemMoveStep {
     RetryPrecommitSql,
     /// Retry within the SQL budget; reading the prior outcome did not succeed.
     RetryReceiptSql,
-    /// The outcome is unknown or a committed view cannot be shown: end the connection without
-    /// sequencing the CommandId.
+    /// A receipt read failed before this attempt issued a mutation.
+    ReceiptUnavailable,
+    /// A mutation may have issued without a known outcome.
     Disconnect,
 }
 
@@ -412,7 +413,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
             if super::loop_move::retryable_move_error(&error) {
                 return Some(ItemMoveStep::RetryReceiptSql);
             }
-            return Some(ItemMoveStep::Disconnect);
+            return Some(ItemMoveStep::ReceiptUnavailable);
         }
         Err(_) => return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new())),
     }
@@ -424,7 +425,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
         Some(EquipmentMoveReplay::Conflicting) => {
             return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()));
         }
-        None => return Some(ItemMoveStep::Disconnect),
+        None => return Some(ItemMoveStep::ReceiptUnavailable),
     }
     match authority.committed_loop_move(actor, command).await {
         Some(LoopMoveReplay::Moved) => {
@@ -434,7 +435,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
         Some(LoopMoveReplay::Conflicting) => {
             return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()));
         }
-        None => return Some(ItemMoveStep::Disconnect),
+        None => return Some(ItemMoveStep::ReceiptUnavailable),
     }
     None
 }
@@ -682,6 +683,7 @@ async fn committed<A: FreshAdmissionAuthority>(
     command: UseCommand,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
+    super::advance_write(super::WriteState::Committed);
     ItemMoveStep::Result(
         ItemMoveOutcome::Moved,
         moved(authority, actor, command, view).await,

@@ -16,6 +16,7 @@ pub(crate) enum ParkedCommandExit {
     Reply(CommandStatus, Vec<u8>),
     Step(StepOutcome),
     Moved,
+    RecoverReceipt,
     Unregistered,
 }
 
@@ -43,7 +44,7 @@ pub(crate) fn reject_parked_command(
         }
         WriteState::Committed | WriteState::Unresolved => {
             // The protocol has no terminal status for an uncertain write.
-            return Err("command_receipt_unresolved");
+            return Ok(ParkedCommandExit::RecoverReceipt);
         }
         WriteState::Absent => {}
     }
@@ -125,13 +126,22 @@ pub(super) fn resolve(
     command: ClientCommandView<'_>,
     write: WriteState,
     channel_step_expiry: bool,
+    item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
     let exit = super::reject_parked_command(admitted, command, write, channel_step_expiry)
         .map_err(ServeEnd::ControlLost)?;
     Ok(match exit {
         ParkedCommandExit::Reply(status, payload) => Dispatch::Reply(status, payload),
         ParkedCommandExit::Step(step) => Dispatch::Step(step, 0),
-        ParkedCommandExit::Moved => Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None),
+        ParkedCommandExit::Moved => {
+            if let Some(view) = item_view {
+                view.defer_move_projection();
+            }
+            Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None)
+        }
+        ParkedCommandExit::RecoverReceipt => {
+            return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
+        }
         ParkedCommandExit::Unregistered => Dispatch::Unregistered,
     })
 }
@@ -143,9 +153,19 @@ pub(super) fn finish(
     command: ClientCommandView<'_>,
     result: Dispatch,
     write: WriteState,
+    woken: bool,
+    item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
     match result {
-        Dispatch::WakeUnavailable => resolve(admitted, command, write, false),
+        Dispatch::ItemMoveReadUnavailable if !woken && write == WriteState::Absent => {
+            // A newly routed frame may be a resend after loss. Leave its receipt
+            // recoverable until we can prove absence. A parked read has the live
+            // command's write state and can be sequenced as a refusal.
+            Err(ServeEnd::CommandRecovery("item_move_receipt_unavailable"))
+        }
+        Dispatch::WakeUnavailable | Dispatch::ItemMoveReadUnavailable => {
+            resolve(admitted, command, write, false, item_view)
+        }
         result => Ok(result),
     }
 }

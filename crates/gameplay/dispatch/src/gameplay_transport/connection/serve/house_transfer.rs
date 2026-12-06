@@ -51,6 +51,7 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             command,
             crate::gameplay_transport::current_write(),
             false,
+            session.item_view.as_mut(),
         )?;
         return super::command::finish_unavailable(stream, authority, session, command, dispatch)
             .await;
@@ -553,7 +554,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
             let (next, payload, status) = if permit.is_none() {
-                let dispatch = super::wake_exit::resolve(&admitted, command, write, false)?;
+                let dispatch = super::wake_exit::resolve(
+                    &admitted,
+                    command,
+                    write,
+                    false,
+                    services.items.as_mut(),
+                )?;
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 (None, payload, status)
             } else if permit.is_some()
@@ -579,7 +586,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         (next, payload, status)
                     }
                     None => {
-                        let dispatch = super::wake_exit::resolve(&admitted, command, write, false)?;
+                        let dispatch = super::wake_exit::resolve(
+                            &admitted,
+                            command,
+                            write,
+                            false,
+                            services.items.as_mut(),
+                        )?;
                         let (status, payload) = house_hireling::result(selected, &dispatch)?;
                         (None, payload, status)
                     }
@@ -598,7 +611,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 {
                     Some(Dispatch::Reply(status, payload)) => (None, payload, status),
                     _ => {
-                        let dispatch = super::wake_exit::resolve(&admitted, command, write, false)?;
+                        let dispatch = super::wake_exit::resolve(
+                            &admitted,
+                            command,
+                            write,
+                            false,
+                            services.items.as_mut(),
+                        )?;
                         let (status, payload) = house_hireling::result(selected, &dispatch)?;
                         (None, payload, status)
                     }
@@ -709,28 +728,37 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             continue;
                         }
                         Ok(Approach::NoPath | Approach::Unavailable) | Err(_) => {
-                            super::wake_exit::resolve(&admitted, command, write, false)?
+                            super::wake_exit::resolve(
+                                &admitted,
+                                command,
+                                write,
+                                false,
+                                services.items.as_mut(),
+                            )?
                         }
                     }
                 } else {
+                    // These routes may issue a durable mutation. Bound checkout and waits,
+                    // then let an issued pass classify COMMIT under its own deadline.
+                    let route = Box::pin(services.route(authority, &mut admitted, command));
                     let (dispatch, routed_write) = crate::gameplay_transport::with_command_write(
                         write,
                         crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
                             deadline,
-                            crate::gameplay_transport::within_operation(
+                            crate::durability::with_holder_deadline(
                                 deadline,
-                                crate::gameplay_transport::detect_parked_command(Box::pin(
-                                    services.route(authority, &mut admitted, command),
-                                )),
+                                crate::durability::with_pass_issuance_deadline(
+                                    deadline,
+                                    crate::gameplay_transport::detect_parked_command(route),
+                                ),
                             ),
                         ),
                     )
                     .await;
                     write = routed_write;
                     match dispatch {
-                        Ok(Ok(dispatch)) => dispatch.unwrap_or(Dispatch::WakeUnavailable),
-                        Err(_) => Dispatch::WakeUnavailable,
-                        Ok(Err(busy)) => {
+                        Ok(dispatch) => dispatch.unwrap_or(Dispatch::WakeUnavailable),
+                        Err(busy) => {
                             queue.park(super::command::park_retry(
                                 &mut commands,
                                 frame,
@@ -746,7 +774,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 };
-                let dispatch = super::wake_exit::finish(&admitted, command, dispatch, write)?;
+                let dispatch = super::wake_exit::finish(
+                    &admitted,
+                    command,
+                    dispatch,
+                    write,
+                    park.is_some(),
+                    services.items.as_mut(),
+                )?;
                 integrity.observe(&dispatch);
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
@@ -918,6 +953,7 @@ impl PodiumWalk {
             },
             crate::gameplay_transport::WriteState::Absent,
             false,
+            None,
         )
     }
 
@@ -978,6 +1014,8 @@ impl PodiumWalk {
                         command,
                         dispatch.unwrap_or(Dispatch::WakeUnavailable),
                         crate::gameplay_transport::WriteState::Absent,
+                        true,
+                        None,
                     )?
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath | Approach::Unavailable) | Err(_) => {

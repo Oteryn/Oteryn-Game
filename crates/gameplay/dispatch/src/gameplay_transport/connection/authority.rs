@@ -1067,8 +1067,7 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of this command 9's CommandRef, read
-    /// after the TRANSFER replay and before its handle is resolved. `None` when it cannot be
-    /// read: the connection ends before the CommandId is sequenced.
+    /// after the TRANSFER replay and before its handle is resolved. `None` reports a failed read.
     fn committed_equipment_move(
         &self,
         _actor: ExactActorRef,
@@ -1177,8 +1176,7 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// ITEM-LOOP-1 replay: the item loop receipt of this command 9's CommandRef, read after the
-    /// equipment replay and before its handle is resolved. `None` when it cannot be read: the
-    /// connection ends before the CommandId is sequenced.
+    /// equipment replay and before its handle is resolved. `None` reports a failed read.
     fn committed_loop_move(
         &self,
         _actor: ExactActorRef,

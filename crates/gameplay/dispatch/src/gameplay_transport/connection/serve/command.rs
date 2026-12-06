@@ -278,6 +278,7 @@ where
                 command,
                 write,
                 park == Some(ParkWake::Expired),
+                session.item_view.as_mut(),
             )?
         } else if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
             routing::forge_world_open::refusal(session.admitted, command.payload)
@@ -484,6 +485,7 @@ where
                 command,
                 crate::gameplay_transport::current_write(),
                 false,
+                session.item_view.as_mut(),
             )?;
             return finish_unavailable(stream, authority, session, command, dispatch).await;
         }
@@ -545,6 +547,7 @@ where
             command,
             crate::gameplay_transport::current_write(),
             false,
+            session.item_view.as_mut(),
         )?
     } else if forge_world_open && input_permit.is_none() {
         routing::forge_world_open::refusal(session.admitted, command.payload)
@@ -699,6 +702,7 @@ where
                         command,
                         crate::gameplay_transport::current_write(),
                         false,
+                        session.item_view.as_mut(),
                     )?;
                     return finish_unavailable(stream, authority, session, command, dispatch).await;
                 }
@@ -760,6 +764,8 @@ where
         command,
         dispatch,
         crate::gameplay_transport::current_write(),
+        woken,
+        session.item_view.as_mut(),
     )?;
     check_pending_use_receipt(authority, session.admitted.game_session_id, command, woken)?;
     if before_use.is_some()
@@ -795,6 +801,7 @@ where
             command,
             crate::gameplay_transport::current_write(),
             false,
+            session.item_view.as_mut(),
         )?;
     }
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {

@@ -43,8 +43,17 @@ fn committed_map_mint_is_replayed_before_retryable_preflight() {
     assert!(pickup.contains("if committed_mint.is_none()"));
 }
 
+#[derive(Clone, Copy)]
+enum FailedReceiptReader {
+    Equipment,
+    Loop,
+}
+
 #[derive(Default)]
 struct MoveOwner {
+    failed_receipt_reader: Option<FailedReceiptReader>,
+    receipt_read_failures: Cell<u32>,
+    park_committed_move: bool,
     holder: Option<crate::durability::DurabilityRoot>,
     holder_released: Cell<bool>,
     guard_busy: Cell<bool>,
@@ -176,11 +185,35 @@ impl FreshAdmissionAuthority for MoveOwner {
         _: ExactActorRef,
         _: UseCommand,
     ) -> Option<crate::durability::character_equipment::EquipmentMoveReplay> {
+        if matches!(
+            self.failed_receipt_reader,
+            Some(FailedReceiptReader::Equipment)
+        ) && !self.guard_busy.get()
+        {
+            self.receipt_read_failures
+                .set(self.receipt_read_failures.get() + 1);
+            return None;
+        }
         Some(if self.holder_released.get() {
             crate::durability::character_equipment::EquipmentMoveReplay::Moved
         } else {
             crate::durability::character_equipment::EquipmentMoveReplay::Absent
         })
+    }
+
+    async fn committed_loop_move(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+    ) -> Option<crate::gameplay_transport::item_move::LoopMoveReplay> {
+        if matches!(self.failed_receipt_reader, Some(FailedReceiptReader::Loop))
+            && !self.guard_busy.get()
+        {
+            self.receipt_read_failures
+                .set(self.receipt_read_failures.get() + 1);
+            return None;
+        }
+        Some(crate::gameplay_transport::item_move::LoopMoveReplay::Absent)
     }
 
     async fn hotkey_equip(
@@ -348,6 +381,15 @@ impl FreshAdmissionAuthority for MoveOwner {
             );
         }
         self.moved.set(true);
+        if self.park_committed_move {
+            crate::gameplay_transport::advance_write(
+                crate::gameplay_transport::WriteState::Committed,
+            );
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return crate::gameplay_transport::item_move::LoopMoveResult::Unknown;
+        }
         self.refused.set(true);
         crate::gameplay_transport::item_move::LoopMoveResult::Committed
     }
@@ -463,6 +505,154 @@ fn corpse_pickup_busy_guard_and_projection_retry() -> TestResult {
         })?
         .join()
         .map_err(|_| "corpse retry test thread panicked")?
+}
+
+#[test]
+fn parked_item_receipt_read_failure_sequences_refusal_without_issuing() -> TestResult {
+    wake_move_scenario(Some(FailedReceiptReader::Equipment))?;
+    wake_move_scenario(Some(FailedReceiptReader::Loop))
+}
+
+#[test]
+fn expired_committed_move_sequences_moved_and_repairs_backpack_and_corpse() -> TestResult {
+    wake_move_scenario(None)
+}
+
+fn wake_move_scenario(failed_receipt_reader: Option<FailedReceiptReader>) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{ItemMoveSelection, decode_item_move_result_for};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let park_committed_move = failed_receipt_reader.is_none();
+                    let authority = MoveOwner {
+                        failed_receipt_reader,
+                        park_committed_move,
+                        guard_busy: Cell::new(!park_committed_move),
+                        ..MoveOwner::default()
+                    };
+                    let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[4, 6, 12, 14, 179],
+                    )
+                    .ok_or("item capabilities")?;
+                    let actor = admitted.runtime_actor.ok_or("actor")?;
+                    let mut session = setup::prepare(
+                        &mut stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "item setup")?;
+                    let selection = ItemMoveSelection {
+                        equip_drop: true,
+                        container_tree: true,
+                        ..ItemMoveSelection::default()
+                    };
+                    let frame =
+                        if matches!(failed_receipt_reader, Some(FailedReceiptReader::Equipment)) {
+                            command_frame(
+                                1,
+                                oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+                                &1u32.to_be_bytes(),
+                            )?
+                        } else {
+                            let view = session.item_view.as_mut().ok_or("item view")?;
+                            view.open(CORPSE, corpse_observation(false))
+                                .map_err(|error| format!("{error:?}"))?;
+                            let source = view.table().handle(&item(3).key).ok_or("corpse entry")?;
+                            let backpack = view.table().handle(&item(1).key).ok_or("backpack")?;
+                            let payload =
+                                oteryn_protocol_oteryn::item_view::encode_item_move_intent_for(
+                                    &ItemMoveIntent {
+                                        source,
+                                        destination: ItemMoveDestination::Container(backpack, None),
+                                    },
+                                    selection,
+                                )
+                                .map_err(|error| format!("{error:?}"))?;
+                            command_frame(1, COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?
+                        };
+                    let input = receive(
+                        &mut stream,
+                        &authority,
+                        &mut session,
+                        Next::Held(frame, false, tokio::time::Instant::now()),
+                    )
+                    .await
+                    .map_err(|_| "receive move")?
+                    .ok_or("move input")?;
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "park move")?;
+                    assert!(session.buffered.is_some());
+                    assert_eq!(authority.moved.get(), park_committed_move);
+                    assert_eq!(authority.hotkey_calls.get(), 0);
+                    authority.guard_busy.set(false);
+                    let wake = if park_committed_move {
+                        ParkWake::Expired
+                    } else {
+                        ParkWake::Turn
+                    };
+                    let input = receive(&mut stream, &authority, &mut session, Next::StepDue(wake))
+                        .await
+                        .map_err(|_| "receive parked move")?
+                        .ok_or("parked move input")?;
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "park wake closed before sequencing the item result")?;
+                    let (id, status, _, payload) = expired_command_result(&mut client).await?;
+                    assert_eq!(id, 1);
+                    assert_eq!(session.commands.next_command_id(), 2);
+                    assert_eq!(authority.hotkey_calls.get(), 0);
+                    if !park_committed_move {
+                        assert_eq!(authority.receipt_read_failures.get(), 1);
+                        assert!(!authority.moved.get());
+                        assert_eq!(status, CommandStatus::Rejected);
+                        assert_eq!(
+                            decode_item_move_result_for(&payload, selection)
+                                .map_err(|error| format!("{error:?}"))?,
+                            ItemMoveOutcome::Rejected,
+                        );
+                        return Ok(());
+                    }
+                    assert_eq!(status, CommandStatus::Accepted);
+                    assert_eq!(
+                        decode_item_move_result_for(&payload, selection)
+                            .map_err(|error| format!("{error:?}"))?,
+                        ItemMoveOutcome::Moved,
+                    );
+                    let view = session.item_view.as_ref().ok_or("item view")?;
+                    assert!(
+                        view.inventory_refresh_pending,
+                        "a durable fallback must schedule inventory repair"
+                    );
+                    assert!(view.corpse_refresh_pending);
+                    assert_eq!(view.open_corpse_of(&item(3).key), Some(CORPSE));
+                    receive(&mut stream, &authority, &mut session, Next::Visibility)
+                        .await
+                        .map_err(|_| "repair durable move projection")?;
+                    let view = session.item_view.as_ref().ok_or("item view")?;
+                    assert!(!view.inventory_refresh_pending);
+                    assert!(!view.corpse_refresh_pending);
+                    assert!(view.is_backpack_entry(&item(3).key));
+                    assert_eq!(view.open_corpse_of(&item(3).key), None);
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "item wake test thread panicked")?
 }
 
 #[test]

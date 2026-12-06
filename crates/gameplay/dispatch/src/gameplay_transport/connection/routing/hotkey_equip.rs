@@ -63,7 +63,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         authority.hotkey_equip(actor, command, request).await?
     };
     let Some(outcome) = outcome else {
-        return Ok(None);
+        return Ok(Some(Dispatch::ItemMoveReadUnavailable));
     };
     let mut deltas = Vec::new();
     if outcome == ItemMoveOutcome::Moved {

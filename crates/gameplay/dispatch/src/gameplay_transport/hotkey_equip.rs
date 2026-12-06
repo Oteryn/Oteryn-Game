@@ -532,6 +532,13 @@ async fn equip_ammunition(
             },
         )
         .await;
+    match &committed {
+        Ok(Ok(_)) => super::advance_write(super::WriteState::Committed),
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
+            super::advance_write(super::WriteState::Unresolved);
+        }
+        _ => {}
+    }
     // ATTACK-2: a quiver's new contents must invalidate the pending swing observation.
     owner
         .states
