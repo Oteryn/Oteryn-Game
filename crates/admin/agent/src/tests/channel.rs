@@ -250,10 +250,12 @@ fn phase_one_reads_are_advertised() {
         [
             "admin.ledger.query",
             "admin.policy.get",
+            "analytics.query",
             "db.migrations.list",
             "db.status",
             "node.get",
             "node.list",
+            "ops.alerts.ack",
             "ops.alerts.list",
             "ops.logs.tail",
             "ops.metrics.series",

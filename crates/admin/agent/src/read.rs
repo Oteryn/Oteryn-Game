@@ -1,4 +1,5 @@
 //! Read executors. The channel owns replay protection and audit writes.
+pub(crate) mod analytics;
 pub(crate) mod database;
 pub(crate) mod ops;
 mod players;
@@ -14,10 +15,12 @@ use uuid::Uuid;
 pub(crate) const IMPLEMENTED: &[Operation] = &[
     Operation::AdminLedgerQuery,
     Operation::AdminPolicyGet,
+    Operation::AnalyticsQuery,
     Operation::DbMigrationsList,
     Operation::DbStatus,
     Operation::NodeGet,
     Operation::NodeList,
+    Operation::OpsAlertsAck,
     Operation::OpsAlertsList,
     Operation::OpsLogsTail,
     Operation::OpsMetricsSeries,
@@ -68,7 +71,7 @@ pub(crate) async fn check_retained_sanctions(
     Ok(())
 }
 
-fn scoped_worlds(
+pub(crate) fn scoped_worlds(
     op: Operation,
     target: &Target,
     config: &Config,
@@ -151,6 +154,22 @@ pub(crate) async fn execute(
         cursor: None,
     };
     let result = match op {
+        Operation::AnalyticsQuery => {
+            let world = required(&target.world_id)?;
+            if !worlds.iter().any(|id| id == world) {
+                return Err(E::AdmTargetNotFound);
+            }
+            if target.node_id.is_some()
+                || target.character_id.is_some()
+                || target.account_ref.is_some()
+            {
+                return Err(E::AdmInvalidParams);
+            }
+            R::AnalyticsQuery(
+                analytics::execute(conn.ok_or(E::AdmTargetUnavailable)?, config, world, params)
+                    .await?,
+            )
+        }
         Operation::OpsAlertsList => R::OpsAlertsList(
             ops::alerts(
                 conn.ok_or(E::AdmTargetUnavailable)?,

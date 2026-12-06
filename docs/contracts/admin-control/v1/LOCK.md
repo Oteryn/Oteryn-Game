@@ -6,14 +6,14 @@ Regenerate from this directory as the last edit: retain this header and replace 
 
 | Path | SHA-256 |
 |---|---|
-| `README.md` | `7a1a8a7a12bd1640acf6366c0e3e16c52279347b1c382010370f712a77b611e2` |
+| `README.md` | `ab9fcd38dd1e29b765ff4deef3fa6a4230abeb71ab5508ae5434f019a7ccee55` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
 | `admin.ledger.query.result.schema.json` | `b9b67aeabb90920db62cb4e5024ed3f68efe227f1358e6d2290219b8da799aed` |
 | `admin.policy.get.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `admin.policy.get.result.schema.json` | `221fad7498807d1805feffa372b8695bd3528cd8b9578a6eab1b4b0c99f537f2` |
-| `agent.example.toml` | `93f3a1b5e4baac7597c22101b188958f422a8c2526b58f7d4540e6032595e1b1` |
+| `agent.example.toml` | `f529b59112ae4da0f5324a2365afed0741209cd3b331ec340c4a50d6953a34a5` |
 | `analytics.catalog.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `analytics.catalog.result.schema.json` | `ce03dc7e35399aaeae74a3c8d071f789a4cb930d497e501446f5f18dc5bbe844` |
 | `analytics.query.gold_sources_sinks.params.schema.json` | `ad99f91f21d9718e1035a789f86efd719c6aaa85f723e6d9991ff4b32898335b` |

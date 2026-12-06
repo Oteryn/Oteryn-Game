@@ -203,6 +203,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ))
             .map_err(|_| E::AdmInternal)?
         };
+        let replay_digest = if op == Operation::OpsAlertsAck {
+            digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
+        } else {
+            replay_digest
+        };
         if r.target
             .world_id
             .as_ref()
@@ -237,6 +242,33 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     Ok((*response, None))
                 }
                 Decision::Execute { params_digest } => {
+                    if op == Operation::OpsAlertsAck {
+                        let worlds =
+                            crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
+                        let provisional = self.response(
+                            r,
+                            Ok(OperationResult::OpsAlertsAck(AlertAckResult {
+                                alert_id: r.params["alert_id"]
+                                    .as_str()
+                                    .ok_or(E::AdmInvalidParams)?
+                                    .to_string(),
+                                acknowledged_at: self.clock_text()?,
+                            })),
+                        )?;
+                        let response = self
+                            .store
+                            .finish_ack(crate::store::AlertAckCommit {
+                                request: r,
+                                replay_digest: &params_digest,
+                                response: &provisional,
+                                worlds: &worlds,
+                                nodes: &self.config.nodes,
+                                signing_key: &self.signing_key,
+                                now,
+                            })
+                            .await?;
+                        return Ok((response, None));
+                    }
                     let result = crate::read::execute(
                         op,
                         r,

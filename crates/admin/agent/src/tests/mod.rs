@@ -1,3 +1,4 @@
+mod analytics;
 mod channel;
 mod ops;
 mod postgres;
