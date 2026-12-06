@@ -457,6 +457,7 @@ impl PlayerSpellState {
                 .as_ref()
                 .map_or(0, |monk| u32::from(monk.harmony())),
             serene: self.monk.as_ref().is_some_and(MonkState::serene),
+            death_occurrence_id: None,
         }
     }
 

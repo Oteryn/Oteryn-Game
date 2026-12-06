@@ -413,7 +413,8 @@ is `offset:u16, limit:u8` (little-endian, limit 1–50). It uses the current
 session-generation fence and pages the last 70 days by descending death commit
 time, breaking ties by descending occurrence ID. The reply is `count:u8` then
 `occurrence:[u8;16], victim_character_id:[u8;16], at_unix_ms:i64, final_blow:u8`
-per row. Maximum reply size is 2051 bytes.
+per row. The occurrence is the committed death receipt’s RFC-variant UUIDv7.
+Maximum reply size is 2051 bytes.
 
 The native death transaction freezes the victim Character and final killer
 when a player's final blow causes the death. It records the other native PvP

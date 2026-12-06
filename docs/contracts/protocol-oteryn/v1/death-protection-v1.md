@@ -19,6 +19,8 @@ receipt even after the pending respawn was consumed.
 `00` means no committed death. Otherwise: `01`, the 16-byte death occurrence,
 a one-byte count (0–32), then for each consumed blessing a one-byte UTF-8 key length
 (1–128) and key bytes. Keys are strictly increasing `oteryn:blessing.*` names.
+All receipt replies use an RFC-variant UUIDv7 occurrence, including the
+death report, its outcome extension, and the final-blow reply.
 The result is at most 4146 bytes. Consumed means exactly `blessings_before` minus
 `blessings_after` from that death's immutable receipt. A death with an empty
 consumed set is distinct from no death. Twist of Fate is a normal named consumed
