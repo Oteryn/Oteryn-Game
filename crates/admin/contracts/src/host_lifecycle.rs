@@ -116,6 +116,10 @@ choices!(HostError {
     PreviewStale,
     ReleaseUntrusted,
     UnsafeRollback,
+    DelegationMissing,
+    DelegationTargetMismatch,
+    DelegationExpired,
+    DelegationConsumed,
     PreconditionFailed,
     Busy,
     TargetUnavailable,
@@ -216,12 +220,29 @@ closed!(HostControls {
     approvals: HostApprovals, preview_digest: Option<HostHash>,
     target_confirmation: Option<HostId>
 });
+choices!(HostDelegatedOperation {
+    WorldRestart,
+    NodeDrain
+});
+/// Signed reference to authenticated, one-use ADM-01 approval evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HostDelegation {
+    pub delegation_id: HostId,
+    pub operation: HostDelegatedOperation,
+    pub admin_operation_id: HostId,
+    pub request_digest: HostHash,
+    pub approval_id: HostId,
+    pub world_id: HostId,
+    pub node_id: HostId,
+}
 closed!(HostEnvelope {
     contract: HostContractVersion,
     command_id: HostId,
     host_id: HostId,
     node_id: HostId,
     action: HostAction,
+    delegation: Option<HostDelegation>,
     environment: HostEnvironment,
     seq: HostNumber,
     not_before: HostNumber,
@@ -246,16 +267,25 @@ closed!(HostReceipt {
 });
 closed!(HostImpact {
     command_id: HostId, host_id: HostId, node_id: HostId, action: HostAction,
+    delegation: Option<HostDelegation>,
     environment: HostEnvironment, expected_revision: HostHash,
     affected_world_id: Option<HostId>, active_sessions: HostNumber,
     expires_at: HostNumber, digest: HostHash
 });
 closed!(HostAuditRecord {
     audit_id: HostId, command_id: HostId, request_digest: HostHash,
-    requester: HostId, host_id: HostId, node_id: HostId, seq: HostNumber,
+    requester: HostId, host_id: HostId, node_id: HostId, delegation: Option<HostDelegation>, seq: HostNumber,
     status: HostReceiptStatus, safe_point: HostSafePoint,
     error: Option<HostError>, recorded_at: HostNumber, previous_digest: HostHash
 });
+
+/// Resolved from authenticated ADM-01 ledger/approval evidence, never the wire.
+/// PR-F atomically consumes this authorization with fresh command admission.
+pub struct HostDelegationAuthorization<'a> {
+    pub binding: &'a HostDelegation,
+    pub expires_at: u64,
+    pub consumed: bool,
+}
 
 /// Trusted local inputs, never values supplied by the requester. No I/O or mutation.
 /// PR-F must supply authenticated inventory, durable high-water mark and preview.
@@ -270,6 +300,8 @@ pub struct HostVerification<'a> {
     pub release_key_id: &'a HostId,
     pub release_key: &'a VerifyingKey,
     pub preview_digest: Option<&'a HostHash>,
+    pub delegation: Option<HostDelegationAuthorization<'a>>,
+    pub assigned_world_id: Option<&'a HostId>,
 }
 
 /// Validate a fresh command only. Exact retry lookup precedes this function;
@@ -293,6 +325,28 @@ pub fn verify_host_command(e: &HostEnvelope, c: &HostVerification<'_>) -> Result
     }
     if c.last_seq.checked_add(1) != Some(e.seq.0) {
         return Err(HostError::OutOfOrder);
+    }
+    match (&e.delegation, &c.delegation) {
+        (None, None) => {}
+        (Some(binding), Some(authorization)) => {
+            if c.now >= authorization.expires_at {
+                return Err(HostError::DelegationExpired);
+            }
+            if authorization.consumed {
+                return Err(HostError::DelegationConsumed);
+            }
+            if binding != authorization.binding
+                || binding.node_id != e.node_id
+                || c.assigned_world_id != Some(&binding.world_id)
+                || !matches!(
+                    e.action,
+                    HostAction::Start(_) | HostAction::Stop(_) | HostAction::Restart(_)
+                )
+            {
+                return Err(HostError::DelegationTargetMismatch);
+            }
+        }
+        _ => return Err(HostError::DelegationMissing),
     }
     let risk = e.action.risk(c.environment);
     let controls = &e.controls;

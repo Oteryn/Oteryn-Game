@@ -34,7 +34,7 @@ fn fixture(verb: &str, args: Value) -> Result<Value, WireError> {
         json!({
             "contract": HOST_CONTRACT, "command_id": format!("test-{verb}"),
             "host_id": "host-test", "node_id": "node-test", "environment": "production",
-            "action": {"verb":verb,"arguments":args}, "seq": 8,
+            "action": {"verb":verb,"arguments":args}, "delegation":null, "seq": 8,
             "not_before": 1700000000, "expires_at": 1700000120, "dry_run": false,
             "controls": {"requester":"admin-a", "reason":"test-only fixture",
                 "step_up_at":1699999999,
@@ -177,6 +177,7 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
             }))?,
         );
     }
+    out.extend(delegation_vectors()?);
     let public = json!({"warning":"TEST ONLY; seeds are repeated bytes, not production keys",
         "ops_seed_byte":31,"release_seed_byte":32,"admission_seed_byte":33,
         "ops_public_key":URL_SAFE_NO_PAD.encode(key(31).verifying_key().to_bytes()),
@@ -184,6 +185,109 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
         "admission_public_key":URL_SAFE_NO_PAD.encode(key(33).verifying_key().to_bytes())});
     out.insert("vectors/test-keys.json".into(), pretty(&public)?);
     Ok(out)
+}
+fn delegation_binding() -> Value {
+    json!({"delegation_id":"delegation-test", "operation":"world-restart",
+        "admin_operation_id":"adm01-operation-test", "request_digest":"b".repeat(64),
+        "approval_id":"adm01-approval-test", "world_id":"world-test", "node_id":"node-test"})
+}
+fn delegation_vectors() -> Result<BTreeMap<String, String>, WireError> {
+    let mut e = fixture("restart", json!({"drain_receipt":"a".repeat(64)}))?;
+    e["delegation"] = delegation_binding();
+    let base = json!({"expected":"valid", "now":1700000000,"last_seq":7,
+        "envelope":signed(e,31)?,"assigned_world_id":"world-test",
+        "delegation_authorization":{"binding":delegation_binding(),"expires_at":1700000060,"consumed":false}});
+    let mut out = BTreeMap::new();
+    out.insert("vectors/delegation-valid.json".into(), pretty(&base)?);
+    for (name, pointer, value, expected) in [
+        (
+            "wrong-node-for-world",
+            "/assigned_world_id",
+            json!("different-world"),
+            "delegation-target-mismatch",
+        ),
+        (
+            "wrong-world",
+            "/envelope/delegation/world_id",
+            json!("different-world"),
+            "delegation-target-mismatch",
+        ),
+        (
+            "missing-delegation",
+            "/envelope/delegation",
+            Value::Null,
+            "delegation-missing",
+        ),
+        (
+            "missing-delegation-approval",
+            "/delegation_authorization",
+            Value::Null,
+            "delegation-missing",
+        ),
+        (
+            "expired-delegation",
+            "/delegation_authorization/expires_at",
+            json!(1700000000),
+            "delegation-expired",
+        ),
+        (
+            "consumed-delegation",
+            "/delegation_authorization/consumed",
+            json!(true),
+            "delegation-consumed",
+        ),
+        (
+            "wrong-parent-request",
+            "/envelope/delegation/request_digest",
+            json!("c".repeat(64)),
+            "delegation-target-mismatch",
+        ),
+        (
+            "wrong-parent-operation",
+            "/envelope/delegation/admin_operation_id",
+            json!("other-operation"),
+            "delegation-target-mismatch",
+        ),
+        (
+            "wrong-delegated-node",
+            "/envelope/delegation/node_id",
+            json!("other-node"),
+            "delegation-target-mismatch",
+        ),
+    ] {
+        let mut v = base.clone();
+        *v.pointer_mut(pointer).ok_or("bad delegation pointer")? = value;
+        v["envelope"] = signed(v["envelope"].clone(), 31)?;
+        v["expected"] = json!(expected);
+        out.insert(format!("vectors/{name}-invalid.json"), pretty(&v)?);
+    }
+    // node.drain uses the same world/node binding, rather than a second authority path.
+    let mut drain = base.clone();
+    drain["envelope"]["delegation"]["operation"] = json!("node-drain");
+    drain["delegation_authorization"]["binding"]["operation"] = json!("node-drain");
+    drain["envelope"] = signed(drain["envelope"].clone(), 31)?;
+    out.insert(
+        "vectors/delegation-node-drain-valid.json".into(),
+        pretty(&drain)?,
+    );
+    Ok(out)
+}
+
+#[test]
+fn delegated_transitions_require_live_approval_and_world_ownership() -> Result<(), WireError> {
+    let mut mismatches = Vec::new();
+    for (name, bytes) in delegation_vectors()? {
+        let v: Value = serde_json::from_str(&bytes)?;
+        let actual = match verify(&v) {
+            Ok(()) => json!("valid"),
+            Err(e) => serde_json::to_value(e)?,
+        };
+        if actual != v["expected"] {
+            mismatches.push((name, v["expected"].clone(), actual));
+        }
+    }
+    assert_eq!(mismatches, Vec::new(), "delegation conformance failures");
+    Ok(())
 }
 fn verify(v: &Value) -> Result<(), HostError> {
     let e: HostEnvelope =
@@ -194,6 +298,30 @@ fn verify(v: &Value) -> Result<(), HostError> {
     let ops = id("test-ops").map_err(|_| HostError::InvalidParams)?;
     let release = id("test-release").map_err(|_| HostError::InvalidParams)?;
     let preview = HostHash::try_from("a".repeat(64)).map_err(|_| HostError::InvalidParams)?;
+    let binding: Option<HostDelegation> = v["delegation_authorization"]
+        .get("binding")
+        .map(|b| serde_json::from_value(b.clone()))
+        .transpose()
+        .map_err(|_| HostError::InvalidParams)?;
+    let assigned_world: Option<HostId> = v
+        .get("assigned_world_id")
+        .map(|w| serde_json::from_value(w.clone()))
+        .transpose()
+        .map_err(|_| HostError::InvalidParams)?;
+    let authorization = binding
+        .as_ref()
+        .map(|binding| -> Result<_, HostError> {
+            Ok(HostDelegationAuthorization {
+                binding,
+                expires_at: v["delegation_authorization"]["expires_at"]
+                    .as_u64()
+                    .ok_or(HostError::InvalidParams)?,
+                consumed: v["delegation_authorization"]["consumed"]
+                    .as_bool()
+                    .ok_or(HostError::InvalidParams)?,
+            })
+        })
+        .transpose()?;
     verify_host_command(
         &e,
         &HostVerification {
@@ -207,6 +335,8 @@ fn verify(v: &Value) -> Result<(), HostError> {
             release_key_id: &release,
             release_key: &key(32).verifying_key(),
             preview_digest: Some(&preview),
+            delegation: authorization,
+            assigned_world_id: assigned_world.as_ref(),
         },
     )
 }

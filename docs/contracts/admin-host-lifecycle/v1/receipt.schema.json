@@ -260,6 +260,50 @@
         "oteryn.admin-host-lifecycle.v1"
       ]
     },
+    "HostDelegatedOperation": {
+      "type": "string",
+      "enum": [
+        "world-restart",
+        "node-drain"
+      ]
+    },
+    "HostDelegation": {
+      "description": "Signed reference to authenticated, one-use ADM-01 approval evidence.",
+      "type": "object",
+      "properties": {
+        "admin_operation_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "approval_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "delegation_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "node_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "operation": {
+          "$ref": "#/$defs/HostDelegatedOperation"
+        },
+        "request_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "world_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "delegation_id",
+        "operation",
+        "admin_operation_id",
+        "request_digest",
+        "approval_id",
+        "world_id",
+        "node_id"
+      ]
+    },
     "HostDeploy": {
       "type": "object",
       "properties": {
@@ -316,6 +360,10 @@
         "preview-stale",
         "release-untrusted",
         "unsafe-rollback",
+        "delegation-missing",
+        "delegation-target-mismatch",
+        "delegation-expired",
+        "delegation-consumed",
         "precondition-failed",
         "busy",
         "target-unavailable",
@@ -361,6 +409,16 @@
         },
         "command_id": {
           "$ref": "#/$defs/HostId"
+        },
+        "delegation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostDelegation"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "digest": {
           "$ref": "#/$defs/HostHash"

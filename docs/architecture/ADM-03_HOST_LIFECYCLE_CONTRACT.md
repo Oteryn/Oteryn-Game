@@ -2,6 +2,12 @@
 
 Status: **candidate contract for owner acceptance**. ImplementationStatus:
 **NOT_STARTED**. PR-B defines wire conformance only; PR-F owns executors.
+Owner/coordinator decisions accepted on 2026-12-06: stop/restart are R4 with
+four eyes; deploy is R3 for test and R4 for production; the closed verb enum
+uses nested `action: {verb, arguments}`. These decisions are accepted contract
+policy, not open questions. The remaining candidate and executor gates below
+still apply.
+
 No verb is advertised or enabled by this contract's publication. Production
 activation requires separate owner acceptance and rollout authorization.
 
@@ -89,7 +95,7 @@ permission to cancel between arbitrary system calls.
 `HostEnvelope` has a closed contract discriminator
 `oteryn.admin-host-lifecycle.v1`, command_id, host_id, node_id,
 `action: {verb, arguments}`, environment, seq, not_before, expires_at, dry_run,
-controls, signer_key_id and signature. Nesting verb and arguments in `action`
+controls, optional delegation, signer_key_id and signature. Nesting verb and arguments in `action`
 makes their pairing closed and rejects unrelated argument fields. Identifiers
 are ASCII alphanumeric/underscore/hyphen, 1–128 bytes; reasons are printable
 ASCII, 1–512 bytes. Hashes are exactly 64 lowercase hex characters, Git SHA
@@ -208,6 +214,9 @@ Closed error codes (kebab-case wire names):
 | replay, out-of-order, idempotency-conflict | ordering or binding violation | no |
 | control-missing, preview-stale | authorization/step-up/second identity/confirmation or changed impact | no |
 | release-untrusted, unsafe-rollback | release provenance or destination safety | no |
+| delegation-missing | missing signed delegation or authenticated ADM-01 approval | no |
+| delegation-target-mismatch | parent request/operation/approval binding, owning node or approved world mismatch | no |
+| delegation-expired, delegation-consumed | expired or already-used ADM-01 delegation authorization | no |
 | precondition-failed | drain/save, revision, ABI, migration or reconciliation precondition | no |
 | busy, target-unavailable, internal | concurrent work, unavailable local target, internal failure | yes |
 
@@ -250,6 +259,57 @@ terminal receipt before reopening. Its R3 orchestration envelope cannot lower
 the R4 host-transition controls. The console must obtain the host approval and
 preview before entering the disruptive part of that workflow.
 
+### Delegated transition authorization
+
+A transition delegated by ADM-01 `world.restart`, or by `node.drain` if that
+workflow needs a host transition, MUST carry `delegation` inside the ops-signed
+envelope. The closed `HostDelegation` carries `delegation_id`, operation
+(`world-restart` or `node-drain`), ADM-01 `admin_operation_id`, `request_digest`
+(SHA-256 of the canonical unsigned approved ADM-01 request), `approval_id`,
+approved `world_id` and owning `node_id`. The identifiers refer to authenticated
+ADM-01 ledger/approval evidence; strings supplied by the relay are not evidence.
+Each one-use authorization is specific to one node transition. Multiple owning
+nodes or restart substeps require separately approved delegation authorizations.
+Delegated actions are limited to start/stop/restart; the parent cannot authorize
+a deploy or a configuration change through this path.
+
+Before fresh admission, both the orchestrating agent and supervisor MUST resolve
+the parent request and its approval through authenticated evidence, require the
+same operation/request digest/approval/delegation ids and approved world/node,
+and verify the approval is present, unexpired and unused. The supervisor MUST
+check current authenticated Game assignment evidence: the envelope's node is
+assigned to that approved world and matches the delegation's node. Merely
+existing in local inventory or sharing a host is insufficient. Reject a changed
+world, wrong owning node, absent/stale assignment or missing parent binding;
+never substitute another world, node or approval. A reassignment invalidates
+the authorization until the binding is reapproved. Revalidate assignment at the
+effect boundary and fence its revision so reassignment cannot race execution.
+
+`HostVerification.delegation` is trusted resolved ADM-01 approval state, including
+its authoritative expiry and consumed state; `assigned_world_id` is resolved
+from the current assignment of the target node for this operation. Neither comes
+from the request. `verify_host_command` compares this evidence with the signed
+binding. It rejects a missing wire delegation when the authenticated workflow
+requires one, and rejects any supplied delegation without matching approval
+state. The authenticated delegated ingress path MUST always provide this
+context, even when the wire field is absent. It cannot downgrade a delegated
+request to a direct host operation. Direct operations use null delegation and
+must enter through independently authorized host-action ingress. A delegated
+command still requires all ADM-03 R4 controls; parent approval is additional
+scope evidence, not a substitute for the second host-action approval.
+
+Consumption is durable and atomic with acceptance of the fresh host command,
+its request binding and seq. Competing fresh commands cannot consume the same
+authorization twice. A rejected request or a dry-run does not consume it; even
+a dry-run validates its scope and live approval. Persist the consuming host
+command binding and return the existing receipt on an identical authenticated
+retry before fresh-admission checks, as in §4; a consumed delegation cannot
+admit another command. Crash recovery resumes that same accepted command,
+never resets consumption. Include delegation in impact previews and authority
+audit records so the approved world/node and parent request remain reviewable.
+PR-F owns evidence transport, assignment fencing and atomic consumption; this
+contract's conformance checker has no persistent effects.
+
 Consumers: Platform console/ops signer, ADM-01 orchestration agent, host agent
 and root supervisor. This PR adds no runtime caller, capability advertisement,
 agent integration, migrations or deployment tooling. PR-F must implement the
@@ -257,5 +317,6 @@ socket, durable ledger/recovery, hardened service units and pin lifecycle,
 current-preview comparison, local artifact validation, receipt signing and
 runtime evidence checks; pure contract tests do not qualify those executors.
 Real infrastructure provisioning, production activation and GM observe are
-outside this acceptance. Owner acceptance of this candidate, including the
-conservative R4 stop/restart policy, remains open.
+outside this acceptance. The policy decisions recorded above are accepted;
+the candidate contract and executor/production-activation gates otherwise
+remain in effect.

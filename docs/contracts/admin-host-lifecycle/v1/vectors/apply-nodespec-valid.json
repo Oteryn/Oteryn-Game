@@ -23,6 +23,7 @@
       "step_up_at": 1699999999,
       "target_confirmation": "node-test"
     },
+    "delegation": null,
     "dry_run": false,
     "environment": "production",
     "expires_at": 1700000120,
@@ -30,7 +31,7 @@
     "node_id": "node-test",
     "not_before": 1700000000,
     "seq": 8,
-    "signature": "JoHmaLsfL7MLCP10PgStaJS4MpodiOyjCv37HHoXzLwmWkghJcvVNUoPaocb7O2H5JPx7uqT1Zm69SMAroz4BQ",
+    "signature": "Xw7xOTFPLUMEZNkyzjDc83q1E1yJ2oA2HMxUCYz7JZVLl-srMHW8YA1cMxW1OngPxNSll1BlQFrg5ZShPCfLCg",
     "signer_key_id": "test-ops"
   },
   "expected": "valid",

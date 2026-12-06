@@ -24,6 +24,12 @@ image digests represent the SHA-256 portion of an immutable OCI digest.
 Five schemas cover commands, receipts, impact previews, audit records and Game
 releases. Nine valid vectors cover every verb; invalid vectors cover TTL,
 expiry, ordering, admission-key confusion, unknown fields/verbs, approvals,
-target binding, preview binding, step-up and unsafe integers. Additional tests
-bind every Game release field, reject unsafe rollback and reject tampering.
+target binding, preview binding and step-up. Delegation vectors bind ADM-01
+world.restart/node.drain to a parent request, approved world and owning node,
+and reject missing, expired or consumed approval and changed parent bindings.
+Delegation authorization and assignment metadata are trusted test inputs outside
+the signed envelope, simulating authenticated ledger/inventory lookup; production
+must never obtain these inputs from the requester. Unsafe integers are rejected
+by the direct bounds test. Additional tests bind every Game release field,
+reject unsafe rollback and reject tampering.
 LOCK.md covers every file recursively except itself, including this README.
