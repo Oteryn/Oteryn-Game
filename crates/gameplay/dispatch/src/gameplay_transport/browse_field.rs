@@ -24,7 +24,7 @@ pub(super) async fn observe(
     }
     // The lane serializes the actor's movement and Ground projection. It is not a
     // durable browse lock: each item move independently proves custody and its fence.
-    let _permit = admission.spell_lane_permit().await?;
+    let _permit = admission.optional_spell_lane_permit().await?;
     if !current(admission, fence).await? { return Some(ContainerObservation::Gone); }
     if admission.states.spell_states.lock().await.is_dead(actor) {
         return Some(ContainerObservation::Gone);

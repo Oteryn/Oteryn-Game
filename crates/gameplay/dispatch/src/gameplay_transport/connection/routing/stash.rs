@@ -92,14 +92,13 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
             encode_stash_row_result(reference),
         )),
         Ok(None) => Some(Dispatch::Unregistered),
-        Err(
-            crate::durability::DurabilityError::Unavailable
-            | crate::durability::DurabilityError::RootUnavailable
-            | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-        ) if intent.action.changes_loot_list() => Some(super::super::serve::integrity::refusal(
-            &selected,
-            command.command_type,
-        )),
+        Err(error) if intent.action.changes_loot_list()
+            && (error.is_holder_unavailable()
+                || matches!(
+                    error,
+                    crate::durability::DurabilityError::Unavailable
+                        | crate::durability::DurabilityError::RootPassDeadlineExceeded,
+                )) => Some(Dispatch::WakeUnavailable),
         Err(_) => None,
     }
 }

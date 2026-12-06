@@ -648,7 +648,7 @@ fn scenario(mode: Scenario) -> TestResult {
                 } else {
                     crate::durability::item_loop_move::LoopDestination::MainBackpack
                 };
-                let permit = owner.spell_lane_permit().await.ok_or("crate lane")?;
+                let permit = owner.optional_spell_lane_permit().await.ok_or("crate lane")?;
                 assert_eq!(
                     owner
                         .root

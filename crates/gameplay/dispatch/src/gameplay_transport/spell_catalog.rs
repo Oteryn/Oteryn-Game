@@ -129,8 +129,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // This is a required join domain. Share one bounded retry budget across
         // its durable reads; only a busy holder is transient, never a bad fence.
         let retry = super::AdmissionRetryBudget::for_command(self.root);
-        let refusal = |error| match error {
-            crate::durability::DurabilityError::RootUnavailable => {
+        let refusal = |error: crate::durability::DurabilityError| match error {
+            error if error.is_holder_unavailable() => {
                 super::connection::AdmissionRefusal::Unavailable
             }
             _ => super::connection::AdmissionRefusal::Rejected,

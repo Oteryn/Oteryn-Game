@@ -8,21 +8,27 @@ use std::sync::Arc;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn drain_native_quest_hits(&self) -> bool {
+        self.drain_native_quest_hits_typed().await.unwrap_or(false)
+    }
+
+    pub(super) async fn drain_native_quest_hits_typed(
+        &self,
+    ) -> Result<bool, crate::durability::HolderBusy> {
         let pending = {
             let attack = self.states.attack.lock().await;
             let Ok(cache) = attack.kills().1.lock() else {
-                return false;
+                return Ok(false);
             };
             cache.hits.pending()
         };
         for pending in pending {
             let Some(catalogue) = &self.quest_catalogue else {
-                return false;
+                return Ok(false);
             };
-            let fence = match self.current_quest_fence(pending.session).await {
+            let fence = match self.current_quest_fence_durable(pending.session).await {
                 Ok(Some(fence)) => Some(fence),
                 Ok(None) => None,
-                Err(()) => return false,
+                Err(error) => return error.holder_busy().map_or(Ok(false), Err),
             };
             let mut accepted = false;
             if let Some(fence) = fence {
@@ -58,12 +64,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             QuestTransitionOutcome::Refused(_)
                             | QuestTransitionOutcome::ObligationClosed,
                         ) => {}
-                        Err(
-                            CharacterProgressionError::Unavailable(_)
-                            | CharacterProgressionError::CharacterRevisionMismatch,
-                        ) => {
+                        Err(CharacterProgressionError::Unavailable(error)) => {
                             self.schedule_quest_refresh(pending.session);
-                            return false;
+                            return error.holder_busy().map_or(Ok(false), Err);
+                        }
+                        Err(CharacterProgressionError::CharacterRevisionMismatch) => {
+                            self.schedule_quest_refresh(pending.session);
+                            return Ok(false);
                         }
                         Err(error) => {
                             super::operator_event(&format!("quest_hit_refused reason={error:?}"))
@@ -74,7 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 let attack = self.states.attack.lock().await;
                 let Ok(mut cache) = attack.kills().1.lock() else {
-                    return false;
+                    return Ok(false);
                 };
                 cache.hits.acknowledge(&pending);
             }
@@ -86,8 +93,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let attack = self.states.attack.lock().await;
         let Ok(cache) = attack.kills().1.lock() else {
-            return false;
+            return Ok(false);
         };
-        !cache.hits.has_pending()
+        Ok(!cache.hits.has_pending())
     }
 }

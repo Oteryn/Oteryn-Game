@@ -6,10 +6,13 @@ use std::time::Duration;
 
 const WALK_USE_RETRY_DELAY: Duration = Duration::from_millis(400);
 
+#[must_use]
 pub(super) enum WalkOutcome {
     Arrived,
     Cancelled,
     NoPath,
+    Unavailable,
+    HolderBusy(crate::gameplay_transport::HolderBusy),
 }
 
 pub(super) fn too_far(dispatch: &Dispatch) -> bool {
@@ -130,19 +133,26 @@ where
         || command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
         || matches!(&target, AutoWalkTarget::AdjacentCell(_));
     let command_id = command.command_id;
-    let Some(input) = authority
-        .enter_input(session.admitted.game_session_id)
-        .await
-    else {
-        return Ok(WalkOutcome::Cancelled);
-    };
-    let route = tokio::time::timeout(
-        Duration::from_secs(10),
-        authority.item_walk_route(session.actor, session.admitted.game_session_id, target),
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    let Ok(Some(input)) = crate::gameplay_transport::within_operation(
+        deadline,
+        authority.enter_input(session.admitted.game_session_id),
     )
     .await
-    .map_err(|_| ServeEnd::Disconnected)?;
+    else {
+        return Ok(WalkOutcome::Unavailable);
+    };
+    let route = crate::gameplay_transport::within_operation(
+        deadline,
+        authority.item_walk_route(session.actor, session.admitted.game_session_id, target),
+    )
+    .await;
     drop(input);
+    let Ok(route) = route else {
+        return Ok(WalkOutcome::Unavailable);
+    };
     let mut queue = match route {
         Ok(Some(queue)) => queue,
         Ok(None) => return Ok(WalkOutcome::Cancelled),
@@ -179,69 +189,57 @@ where
         let deadline = crate::gameplay_transport::operation_deadline(
             crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
         );
-        let Some((disposition, moved, current)) =
-            crate::gameplay_transport::within_operation(deadline, async {
-                let Some(step_input) = authority
-                    .enter_input(session.admitted.game_session_id)
-                    .await
-                else {
-                    record_actor_step(
-                        &mut session.pacer,
-                        authority,
-                        session.actor,
-                        &session.step_holder,
-                        None,
-                    )
-                    .await;
-                    return Ok(None);
-                };
-                let (outcome, duration, current) = tokio::time::timeout(
-                    Duration::from_secs(10),
-                    authority.item_walk_step(
-                        session.actor,
-                        session.admitted.game_session_id,
-                        queue.expected,
-                        direction,
-                        None,
-                    ),
-                )
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
-                record_actor_step(
-                    &mut session.pacer,
-                    authority,
-                    session.actor,
-                    &session.step_holder,
-                    duration,
-                )
-                .await;
-                drop(step_input);
-                let moved = outcome.disposition == StepDisposition::Moved;
-                if moved {
-                    authority
-                        .committed_paced_movement(session.admitted, outcome.moved_to)
-                        .await;
-                }
-                if moved
-                    && authority
-                        .pending_activity_switch(session.admitted)
-                        .await
-                        .map_err(|_| ServeEnd::Disconnected)?
-                        .is_some()
-                {
-                    // Native source STEP already handed off this Player. The queued USE
-                    // did not execute; send its cancellation before the source barrier.
-                    return Ok(None);
-                }
-                let disposition = outcome.disposition;
-                effects::step(stream, authority, session, outcome).await?;
-                Ok::<_, ServeEnd>(Some((disposition, moved, current)))
-            })
+        let attempt = crate::durability::with_holder_deadline(deadline, async {
+            let Ok(Some(step_input)) = crate::gameplay_transport::within_operation(
+                deadline,
+                authority.enter_input(session.admitted.game_session_id),
+            )
             .await
-            .map_err(|_| ServeEnd::Disconnected)??
-        else {
-            return Ok(WalkOutcome::Cancelled);
+            else {
+                return Err(WalkOutcome::Unavailable);
+            };
+            let step = crate::gameplay_transport::detect_parked_command(authority.item_walk_step(
+                session.actor,
+                session.admitted.game_session_id,
+                queue.expected,
+                direction,
+                None,
+            ))
+            .await
+            .map_err(WalkOutcome::HolderBusy)?;
+            drop(step_input);
+            Ok(step)
+        })
+        .await;
+        let duration = attempt.as_ref().ok().and_then(|(_, duration, _)| *duration);
+        record_actor_step(
+            &mut session.pacer,
+            authority,
+            session.actor,
+            &session.step_holder,
+            duration,
+        )
+        .await;
+        let (outcome, _, current) = match attempt {
+            Ok(step) => step,
+            Err(outcome) => return Ok(outcome),
         };
+        let disposition = outcome.disposition;
+        let moved = disposition == StepDisposition::Moved;
+        if moved {
+            authority
+                .committed_paced_movement(session.admitted, outcome.moved_to)
+                .await;
+            match authority.pending_activity_switch(session.admitted).await {
+                Ok(Some(_)) => {
+                    // The moved player must see the queued USE result before the barrier.
+                    return Ok(WalkOutcome::Cancelled);
+                }
+                Ok(None) => {}
+                Err(()) => return Ok(WalkOutcome::Unavailable),
+            }
+        }
+        effects::step(stream, authority, session, outcome).await?;
         let Some(current) = current.filter(|_| moved) else {
             return Ok(if disposition == StepDisposition::Blocked {
                 WalkOutcome::NoPath

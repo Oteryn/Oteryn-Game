@@ -971,7 +971,10 @@ async fn settle_phase_death(
         while view.runtime.lock().await.corpse_projection_pinned(actor) {
             view.root.await_ready().await?;
             let permit = view.queued_spell_lane().await?;
-            assert!(view.drain_uncredited_source_corpse(&permit).await);
+            assert!(matches!(
+                view.drain_uncredited_source_corpse(&permit).await,
+                Ok(crate::gameplay_transport::source_death::KillOutcome::Worked)
+            ));
             tokio::task::yield_now().await;
         }
         assert!(

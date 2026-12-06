@@ -101,6 +101,7 @@ enum InspectionRetry {
     None,
     Holder,
     Changed,
+    LaneBusy,
 }
 
 async fn retry_inspection<T>(
@@ -116,6 +117,7 @@ async fn retry_inspection<T>(
                 .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
                 .await,
             InspectionRetry::Changed => budget.retries_changed_snapshot().await,
+            InspectionRetry::LaneBusy => budget.retries_observation().await,
         };
         if !repeat {
             return None;
@@ -416,7 +418,7 @@ impl InspectionRead {
     fn begin(lane: &crate::durability::spell_owner_commit::SpellLane, retry: &mut InspectionRetry) -> Option<Self> {
         let fence = lane.try_observe_read_fence();
         if fence.is_none() {
-            *retry = InspectionRetry::Changed;
+            *retry = InspectionRetry::LaneBusy;
         }
         fence.map(Self)
     }
@@ -437,7 +439,7 @@ impl InspectionRead {
             Ok(current) => current,
             Err(error) => {
                 *retry = match error {
-                    DurabilityError::RootUnavailable => InspectionRetry::Holder,
+                    error if error.is_holder_unavailable() => InspectionRetry::Holder,
                     DurabilityError::Database(SqlxFailureClass::RetryableStatement) => InspectionRetry::Changed,
                     _ => InspectionRetry::None,
                 };
@@ -2026,7 +2028,7 @@ mod item_lookup_tests {
                                 let observation = if read == failing_read {
                                     holder.try_acquire().map(drop).map_err(|_| {
                                         ItemObservationError::carried_read(
-                                            DurabilityError::RootUnavailable,
+                                            DurabilityError::RootNotReady,
                                         )
                                     })
                                 } else {
@@ -2078,8 +2080,8 @@ mod item_lookup_tests {
             .build()?;
         runtime.block_on(async {
             let busy_errors: [fn() -> ItemObservationError; 2] = [
-                || ItemObservationError::carried_read(DurabilityError::RootUnavailable),
-                || ItemObservationError::corpse_read(DurabilityError::RootUnavailable.into()),
+                || ItemObservationError::carried_read(DurabilityError::RootNotReady),
+                || ItemObservationError::corpse_read(DurabilityError::RootNotReady.into()),
             ];
             let session = GameSessionId::decode(&[
                 1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,

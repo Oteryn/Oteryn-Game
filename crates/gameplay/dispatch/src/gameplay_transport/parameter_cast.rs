@@ -969,7 +969,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         access: &A,
     ) -> Option<ParameterCastDispatch> {
-        let Some(mut permit) = self.spell_lane_permit().await else {
+        let Some(mut permit) = self.optional_spell_lane_permit().await else {
             return self
                 .states
                 .spell_states
@@ -1226,7 +1226,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
                 };
                 acquired = permit;

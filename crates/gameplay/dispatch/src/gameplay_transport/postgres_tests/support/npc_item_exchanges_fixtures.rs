@@ -111,7 +111,7 @@ pub(super) async fn exercise(
                 authority,
                 owner.holder,
                 &owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("NPC programme permit")?,
                 fence,
@@ -166,7 +166,7 @@ pub(super) async fn exercise(
                 authority,
                 owner.holder,
                 &owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("NPC programme permit")?,
                 fence,
@@ -346,7 +346,7 @@ pub(super) async fn exercise(
             authority,
             owner.holder,
             &owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("NPC programme permit")?,
             fence,
@@ -410,7 +410,7 @@ pub(super) async fn exercise(
                 authority,
                 owner.holder,
                 &owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("NPC programme permit")?,
                 stale,

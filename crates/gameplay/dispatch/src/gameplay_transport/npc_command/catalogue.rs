@@ -713,7 +713,7 @@ pub(super) async fn apply(
         return rejected();
     };
     // Acquire the physical item lane before the revision cursor and SQL transaction.
-    let Some(item_permit) = admission.spell_lane_permit().await else {
+    let Some(item_permit) = admission.optional_spell_lane_permit().await else {
         return unknown();
     };
     let mut slot = admission

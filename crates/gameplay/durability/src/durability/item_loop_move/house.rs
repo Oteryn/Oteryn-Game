@@ -234,7 +234,7 @@ impl DurabilityRoot {
             .checkout_outcome()
         {
             crate::durability::CheckoutOutcome::Acquired(result) => Ok(result),
-            crate::durability::CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            crate::durability::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         }
     }

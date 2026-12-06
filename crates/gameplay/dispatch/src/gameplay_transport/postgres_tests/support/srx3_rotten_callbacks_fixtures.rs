@@ -10,7 +10,7 @@ pub(super) async fn publish_native_fixture_player_source(
     now: u64,
 ) -> TestResult {
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("actual source lane")?;
     let active = owner

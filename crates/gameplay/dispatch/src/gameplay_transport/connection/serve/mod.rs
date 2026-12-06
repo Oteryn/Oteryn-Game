@@ -35,7 +35,9 @@ mod snapshot;
 mod spell_catalog;
 mod spell_repair;
 mod target_move;
+mod wake_exit;
 use command::CommandOutcome;
+pub(crate) use wake_exit::reject_parked_command;
 mod cooldowns;
 mod effects;
 mod native_cues;
@@ -185,7 +187,7 @@ fn command_session_matches(
 impl Drop for ServeState {
     fn drop(&mut self) {
         if let Some(buffered) = &self.buffered
-            && buffered.paced
+            && buffered.eof_recovery
         {
             // Only a frame still waiting here is proven not to have entered its
             // movement owner. An in-flight STEP has already taken this buffer.
@@ -199,12 +201,21 @@ impl Drop for ServeState {
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    CommandRecovery(&'static str),
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
 }
 
 impl ServeEnd {
+    fn command_recovery(woken: bool, reason: &'static str) -> Self {
+        if woken {
+            Self::ControlLost(reason)
+        } else {
+            Self::CommandRecovery(reason)
+        }
+    }
+
     #[track_caller]
     fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
         self.finish_with_phase(admitted, None)
@@ -219,12 +230,13 @@ impl ServeEnd {
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
+            Self::CommandRecovery(_) => "command_recovery",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
             Self::Closed(_) => "protocol_error",
         };
         let path = match &self {
-            Self::ControlLost(path) => format!(" path={path}"),
+            Self::CommandRecovery(path) | Self::ControlLost(path) => format!(" path={path}"),
             _ => String::new(),
         };
         let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
@@ -236,7 +248,9 @@ impl ServeEnd {
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected => ConnectionEnd::AdmittedThenDisconnected(admitted),
+            Self::Disconnected | Self::CommandRecovery(_) => {
+                ConnectionEnd::AdmittedThenDisconnected(admitted)
+            }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
@@ -580,7 +594,7 @@ where
                     || tokio::time::Instant::now() >= next_staff_refresh
                         && !matches!(
                             next,
-                            poll::Next::Frame(_) | poll::Next::Held(..) | poll::Next::StepDue
+                            poll::Next::Frame(_) | poll::Next::Held(..) | poll::Next::StepDue(_)
                         );
                 if closing_timer
                     && session.buffered.is_none()

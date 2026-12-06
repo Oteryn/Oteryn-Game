@@ -117,7 +117,7 @@ fn exercise() -> TestResult {
                 item_view::decode_item_move_result(&payload).map_err(debug)?,
                 item_view::ItemMoveOutcome::Moved
             );
-            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             assert!(
                 owner
                     .checkpoint_timed_equipment(deps.actor, session, false)

@@ -144,6 +144,55 @@ use routing::Dispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParkWake {
+    Paced,
+    Turn,
+    Expired,
+}
+
+impl ParkWake {
+    /// Start the execution budget at dequeue. A holder retry keeps its queue cutoff.
+    fn command_timing(
+        self,
+        received_at: tokio::time::Instant,
+        retry_until: tokio::time::Instant,
+        budget: std::time::Duration,
+    ) -> (tokio::time::Instant, tokio::time::Instant) {
+        let now = tokio::time::Instant::now();
+        match self {
+            Self::Paced => (now, now + budget),
+            Self::Turn => (now, retry_until),
+            Self::Expired => (received_at, retry_until),
+        }
+    }
+}
+
+const PARK_RESERVE: std::time::Duration = std::time::Duration::from_millis(250);
+
+async fn wait_parked(
+    root: Option<&crate::durability::DurabilityRoot>,
+    waiter: Option<&crate::durability::HolderWaiter>,
+    earliest: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) -> ParkWake {
+    let expires = deadline - PARK_RESERVE;
+    let latest = (earliest + super::RECONCILE_BACKOFF).min(expires);
+    if let (Some(root), Some(waiter)) = (root, waiter) {
+        if !root.wait_parked_turn(waiter, earliest, latest).await {
+            let _ = tokio::time::timeout_at(latest, root.await_ready()).await;
+            tokio::time::sleep_until(earliest.min(latest)).await;
+        }
+    } else {
+        tokio::time::sleep_until(earliest.min(expires)).await;
+    }
+    if tokio::time::Instant::now() < expires {
+        ParkWake::Turn
+    } else {
+        ParkWake::Expired
+    }
+}
+
 /// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
 #[cfg(test)]
 pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmissionAuthority>(
@@ -733,7 +782,15 @@ struct BufferedStep {
     frame: Vec<u8>,
     due: tokio::time::Instant,
     received_at: tokio::time::Instant,
+    /// The holder queue cutoff. A pacing wake starts a new holder window.
+    deadline: tokio::time::Instant,
+    /// The existing durability holder queue position retained while this command is parked.
+    holder_waiter: Option<crate::durability::HolderWaiter>,
+    write: super::WriteState,
     paced: bool,
+    /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
+    /// This is independent of `paced`: holder parking did not consume a pacing turn.
+    eof_recovery: bool,
 }
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;

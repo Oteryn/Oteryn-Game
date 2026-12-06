@@ -106,7 +106,7 @@ pub(super) async fn assert_recovery(
     // A quest callback already owns this lane and next needs the same
     // character revision. Recovery must wait without holding that revision.
     {
-        let lane = destination.spell_lane_permit().await.ok_or("held spell lane")?;
+        let lane = destination.optional_spell_lane_permit().await.ok_or("held spell lane")?;
         let barrier = std::sync::Arc::new(RecoveryCommittedTestBarrier::default());
         let credential = token(202)?;
         let recovering = crate::gameplay_transport::activity_recovery_admission::RECOVERY_LOCK_TEST_BARRIER.scope(

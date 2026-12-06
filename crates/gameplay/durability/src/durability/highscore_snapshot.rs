@@ -304,7 +304,7 @@ async fn issue_snapshot_pass<T, F: Future<Output = ()>>(
     let deadline = Instant::now() + super::db::ROOT_RECOVERY_WINDOW;
     loop {
         let result = issue();
-        if !matches!(result, Err(DurabilityError::RootUnavailable)) {
+        if !result.as_ref().is_err_and(|error| error.is_holder_unavailable()) {
             return result;
         }
         let now = Instant::now();

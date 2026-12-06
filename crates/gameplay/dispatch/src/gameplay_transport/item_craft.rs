@@ -8,7 +8,7 @@ use crate::durability::item_craft::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
-use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError};
+use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view::{self, MapEntryKey, MapFacts};
 use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 
 #[derive(Default)]
 struct CraftAttempt {
-    lane_busy: bool,
+    busy: Option<HolderBusy>,
     fishing_try: Option<u64>,
 }
 
@@ -47,8 +47,8 @@ impl CraftAttempt {
     ) -> Result<ItemUseInventory, CraftInventoryError> {
         match result.checkout_outcome() {
             CheckoutOutcome::Acquired(inventory) => Ok(inventory),
-            CheckoutOutcome::Busy(_) => {
-                self.lane_busy = true;
+            CheckoutOutcome::Busy(busy) => {
+                self.busy = Some(busy);
                 Err(CraftInventoryError::Busy)
             }
             CheckoutOutcome::Failed(error) => {
@@ -69,6 +69,8 @@ mod harvest;
 mod planting;
 pub(super) mod rope;
 mod skinning;
+#[cfg(test)]
+pub(super) use skinning::FAIL_SKINNING_PROJECTION;
 pub(super) mod terrain;
 
 #[cfg(test)]
@@ -242,7 +244,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(rope::RopeUseError::Preflight) => return Some(UseOutcome::rejected()),
             // Still busy after the bounded holder FIFO wait; nothing was committed.
-            Err(rope::RopeUseError::HolderBusy(_)) => return Some(UseOutcome::rejected()),
+            Err(rope::RopeUseError::HolderBusy(busy)) => {
+                super::park_command(busy);
+                return None;
+            }
             Err(rope::RopeUseError::OutcomeUnknown) => return None,
         }
         match self
@@ -256,17 +261,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_command(self.root);
         loop {
             let mut attempt = CraftAttempt::default();
-            let (outcome, refused) =
-                crate::durability::observe_checkout_refusal(self.use_cooking_conversion_once(
-                    actor,
-                    command,
-                    &intent,
-                    source,
-                    target,
-                    &mut attempt,
-                ))
+            let outcome = self
+                .use_cooking_conversion_once(actor, command, &intent, source, target, &mut attempt)
                 .await;
-            if !(refused || attempt.lane_busy)
+            if attempt.busy.is_none()
                 || outcome
                     .as_ref()
                     .is_some_and(|result| result.disposition == UseDisposition::Committed)
@@ -303,6 +301,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
+                if let Some(busy) = attempt.busy {
+                    super::park_command(busy);
+                }
                 return None;
             }
         }
@@ -334,8 +335,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::Craft));
         let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             super::CheckoutOutcome::Acquired(permit) => permit,
-            super::CheckoutOutcome::Busy(_) => {
-                attempt.lane_busy = true;
+            super::CheckoutOutcome::Busy(busy) => {
+                attempt.busy = Some(busy);
                 return None;
             }
             super::CheckoutOutcome::Failed(error) => {
@@ -391,8 +392,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return disposition(result);
             }
             Ok(None) => {}
-            // A failed receipt lookup leaves the original command eligible for replay.
-            Err(_) => return None,
+            // Return holder contention to the outer retry after releasing this lane.
+            Err(error) => {
+                attempt.busy = error.holder_busy();
+                return None;
+            }
         }
         let Some(ItemKey::Instance(source)) = source else {
             return disposition(UseDisposition::StaleState);
@@ -469,8 +473,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 {
                     Ok(ground) => ground,
-                    Err(super::loop_move::LaneGroundError::HolderBusy(_)) => {
-                        attempt.lane_busy = true;
+                    Err(super::loop_move::LaneGroundError::HolderBusy(busy)) => {
+                        attempt.busy = Some(busy);
                         return None;
                     }
                     Err(super::loop_move::LaneGroundError::Unavailable) => {
@@ -881,7 +885,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Err(error) = &result
             && super::checkout_outcome(error).is_some()
         {
-            attempt.lane_busy = true;
+            attempt.busy = error.holder_busy().or(attempt.busy);
             return None;
         }
         let result = write_disposition(result).ok()?;

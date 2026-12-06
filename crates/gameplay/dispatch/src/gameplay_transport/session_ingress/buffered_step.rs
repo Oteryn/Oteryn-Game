@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::world_spatial::{
 };
 
 impl SessionCommandStream {
-    /// Mark an original STEP buffered for pacing or a checkout refused before movement.
+    /// Marks the original STEP before buffering it for pacing or holder contention.
     pub(in crate::gameplay_transport) fn buffer_step(
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,

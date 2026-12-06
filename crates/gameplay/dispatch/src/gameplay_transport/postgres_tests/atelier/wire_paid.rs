@@ -480,7 +480,7 @@ pub(super) async fn stow_asset_command(
         .active_generation
         .and_then(|active| active.native_gameplay())
         .ok_or("native stash content")?;
-    let permit = owner.spell_lane_permit().await.ok_or("stash lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("stash lane")?;
     // Prepare the stash through its real atomic writer, using this admitted
     // fixture's resolved main-backpack item and current item fence.
     let receipt = owner

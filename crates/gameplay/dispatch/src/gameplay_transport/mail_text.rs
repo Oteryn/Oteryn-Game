@@ -47,7 +47,7 @@ pub(super) async fn execute(
         Ok(None) => {}
         Err(error) => return refusal(error),
     }
-    let permit = owner.spell_lane_permit().await?;
+    let permit = owner.optional_spell_lane_permit().await?;
     if !owner
         .states
         .player_trades

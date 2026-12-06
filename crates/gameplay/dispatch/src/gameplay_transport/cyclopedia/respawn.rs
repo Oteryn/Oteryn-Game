@@ -21,7 +21,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Err(());
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let binding = {
             let runtime = self.runtime.lock().await;
             runtime.owner_fence().map_err(|_| ())?;

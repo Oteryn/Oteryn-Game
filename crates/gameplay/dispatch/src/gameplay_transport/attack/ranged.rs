@@ -1436,7 +1436,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Result<(), &'static str> {
-        let mut permit = self.spell_lane_permit().await.ok_or("lane")?;
+        let mut permit = self.optional_spell_lane_permit().await.ok_or("lane")?;
         let mut runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let objects = self.door.lock().await;

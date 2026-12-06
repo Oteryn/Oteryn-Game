@@ -26,7 +26,7 @@ impl super::super::RottenBloodCallbacks {
 impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(crate) async fn drain_rotten_movement_callbacks(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         // A busy holder leaves the callbacks pending for the next drain.
@@ -34,7 +34,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     }
     /// One scheduled source event; direct/foreground callers retain their full drain.
     pub(crate) async fn drain_rotten_movement_callback_unit(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         // A busy holder leaves the event pending; the source cycle schedules it again.
@@ -164,9 +164,12 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     Ok(sample) => sample,
                     Err(crate::durability::spell_item_transaction::SpellItemError::Durability(
-                        crate::durability::DurabilityError::RootUnavailable,
+                        error,
                     )) => {
-                        return Err(crate::gameplay_transport::HolderBusy);
+                        if let Some(busy) = crate::durability::classify_checkout_error(&error) {
+                            return Err(busy);
+                        }
+                        return Ok(());
                     }
                     Err(_) => return Ok(()),
                 };
@@ -203,10 +206,13 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(outcome) => outcome,
                 Err(crate::durability::spell_item_transaction::SpellItemError::Durability(
-                    crate::durability::DurabilityError::RootUnavailable,
+                    error,
                 )) => {
                     // The started callback stays pending with its sampled clock.
-                    return Err(crate::gameplay_transport::HolderBusy);
+                    if let Some(busy) = crate::durability::classify_checkout_error(&error) {
+                        return Err(busy);
+                    }
+                    return Ok(());
                 }
                 Err(error) => {
                     #[cfg(test)]

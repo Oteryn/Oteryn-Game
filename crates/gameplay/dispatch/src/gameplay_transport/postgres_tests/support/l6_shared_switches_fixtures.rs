@@ -53,7 +53,7 @@ pub(super) async fn exercise(
         .map_err(|_| "shared replay fence")?
         .ok_or("shared replay fence")?;
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("shared replay lane")?;
     if owner.root.has_ready_demand() {

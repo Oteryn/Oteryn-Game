@@ -593,6 +593,10 @@ pub(super) async fn wire_move(
     };
     use tokio::io::AsyncWriteExt;
     let first_command_id = admitted.continuity.next_command_id;
+    let interrupted = matches!(
+        fault,
+        Some(HouseMoveCommitFault::LostResponse | HouseMoveCommitFault::Rollback)
+    );
     let open_id = first_command_id + u64::from(fault.is_some());
     let move_id = open_id + 1;
     let actor = admitted.runtime_actor.ok_or("House container actor")?;
@@ -717,7 +721,7 @@ pub(super) async fn wire_move(
                 Ok(raw) => raw,
                 Err(error)
                     if error.kind() == std::io::ErrorKind::UnexpectedEof
-                        && fault.is_some()
+                        && interrupted
                         && move_sent.get().is_some() =>
                 {
                     break;
@@ -765,7 +769,7 @@ pub(super) async fn wire_move(
                 original_move = Some(payload);
             } else {
                 assert_eq!(reply.command_id, move_id);
-                assert!(fault.is_none(), "the interrupted Move must await recovery");
+                assert!(!interrupted, "the interrupted Move must await recovery");
                 assert_eq!(
                     item::decode_item_move_result_for(reply.payload, selection).map_err(debug)?,
                     item::ItemMoveOutcome::Moved
@@ -794,9 +798,9 @@ pub(super) async fn wire_move(
             .gameplay_idle
             .last_activity()
             .is_some_and(|activity| activity >= sent),
-        fault.is_none()
+        !interrupted
     );
-    if let Some(fault) = fault {
+    if let Some(fault) = fault.filter(|_| interrupted) {
         use super::super::item_mutation_receipt::resume_replay_move;
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::connection::ControlLossResult;
@@ -841,7 +845,7 @@ pub(super) async fn wire_move(
         .await?;
         assert_eq!(recovered.continuity.next_command_id, move_id + 1);
         let expected = match fault {
-            HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,
+            HouseMoveCommitFault::DelayedResponse | HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,
             HouseMoveCommitFault::Rollback => item::ItemMoveOutcome::Rejected,
         };
         assert_eq!(

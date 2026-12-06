@@ -13,7 +13,7 @@ pub(super) struct State {
     spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     actor: ExactActorRef,
     enabled: bool,
-    items: Option<SessionItemView>,
+    pub(super) items: Option<SessionItemView>,
     world_map: Option<SessionMapView>,
     containers: Option<ContainerViewState>,
     visibility: Option<SessionVisibility>,
@@ -38,6 +38,23 @@ impl State {
         &self,
     ) -> Option<&crate::gameplay_transport::item_view::ItemHandleTable> {
         self.items.as_ref().map(SessionItemView::table)
+    }
+
+    pub(super) async fn replay_item<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &mut AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<Option<Dispatch>, ()> {
+        routing::item_move::replay(
+            authority,
+            self.actor,
+            admitted,
+            command,
+            &mut self.items,
+            &mut self.containers,
+        )
+        .await
     }
 
     pub(super) async fn route<A: FreshAdmissionAuthority>(

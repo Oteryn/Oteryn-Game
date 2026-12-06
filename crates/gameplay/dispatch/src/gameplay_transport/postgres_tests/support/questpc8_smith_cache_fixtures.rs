@@ -191,7 +191,7 @@ async fn drop_filler(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     let moved = owner
         .root
         .commit_item_loop_move(

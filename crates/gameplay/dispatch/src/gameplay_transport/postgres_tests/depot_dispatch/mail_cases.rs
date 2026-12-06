@@ -48,7 +48,7 @@ async fn move_charged_keg_through_depot(
         .active_generation
         .and_then(|active| active.native_gameplay())
         .ok_or("native keg depot content")?;
-    let permit = owner.spell_lane_permit().await.ok_or("keg depot permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("keg depot permit")?;
     let command = CommandId::new(if deposit { 920 } else { 921 }).map_err(debug)?;
     let result = owner
         .root
@@ -655,7 +655,7 @@ async fn recover_mailbox_post(
     let (pending, pending_wire, UseReceipt::ItemMutation(marker)) = owner
         .states
         .command_ingress
-        .pending_use_receipt(lost.game_session_id)
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
         .flatten()
         .ok_or("original Mail reservation")?
     else {

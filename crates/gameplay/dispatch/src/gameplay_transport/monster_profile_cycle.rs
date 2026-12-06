@@ -432,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             #[cfg(test)]
                             native_owner_turn(room, "profile_source", "work_drive_refused");
                         })
-                        .map_err(|()|crate::durability::DurabilityError::Unavailable)?;
+                        .map_err(super::source_death::KillDrainError::into_durability)?;
                     if !complete || !map.validate_transaction(runtime).await {
                         #[cfg(test)]
                         native_owner_turn(room, "profile_source", if complete { "work_map_refused" } else { "work_unfinished" });

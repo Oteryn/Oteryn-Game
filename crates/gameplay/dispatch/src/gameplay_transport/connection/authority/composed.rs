@@ -1096,11 +1096,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<item_move::LoopMoveReplay> {
         let replay = loop_move::committed_loop_move(self, command).await;
         if replay == Some(item_move::LoopMoveReplay::Moved)
-            && !quest_collections::finish_replayed_move(
-                self, actor, command,
+            && let Err(error) = quest_collections::finish_replayed_move(
+                self,
+                actor,
+                command,
                 crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::LoopMove,
-            ).await
+                true,
+            )
+            .await
         {
+            crate::gameplay_transport::flag_checkout(error);
             return None;
         }
         replay
@@ -1226,13 +1231,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
     ) -> (StepOutcome, Option<Duration>) {
-        if self
-            .runtime
-            .lock()
-            .await
-            .house_actor_state(actor, session)
-            .is_ok()
-        {
+        let is_house = async {
+            self.runtime
+                .lock()
+                .await
+                .house_actor_state(actor, session)
+                .is_ok()
+        };
+        let is_house = match crate::durability::holder_deadline() {
+            Some(deadline) => match tokio::time::timeout_at(deadline, is_house).await {
+                Ok(is_house) => is_house,
+                Err(_) => return (StepOutcome::rejected(), None),
+            },
+            None => is_house.await,
+        };
+        if is_house {
             return self.house_paced_step(actor, session, direction).await;
         }
         self.tutorial_paced_step(actor, session, direction).await
@@ -2490,15 +2503,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::item_transfer::ItemTransferError,
     > {
         let replay = self.read_committed_item_move(actor, command).await?;
-        if replay.is_some() && !quest_collections::finish_replayed_move(
-            self, actor, command,
-            crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::Transfer,
-        ).await {
-            return Err(
-                crate::durability::item_transfer::ItemTransferError::Unavailable(
-                    crate::durability::DurabilityError::CommitOutcomeUnknown,
-                ),
+        if replay.is_some() {
+            crate::gameplay_transport::advance_write(
+                crate::gameplay_transport::WriteState::Committed,
             );
+            quest_collections::finish_replayed_move(
+                self,
+                actor,
+                command,
+                crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::Transfer,
+                true,
+            )
+            .await
+            .map_err(crate::durability::item_transfer::ItemTransferError::Unavailable)?;
         }
         Ok(replay)
     }

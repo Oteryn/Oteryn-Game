@@ -13,8 +13,8 @@ use super::{
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::exact_actor_resolution::{ExactActorProposal, resolve_exact_actor};
 use crate::combat_attack::{SwingPoll, player_fist_formula, player_melee_formula};
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 use crate::foundation::CharacterId;
 use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -179,13 +179,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if cloak_target && !self.ensure_source_map_initialized().await {
             return;
         }
-        let Some(mut pvp_permit) = self.spell_lane_permit().await else {
+        let Some(mut pvp_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         // A failed native health callback retains its original occurrence.
         // Resolve it under this same physical lane before spending another
         // attacker's canonical clock or ordinal.
-        if !self.drain_cloak_blood_with_permit(&pvp_permit).await {
+        if !matches!(
+            self.drain_cloak_blood_with_permit(&pvp_permit).await,
+            Ok(true)
+        ) {
             return;
         }
         let sessions = self
@@ -206,9 +209,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.bounty_talisman_for_session(session)
                         .await
                         .map_err(|error| match error {
-                            CharacterProgressionError::Unavailable(
-                                DurabilityError::RootUnavailable,
-                            ) => AdmissionRefusal::Unavailable,
+                            CharacterProgressionError::Unavailable(error)
+                                if error.is_holder_unavailable() =>
+                            {
+                                AdmissionRefusal::Unavailable
+                            }
                             _ => AdmissionRefusal::Rejected,
                         })
                 })
@@ -344,7 +349,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 crate::durability::CheckoutOutcome::Busy(busy) => {
                     crate::gameplay_transport::flag_busy(busy);
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 }
                 crate::durability::CheckoutOutcome::Failed(error) => {
                     crate::gameplay_transport::report_checkout_failure(&error);

@@ -409,7 +409,7 @@ fn scenario(case: equipment::Case) -> TestResult {
         let return_checked_at = std::time::Instant::now();
         let before = if clock_handoff {
             let actor = admitted.runtime_actor.ok_or("activity actor")?;
-            let permit = destination.spell_lane_permit().await.ok_or("activity spell lane")?;
+            let permit = destination.optional_spell_lane_permit().await.ok_or("activity spell lane")?;
             assert!(destination.checkpoint_timed_equipment(actor, admitted.game_session_id, true).await);
             drop(permit);
             owner.clock_origin = destination.clock_origin - std::time::Duration::from_secs(59);

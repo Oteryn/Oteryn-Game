@@ -8,7 +8,59 @@ use super::super::{
     UseCommand, item_move,
 };
 use super::Dispatch;
-use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::{
+    ClientCommandView, container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
+};
+
+async fn retry_sql_until(deadline: tokio::time::Instant) -> bool {
+    let due = tokio::time::Instant::now() + transport::HOLDER_RETRY_FLOOR;
+    if due >= deadline {
+        return false;
+    }
+    tokio::time::sleep_until(due).await;
+    tokio::time::Instant::now() < deadline
+}
+
+pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    command: ClientCommandView<'_>,
+    item_view: &mut Option<SessionItemView>,
+    container_views: &mut Option<ContainerViewState>,
+) -> Result<Option<Dispatch>, ()> {
+    let Some(view) = item_view.as_mut() else {
+        return Ok(None);
+    };
+    let command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: command.command_id,
+        item_fence: admitted.item_fence,
+    };
+    let deadline = transport::item_command_retry_deadline();
+    loop {
+        let Some(step) = Box::pin(item_move::replay(authority, actor, command, view)).await else {
+            return Ok(None);
+        };
+        if matches!(step, ItemMoveStep::RetryReceiptSql) && retry_sql_until(deadline).await {
+            continue;
+        }
+        return finish(authority, actor, admitted, view, container_views, step)
+            .await
+            .map(Some)
+            .ok_or(());
+    }
+}
+
+pub(super) fn bind_recovery(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> bool {
+    authority.session_commands().is_none_or(|ledger| {
+        ledger.bind_item_move(admitted, command).is_some()
+    })
+}
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -19,18 +71,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     container_views: &mut Option<ContainerViewState>,
     selected_capabilities: SelectedCapabilities,
 ) -> Option<Dispatch> {
-    if let Some(ledger) = authority.session_commands() {
-        let reference = crate::foundation::CommandRef::new(
-            admitted.game_session_id,
-            crate::foundation::CommandId::new(command.command_id).ok()?,
-        );
-        ledger.remember_use_wire(reference, command.payload)?;
-        ledger.set_use_receipt(
-            reference,
-            Some(transport::session_ingress::UseReceipt::ItemMutation(
-                std::sync::Arc::new(transport::session_ingress::ItemMutationReceipt::Move),
-            )),
-        );
+    if !bind_recovery(authority, admitted, command) {
+        return Some(Dispatch::WakeUnavailable);
     }
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
@@ -71,10 +113,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         None,
                     ));
                 }
-                let retry_until = transport::operation_deadline(transport::COMMAND_HOLDER_WINDOW);
+                let sql_retry_until = transport::item_command_retry_deadline();
                 let mut holder_budget = None;
                 let step = loop {
-                    let result = item_move::item_move_with_house_capacity(
+                    let result = Box::pin(item_move::item_move_with_house_capacity(
                     authority,
                     actor,
                     UseCommand {
@@ -85,9 +127,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     command.payload,
                     selection,
                     stack_count,
-                    selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
+                    selected_capabilities.contains(CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
                     view,
-                )
+                ))
                 .await;
                     match result {
                         ItemMoveStep::HolderBusy(busy) => {
@@ -96,7 +138,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             };
                             let budget = holder_budget.get_or_insert_with(|| {
                                 transport::AdmissionRetryBudget {
-                                    deadline: retry_until,
+                                    deadline: sql_retry_until,
                                     ..transport::AdmissionRetryBudget::for_command(root)
                                 }
                             });
@@ -107,43 +149,74 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                                 break result;
                             }
                         }
-                        ItemMoveStep::Retry if tokio::time::Instant::now() < retry_until => {
-                            tokio::time::sleep(transport::HOLDER_RETRY_FLOOR).await;
-                        }
+                        ItemMoveStep::RetryPrecommitSql | ItemMoveStep::RetryReceiptSql
+                            if retry_sql_until(sql_retry_until).await => {}
                         _ => break result,
                     }
                 };
-                admitted.continuity.item_view = view.continuity();
-                match step {
-                    ItemMoveStep::Result(outcome, mut deltas) => {
-                        // ITEM-LOOP-1: the open container views show the committed tree.
-                        if let (ItemMoveOutcome::Moved, Some(views)) =
-                            (outcome, container_views.as_mut())
-                        {
-                            let refreshed = transport::container_view::refresh::refresh(
-                                authority,
-                                actor,
-                                admitted.item_fence,
-                                views,
-                                view,
-                            )
-                            .await;
-                            admitted.continuity.item_view = view.continuity();
-                            let Ok(delta) = refreshed else {
-                                return None;
-                            };
-                            deltas.extend(delta);
-                        }
-                        Dispatch::ItemMove(outcome, deltas, None)
-                    }
-                    ItemMoveStep::Refused(outcome, detail) => {
-                        Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
-                    }
-                    ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
-                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => return None,
-                }
+                return finish(authority, actor, admitted, view, container_views, step).await;
             }
             None => Dispatch::Unregistered,
         }
     })
+}
+
+async fn finish<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    view: &mut SessionItemView,
+    container_views: &mut Option<ContainerViewState>,
+    step: ItemMoveStep,
+) -> Option<Dispatch> {
+    admitted.continuity.item_view = view.continuity();
+    Some(match step {
+        ItemMoveStep::Result(outcome, mut deltas) => {
+            if let (ItemMoveOutcome::Moved, Some(views)) = (outcome, container_views.as_mut()) {
+                deltas.extend(refresh_projection(authority, actor, admitted, views, view).await);
+                admitted.continuity.item_view = view.continuity();
+            }
+            Dispatch::ItemMove(outcome, deltas, None)
+        }
+        ItemMoveStep::Refused(outcome, detail) => {
+            Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
+        }
+        ItemMoveStep::HolderBusy(busy) => {
+            transport::park_command(busy);
+            return None;
+        }
+        ItemMoveStep::RetryPrecommitSql => Dispatch::WakeUnavailable,
+        ItemMoveStep::RetryReceiptSql | ItemMoveStep::ReceiptUnavailable => {
+            Dispatch::ReceiptReadUnavailable
+        }
+        ItemMoveStep::IssuedUnknown => {
+            transport::advance_write(transport::WriteState::Unresolved);
+            Dispatch::WakeUnavailable
+        }
+    })
+}
+
+pub(super) async fn refresh_projection<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &AdmittedSession,
+    views: &mut ContainerViewState,
+    view: &mut SessionItemView,
+) -> Option<transport::item_view::ItemViewDelta> {
+    match transport::detect_parked_command(transport::container_view::refresh::refresh(
+        authority,
+        actor,
+        admitted.item_fence,
+        views,
+        view,
+    ))
+    .await
+    {
+        Ok(Ok(delta)) => delta,
+        _ => {
+            view.inventory_refresh_pending = true;
+            transport::operator_event("event=item_move_projection_failed stage=containers");
+            None
+        }
+    }
 }

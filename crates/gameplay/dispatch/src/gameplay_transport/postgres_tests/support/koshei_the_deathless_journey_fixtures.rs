@@ -864,7 +864,7 @@ pub(super) async fn exercise(
         use crate::durability::DurabilityError;
         use crate::gameplay_transport::{AdmissionRetryBudget, connection::AdmissionRefusal};
 
-        let permit = owner.spell_lane_permit().await.ok_or("corpse lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("corpse lane")?;
         let fence = admitted.item_fence.ok_or("corpse fence")?;
         let retry = AdmissionRetryBudget::for_command(owner.root);
         let delayed = loop {
@@ -876,7 +876,7 @@ pub(super) async fn exercise(
             tokio::select! {
                 biased;
                 result = &mut read => {
-                    if matches!(result, Err(DurabilityError::RootUnavailable))
+                    if matches!(result, Err(DurabilityError::RootNotReady))
                         && retry.retries_unavailable(AdmissionRefusal::Unavailable).await
                     {
                         continue;

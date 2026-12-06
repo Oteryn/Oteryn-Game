@@ -64,7 +64,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|_| Unavailable)?
                     .ok_or(Unavailable)?;
-                let permit = self.spell_lane_permit().await.ok_or(Unavailable)?;
+                let permit = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
                 self.resume_pending_player_death_items(&permit, fence)
                     .await
                     .map_err(|_| Unavailable)?;

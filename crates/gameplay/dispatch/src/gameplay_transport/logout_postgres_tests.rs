@@ -153,7 +153,7 @@ fn nbeof_logout_busy_holder_postgres() -> TestResult {
                 crate::gameplay_transport::fixture_checkout(
                     owner.root.checkout_background_semantic_pass()
                 ),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ));
             assert_eq!(logout.await, LogoutReply::Result(LogoutResult::Accepted));
             crate::gameplay_transport::fixture_checkout(
@@ -243,7 +243,7 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
             crate::gameplay_transport::fixture_checkout(
                 owner.root.checkout_background_semantic_pass()
             ),
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         ));
         assert_eq!(training.await, TrainingSave::NotApplicable);
         assert_eq!(revision(&harness).await?, before);
@@ -296,7 +296,7 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
             crate::gameplay_transport::fixture_checkout(
                 owner.root.checkout_background_semantic_pass()
             ),
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         ));
         assert_eq!(loss.await, ControlLossResult::Recorded);
         let current = FreshAdmissionStore::from_root(owner.root.clone())
@@ -476,7 +476,7 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
                 crate::gameplay_transport::fixture_checkout(
                     owner.root.checkout_background_semantic_pass()
                 ),
-                Err(DurabilityError::RootUnavailable)
+                Err(DurabilityError::RootNotReady)
             ));
             assert_eq!(
                 saving.await,

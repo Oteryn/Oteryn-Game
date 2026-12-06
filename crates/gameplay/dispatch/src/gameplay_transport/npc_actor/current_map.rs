@@ -89,7 +89,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         proposal: NpcWalkProposal,
         book: &NpcWalkBook,
     ) -> Option<u64> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let room = self.rooms.gate_monster_ai()?;
         let native = self.active_generation?.native_gameplay()?;
         let map = self.bundle_map()?;

@@ -86,7 +86,7 @@ mod tests {
             assert_eq!(confirm.transition.as_deref(), Some(BUY));
             assert_eq!(confirm.next_topic, Some(idle.clone()));
         }
-        for stage in [Ok(true), Err(DurabilityError::RootUnavailable)] {
+        for stage in [Ok(true), Err(DurabilityError::RootNotReady)] {
             let insufficient =
                 select("reward", &idle, &BTreeMap::new(), stage)?.ok_or("missing refusal")?;
             assert_eq!(insufficient.transition, None);

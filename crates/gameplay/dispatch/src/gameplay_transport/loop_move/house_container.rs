@@ -24,7 +24,9 @@ pub(super) async fn observe(
     let ItemKey::Instance(container) = target else {
         return Some(ContainerObservation::Gone);
     };
-    let _lane = admission.spell_lane_permit().await?;
+    let _lane = super::super::flag_lane_checkout(
+        admission.try_spell_lane_permit().await.checkout_outcome(),
+    )?;
     let (context, index) = {
         let runtime = admission.runtime.lock().await;
         let context = match HouseActionContext::from_native_owner(
@@ -45,6 +47,7 @@ pub(super) async fn observe(
         .root
         .house_action_current(admission.holder, &context)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
     {
         return Some(ContainerObservation::Gone);
@@ -55,6 +58,7 @@ pub(super) async fn observe(
         .root
         .read_item_loop_container(admission.character, fence.character_id, container)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?;
     let (read, is_house) = match carried {
         Some(read) => (Some(read), false),
@@ -69,6 +73,7 @@ pub(super) async fn observe(
                     house_capacity_v2,
                 )
                 .await
+                .map_err(super::super::flag_checkout)
                 .ok()?,
             true,
         ),
@@ -80,6 +85,7 @@ pub(super) async fn observe(
         .root
         .house_action_current(admission.holder, &context)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
     {
         return Some(ContainerObservation::Gone);
@@ -138,6 +144,7 @@ pub(super) async fn observe(
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::gameplay_transport) enum HouseMoveCommitFault {
+    DelayedResponse,
     LostResponse,
     Rollback,
 }
@@ -223,6 +230,12 @@ pub(super) async fn move_item(
     #[cfg(test)]
     let write = async {
         match HOUSE_MOVE_COMMIT_FAULT.try_with(|fault| *fault) {
+            Ok(HouseMoveCommitFault::DelayedResponse) => {
+                let deadline = super::super::item_command_retry_deadline();
+                let result = write.await;
+                tokio::time::sleep_until(deadline + std::time::Duration::from_millis(50)).await;
+                result
+            }
             Ok(HouseMoveCommitFault::LostResponse) => {
                 crate::durability::with_stalled_commit_response(write)
                     .await
@@ -237,6 +250,7 @@ pub(super) async fn move_item(
     };
     let result = write.await.checkout_outcome();
     if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
+        super::super::advance_write(super::super::WriteState::Committed);
         admission
             .states
             .attack

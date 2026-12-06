@@ -1002,7 +1002,7 @@ pub(super) async fn actions(
                     let replay = owner
                         .root
                         .stash_row_action(
-                            &owner.spell_lane_permit().await.ok_or("stash replay lane")?,
+                            &owner.optional_spell_lane_permit().await.ok_or("stash replay lane")?,
                             owner.character,
                             owner.holder,
                             admitted.item_fence.ok_or("stash fence")?,

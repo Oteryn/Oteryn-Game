@@ -209,7 +209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None => ItemMoveOutcome::Rejected,
                 };
                 if outcome == ItemMoveOutcome::Moved
-                    && !super::quest_collections::finish_replayed_move(
+                    && super::quest_collections::finish_replayed_move(
                         self,
                         lost.runtime_actor?,
                         UseCommand {
@@ -218,8 +218,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             item_fence: Some(fence),
                         },
                         RecoverableCollectReceipt::InboxWithdrawal(*item),
+                        false,
                     )
                     .await
+                    .is_err()
                 {
                     return None;
                 }
@@ -272,7 +274,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         if let Some(receipt) = collect_receipt
-            && !super::quest_collections::finish_replayed_move(self, actor, command, receipt).await
+            && super::quest_collections::finish_replayed_move(self, actor, command, receipt, false)
+                .await
+                .is_err()
         {
             return None;
         }
@@ -293,7 +297,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// the original reservation and receipt so a successor can retry recovery.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
         let ingress = &self.states.command_ingress;
-        let Some((reference, wire, receipt)) = ingress.pending_use_receipt(lost.game_session_id)?
+        let Some((reference, wire, receipt)) =
+            ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)?
         else {
             return Some(());
         };
@@ -393,7 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ingress.complete_item_use(reference, disposition);
         }
 
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }

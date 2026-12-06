@@ -680,7 +680,7 @@ macro_rules! world_scenario {
                 )
                 .await
                 .map_err(debug)?;
-            let permit = $owner.spell_lane_permit().await.ok_or("lane")?;
+            let permit = $owner.optional_spell_lane_permit().await.ok_or("lane")?;
             let minted = match $h
                 .root
                 .commit_item_mint(&permit, &$authority, &$h.node, &mut seed)

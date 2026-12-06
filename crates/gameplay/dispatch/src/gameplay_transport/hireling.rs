@@ -105,12 +105,12 @@ pub(super) async fn refresh(
                         let mut runtime = owner
                             .runtime
                             .try_lock()
-                            .map_err(|_| DurabilityError::RootUnavailable)?;
+                            .map_err(|_| DurabilityError::RootNotReady)?;
                         let states = owner
                             .states
                             .spell_states
                             .try_lock()
-                            .map_err(|_| DurabilityError::RootUnavailable)?;
+                            .map_err(|_| DurabilityError::RootNotReady)?;
                         if runtime.read_house_movement(actor, session).as_ref() != Ok(&expected)
                             || !states.current_cooldown_transport(
                                 actor,
@@ -175,7 +175,7 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
     if !resolve_pending_lamp(owner,actor,command.game_session_id).await{return None}
     let fence=command.item_fence?;
     {
-        let _lane=owner.spell_lane_permit().await?;
+        let _lane=owner.optional_spell_lane_permit().await?;
         if let Some(reply)=pending::replay(owner,actor,command,input).await.ok()? {return Some(reply)}
     }
     if let Some(refused)=super::item_use::hireling_refusal(&*owner.states.spell_states.lock().await,actor,command.game_session_id,command.command_id){return Some(refused)}
@@ -215,7 +215,7 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
         server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),source_item_instance_id:lamp,source_definition:definition,source_quantity_before:1,flask:ItemUseFlaskPlan::None};
     let plan=HirelingLampPlacement{hireling,input,house:state.house.clone(),origin_channel:*owner.channel_id.as_bytes(),position:(x,y,floor),item_use:request};
     let pending=PendingLampUse::prepared(actor,command,plan)?;
-    let _lane = owner.spell_lane_permit().await?;
+    let _lane = owner.optional_spell_lane_permit().await?;
     {
         let (runtime, mut states) = owner.runtime_with_spell_states().await;
         let session = command.game_session_id;
@@ -237,7 +237,7 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
 pub(super) async fn replay_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,
     command:UseCommand,input:HirelingLampInput)->Result<Option<UseDisposition>,()> {
     if !resolve_pending_lamp(owner,actor,command.game_session_id).await{return Err(())}
-    let _lane=owner.spell_lane_permit().await.ok_or(())?;
+    let _lane=owner.optional_spell_lane_permit().await.ok_or(())?;
     pending::replay(owner,actor,command,input).await
 }
 
@@ -264,7 +264,7 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
     let mint=RewardClaimInboxMintRequest{claim:definition,content_revision:inventory.content_revision,ruleset_revision:inventory.ruleset_revision,
         sim_revision:crate::interaction_chest_use::entry_chest::SIM_REVISION.into(),outputs:vec![RewardClaimInboxMintOutput{source_line:0,item,quantity:1,key_number:None}]};
     {
-        let _lane = owner.spell_lane_permit().await?;
+        let _lane = owner.optional_spell_lane_permit().await?;
         let (runtime, states) = owner.runtime_with_spell_states().await;
         let session = command.game_session_id;
         let house = runtime.house_actor_state(actor, session).ok()?;

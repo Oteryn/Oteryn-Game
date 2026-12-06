@@ -442,6 +442,14 @@
       "note": "Join immediately before encoding: total domains, capability-selected map versus included map and domain 1 runtime spatial floor. Correlate map_view_snapshot native origin with spatial_floor using the legacy z conversion."
     },
     {
+      "event": "item_move_projection_failed",
+      "level": "warn",
+      "span": false,
+      "fields": ["stage"],
+      "codes": [],
+      "note": "An inventory, corpse or container refresh failed after a known item move commit. The committed result remains authoritative."
+    },
+    {
       "event": "kill_reward_deferred",
       "level": "info",
       "span": false,

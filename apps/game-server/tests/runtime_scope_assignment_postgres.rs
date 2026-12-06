@@ -201,8 +201,8 @@ fn slot_open_reconciles_committed_insert_after_pass_deadline() -> TestResult {
 async fn slot_open_backend_pid(root: &DurabilityRoot) -> TestResult<i32> {
     Ok((match root.checkout_semantic_pass().checkout_outcome() {
         oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
         }
         oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
     })?

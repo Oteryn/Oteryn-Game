@@ -271,7 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .player_trades
             .transitioning(attempt.game_session_id)
         {
-            self.spell_lane_permit().await.ok_or(Unavailable)?;
+            self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         }
         let mut loss_deadline = tokio::time::Instant::now()
             + std::time::Duration::from_secs(
@@ -1272,7 +1272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .current_session_at(session_id)
                     .await
                     .map_err(|error| match error {
-                        crate::durability::DurabilityError::RootUnavailable => Unavailable,
+                        error if error.is_holder_unavailable() => Unavailable,
                         _ => Rejected,
                     })
             })
@@ -1412,7 +1412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(CompleteReconnectOutcomeV1::Ambiguous) => false,
-                Err(error) => matches!(error, crate::durability::DurabilityError::RootUnavailable),
+                Err(error) => error.is_holder_unavailable(),
                 Ok(outcome) => return Ok(outcome),
             };
             let reconciled = retry

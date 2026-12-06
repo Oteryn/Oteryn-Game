@@ -65,64 +65,75 @@ pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     }
 }
 
-pub(in crate::gameplay_transport::connection) async fn replay(
-    authority: &impl FreshAdmissionAuthority,
-    admitted: &AdmittedSession,
-    command: ClientCommandView<'_>,
-) -> Option<Dispatch> {
-    let selected = admitted.continuity.selected_capabilities;
-    if !ReceiptKey::covers(command.command_type) || !selected.command_selected(command.command_type)
-    {
-        return None;
-    }
-    let result = tokio::time::timeout(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        authority.replay_or_fence(*admitted, command),
-    )
-    .await;
-    match result {
-        Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
-            house_rotation::COMMAND => Dispatch::Reply(
-                CommandStatus::Accepted,
-                house_rotation::Reply::Applied(UseDisposition::StaleState).encode().unwrap_or_default(),
-            ),
-            oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
-            | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => Dispatch::Reply(
-                CommandStatus::Accepted,
-                oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::StaleState).unwrap_or_default(),
-            ),
-            _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
-        }),
-        Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
-            Some(Dispatch::Reply(CommandStatus::Accepted, payload))
+// Keep the authority's receipt future out of the Channel and House poll frames.
+#[inline(never)]
+pub(in crate::gameplay_transport::connection) fn replay<'a>(
+    authority: &'a impl FreshAdmissionAuthority,
+    admitted: &'a AdmittedSession,
+    command: ClientCommandView<'a>,
+) -> std::pin::Pin<Box<impl Future<Output = Option<Dispatch>> + 'a>> {
+    Box::pin(async move {
+        let selected = admitted.continuity.selected_capabilities;
+        if !ReceiptKey::covers(command.command_type)
+            || !selected.command_selected(command.command_type)
+        {
+            return None;
         }
-        Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => {
-            Some(Dispatch::Reply(
-                CommandStatus::Accepted,
-                house_rotation::Reply::Applied(UseDisposition::Committed).encode().unwrap_or_default(),
-            ))
-        }
-        Ok(Ok(Some(receipt))) => {
-            let utterance = match receipt {
-                CommandReceipt::ConditionPotion(potion)
-                    if selected.contains(CAPABILITY_POTION_UTTERANCE_V1) =>
-                {
-                    Some(crate::gameplay_transport::item_use::condition_potion_utterance(potion))
-                }
-                _ => None,
-            };
-            Some(Dispatch::Reply(
-                CommandStatus::Accepted,
-                encode_use_result_with_utterance(UseDisposition::Committed, None, utterance)
+        let result = tokio::time::timeout(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            authority.replay_or_fence(*admitted, command),
+        )
+        .await;
+        match result {
+            Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
+                house_rotation::COMMAND => Dispatch::Reply(
+                    CommandStatus::Accepted,
+                    house_rotation::Reply::Applied(UseDisposition::StaleState)
+                        .encode()
+                        .unwrap_or_default(),
+                ),
+                oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+                | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => Dispatch::Reply(
+                    CommandStatus::Accepted,
+                    oteryn_protocol_oteryn::world_object::encode_use_result(
+                        UseDisposition::StaleState,
+                    )
                     .unwrap_or_default(),
-            ))
+                ),
+                _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
+            }),
+            Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
+                Some(Dispatch::Reply(CommandStatus::Accepted, payload))
+            }
+            Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => {
+                Some(Dispatch::Reply(
+                    CommandStatus::Accepted,
+                    house_rotation::Reply::Applied(UseDisposition::Committed)
+                        .encode()
+                        .unwrap_or_default(),
+                ))
+            }
+            Ok(Ok(Some(receipt))) => {
+                let utterance = match receipt {
+                    CommandReceipt::ConditionPotion(potion)
+                        if selected.contains(CAPABILITY_POTION_UTTERANCE_V1) =>
+                    {
+                        Some(
+                            crate::gameplay_transport::item_use::condition_potion_utterance(potion),
+                        )
+                    }
+                    _ => None,
+                };
+                Some(Dispatch::Reply(
+                    CommandStatus::Accepted,
+                    encode_use_result_with_utterance(UseDisposition::Committed, None, utterance)
+                        .unwrap_or_default(),
+                ))
+            }
+            Ok(Ok(None)) => None,
+            Ok(Err(_)) | Err(_) => Some(Dispatch::ReceiptReadUnavailable),
         }
-        Ok(Ok(None)) => None,
-        Ok(Err(_)) | Err(_) => Some(super::super::serve::integrity::refusal(
-            &selected,
-            command.command_type,
-        )),
-    }
+    })
 }
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {

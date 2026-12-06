@@ -268,7 +268,7 @@ async fn teleport(
     admitted: &AdmittedSession,
     destination: MovementLocalPosition,
 ) -> TestResult {
-    let _permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let _permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let map = owner.bundle_map().ok_or("map")?;
     let mut runtime = owner.runtime.lock().await;
     let actor = admitted.runtime_actor.ok_or("actor")?;
@@ -385,7 +385,7 @@ async fn drop_goldfish(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let result = owner
         .root
         .commit_item_loop_move(

@@ -226,10 +226,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                 }
                 Ok(BossClockClaim::CompareFailed) => {}
-                Err(BossClockError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable,
-                )) => {
-                    // This operation emits RootUnavailable at pass acquisition, before
+                Err(BossClockError::Unavailable(error)) if error.is_holder_unavailable() => {
+                    // This operation emits RootNotReady at pass acquisition, before
                     // any transaction begins. Normal holder contention is safe to retry.
                     checked_all = false;
                 }

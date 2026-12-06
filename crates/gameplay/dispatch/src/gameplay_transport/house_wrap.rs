@@ -259,7 +259,7 @@ pub(super) async fn execute(
         .house_furniture_kit_target(owner.character, request.item)
         .await
         .ok()?;
-    let _lane = owner.spell_lane_permit().await?;
+    let _lane = owner.optional_spell_lane_permit().await?;
     let blocked_doors = owner.door.lock().await.blocking_cells().clone();
     let (house, placement_blocked, actor_position) = {
         let runtime = owner.runtime.lock().await;

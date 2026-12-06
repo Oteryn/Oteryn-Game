@@ -517,7 +517,7 @@ async fn seed_backpack(
         )
         .await
         .map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let ItemMintOutcome::Committed(item) = h
         .root
         .commit_item_mint(&permit, owner.character, owner.holder, &mut mint)
@@ -912,7 +912,7 @@ async fn pick_origin(
     };
     // The independent pickup shares the non-blocking durability holder with
     // served movement. Serialize its reservation preflight under the same lane.
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     // Movement's gating reads do not take the item lane. Retry their busy holder
     // under one existing command budget, retaining the same request and candidate.
     let retry = AdmissionRetryBudget::for_command(root);
@@ -944,7 +944,7 @@ fn pickup_refusal(
     use crate::durability::{DurabilityError, map_item_mint::MapItemMintError};
     use crate::gameplay_transport::connection::AdmissionRefusal;
     match error {
-        MapItemMintError::Unavailable(DurabilityError::RootUnavailable) => {
+        MapItemMintError::Unavailable(DurabilityError::RootNotReady) => {
             AdmissionRefusal::Unavailable
         }
         _ => AdmissionRefusal::Rejected,

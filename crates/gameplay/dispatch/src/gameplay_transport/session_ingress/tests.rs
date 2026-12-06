@@ -148,8 +148,10 @@ fn ambiguous_crystal_use_retains_command_and_wire_for_recovery()
     owner.set_use_receipt(command, Some(UseReceipt::CrystalPackage));
     assert!(owner.crystal_use_pending(session));
     drop(stream);
-    assert!(matches!(owner.pending_use_receipt(session),
-        Some(Some((retained, payload, UseReceipt::CrystalPackage))) if retained == command && payload == wire));
+    assert!(
+        matches!(owner.pending_use_receipt(session, admitted.item_fence),
+        Some(Some((retained, payload, UseReceipt::CrystalPackage))) if retained == command && payload == wire)
+    );
     Ok(())
 }
 
@@ -175,9 +177,11 @@ fn settled_crystal_use_can_finish_or_resume_before_ingress_records_it()
     );
     assert!(!owner.crystal_use_pending(session));
     drop(stream);
-    assert!(matches!(owner.pending_use_receipt(session),
+    assert!(
+        matches!(owner.pending_use_receipt(session, admitted.item_fence),
         Some(Some((retained, payload, UseReceipt::CrystalOutcome(UseDisposition::Committed))))
-            if retained == command && payload == wire));
+            if retained == command && payload == wire)
+    );
     Ok(())
 }
 
@@ -199,7 +203,7 @@ fn autowalk_use_redispatch_keeps_the_original_reservation() -> Result<(), Box<dy
     assert_eq!(owner.remember_use_wire(command, &[3, 8]), None);
     drop(stream);
     assert!(matches!(
-        owner.pending_use_receipt(admitted.game_session_id),
+        owner.pending_use_receipt(admitted.game_session_id, admitted.item_fence),
         Some(Some((retained, payload, UseReceipt::Terrain))) if retained == command && payload == wire
     ));
     Ok(())

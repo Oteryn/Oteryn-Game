@@ -132,7 +132,7 @@ async fn seed_wall(
         .current_session_at(deps.admitted.game_session_id).await?;
     let fence = crate::gameplay_transport::item_fence_of(current).ok_or("current Item fence")?;
     let command = CommandRef::new(deps.admitted.game_session_id, CommandId::new(701).map_err(debug)?);
-    let permit = owner.spell_lane_permit().await.ok_or("current spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("current spell lane")?;
     let runtime = owner.runtime.lock().await;
     let position = MovementLocalPosition { x: 1, y: 12, floor: -7 };
     assert!(!runtime.position_occupied_by_other(deps.actor, position).map_err(debug)?);

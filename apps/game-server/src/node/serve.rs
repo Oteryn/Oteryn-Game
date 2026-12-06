@@ -2325,17 +2325,14 @@ fn s2_parts(
 /// Any database answer, refusal or stored-state failure is definite and ends the boot.
 fn boot_step_retryable(error: &crate::durability::DurabilityError) -> bool {
     use crate::durability::DurabilityError;
-    matches!(
-        error,
-        DurabilityError::RootUnavailable
-            | DurabilityError::RootPassDeadlineExceeded
-            | DurabilityError::CommitOutcomeUnknown
-    )
+    error.is_holder_unavailable()
+        || matches!(error, DurabilityError::RootPassDeadlineExceeded)
+        || matches!(error, DurabilityError::CommitOutcomeUnknown)
 }
 
 /// Whether a boot step only found the single holder busy.
 const fn root_busy(error: &crate::durability::DurabilityError) -> bool {
-    matches!(error, crate::durability::DurabilityError::RootUnavailable)
+    error.is_holder_unavailable()
 }
 
 /// [`boot_step_retryable`] for the Character authority open.
@@ -2733,7 +2730,7 @@ impl Readiness<'_> {
             .unwrap_or_else(|| tokio::time::Instant::now() + self.config.boot_pass_deadline());
         tokio::time::timeout_at(deadline, self.root.await_ready())
             .await
-            .map_err(|_| DurabilityError::RootUnavailable)?
+            .map_err(|_| DurabilityError::RootNotReady)?
     }
 
     /// Prepare the exact successor of the current Runtime guard chain.
@@ -3049,10 +3046,7 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 
 /// Whether a Character authority step found the durability holder busy.
 const fn holder_busy(error: &CharacterAuthorityError) -> bool {
-    matches!(
-        error,
-        CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable)
-    )
+    matches!(error, CharacterAuthorityError::Unavailable(error) if error.is_holder_unavailable())
 }
 
 // Only static stage/reason classes reach diagnostics. Never format the intent,
@@ -4789,7 +4783,7 @@ source_authority = "OTERYN_GAME_JOURNAL"
         for error in [
             AssignmentError::Ambiguous,
             AssignmentError::ReconcileRequired,
-            AssignmentError::Unavailable(DurabilityError::RootUnavailable),
+            AssignmentError::Unavailable(DurabilityError::RootNotReady),
             AssignmentError::Unavailable(DurabilityError::RootPassDeadlineExceeded),
             AssignmentError::Unavailable(DurabilityError::CommitOutcomeUnknown),
         ] {
@@ -4830,7 +4824,7 @@ source_authority = "OTERYN_GAME_JOURNAL"
                     let readiness = Readiness {root: &h.root, proof: &h.node, scope: scope()?, generation: 1, config: &config};
                     h.pool.execute("REVOKE EXECUTE ON FUNCTION game_runtime_attest_readiness(BYTEA,UUID,NUMERIC,BYTEA) FROM oteryn_game_runtime").await?;
                     h.root.await_ready().await?;
-                    let allowed = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?.run(|holder, _| Box::pin(async move {
+                    let allowed = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?.run(|holder, _| Box::pin(async move {
                         sqlx::query("SET ROLE oteryn_game_runtime").execute(&mut **holder).await?;
                         let allowed: bool = sqlx::query_scalar("SELECT has_function_privilege(current_user,'game_runtime_attest_readiness(bytea,uuid,numeric,bytea)','EXECUTE')").fetch_one(&mut **holder).await?;
                         Ok(allowed)
@@ -4996,7 +4990,7 @@ source_authority = "OTERYN_GAME_JOURNAL"
                 store_readable(&root).await,
                 CheckoutOutcome::Busy(_)
             ));
-            let busy = || CheckoutOutcome::Busy(crate::durability::HolderBusy);
+            let busy = || CheckoutOutcome::Busy(crate::durability::HolderBusy::for_test());
             let mut answers = [
                 busy(),
                 CheckoutOutcome::Failed(DurabilityError::RootTaskFailed),
@@ -5320,7 +5314,7 @@ assignment_epoch = 1
         // The single connection was busy or retired, or the pass ran out of time: the
         // wrapped steps are idempotent re-reads, so the next run confirms the stored state.
         for retryable in [
-            DurabilityError::RootUnavailable,
+            DurabilityError::RootNotReady,
             DurabilityError::RootPassDeadlineExceeded,
             DurabilityError::CommitOutcomeUnknown,
         ] {
@@ -5352,7 +5346,7 @@ assignment_epoch = 1
             &CharacterAuthorityError::Unavailable(DurabilityError::RootPassDeadlineExceeded)
         ));
         assert!(character_authority_retryable(
-            &CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable)
+            &CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady)
         ));
         for terminal in [
             CharacterAuthorityError::Rejected,
@@ -5372,7 +5366,7 @@ assignment_epoch = 1
             .build()
             .expect("runtime");
         runtime.block_on(async {
-            let busy = || CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable);
+            let busy = || CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady);
             assert!(holder_busy(&busy()));
             assert!(!holder_busy(&CharacterAuthorityError::Unavailable(
                 DurabilityError::CommitOutcomeUnknown
@@ -5434,7 +5428,7 @@ assignment_epoch = 1
             );
             let _permit = lane.try_acquire_unparked().expect("idle test lane");
             assert!(crate::durability::holder_wait_forbidden());
-            let busy = || CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable);
+            let busy = || CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady);
             let budget = tokio::time::Instant::now() + Duration::from_millis(300);
             let mut calls = 0_u64;
             let result: Result<(), _> = retry_busy(Some(&root), budget, holder_busy, async || {
@@ -5461,12 +5455,12 @@ assignment_epoch = 1
             ),
             "step=\"custody claim\" error=Database(Database(None))"
         );
-        let line = boot_step_retry_line("descriptor", 2, &DurabilityError::RootUnavailable);
+        let line = boot_step_retry_line("descriptor", 2, &DurabilityError::RootNotReady);
         let (level, module, event, detail) = split_event(&line);
         assert_eq!(level, oteryn_error_codes::Level::Info);
         assert_eq!(module, "node");
         assert_eq!(event, "boot_step_retry");
-        assert_eq!(detail, "run=2 step=\"descriptor\" error=RootUnavailable");
+        assert_eq!(detail, "run=2 step=\"descriptor\" error=RootNotReady");
     }
 
     #[test]
@@ -6121,7 +6115,9 @@ assignment_epoch = 1
                 let stop = std::sync::Arc::clone(&stop);
                 async move {
                     while !stop.load(std::sync::atomic::Ordering::Acquire) {
-                        if let CheckoutOutcome::Acquired(pass) = root.checkout_semantic_pass().checkout_outcome() {
+                        if let CheckoutOutcome::Acquired(pass) =
+                            root.checkout_semantic_pass().checkout_outcome()
+                        {
                             let _ = pass
                                 .run(|_holder, _deadline| {
                                     Box::pin(async {
@@ -6143,9 +6139,21 @@ assignment_epoch = 1
                 boot_step_retryable,
                 root_busy,
                 || async {
-                    (match root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?
-                        .run(|_holder, _deadline| Box::pin(async { Ok(()) }))
-                        .await
+                    (match root.checkout_semantic_pass().checkout_outcome() {
+                        oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(
+                            value,
+                        ) => Ok(value),
+                        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(
+                            oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(
+                                busy,
+                            ),
+                        ),
+                        oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                            Err(error)
+                        }
+                    })?
+                    .run(|_holder, _deadline| Box::pin(async { Ok(()) }))
+                    .await
                 },
             )
             .await;

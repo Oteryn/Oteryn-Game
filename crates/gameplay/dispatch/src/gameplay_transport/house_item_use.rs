@@ -131,7 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(refuse(UseDisposition::NotPossible));
         };
-        let Some(_lane) = self.spell_lane_permit().await else {
+        let Ok(_lane) = self.spell_lane_permit().await else {
             return Ok(refuse(UseDisposition::Exhausted));
         };
         let mut context = {
@@ -476,7 +476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         let actor = admitted.runtime_actor?;
         let fence = admitted.item_fence?;
-        let _lane = self.spell_lane_permit().await?;
+        let _lane = self.optional_spell_lane_permit().await?;
         let (context, content_generation, index) = {
             let runtime = self.runtime.lock().await;
             (

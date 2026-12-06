@@ -178,7 +178,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 mutation: request.mutation,
                 resources: None,
             };
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return AtelierWireReply::Unavailable;
             };
             {

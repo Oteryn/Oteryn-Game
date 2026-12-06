@@ -62,7 +62,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
     async fn apply_claustrophobic_cue(&self, cue: &ClaustrophobicRaidCue) -> Result<(), ()> {
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let mut runtime = self.runtime.lock().await;
         let room = self.effective_rooms().gate_monster_ai().ok_or(())?;
         let active = self.active_generation.ok_or(())?;

@@ -99,7 +99,7 @@ pub(super) async fn exercise(
     // The same frozen budget follows custody through the real depot owner.
     let frozen:serde_json::Value=sqlx::query_scalar("SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(90).as_slice()).fetch_one(&h.pool).await?;
     let fence=owner.current_quest_fence(admitted.game_session_id).await.map_err(|_|"depot fence")?.ok_or("current depot fence")?.item_fence();
-    let permit=owner.spell_lane_permit().await.ok_or("depot lane")?;
+    let permit=owner.optional_spell_lane_permit().await.ok_or("depot lane")?;
     let weights=crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
     for (number,deposit) in [(920,true),(921,false)] {
         let moved=owner.root.commit_depot_move(&permit,owner.character,owner.holder,&fence,

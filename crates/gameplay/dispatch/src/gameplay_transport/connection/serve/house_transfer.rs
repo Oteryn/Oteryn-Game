@@ -2,7 +2,7 @@
 use super::*;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
-use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY, decode_item};
+use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
@@ -45,7 +45,16 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         .house_transfer(session.admitted, command.command_id, command.payload)
         .await
     else {
-        return Err(ServeEnd::Disconnected);
+        drop(permit);
+        let dispatch = super::wake_exit::resolve(
+            &session.admitted,
+            command,
+            crate::gameplay_transport::current_write(),
+            false,
+            session.item_view.as_mut(),
+        )?;
+        return super::command::finish_unavailable(stream, authority, session, command, dispatch)
+            .await;
     };
     drop(permit);
     let sequence = session
@@ -260,6 +269,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     generation,
                     &mut cadence,
                     &mut service_cadence,
+                    authority.item_move_holder_root(),
+                    podium.as_ref().and_then(|walk| walk.waiter.as_ref()),
                 ));
                 let mut notices = std::pin::pin!(authority.server_messages_changed(admitted));
                 match std::future::poll_fn(|cx| {
@@ -280,9 +291,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     if let Some(walk) = podium.take() {
                         // The pending query never reached its owner, so its reservation
                         // can retain a cancellation even if the client socket is gone.
-                        let _ = walk
-                            .finish(stream, &mut admitted, &mut commands, refused())
-                            .await;
+                        if let Ok(refusal) = walk.refusal(&admitted) {
+                            let _ = walk
+                                .finish(stream, &mut admitted, &mut commands, refusal)
+                                .await;
+                        }
                     }
                     return Err(end);
                 }
@@ -320,7 +333,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             };
             if matches!(
                 event,
-                house_hireling::step::Event::Probe | house_hireling::step::Event::PodiumWalk
+                house_hireling::step::Event::Probe | house_hireling::step::Event::PodiumWalk(_)
             ) {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
@@ -329,6 +342,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 arrived_while_buffered,
                 buffered_original,
                 received_at,
+                dispatched_at,
+                deadline,
+                holder_waiter,
+                park,
+                write,
             } = match event {
                 house_hireling::step::Event::Services => {
                     authority.retry_house_login_awards(admitted).await;
@@ -356,15 +374,25 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         .map_err(|_| ServeEnd::Disconnected)?;
                     continue;
                 }
-                house_hireling::step::Event::PodiumWalk => {
+                house_hireling::step::Event::PodiumWalk(wake) => {
                     queue.set_podium_due(None);
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
+                    if wake == ParkWake::Expired {
+                        let refusal = walk.refusal(&admitted)?;
+                        walk.finish(stream, &mut admitted, &mut commands, refusal)
+                            .await?;
+                        continue;
+                    }
                     match walk
                         .advance(stream, authority, &mut services, &mut admitted)
                         .await?
                     {
                         PodiumTurn::Wait(due) => {
                             queue.set_podium_due(Some(due));
+                            podium = Some(walk);
+                        }
+                        PodiumTurn::Park { earliest, deadline } => {
+                            queue.set_podium_park(earliest, deadline);
                             podium = Some(walk);
                         }
                         PodiumTurn::Finish(dispatch) => {
@@ -409,13 +437,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if let Some(walk) = podium.take() {
                 if walk.command_id.checked_add(1) == Some(command.command_id) {
                     queue.set_podium_due(None);
-                    walk.finish(stream, &mut admitted, &mut commands, refused())
+                    let refusal = walk.refusal(&admitted)?;
+                    walk.finish(stream, &mut admitted, &mut commands, refusal)
                         .await?;
                 } else {
                     podium = Some(walk);
                 }
             }
-            let limited = if buffered_original {
+            let mut limited = if buffered_original {
                 false
             } else {
                 integrity.admit().await
@@ -450,7 +479,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
-            let deadline = received_at
+            limited |= park == Some(ParkWake::Expired);
+            let retry_until = deadline;
+            let deadline = dispatched_at
                 + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
                     crate::durability::ROOT_RECOVERY_WINDOW
                 } else {
@@ -463,33 +494,95 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut permit = if limited || receipt_result {
                 None
             } else {
-                crate::gameplay_transport::within_operation(
+                match crate::gameplay_transport::within_operation(
                     deadline,
                     Box::pin(authority.enter_input(admitted.game_session_id)),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
+                {
+                    Ok(permit) if Instant::now() < deadline => permit,
+                    Ok(_) | Err(_) => {
+                        limited = true;
+                        None
+                    }
+                }
             };
-            let guard_deferred = permit.is_some()
-                && !crate::gameplay_transport::within_operation(
+            let mut write = write;
+            let replay = if permit.is_some()
+                && !limited
+                && buffered_original
+                && selected.command_selected(command.command_type)
+                && matches!(
+                    command.command_type,
+                    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+                        | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
+                ) {
+                let (replayed, replay_write) = crate::gameplay_transport::with_command_write(
+                    write,
+                    crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
+                        deadline,
+                        crate::gameplay_transport::within_operation(
+                            deadline,
+                            crate::gameplay_transport::detect_parked_command(Box::pin(
+                                services.replay_item(authority, &mut admitted, command),
+                            )),
+                        ),
+                    ),
+                )
+                .await;
+                write = replay_write;
+                match replayed {
+                    Ok(Ok(Ok(replay))) => replay,
+                    Ok(Ok(Err(()))) | Err(_) => Some(Dispatch::WakeUnavailable),
+                    Ok(Err(busy)) => {
+                        queue.park(super::command::park_retry(
+                            &mut commands,
+                            frame,
+                            generation,
+                            received_at,
+                            retry_until,
+                            holder_waiter,
+                            write,
+                            authority.item_move_holder_root(),
+                            busy,
+                        )?);
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let guard_deferred = if replay.is_none() && permit.is_some() {
+                match crate::gameplay_transport::within_operation(
                     deadline,
-                    Box::pin(super::command::guards(authority, &mut admitted, command)),
+                    Box::pin(crate::gameplay_transport::detect_parked_command(
+                        super::command::guards(authority, &mut admitted, command, park.is_some()),
+                    )),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)??;
+                {
+                    Ok(Ok(result)) if Instant::now() < deadline => !result?,
+                    Ok(Err(busy)) if Instant::now() < deadline => {
+                        queue.park(super::command::park_retry(
+                            &mut commands,
+                            frame,
+                            generation,
+                            received_at,
+                            retry_until,
+                            holder_waiter,
+                            write,
+                            authority.item_move_holder_root(),
+                            busy,
+                        )?);
+                        continue;
+                    }
+                    Ok(_) | Err(_) => true,
+                }
+            } else {
+                false
+            };
             if guard_deferred {
                 drop(permit.take());
-                if command.command_type == COMMAND_PROJECTION
-                    && selected.command_selected(command.command_type)
-                {
-                    let _ = commands.cancel_undispatched(
-                        command.command_id,
-                        generation,
-                        admitted.continuity.server_sequence,
-                        &[],
-                    );
-                    return Err(ServeEnd::Disconnected);
-                }
             }
             let podium_query = command.command_type == COMMAND_QUERY
                 && selected.command_selected(command.command_type);
@@ -508,25 +601,58 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
             let (next, payload, status) = if let Some(dispatch) = replayed {
+                let dispatch = super::wake_exit::finish(
+                    &admitted,
+                    command,
+                    dispatch,
+                    write,
+                    services.items.as_mut(),
+                )?;
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 (None, payload, status)
-            } else if permit.is_some()
-                && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+            } else if permit.is_none() {
+                let dispatch = super::wake_exit::resolve(
+                    &admitted,
+                    command,
+                    write,
+                    false,
+                    services.items.as_mut(),
+                )?;
+                let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                (None, payload, status)
+            } else if command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
                 && admitted
                     .continuity
                     .selected_capabilities
                     .command_selected(command.command_type)
             {
-                let (next, payload) = authority
-                    .house_transfer(admitted, command.command_id, command.payload)
-                    .await
-                    .ok_or(ServeEnd::Disconnected)?;
-                let status = if next.is_some() {
-                    CommandStatus::Accepted
-                } else {
-                    CommandStatus::Rejected
-                };
-                (next, payload, status)
+                let (transfer, transfer_write) = crate::gameplay_transport::with_command_write(
+                    write,
+                    authority.house_transfer(admitted, command.command_id, command.payload),
+                )
+                .await;
+                write = transfer_write;
+                match transfer {
+                    Some((next, payload)) => {
+                        let status = if next.is_some() {
+                            CommandStatus::Accepted
+                        } else {
+                            CommandStatus::Rejected
+                        };
+                        (next, payload, status)
+                    }
+                    None => {
+                        let dispatch = super::wake_exit::resolve(
+                            &admitted,
+                            command,
+                            write,
+                            false,
+                            services.items.as_mut(),
+                        )?;
+                        let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                        (None, payload, status)
+                    }
+                }
             } else if permit.is_some()
                 && command.command_type == oteryn_protocol_oteryn::house_wrap::COMMAND_WRAP
                 && selected.command_selected(command.command_type)
@@ -540,21 +666,37 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await
                 {
                     Some(Dispatch::Reply(status, payload)) => (None, payload, status),
-                    _ => return Err(ServeEnd::Disconnected),
+                    _ => {
+                        let dispatch = super::wake_exit::resolve(
+                            &admitted,
+                            command,
+                            write,
+                            false,
+                            services.items.as_mut(),
+                        )?;
+                        let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                        (None, payload, status)
+                    }
                 }
-            } else if permit.is_some() || (guard_deferred && podium_query) {
-                let dispatch = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
+            } else {
+                let dispatch = if let Some(replay) = replay {
+                    replay
+                } else if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
                     && selected.command_selected(command.command_type)
                 {
                     if decode_logout_intent(command.payload).is_err() {
                         Dispatch::Unregistered
                     } else {
-                        let outcome = crate::gameplay_transport::within_operation(
-                            deadline,
-                            Box::pin(queue.logout(stream, authority, admitted)),
-                        )
-                        .await
-                        .map_err(|_| ServeEnd::Disconnected)??;
+                        let (outcome, logout_write) =
+                            crate::gameplay_transport::with_command_write(
+                                write,
+                                crate::durability::with_pass_issuance_deadline(
+                                    deadline,
+                                    Box::pin(queue.logout(stream, authority, admitted)),
+                                ),
+                            )
+                            .await;
+                        write = logout_write;
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch
@@ -562,7 +704,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
                     && selected.command_selected(command.command_type)
                 {
-                    match crate::gameplay_transport::within_operation(
+                    match crate::durability::with_holder_deadline(
                         deadline,
                         Box::pin(services.step(
                             authority,
@@ -572,7 +714,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         )),
                     )
                     .await
-                    .map_err(|_| ServeEnd::Disconnected)?
                     {
                         route::StepAction::Wait(due) => {
                             commands
@@ -581,9 +722,30 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due, received_at, true);
+                            queue.buffer(frame, due, received_at, retry_until, true);
                             continue;
                         }
+                        route::StepAction::HolderBusy(busy) => {
+                            queue.park(super::command::park_retry(
+                                &mut commands,
+                                frame,
+                                generation,
+                                received_at,
+                                retry_until,
+                                holder_waiter,
+                                write,
+                                authority.item_move_holder_root(),
+                                busy,
+                            )?);
+                            continue;
+                        }
+                        route::StepAction::Dispatch(Dispatch::Step(
+                            StepOutcome {
+                                disposition: StepDisposition::Rejected,
+                                ..
+                            },
+                            _,
+                        )) if Instant::now() >= deadline => Dispatch::WakeUnavailable,
                         route::StepAction::Dispatch(dispatch) => dispatch,
                     }
                 } else if podium_query {
@@ -596,76 +758,100 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         )
                         .await);
                     };
-                    let approach = if guard_deferred {
-                        Approach::Unavailable
-                    } else {
-                        authority.house_podium_approach(admitted, item).await
-                    };
-                    match approach {
-                        Approach::Ready => services
-                            .route(authority, &mut admitted, command)
-                            .await
-                            .ok_or(ServeEnd::Disconnected)?,
-                        Approach::Walk(steps) => {
+                    match crate::gameplay_transport::within_operation(
+                        deadline,
+                        authority.house_podium_approach(admitted, item),
+                    )
+                    .await
+                    {
+                        Ok(Approach::Ready) => crate::gameplay_transport::within_operation(
+                            deadline,
+                            Box::pin(services.route(authority, &mut admitted, command)),
+                        )
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or(Dispatch::WakeUnavailable),
+                        Ok(Approach::Walk(steps)) => {
                             podium = Some(PodiumWalk {
                                 command_id: command.command_id,
                                 item,
                                 steps: steps.into(),
+                                waiter: None,
+                                busy_deadline: None,
                             });
                             queue.set_podium_due(Some(services.step_due()));
                             continue;
                         }
-                        Approach::NoPath => refused(),
-                        Approach::Unavailable => {
-                            let _ = commands.cancel_undispatched(
-                                command.command_id,
-                                generation,
-                                admitted.continuity.server_sequence,
-                                &[],
-                            );
-                            return Err(ServeEnd::Disconnected);
+                        Ok(Approach::NoPath | Approach::Unavailable) | Err(_) => {
+                            super::wake_exit::resolve(
+                                &admitted,
+                                command,
+                                write,
+                                false,
+                                services.items.as_mut(),
+                            )?
                         }
                     }
                 } else {
-                    match crate::gameplay_transport::detect_parked_command(
-                        routing::receipt::after_probe(
-                            admitted.game_session_id,
-                            command,
-                            services.route(authority, &mut admitted, command),
+                    // These routes may issue a durable mutation. Bound checkout and waits,
+                    // then let an issued pass classify COMMIT under its own deadline.
+                    let route = Box::pin(routing::receipt::after_probe(
+                        admitted.game_session_id,
+                        command,
+                        Box::pin(services.route(authority, &mut admitted, command)),
+                    ));
+                    let (dispatch, routed_write) = crate::gameplay_transport::with_command_write(
+                        write,
+                        crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
+                            deadline,
+                            crate::durability::with_holder_deadline(
+                                deadline,
+                                crate::durability::with_pass_issuance_deadline(
+                                    deadline,
+                                    crate::gameplay_transport::detect_parked_command(route),
+                                ),
+                            ),
                         ),
                     )
-                    .await
-                    {
-                        Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
-                        Err(busy) => Dispatch::Retry(busy),
+                    .await;
+                    write = routed_write;
+                    match dispatch {
+                        Ok(dispatch) => dispatch.unwrap_or(Dispatch::WakeUnavailable),
+                        Err(busy) => {
+                            queue.park(super::command::park_retry(
+                                &mut commands,
+                                frame,
+                                generation,
+                                received_at,
+                                retry_until,
+                                holder_waiter,
+                                write,
+                                authority.item_move_holder_root(),
+                                busy,
+                            )?);
+                            continue;
+                        }
                     }
                 };
-                if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
-                    let now = tokio::time::Instant::now();
-                    queue.buffer(
-                        frame,
-                        now + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
-                        now,
-                        false,
-                    );
-                    continue;
-                }
+                let dispatch = super::wake_exit::finish(
+                    &admitted,
+                    command,
+                    dispatch,
+                    write,
+                    services.items.as_mut(),
+                )?;
                 integrity.observe(&dispatch);
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
                 (None, payload, status)
-            } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
-                let (status, payload) =
-                    house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
-                (None, payload, status)
-            } else {
-                (None, Vec::new(), CommandStatus::Rejected)
             };
             drop(permit);
             super::command::check_pending_use_receipt(
                 authority,
                 admitted.game_session_id,
                 command,
+                park.is_some(),
             )?;
             let cooldown_frames = if next.is_none() && !receipt_result {
                 super::cooldowns::frames(
@@ -774,12 +960,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if let Some(effects) =
                 effects.filter(|_| !routing::store::handles_command(command.command_type))
             {
-                crate::gameplay_transport::within_operation(
-                    deadline,
-                    Box::pin(services.effects(stream, authority, &mut admitted, effects)),
-                )
-                .await
-                .map_err(|_| ServeEnd::Disconnected)??;
+                services
+                    .effects(stream, authority, &mut admitted, effects)
+                    .await?;
             }
             if next.is_some() {
                 return Ok(admitted);
@@ -819,18 +1002,34 @@ struct PodiumWalk {
     command_id: u64,
     item: [u8; 16],
     steps: VecDeque<StepDirection>,
+    waiter: Option<crate::durability::HolderWaiter>,
+    busy_deadline: Option<Instant>,
 }
 
 enum PodiumTurn {
     Wait(Instant),
+    Park {
+        earliest: Instant,
+        deadline: Instant,
+    },
     Finish(Dispatch),
 }
 
-fn refused() -> Dispatch {
-    Dispatch::Reply(CommandStatus::Rejected, Vec::new())
-}
-
 impl PodiumWalk {
+    fn refusal(&self, admitted: &AdmittedSession) -> Result<Dispatch, ServeEnd> {
+        super::wake_exit::resolve(
+            admitted,
+            oteryn_protocol_oteryn::ClientCommandView {
+                command_id: self.command_id,
+                command_type: COMMAND_QUERY,
+                payload: &self.item,
+            },
+            crate::gameplay_transport::WriteState::Absent,
+            false,
+            None,
+        )
+    }
+
     async fn advance<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         &mut self,
         stream: &mut S,
@@ -838,24 +1037,62 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
-        let Some(permit) = authority.enter_input(admitted.game_session_id).await else {
-            return Ok(PodiumTurn::Finish(refused()));
+        let now = Instant::now();
+        let budget = crate::durability::ROOT_RECOVERY_WINDOW;
+        let (wake, retry_until) = self
+            .busy_deadline
+            .map_or((ParkWake::Paced, now), |deadline| {
+                (ParkWake::Turn, deadline)
+            });
+        let (dispatched_at, deadline) = wake.command_timing(now, retry_until, budget);
+        self.busy_deadline = Some(deadline);
+        let limit = dispatched_at + budget - PARK_RESERVE;
+        let Ok(permit) = crate::gameplay_transport::within_operation(
+            limit,
+            Box::pin(authority.enter_input(admitted.game_session_id)),
+        )
+        .await
+        else {
+            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
         };
+        let Some(permit) = permit else {
+            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+        };
+        if Instant::now() >= limit {
+            drop(permit);
+            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+        }
         let Some(&direction) = self.steps.front() else {
-            let dispatch = match authority.house_podium_approach(*admitted, self.item).await {
-                Approach::Ready => {
+            let dispatch = match crate::gameplay_transport::within_operation(
+                limit,
+                authority.house_podium_approach(*admitted, self.item),
+            )
+            .await
+            {
+                Ok(Approach::Ready) => {
                     let command = oteryn_protocol_oteryn::ClientCommandView {
                         command_id: self.command_id,
                         command_type: COMMAND_QUERY,
                         payload: &self.item,
                     };
-                    services
-                        .route(authority, admitted, command)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?
+                    let dispatch = crate::gameplay_transport::within_operation(
+                        limit,
+                        services.route(authority, admitted, command),
+                    )
+                    .await
+                    .ok()
+                    .flatten();
+                    super::wake_exit::finish(
+                        admitted,
+                        command,
+                        dispatch.unwrap_or(Dispatch::WakeUnavailable),
+                        crate::gameplay_transport::WriteState::Absent,
+                        None,
+                    )?
                 }
-                Approach::Walk(_) | Approach::NoPath => refused(),
-                Approach::Unavailable => return Err(ServeEnd::Disconnected),
+                Ok(Approach::Walk(_) | Approach::NoPath | Approach::Unavailable) | Err(_) => {
+                    self.refusal(admitted)?
+                }
             };
             return Ok(PodiumTurn::Finish(dispatch));
         };
@@ -865,10 +1102,33 @@ impl PodiumWalk {
             command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
             payload: &payload,
         };
-        let outcome = services.step(authority, admitted, command, false).await;
+        // The limit gates issuance. An issued STEP retains its own completion budget.
+        let step = services.step(authority, admitted, command, false);
+        let outcome = crate::gameplay_transport::SQL_RETRY_UNTIL
+            .scope(limit, crate::durability::with_holder_deadline(limit, step))
+            .await;
         drop(permit);
         match outcome {
-            route::StepAction::Wait(due) => Ok(PodiumTurn::Wait(due)),
+            route::StepAction::Wait(due) => {
+                self.waiter = None;
+                self.busy_deadline = None;
+                Ok(PodiumTurn::Wait(due))
+            }
+            route::StepAction::HolderBusy(_) => {
+                let now = tokio::time::Instant::now();
+                if now >= deadline - PARK_RESERVE {
+                    return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+                }
+                if self.waiter.is_none() {
+                    self.waiter = authority
+                        .item_move_holder_root()
+                        .and_then(|root| root.holder_waiter_by(deadline - PARK_RESERVE));
+                }
+                Ok(PodiumTurn::Park {
+                    earliest: now + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
+                    deadline,
+                })
+            }
             route::StepAction::Dispatch(
                 dispatch @ Dispatch::Step(
                     StepOutcome {
@@ -878,6 +1138,8 @@ impl PodiumWalk {
                     _,
                 ),
             ) => {
+                self.waiter = None;
+                self.busy_deadline = None;
                 self.steps.pop_front();
                 services
                     .effects(stream, authority, admitted, dispatch)
@@ -889,7 +1151,11 @@ impl PodiumWalk {
                     due
                 }))
             }
-            route::StepAction::Dispatch(_) => Ok(PodiumTurn::Finish(refused())),
+            route::StepAction::Dispatch(_) => {
+                self.waiter = None;
+                self.busy_deadline = None;
+                Ok(PodiumTurn::Finish(self.refusal(admitted)?))
+            }
         }
     }
 

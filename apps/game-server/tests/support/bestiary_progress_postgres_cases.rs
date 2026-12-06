@@ -613,13 +613,13 @@ fn concurrent_kills_serialize_on_the_character_revision() -> TestResult {
             (
                 Ok(BestiaryKillOutcome::Committed(_)),
                 Err(
-                    BestiaryProgressError::Unavailable(DurabilityError::RootUnavailable)
+                    BestiaryProgressError::Unavailable(DurabilityError::RootNotReady)
                     | BestiaryProgressError::CharacterRevisionMismatch,
                 ),
             ) => 61,
             (
                 Err(
-                    BestiaryProgressError::Unavailable(DurabilityError::RootUnavailable)
+                    BestiaryProgressError::Unavailable(DurabilityError::RootNotReady)
                     | BestiaryProgressError::CharacterRevisionMismatch,
                 ),
                 Ok(BestiaryKillOutcome::Committed(_)),
@@ -642,11 +642,11 @@ fn concurrent_kills_serialize_on_the_character_revision() -> TestResult {
         match (left, right) {
             (
                 Ok(BestiaryKillOutcome::Committed(_)),
-                Err(BestiaryProgressError::Unavailable(DurabilityError::RootUnavailable))
+                Err(BestiaryProgressError::Unavailable(DurabilityError::RootNotReady))
                 | Ok(BestiaryKillOutcome::AlreadyCommitted(_)),
             )
             | (
-                Err(BestiaryProgressError::Unavailable(DurabilityError::RootUnavailable))
+                Err(BestiaryProgressError::Unavailable(DurabilityError::RootNotReady))
                 | Ok(BestiaryKillOutcome::AlreadyCommitted(_)),
                 Ok(BestiaryKillOutcome::Committed(_)),
             ) => {}

@@ -105,7 +105,7 @@ pub(super) async fn recover_source_use(
     }
     if point == RecoveryPoint::BeforeNames {
         let permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("source recovery lane")?;
         owner

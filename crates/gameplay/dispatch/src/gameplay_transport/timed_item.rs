@@ -266,7 +266,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(ItemKey::Instance(item)) = target else {
             return refusal(TimedDisposition::Stale);
         };
-        let _lane = self.spell_lane_permit().await?;
+        let _lane = self.optional_spell_lane_permit().await?;
         if !self
             .states
             .player_trades

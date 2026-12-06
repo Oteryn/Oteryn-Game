@@ -874,6 +874,10 @@ impl NpcConversations {
 }
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static BANK_CONFIRMATION_ENQUEUE: (
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    );
     pub(super) static ROBBERY_DIALOGUE_OBSERVED: (
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
@@ -893,6 +897,30 @@ pub(super) async fn npc_bank_talk(
     use crate::durability::bank::{BankError, BankNpcSource};
     use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_npc::bank_npc::BankAmountKind;
+    async fn retry_bank_holder<T>(
+        retry: &super::AdmissionRetryBudget<'_>,
+        mut step: impl AsyncFnMut() -> Result<T, BankError>,
+    ) -> Result<T, BankError> {
+        loop {
+            match crate::durability::with_holder_deadline(retry.deadline, step()).await {
+                Err(BankError::Unavailable(error))
+                    if error.is_holder_unavailable()
+                        || matches!(
+                            error,
+                            crate::durability::DurabilityError::RootPassDeadlineExceeded
+                        ) =>
+                {
+                    if !retry
+                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(BankError::Unavailable(error));
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
     if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
         return outcome;
     }
@@ -933,7 +961,7 @@ pub(super) async fn npc_bank_talk(
         .ok()
         .map(|id| CommandRef::new(session, id));
     let mut _trade_permit = if intent.text.to_ascii_lowercase().contains("yes") {
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Some(permit) = admission.optional_spell_lane_permit().await else {
             // The lane's retained work belongs to an earlier operation. This NPC
             // command has attempted no mutation and has no retained invocation yet.
             return rejected();
@@ -1153,7 +1181,7 @@ pub(super) async fn npc_bank_talk(
             return outcome;
         }
         if yes {
-            let Some(permit) = admission.spell_lane_permit().await else {
+            let Some(permit) = admission.optional_spell_lane_permit().await else {
                 return unknown();
             };
             _trade_permit = Some(permit);
@@ -1540,16 +1568,32 @@ pub(super) async fn npc_bank_talk(
         // Consuming the matched confirmation reserves this command under the current NPC,
         // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
         drop(runtime);
-        match admission
-            .root
-            .enqueue_npc_bank(
-                admission.character,
-                admission.holder,
-                fence,
-                source,
-                request,
-            )
-            .await
+        #[cfg(test)]
+        if let Ok((entered, resume)) = BANK_CONFIRMATION_ENQUEUE.try_with(Clone::clone) {
+            entered.notify_one();
+            resume.notified().await;
+        }
+        let retry = super::AdmissionRetryBudget::for_command(admission.root);
+        match retry_bank_holder(&retry, async || {
+            let _permit = match _trade_permit.take() {
+                Some(permit) => permit,
+                None => admission.queued_spell_lane().await?,
+            };
+            if !admission.states.player_trades.physical_service(session) {
+                return Err(BankError::AuthorityRejected);
+            }
+            admission
+                .root
+                .enqueue_npc_bank(
+                    admission.character,
+                    admission.holder,
+                    fence,
+                    source.clone(),
+                    request.clone(),
+                )
+                .await
+        })
+        .await
         {
             Ok(()) => {}
             Err(BankError::Unavailable(_)) => return unknown(),
@@ -1569,10 +1613,17 @@ pub(super) async fn npc_bank_talk(
             }
             Err(_) => return rejected(),
         }
-        return match admission
-            .root
-            .resume_npc_bank(admission.character, admission.holder, fence, reference)
-            .await
+        return match retry_bank_holder(&retry, async || {
+            let _permit = admission.queued_spell_lane().await?;
+            if !admission.states.player_trades.physical_service(session) {
+                return Err(BankError::AuthorityRejected);
+            }
+            admission
+                .root
+                .resume_npc_bank(admission.character, admission.holder, fence, reference)
+                .await
+        })
+        .await
         {
             Ok(Some(completion)) => {
                 completed_bank_talk(

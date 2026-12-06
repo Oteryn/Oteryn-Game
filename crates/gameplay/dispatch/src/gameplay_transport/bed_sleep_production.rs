@@ -35,7 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(UseOutcome::rejected());
         }
-        let Some(_lane) = self.spell_lane_permit().await else {
+        let Some(_lane) = self.optional_spell_lane_permit().await else {
             return Ok(UseOutcome::rejected());
         };
         {

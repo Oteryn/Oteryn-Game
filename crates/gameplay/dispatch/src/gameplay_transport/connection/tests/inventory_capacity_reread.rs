@@ -75,8 +75,8 @@ impl FreshAdmissionAuthority for RereadAuthority {
         _: ExactActorRef,
         _: UseCommand,
         _: Request,
-    ) -> Option<ItemMoveOutcome> {
-        Some(ItemMoveOutcome::Moved)
+    ) -> Result<Option<ItemMoveOutcome>, crate::durability::HolderBusy> {
+        Ok(Some(ItemMoveOutcome::Moved))
     }
 
     async fn committed_equipment_move(

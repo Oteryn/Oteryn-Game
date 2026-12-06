@@ -34,6 +34,12 @@ struct FloorItems {
     height: u16,
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static HOUSE_STEP_PREPARED_LANE:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn plan_house_podium_approach(
         &self,
@@ -179,10 +185,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
             if !context.3
-                && !matches!(
-                    result,
-                    Err(crate::durability::DurabilityError::RootUnavailable)
-                )
+                && !result
+                    .as_ref()
+                    .is_err_and(|error| error.is_holder_unavailable())
             {
                 return result.ok().map(|()| context.2);
             }
@@ -190,6 +195,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
+                if let Err(error) = &result
+                    && let Some(busy) = error.holder_busy()
+                {
+                    crate::gameplay_transport::park_command(busy);
+                }
                 return None;
             }
         }
@@ -201,67 +211,83 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
     ) -> Reply {
-        // An uncertain native food commit must settle before movement reads its
-        // SPEED predecessor. The resolver takes and releases this same lane.
-        if !crate::gameplay_transport::hireling::resolve_pending_lamp(self, actor, session).await
-            || !crate::gameplay_transport::item_use::gourmet::resolve(self, actor, session).await
-            || !self.ensure_source_map_initialized().await
-        {
-            return (StepOutcome::rejected(), None);
-        }
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await
-        else {
+        let prepare = Box::pin(async {
+            // An uncertain native food commit must settle before movement reads its
+            // SPEED predecessor. The resolver takes and releases this same lane.
+            if !crate::gameplay_transport::hireling::resolve_pending_lamp(self, actor, session)
+                .await
+                || !crate::gameplay_transport::item_use::gourmet::resolve(self, actor, session)
+                    .await
+                || !self.ensure_source_map_initialized().await
+            {
+                return None;
+            }
+            let current = FreshAdmissionStore::from_root(self.root.clone())
+                .current_session_at(session)
+                .await;
+            let (current, _) = crate::gameplay_transport::flag_lane_checkout(
+                crate::gameplay_transport::CheckoutResult::classify(current).checkout_outcome(),
+            )?;
+            if current.session_state() != GameSessionState::Active {
+                return None;
+            }
+            let fence = crate::gameplay_transport::item_fence_of(current)?;
+            let _lane = crate::gameplay_transport::flag_lane_checkout(
+                self.try_spell_lane_permit().await.checkout_outcome(),
+            )?;
+            #[cfg(test)]
+            if let Ok(barrier) = HOUSE_STEP_PREPARED_LANE.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            let expected = runtime.read_house_movement(actor, session).ok()?;
+            let state = expected.state();
+            if state.scope != fence.runtime_scope
+                || state.generation != fence.scope_ownership_generation
+                || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || state.lease.generation() != fence.character_lease_generation
+                || !states.current_cooldown_transport(
+                    actor,
+                    session,
+                    fence.connection_generation.get(),
+                )
+                || states.is_dead(actor)
+                || states.has_pending_spell_commit(actor, session)
+                || self.movement_cells().scope().world_id != self.world_id
+                || self.movement_cells().scope().generation_digest
+                    != runtime.content_pin().server_artifact_digest()
+                || crate::gameplay_transport::item_ref_admission::pinned_index(
+                    &runtime,
+                    self.active_generation,
+                )
+                .is_none()
+            {
+                return None;
+            }
+            let house = HouseId::new(self.world_id, &state.house)?;
+            let request = HouseStepReadRequest {
+                fence,
+                origin_channel: *self.channel_id.as_bytes(),
+                house,
+                content_digest: runtime.content_pin().server_artifact_digest(),
+            };
+            Some((request, expected, fence))
+        });
+        let limit = crate::durability::holder_deadline();
+        let prepared = match limit {
+            Some(limit) => tokio::time::timeout_at(limit, prepare).await.ok().flatten(),
+            None => prepare.await,
+        };
+        let Some((request, expected, fence)) = prepared else {
             return (StepOutcome::rejected(), None);
         };
-        if current.session_state() != GameSessionState::Active {
-            return (StepOutcome::rejected(), None);
-        }
-        let Some(fence) = crate::gameplay_transport::item_fence_of(current) else {
-            return (StepOutcome::rejected(), None);
-        };
-        let Some(lane) = self.spell_lane_permit().await else {
-            return (StepOutcome::rejected(), None);
-        };
-        let (runtime, states) = self.runtime_with_spell_states().await;
-        let Ok(expected) = runtime.read_house_movement(actor, session) else {
-            return (StepOutcome::rejected(), None);
-        };
-        let state = expected.state();
-        if state.scope != fence.runtime_scope
-            || state.generation != fence.scope_ownership_generation
-            || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
-            || state.lease.generation() != fence.character_lease_generation
-            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
-            || states.is_dead(actor)
-            || states.has_pending_spell_commit(actor, session)
-            || self.movement_cells().scope().world_id != self.world_id
-            || self.movement_cells().scope().generation_digest
-                != runtime.content_pin().server_artifact_digest()
-            || crate::gameplay_transport::item_ref_admission::pinned_index(
-                &runtime,
-                self.active_generation,
-            )
-            .is_none()
-        {
-            return (StepOutcome::rejected(), None);
-        }
-        let Some(house) = HouseId::new(self.world_id, &state.house) else {
-            return (StepOutcome::rejected(), None);
-        };
-        let request = HouseStepReadRequest {
-            fence,
-            origin_channel: *self.channel_id.as_bytes(),
-            house,
-            content_digest: runtime.content_pin().server_artifact_digest(),
-        };
-        drop(states);
-        drop(runtime);
-        drop(lane);
         let retry = AdmissionRetryBudget::for_command(self.root);
         let mut context = (self, expected, (StepOutcome::rejected(), None), false);
         loop {
+            if limit.is_some_and(|limit| tokio::time::Instant::now() >= limit) {
+                return context.2;
+            }
             context.3 = false;
             let result = self
                 .root
@@ -295,6 +321,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             doors: doors.blocking_cells(),
                             outcome: (StepOutcome::rejected(), None),
                         };
+                        if limit.is_some_and(|limit| tokio::time::Instant::now() >= limit) {
+                            return false;
+                        }
                         let moved = turn.apply(read);
                         *outcome = turn.outcome;
                         if moved {
@@ -320,13 +349,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return context.2;
                 }
                 tokio::time::sleep(delay).await;
-            } else if !matches!(
-                result,
-                Err(crate::durability::DurabilityError::RootUnavailable)
-            ) || !retry
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await
+            } else if !result
+                .as_ref()
+                .is_err_and(|error| error.is_holder_unavailable())
+                || !retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
             {
+                if let Err(error) = &result
+                    && let Some(busy) = error.holder_busy()
+                {
+                    crate::gameplay_transport::park_command(busy);
+                }
                 return context.2;
             }
         }
@@ -765,7 +799,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<bool, crate::durability::DurabilityError> {
         if !self.ensure_source_map_initialized().await {
             // Source readiness can change while the shared holder is busy.
-            return Err(crate::durability::DurabilityError::RootUnavailable);
+            return Err(crate::durability::DurabilityError::RootNotReady);
         }
         let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
@@ -780,7 +814,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(false);
         };
         let lane = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(crate::durability::DurabilityError::Unavailable)?;
         let (runtime, states) = self.runtime_with_spell_states().await;
@@ -858,7 +892,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             otherwise => otherwise.and(
                 context
                     .3
-                    .ok_or(crate::durability::DurabilityError::RootUnavailable),
+                    .ok_or(crate::durability::DurabilityError::RootNotReady),
             ),
         }
     }

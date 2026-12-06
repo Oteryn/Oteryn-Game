@@ -36,12 +36,13 @@ async fn retry_source_boss_reconcile<T>(
     let budget = super::super::AdmissionRetryBudget::for_command(root);
     loop {
         match attempt().await {
-            Err(DurabilityError::RootUnavailable)
-                if budget
-                    .retries_unavailable(
-                        crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
-                    )
-                    .await => {}
+            Err(error)
+                if error.is_holder_unavailable()
+                    && budget
+                        .retries_unavailable(
+                            crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                        )
+                        .await => {}
             result => return result,
         }
     }
@@ -267,7 +268,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(fence)) => Ok(fence),
-            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => {
+            Err(error)
+                if error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
+            {
                 Err(UseDisposition::Exhausted)
             }
             _ => Err(UseDisposition::Rejected),
@@ -454,8 +458,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return UseDisposition::Rejected;
             }
-            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded)
-                if staged.get().is_none() =>
+            Err(error)
+                if (error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded))
+                    && staged.get().is_none() =>
             {
                 return UseDisposition::Exhausted;
             }
@@ -472,7 +478,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.1.notified().await;
         }
 
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return UseDisposition::Rejected;
         };
         self.finish_source_boss_payment(map, admission.id, Ok(true))
@@ -491,12 +497,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The transaction can only make a non-blocking visit to the owner.
         // The party and lever reservations outlive the channel lane.
         let Some(_permit) = self.spell_lane.try_acquire_unparked() else {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         };
         let (Ok(mut runtime), Ok(mut states)) =
             (self.runtime.try_lock(), self.states.spell_states.try_lock())
         else {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         };
         let mut pending = self
             .states
@@ -505,7 +511,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .lock()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         if pending.is_some() {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         if !self.source_boss_roster_current(&runtime, actor, source, roster, party)
             || roster
@@ -520,7 +526,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .any(|&(_, _, session, _)| self.source_boss_publishing(session))
         {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let Some(lever) =
             source
@@ -684,7 +690,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|p| p.admission.clone())
         };
         pending_admission()?;
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Some(UseDisposition::Rejected);
         };
         // Reconcile a retained payment before fresh map admission sees the held lever.
@@ -788,7 +794,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if session.is_some() {
             return retry_source_boss_reconcile(self.root, async || {
-                let Some(_permit) = self.spell_lane_permit().await else {
+                let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return Ok(false);
                 };
                 let Some((admission, wire_command, active)) = admission() else {
@@ -816,7 +822,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(false);
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let Some((admission, wire_command, active)) = admission() else {
@@ -971,7 +977,7 @@ async fn fresh_source_boss_reconcile_queues_on_holder_refusal()
                     root.checkout_semantic_pass().checkout_outcome(),
                     CheckoutOutcome::Busy(_)
                 ));
-                Err(DurabilityError::RootUnavailable)
+                Err(DurabilityError::RootNotReady)
             } else {
                 Ok(true)
             }

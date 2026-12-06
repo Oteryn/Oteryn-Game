@@ -250,7 +250,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.proceed.notified().await;
         }
         // The lane precedes character revisions, as in quest/death settlement.
-        let _lane = owner.spell_lane_permit().await.ok_or(Unavailable)?;
+        let _lane = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or(Unavailable)?;
         let _revision = owner.revision_sequencer.acquire(fence.character_id).await;
         let mut runtime = owner.runtime.lock().await;
         let mut spells = owner.states.spell_states.lock().await;
@@ -551,7 +554,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let scoped = self.resolve_runtime_view(pending.next).await?;
         let owner = scoped.as_ref().unwrap_or(self);
         let fence = pending.next.item_fence.ok_or(())?;
-        let _lane = owner.spell_lane_permit().await.ok_or(())?;
+        let _lane = owner.optional_spell_lane_permit().await.ok_or(())?;
         let _revision = owner.revision_sequencer.acquire(fence.character_id).await;
         let mut runtime = owner.runtime.lock().await;
         let mut spells = owner.states.spell_states.lock().await;

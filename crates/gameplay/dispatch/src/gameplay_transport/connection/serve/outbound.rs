@@ -203,7 +203,9 @@ where
         session.inventory_capacity_refresh_at = None;
     }
     match dispatch {
-        Dispatch::Retry(_) => unreachable!("parked commands have no outbound effects"),
+        Dispatch::WakeUnavailable | Dispatch::ReceiptReadUnavailable => {
+            return Err(ServeEnd::ControlLost("wake_exit_missing"));
+        }
         Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
             use oteryn_protocol_oteryn::zones_nologout::{IN_FIGHT_MESSAGE, NO_LOGOUT_MESSAGE};
             let text = if matches!(dispatch, Dispatch::NoLogout) {

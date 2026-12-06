@@ -9,7 +9,7 @@ pub(super) async fn check(
     use crate::durability::spell_item_transaction::{
         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
     };
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
     for (index, session) in admitted.iter().enumerate() {

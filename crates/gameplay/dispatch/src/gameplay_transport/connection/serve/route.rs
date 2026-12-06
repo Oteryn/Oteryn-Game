@@ -2,8 +2,10 @@
 
 use super::*;
 
+#[must_use]
 pub(super) enum StepAction {
     Wait(tokio::time::Instant),
+    HolderBusy(crate::gameplay_transport::HolderBusy),
     Dispatch(Dispatch),
 }
 
@@ -42,21 +44,29 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 // CHASE-1: client intent wins; the pending chase step and its route drop.
                 session.chase_due = None;
                 session.chase_yielded = false;
-                authority
-                    .yield_chase_to_client(session.actor, session.admitted.game_session_id)
-                    .await;
-                let now = tokio::time::Instant::now();
-                let wait = match session.pacer.wait_until(now) {
-                    Some(due) => Some(due),
-                    None => {
-                        begin_actor_step(
-                            &mut session.pacer,
-                            authority,
-                            session.actor,
-                            &session.step_holder,
-                        )
-                        .await
+                let deadline = crate::gameplay_transport::operation_deadline(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                );
+                let Ok(wait) = crate::gameplay_transport::within_operation(deadline, async {
+                    authority
+                        .yield_chase_to_client(session.actor, session.admitted.game_session_id)
+                        .await;
+                    match session.pacer.wait_until(tokio::time::Instant::now()) {
+                        Some(due) => Some(due),
+                        None => {
+                            begin_actor_step(
+                                &mut session.pacer,
+                                authority,
+                                session.actor,
+                                &session.step_holder,
+                            )
+                            .await
+                        }
                     }
+                })
+                .await
+                else {
+                    return StepAction::Dispatch(Dispatch::WakeUnavailable);
                 };
                 if let Some(due) = wait {
                     return StepAction::Wait(due);
@@ -70,7 +80,17 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                     .await
                     {
                         Ok(outcome) => outcome,
-                        Err(busy) => return StepAction::Dispatch(Dispatch::Retry(busy)),
+                        Err(busy) => {
+                            record_actor_step(
+                                &mut session.pacer,
+                                authority,
+                                session.actor,
+                                &session.step_holder,
+                                None,
+                            )
+                            .await;
+                            return StepAction::HolderBusy(busy);
+                        }
                     };
                 // The command still terminalizes its committed STEP if
                 // owner notification used up the remaining publication time.
@@ -160,9 +180,12 @@ where
             match reply {
                 LogoutReply::NoLogout => Dispatch::NoLogout,
                 LogoutReply::Result(result) => Dispatch::Logout(result),
-                // §1.6 unknown outcome: no result; the loss lifecycle reconciles the row.
+                // The shared exit leaves the reserved result for release reconciliation.
                 LogoutReply::Unknown => {
-                    return Err(ServeEnd::Disconnected);
+                    crate::gameplay_transport::advance_write(
+                        crate::gameplay_transport::WriteState::Unresolved,
+                    );
+                    Dispatch::WakeUnavailable
                 }
             }
         },

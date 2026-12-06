@@ -126,7 +126,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GuildReply::Rejected;
         };
         let trade_permit = if intent.operation == 4 {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return GuildReply::Rejected;
             };
             if !self

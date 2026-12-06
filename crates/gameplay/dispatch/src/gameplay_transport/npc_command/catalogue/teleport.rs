@@ -156,7 +156,7 @@ pub(in crate::gameplay_transport) async fn commit(
         Ok(None) => {}
         Err(error) => return Some(Err(error)),
     }
-    let permit = admission.spell_lane_permit().await?;
+    let permit = admission.optional_spell_lane_permit().await?;
     let mut slot = admission
         .revision_sequencer
         .acquire(fence.character_id)

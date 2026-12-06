@@ -21,7 +21,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
         let command_id = CommandId::new(command.command_id).ok()?;
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(command.game_session_id, command_id),
             source: [0; 16],
@@ -167,7 +167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }))
         };
         let command_id = CommandId::new(command.command_id).ok()?;
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let request = ConsumeTransformRequest {
             command: CommandRef::new(command.game_session_id, command_id),
             source: id,

@@ -149,7 +149,7 @@ async fn observe_until(
         .await;
         if let Ok(mut reason) = unfinished.lock() {
             *reason = match &failure {
-                Some(ReadFailure::Durable(crate::durability::DurabilityError::RootUnavailable)) => {
+                Some(ReadFailure::Durable(error)) if error.is_holder_unavailable() => {
                     Some(ObservationError::HolderBusy)
                 }
                 Some(ReadFailure::Changed { current_revision }) => {
@@ -200,7 +200,7 @@ async fn observe_until(
         }
     };
     result.map_err(|error| match error {
-        crate::durability::DurabilityError::RootUnavailable => ObservationError::HolderBusy,
+        error if error.is_holder_unavailable() => ObservationError::HolderBusy,
         _ => ObservationError::Unavailable,
     })?
 }

@@ -25,6 +25,8 @@ pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, Save
 mod movement;
 #[cfg(test)]
 pub(super) use movement::HOUSE_STEP_BUSY;
+#[cfg(test)]
+pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
@@ -197,7 +199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let Some(lane) = self.spell_lane_permit().await else {
+        let Some(lane) = self.optional_spell_lane_permit().await else {
             return refuse();
         };
         let (mut runtime, spells, attack) = self.runtime_with_combat_states().await;
@@ -423,10 +425,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await;
                 #[cfg(test)]
-                if matches!(
-                    attempt,
-                    Err(crate::durability::DurabilityError::RootUnavailable)
-                ) && let Some(barrier) = &barrier
+                if attempt
+                    .as_ref()
+                    .is_err_and(|error| error.is_holder_unavailable())
+                    && let Some(barrier) = &barrier
                 {
                     barrier.busy.notify_one();
                 }
@@ -435,8 +437,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         drop(budget);
         let (ack, payload) = match committed {
-            Ok(HouseTransferOutcome::Committed(ack, payload)) => (ack, payload),
+            Ok(HouseTransferOutcome::Committed(ack, payload)) => {
+                // Until custody publication has the successor session, keep the
+                // reservation recoverable if the authority cannot finish the handoff.
+                super::advance_write(super::WriteState::Unresolved);
+                (ack, payload)
+            }
             result => {
+                if result
+                    .as_ref()
+                    .is_err_and(|error| !error.is_holder_unavailable())
+                {
+                    super::advance_write(super::WriteState::Unresolved);
+                }
                 let store = FreshAdmissionStore::from_root(self.root.clone());
                 let (source, _) = super::AdmissionRetryBudget::for_command(self.root)
                     .retry_command_guard(async || {
@@ -450,7 +463,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return None;
                 }
-                let _lane = self.spell_lane_permit().await?;
+                let _lane = self.optional_spell_lane_permit().await?;
                 let mut runtime = self.runtime.lock().await;
                 if intent.exit {
                     runtime
@@ -484,7 +497,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let timed = &self.states.timed_items;
         let (lane, mut runtime, mut spells, mut attack, mut clocks) = loop {
-            let lane = self.spell_lane_permit().await?;
+            let lane = self.optional_spell_lane_permit().await?;
             let (runtime, spells, attack) = self.runtime_with_combat_states().await;
             if let Ok(clocks) = timed.sessions.try_lock() {
                 break (lane, runtime, spells, attack, clocks);
@@ -822,7 +835,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(RecoveryCapabilityRequired);
         }
         self.reserve_precondition().await?;
-        let lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+        let lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         let (runtime, mut states) = self.runtime_with_spell_states().await;
         let (retained_actor, loss) = if let Some((actor, _)) = runtime
             .house_player_for_session(retained_destination)
@@ -1064,7 +1077,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .transpose()?;
         // Reuse the exact live predecessor if this recovery has a retained actor.
         let predecessor = {
-            let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+            let _lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
             let (runtime, spells) = self.runtime_with_spell_states().await;
             retained_actor.map(|actor| {
                 (
@@ -1271,10 +1284,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await;
                 let (_, _, installed) = context;
                 busy |= installed.is_none()
-                    && matches!(
-                        result,
-                        Err(crate::durability::DurabilityError::RootUnavailable)
-                    );
+                    && result
+                        .as_ref()
+                        .is_err_and(|error| error.is_holder_unavailable());
                 // SQL cleanup cannot undo a placement already published by the callback.
                 installed.unwrap_or(match result {
                     Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
@@ -1296,10 +1308,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(installed) = installed {
                     installed
                 } else {
-                    busy = matches!(
-                        read,
-                        Err(crate::durability::DurabilityError::RootUnavailable)
-                    );
+                    busy = read
+                        .as_ref()
+                        .is_err_and(|error| error.is_holder_unavailable());
                     match read {
                         Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
                         _ => Err(Unavailable),
