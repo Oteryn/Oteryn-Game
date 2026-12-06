@@ -3,7 +3,7 @@
 include!(concat!(env!("OUT_DIR"), "/postgres_read_cases_mounts.rs"));
 
 use super::*;
-use crate::store::{IdempotencyStore, NonceStore, PostgresStore};
+use crate::store::{FinishError, IdempotencyStore, NonceStore, PostgresStore};
 use sqlx::{
     Connection, Executor, PgConnection,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -126,7 +126,7 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     );
     assert_eq!(
         store.finish(&r, "changed", &value, NOW).await.err(),
-        Some(ErrorCode::AdmIdempotencyConflict)
+        Some(FinishError::Rejected(ErrorCode::AdmIdempotencyConflict))
     );
     let prior = store
         .lookup(&r.admin_operation_id)
@@ -187,7 +187,7 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     );
     Ok(())
 }
-fn code(e: ErrorCode) -> String {
+fn code(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
 }
 

@@ -2,18 +2,32 @@ use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
     config::Config,
-    store::{IdempotencyStore, NonceStore},
+    store::{FinishError, IdempotencyStore, NonceStore},
 };
 use ErrorCode as E;
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex},
 };
+#[derive(Clone, Copy, Default)]
+enum CommitFault {
+    #[default]
+    None,
+    LostReply,
+    NotYetVisible,
+    ForeignBinding,
+    Unavailable,
+    LookupStalled,
+}
+
 #[derive(Default)]
 pub struct MemoryStore {
     nonces: BTreeMap<String, i64>,
     results: BTreeMap<String, (String, Response)>,
     delay_ack_reply: bool,
+    commit_fault: CommitFault,
+    commit_attempted: bool,
+    recovery_reads: usize,
     rejected_audits: usize,
 }
 impl NonceStore for MemoryStore {
@@ -29,9 +43,9 @@ impl IdempotencyStore for MemoryStore {
     async fn finish_ack(
         &mut self,
         commit: crate::store::AlertAckCommit<'_>,
-    ) -> Result<Response, E> {
-        if !self.delay_ack_reply {
-            return Err(E::AdmTargetUnavailable);
+    ) -> Result<Response, FinishError> {
+        if !self.delay_ack_reply && matches!(self.commit_fault, CommitFault::None) {
+            return Err(E::AdmTargetUnavailable.into());
         }
         let response = self
             .finish(
@@ -40,9 +54,11 @@ impl IdempotencyStore for MemoryStore {
                 commit.response,
                 commit.now,
             )
-            .await?;
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        Ok(response)
+            .await;
+        if self.delay_ack_reply {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        response
     }
 
     async fn audit(&mut self, _: &Request, _: &str, _: &Response, _: i64) -> Result<(), E> {
@@ -51,6 +67,14 @@ impl IdempotencyStore for MemoryStore {
     }
 
     async fn lookup(&mut self, id: &str) -> Result<Option<(String, Response)>, E> {
+        if self.commit_attempted && !matches!(self.commit_fault, CommitFault::None) {
+            self.recovery_reads += 1;
+            match self.commit_fault {
+                CommitFault::Unavailable => return Err(E::AdmTargetUnavailable),
+                CommitFault::LookupStalled => return std::future::pending().await,
+                _ => {}
+            }
+        }
         Ok(self.results.get(id).cloned())
     }
     async fn finish(
@@ -59,17 +83,31 @@ impl IdempotencyStore for MemoryStore {
         d: &str,
         response: &Response,
         _: i64,
-    ) -> Result<Response, E> {
+    ) -> Result<Response, FinishError> {
         if let Some((prior, value)) = self.results.get(&r.admin_operation_id) {
             return if prior == d {
                 Ok(value.clone())
             } else {
-                Err(E::AdmIdempotencyConflict)
+                Err(E::AdmIdempotencyConflict.into())
             };
         }
-        self.results
-            .insert(r.admin_operation_id.clone(), (d.into(), response.clone()));
-        Ok(response.clone())
+        self.commit_attempted = true;
+        if !matches!(self.commit_fault, CommitFault::NotYetVisible) {
+            let binding = if matches!(self.commit_fault, CommitFault::ForeignBinding) {
+                "other-operation-binding"
+            } else {
+                d
+            };
+            self.results.insert(
+                r.admin_operation_id.clone(),
+                (binding.into(), response.clone()),
+            );
+        }
+        if matches!(self.commit_fault, CommitFault::None) {
+            Ok(response.clone())
+        } else {
+            Err(FinishError::CommitUnknown)
+        }
     }
 }
 #[derive(Clone, Default)]
@@ -369,6 +407,21 @@ async fn retained_read_result_is_bound_to_operation_and_target() -> Result<(), W
 async fn committed_alert_ack_reply_survives_request_deadline() -> Result<(), WireError> {
     let mut a = agent()?;
     a.store.delay_ack_reply = true;
+    let r = alert_ack_request(&mut a)?;
+    a.deliver(json!([r])).await.map_err(|e| format!("{e:?}"))?;
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    let delivered: Response =
+        serde_json::from_value(calls.first().ok_or("no delivery")?.1.clone())?;
+    assert_eq!(a.store.results.len(), 1);
+    assert_eq!(delivered.status, Status::Succeeded);
+    assert_eq!(a.store.rejected_audits, 0);
+    verify_signature(&delivered, &delivered.signature, &key().verifying_key())?;
+    Ok(())
+}
+
+fn alert_ack_request(
+    a: &mut Agent<FakeTransport, MemoryStore, FixedClock>,
+) -> Result<Request, WireError> {
     let op = Operation::OpsAlertsAck;
     a.policy.operations.insert(
         op.name().into(),
@@ -390,13 +443,80 @@ async fn committed_alert_ack_reply_survives_request_deadline() -> Result<(), Wir
     r.target = serde_json::from_value(json!({"world_id":"w-antica","node_id":"node-1"}))?;
     r.params = json!({"alert_id":uuid::Uuid::now_v7().to_string()});
     resign(&mut r)?;
+    Ok(r)
+}
+
+#[tokio::test(start_paused = true)]
+async fn lost_commit_reply_delivers_retained_alert_ack() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.store.delay_ack_reply = true;
+    let request = alert_ack_request(&mut a)?;
+    assert_retained_result_after_lost_commit(a, request).await
+}
+
+#[tokio::test]
+async fn lost_commit_reply_delivers_retained_read_result() -> Result<(), WireError> {
+    assert_retained_result_after_lost_commit(agent()?, request()?).await
+}
+
+async fn assert_retained_result_after_lost_commit(
+    mut a: Agent<FakeTransport, MemoryStore, FixedClock>,
+    r: Request,
+) -> Result<(), WireError> {
+    a.store.commit_fault = CommitFault::LostReply;
+    a.deliver(json!([&r])).await.map_err(|e| format!("{e:?}"))?;
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    let (endpoint, delivered) = calls.first().ok_or("no delivery")?;
+    assert_eq!(endpoint, "results");
+    assert_eq!(delivered["status"], "succeeded");
+    let (_, retained) = a
+        .store
+        .results
+        .get(&r.admin_operation_id)
+        .ok_or("no retention")?;
+    assert_eq!(delivered, &serde_json::to_value(retained)?);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(a.store.recovery_reads, 1);
+    assert_eq!(a.store.rejected_audits, 0);
+    verify_signature(retained, &retained.signature, &key().verifying_key())?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn unresolved_commit_sends_no_result_and_appends_no_rejection() -> Result<(), WireError> {
+    for ack in [true, false] {
+        for fault in [
+            CommitFault::NotYetVisible,
+            CommitFault::ForeignBinding,
+            CommitFault::Unavailable,
+            CommitFault::LookupStalled,
+        ] {
+            let mut a = agent()?;
+            a.store.commit_fault = fault;
+            let r = if ack {
+                alert_ack_request(&mut a)?
+            } else {
+                request()?
+            };
+            assert_eq!(a.deliver(json!([r])).await, Err(E::AdmTargetUnavailable));
+            assert!(a.store.commit_attempted);
+            assert_eq!(a.store.recovery_reads, 1);
+            assert_eq!(a.store.rejected_audits, 0);
+            assert!(a.transport.calls.lock().map_err(|_| "poisoned")?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn known_precommit_error_still_sends_one_rejection() -> Result<(), WireError> {
+    let mut a = agent()?;
+    let r = alert_ack_request(&mut a)?;
     a.deliver(json!([r])).await.map_err(|e| format!("{e:?}"))?;
     let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
-    let delivered: Response =
-        serde_json::from_value(calls.first().ok_or("no delivery")?.1.clone())?;
-    assert_eq!(a.store.results.len(), 1);
-    assert_eq!(delivered.status, Status::Succeeded);
-    assert_eq!(a.store.rejected_audits, 0);
-    verify_signature(&delivered, &delivered.signature, &key().verifying_key())?;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1["status"], "rejected");
+    assert_eq!(a.store.rejected_audits, 1);
+    assert!(!a.store.commit_attempted);
     Ok(())
 }

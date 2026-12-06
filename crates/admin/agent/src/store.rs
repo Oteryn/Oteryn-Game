@@ -20,13 +20,28 @@ pub struct AlertAckCommit<'a> {
     pub now: i64,
     pub deadline: tokio::time::Instant,
 }
+/// Whether finalization failed before COMMIT or lost proof of the outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FinishError {
+    /// Finalization stopped before submitting COMMIT.
+    Rejected(E),
+    /// COMMIT was attempted and the durable outcome needs confirmation.
+    CommitUnknown,
+}
+
+impl From<E> for FinishError {
+    fn from(error: E) -> Self {
+        Self::Rejected(error)
+    }
+}
+
 pub trait IdempotencyStore {
     /// A store without transactional alert ownership cannot acknowledge an alert.
     fn finish_ack(
         &mut self,
         _commit: AlertAckCommit<'_>,
-    ) -> impl Future<Output = Result<Response, E>> + Send {
-        std::future::ready(Err(E::AdmTargetUnavailable))
+    ) -> impl Future<Output = Result<Response, FinishError>> + Send {
+        std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
 
     /// Rejections have no retained idempotent result, but remain audit evidence.
@@ -48,7 +63,7 @@ pub trait IdempotencyStore {
         replay_digest: &str,
         response: &Response,
         now: i64,
-    ) -> impl Future<Output = Result<Response, E>> + Send;
+    ) -> impl Future<Output = Result<Response, FinishError>> + Send;
 }
 #[derive(Clone)]
 pub struct PostgresStore {
@@ -62,15 +77,14 @@ impl NonceStore for PostgresStore {
     }
 }
 impl IdempotencyStore for PostgresStore {
-    async fn finish_ack(&mut self, commit: AlertAckCommit<'_>) -> Result<Response, E> {
+    async fn finish_ack(&mut self, commit: AlertAckCommit<'_>) -> Result<Response, FinishError> {
         let prepared = tokio::time::timeout_at(commit.deadline, self.prepare_ack(&commit))
             .await
             .map_err(|_| E::AdmExpired)??;
         let (tx, response) = prepared;
         if let Some(tx) = tx {
             crate::read::check_deadline(commit.deadline)?;
-            // Once COMMIT is submitted, expiry cannot revoke a durable result.
-            tx.commit().await.map_err(ack_error)?;
+            commit_retained_result(tx).await?;
         }
         Ok(response)
     }
@@ -113,7 +127,7 @@ impl IdempotencyStore for PostgresStore {
         replay_digest: &str,
         response: &Response,
         now: i64,
-    ) -> Result<Response, E> {
+    ) -> Result<Response, FinishError> {
         let mut tx = self
             .pool
             .begin()
@@ -126,17 +140,22 @@ impl IdempotencyStore for PostgresStore {
             let row = sqlx::query("SELECT params_digest,result FROM admin_idempotency WHERE admin_operation_id=$1::uuid").bind(&request.admin_operation_id).fetch_one(&mut *tx).await.map_err(|_| E::AdmInternal)?;
             let prior: String = row.try_get("params_digest").map_err(|_| E::AdmInternal)?;
             if prior != replay_digest {
-                return Err(E::AdmIdempotencyConflict);
+                return Err(E::AdmIdempotencyConflict.into());
             }
             let value: serde_json::Value = row.try_get("result").map_err(|_| E::AdmInternal)?;
-            return serde_json::from_value(value).map_err(|_| E::AdmInternal);
+            return serde_json::from_value(value).map_err(|_| E::AdmInternal.into());
         }
         let params_digest = digest(&request.params).map_err(|_| E::AdmInternal)?;
         append_ledger(&mut tx, request, &params_digest, response, now, &[]).await?;
-        tx.commit().await.map_err(|_| E::AdmInternal)?;
+        commit_retained_result(tx).await?;
         Ok(response.clone())
     }
 }
+async fn commit_retained_result(tx: Transaction<'_, Postgres>) -> Result<(), FinishError> {
+    // A disconnected or timed-out COMMIT can already be durable.
+    tx.commit().await.map_err(|_| FinishError::CommitUnknown)
+}
+
 impl PostgresStore {
     async fn prepare_ack(
         &self,
