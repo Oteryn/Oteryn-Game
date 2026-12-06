@@ -123,21 +123,19 @@ pub(super) fn perform(
         Kind::Previous | Kind::Next => {
             let next = matches!(action.kind, Kind::Next);
             if action.key.tab == Tab::Quests {
-                let Some((shown, pages)) = state.displayed_quest_page else {
-                    return false;
-                };
+                let pages = model::quest_rows(&quest, state.hide_completed)
+                    .len()
+                    .div_ceil(32)
+                    .max(1);
                 state.quest_page = if next {
-                    shown.saturating_add(1).min(pages - 1)
+                    state.quest_page.saturating_add(1).min(pages - 1)
                 } else {
-                    shown.saturating_sub(1)
+                    state.quest_page.saturating_sub(1)
                 };
                 return true;
             }
-            let Some(book) = &state.displayed_spells else {
-                return false;
-            };
             if !book.selected {
-                link.spell_catalog_navigate_from(state.displayed_catalogue_page, next);
+                link.spell_catalog_navigate(next);
                 return true;
             }
             let current = book.page.as_ref().map_or(0, |p| p.page);
@@ -151,7 +149,7 @@ pub(super) fn perform(
             } else {
                 current.saturating_sub(1)
             };
-            return link.spellbook_request(book.filter.clone(), page);
+            return link.spellbook_request(book.filter, page);
         }
         _ => {}
     }

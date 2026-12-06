@@ -99,13 +99,7 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         return;
     }
     if control.kind == Kind::NextClaims {
-        if let Some(after) = state
-            .store
-            .as_ref()
-            .and_then(|displayed| displayed.inbox.next)
-        {
-            play.link.store_inbox_next_claim_page(after);
-        }
+        play.link.store_inbox_next_claim_page();
         return;
     }
     if control.kind == Kind::PlaceLamp {

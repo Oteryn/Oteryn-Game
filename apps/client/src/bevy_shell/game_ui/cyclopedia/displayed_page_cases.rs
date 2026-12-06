@@ -410,16 +410,32 @@ fn cyclopedia_receipt_paging_model_binds_controls_to_visible_page() -> TestResul
                 .find_map(|(entity, control)| (control.kind == direction).then_some(entity))
                 .ok_or("paging control absent")?;
             app.world_mut().trigger(Activate { entity: control });
-            assert_eq!(
-                surface.target(&outbox.poll_cyclopedia_command(&mut commands)?)?,
-                1
-            );
+            let request = outbox.poll_cyclopedia_command(&mut commands)?;
+            assert_eq!(surface.target(&request)?, 1);
+            let PlayCommand::Feature(request) = request else {
+                return Err("expected a Cyclopedia command".into());
+            };
+            assert!(outbox.bevy_start_cyclopedia_exchange(&request));
+            app.world_mut().trigger(Activate { entity: control });
             outbox.bevy_cyclopedia_result(&GatedCommandResult {
                 command_id: 9,
                 server_sequence: 9,
                 status,
                 payload: surface.payload(1)?,
             });
+
+            let label = if direction == Kind::Next {
+                "Next"
+            } else {
+                "Previous"
+            };
+            if let Ok(duplicate) = outbox.poll_cyclopedia_command(&mut commands) {
+                failures.push(format!(
+                    "{surface:?}: show page {shown}, {label} twice during one exchange, {status:?} => duplicate page {:?}",
+                    surface.target(&duplicate)
+                ));
+                continue;
+            }
 
             // The original revision of the control is still on screen.
             let marker = surface.confirmed_marker(shown);
@@ -434,11 +450,6 @@ fn cyclopedia_receipt_paging_model_binds_controls_to_visible_page() -> TestResul
                 .map_err(|error| error.into())
                 .and_then(|request| surface.target(&request));
             if !matches!(target, Ok(1)) {
-                let label = if direction == Kind::Next {
-                    "Next"
-                } else {
-                    "Previous"
-                };
                 failures.push(format!("{surface:?}: show page {shown}, {label}, {status:?}, {label} before projection => {target:?}"));
             }
         }

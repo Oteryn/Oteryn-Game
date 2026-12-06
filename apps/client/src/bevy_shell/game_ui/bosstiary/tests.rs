@@ -14,7 +14,6 @@ fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dy
     });
     let mut app = App::new();
     app.insert_non_send(owner);
-    install(&mut app);
     let entity = app
         .world_mut()
         .spawn((

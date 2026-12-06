@@ -114,10 +114,9 @@ fn activate(
         }
         Kind::RaidWarnings => play.link.cyclopedia_raid_warnings_refresh(true),
         Kind::Close => play.link.cyclopedia_atlas_close(),
-        Kind::Atlas(index) => play.link.cyclopedia_atlas_action_bound(&panel, index),
+        Kind::Atlas(index) => play.link.cyclopedia_atlas_action(index),
         Kind::Floor { previous } => play.link.cyclopedia_map_floor(previous),
         Kind::Explore(Intent::Donate) => state.donate = Some(state.serial),
-        Kind::Explore(Intent::AtlasNext) => play.link.cyclopedia_map_atlas_next(&panel),
         Kind::Explore(intent) => play.link.cyclopedia_map_request(intent),
     }
 }

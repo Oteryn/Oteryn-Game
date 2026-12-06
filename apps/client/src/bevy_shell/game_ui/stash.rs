@@ -282,16 +282,8 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         }
         Kind::Reverse if state.amount.is_none() => play.link.stash_reverse(),
         Kind::Sort if state.amount.is_none() => play.link.stash_sort(),
-        Kind::Previous | Kind::Next if state.amount.is_none() => {
-            if let Some(displayed) = &state.panel {
-                let intent = if kind == Kind::Next {
-                    Intent::Next
-                } else {
-                    Intent::Previous
-                };
-                play.link.stash_request_bound(displayed, intent);
-            }
-        }
+        Kind::Previous if state.amount.is_none() => play.link.stash_request(Intent::Previous),
+        Kind::Next if state.amount.is_none() => play.link.stash_request(Intent::Next),
         Kind::Refresh if state.amount.is_none() => play.link.stash_request(Intent::Refresh),
         _ => {
             return;

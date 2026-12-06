@@ -21,7 +21,7 @@ struct Choice {
 pub(super) struct Key {
     selected: (usize, u64),
     query: String,
-    pub(super) page: usize,
+    page: usize,
     entries: Vec<(u32, String, String)>,
 }
 

@@ -119,6 +119,10 @@ impl Outbox {
     pub(crate) fn bevy_blessing_holdings_result(&self, result: &GatedCommandResult) {
         input::test_reply(&mut lock(&self.0), None, true, result);
     }
+    pub(crate) fn bevy_start_cyclopedia_exchange(&self, command: &FeatureCommand) -> bool {
+        self.start_cyclopedia_exchange(command).is_some()
+    }
+
     pub(crate) fn bevy_cyclopedia_result(&self, result: &GatedCommandResult) {
         self.cyclopedia_character_result(result);
     }

@@ -482,9 +482,11 @@ fn perform(
         play.link.window_toggle(WINDOW, &[]);
         return;
     }
-    if play.view.gameplay_input_blocked(&play.link)
-        || state.snapshot.as_ref().is_none_or(|shown| !shown.selected)
-    {
+    let summary_click = control.kind == Kind::Tab(Tab::Items)
+        || (control.kind == Kind::Refresh && state.tab == Tab::Items);
+    let displayed_summary =
+        summary_click && state.snapshot.as_ref().is_some_and(|shown| shown.selected);
+    if play.view.gameplay_input_blocked(&play.link) || (!panel.selected && !displayed_summary) {
         return;
     }
     if let Kind::BadgeFilter(filter) = control.kind
@@ -569,11 +571,13 @@ fn perform(
             };
             let forward = control.kind == Kind::Next;
             let tab = state.displayed_tab;
-            if tab.can_page(forward, displayed)
-                && let Some(intent) = tab.page(forward, displayed)
-            {
-                play.link.cyclopedia_page_request(intent, displayed);
-            }
+            let Some(intent) = tab
+                .page(forward, displayed)
+                .filter(|_| tab != Tab::KillCredits || tab.can_page(forward, displayed))
+            else {
+                return;
+            };
+            play.link.cyclopedia_page_request(intent, displayed);
             return;
         }
         Kind::BadgeVisibility(_)
@@ -641,10 +645,7 @@ fn finish_filter(
         || owner.modal_active()
         || !panel.open
         || state.tab != Tab::Items
-        || state
-            .snapshot
-            .as_ref()
-            .is_none_or(|shown| !shown.holdings_selected)
+        || !panel.holdings_selected
         || panel.target.is_some()
         || !guard.allows(source)
     {

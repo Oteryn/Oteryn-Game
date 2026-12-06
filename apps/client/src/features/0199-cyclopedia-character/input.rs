@@ -121,6 +121,12 @@ pub(in crate::play) struct ActiveRequest {
     holdings_started: bool,
 }
 
+impl ActiveRequest {
+    fn matches_page(&self, opening: Opening, prepared: &PreparedRequest) -> bool {
+        self.entry.opening == Some(opening) && self.entry.prepared.command() == prepared.command()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::play) enum ReplyFor {
     Primary(u64),
@@ -335,15 +341,17 @@ fn submit_request(
         opening,
         prepared,
     };
-    let initializing =
-        mailbox.scope_pending || mailbox.scope_initialize || mailbox.activity_reset_commands;
-    let defer_support = entry.uses_window_queue()
-        && (initializing || (entry.prepared.is_item_summary() && entry.kind != Kind::HoldingsFilter));
+    let defer_support = entry.uses_window_queue() && entry.prepared.is_item_summary();
     if commands.is_closed() || (!defer_support && !entry.prepared.supported_by(panel)) {
         return false;
     }
     mailbox.cyclopedia_commands = Some(commands.downgrade());
-    if entry.uses_window_queue() || mailbox.cyclopedia_active.is_some() || initializing {
+    if entry.uses_window_queue()
+        || mailbox.cyclopedia_active.is_some()
+        || mailbox.scope_pending
+        || mailbox.scope_initialize
+        || mailbox.activity_reset_commands
+    {
         mailbox.cyclopedia_requests.retain(|previous| !previous.same_key(&entry));
         mailbox.cyclopedia_requests.push_back(entry);
         true
@@ -366,7 +374,7 @@ fn dispatch(
     let window_request = entry.uses_window_queue();
     let panel = &mut mailbox.cyclopedia_character;
     if window_request && entry.target == panel.target {
-        entry.prepared.bind_window_format(panel);
+        entry.prepared.bind_holdings_format(panel);
     }
     if !entry.prepared.supported_by(panel)
         || (!matches!(entry.kind, Kind::Vocation | Kind::Blessings) && entry.target != panel.target)
@@ -482,10 +490,10 @@ fn submit_inbox(
     // Repeated paging on the same displayed page can select the exact page already in flight.
     if matches!(intent, Intent::ItemsNext | Intent::ItemsPrevious)
         && mailbox.cyclopedia_requests.is_empty()
-        && mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
-            active.entry.opening == Some(opening)
-                && active.entry.prepared.command() == prepared.command()
-        })
+        && mailbox
+            .cyclopedia_active
+            .as_ref()
+            .is_some_and(|active| active.matches_page(opening, &prepared))
     {
         return;
     }
@@ -650,6 +658,8 @@ impl PlayLink {
         intent: Intent,
         displayed: &CyclopediaCharacterPanel,
     ) {
+        use oteryn_client_ui::{combat_occurrences::Page, cyclopedia_character::AugmentIntent};
+
         let mut mailbox = lock(&self.mailbox);
         if displayed.target != mailbox.cyclopedia_character.target {
             return;
@@ -657,6 +667,17 @@ impl PlayLink {
         if let Some(opening) = Window::Character.opening(&mailbox)
             && let Some(prepared) = PreparedRequest::character(displayed, intent)
         {
+            if matches!(
+                intent,
+                Intent::SpellAugments(AugmentIntent::Next | AugmentIntent::Previous)
+                    | Intent::KillCredits(Page::Next | Page::Previous)
+            ) && mailbox
+                .cyclopedia_active
+                .as_ref()
+                .is_some_and(|active| active.matches_page(opening, &prepared))
+            {
+                return;
+            }
             submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
         }
     }

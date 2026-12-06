@@ -219,8 +219,11 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_inbox_next_claim_page(&self, after: [u8; 16]) {
-        self.store_inbox_query_locked(&mut lock(&self.mailbox), Some(after));
+    pub(crate) fn store_inbox_next_claim_page(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if let Some(after) = mailbox.store.inbox.next {
+            self.store_inbox_query_locked(&mut mailbox, Some(after));
+        }
     }
 
     fn store_inbox_query_locked(

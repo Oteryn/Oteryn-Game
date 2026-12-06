@@ -12,8 +12,7 @@ struct Destination {
 }
 impl Stepper for Destination {
     fn feature_selected(&self, capability: u32) -> bool {
-        use oteryn_session::cyclopedia_character::gallery::owned;
-        matches!(capability, 199 | 450 | 451 | 487 | 506 | owned::CAPABILITY)
+        matches!(capability, 199 | 450 | 451 | 487 | 506)
             && self.scope.selection.contains(&capability)
     }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {

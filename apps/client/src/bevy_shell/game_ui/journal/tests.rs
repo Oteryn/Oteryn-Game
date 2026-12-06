@@ -349,12 +349,9 @@ fn journal_paging_bounds_large_confirmed_quest_lists_without_sending_commands() 
         generation: host.generation(),
         tab: Tab::Quests,
     };
-    let link = &host.play.as_ref().ok_or("play")?.link;
-    let displayed = model::quests(&link.quest_panel(), 31, false);
     let mut state = State {
         key: Some(key),
         quest_page: 31,
-        displayed_quest_page: displayed.quest_page,
         ..default()
     };
     assert!(actions::perform(
