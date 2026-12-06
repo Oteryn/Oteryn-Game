@@ -26,7 +26,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let budget = decode_wire_envelope(&input.frame)
+    let deadline = decode_wire_envelope(&input.frame)
         .ok()
         .and_then(|envelope| envelope.client_command(session.generation).ok())
         .and_then(|command| match command.command_type {
@@ -38,17 +38,31 @@ where
                 Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
             }
             _ => None,
-        });
-    if let Some(budget) = budget {
-        let deadline = input.received_at + budget;
-        return crate::gameplay_transport::within_operation(
-            deadline,
-            Box::pin(execute_inner(stream, authority, session, input)),
-        )
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?;
+        })
+        .map(|budget| input.received_at + budget);
+    let execution = start_execute_inner(stream, authority, session, input);
+    if let Some(deadline) = deadline {
+        return crate::gameplay_transport::within_operation(deadline, execution)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
     }
-    Box::pin(execute_inner(stream, authority, session, input)).await
+    execution.await
+}
+
+// Drop the construction frame before polling the future that owns the
+// pre-dispatch hooks and command execution.
+#[inline(never)]
+fn start_execute_inner<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    input: inbound::Input,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(execute_inner(stream, authority, session, input))
 }
 
 // Construct the generated route off the command poll frame and pass only
