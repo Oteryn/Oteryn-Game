@@ -67,13 +67,13 @@ impl<S: AsyncRead + Unpin> AsyncRead for CaptureStream<S> {
         let result = ready!(Pin::new(&mut this.stream).poll_read(cx, buf));
         let bytes = &buf.filled()[before..];
         this.observe(bytes);
-        // A bare transport EOF can be surfaced as UnexpectedEof by TLS.
-        let eof = bytes.is_empty()
-            && match &result {
-                Ok(()) => true,
-                Err(error) => error.kind() == io::ErrorKind::UnexpectedEof,
-            };
-        if eof && reading && this.prefix_read == 0 && this.body_remaining == 0 {
+        // TLS can report a truncated record before delivering any plaintext.
+        if result.is_ok()
+            && reading
+            && bytes.is_empty()
+            && this.prefix_read == 0
+            && this.body_remaining == 0
+        {
             return Poll::Ready(Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 FrameBoundaryEof,

@@ -11,8 +11,52 @@ use oteryn_protocol_oteryn::{
     encode_command_result, encode_server_accepted, encode_single_chunk_snapshot,
 };
 use oteryn_protocol_oteryn::{world_object, world_spatial};
-use std::{cell::RefCell, collections::BTreeMap, time::Duration};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use std::{
+    cell::RefCell, collections::BTreeMap, io, pin::Pin, task::{Context, Poll, ready},
+    time::Duration,
+};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
+
+const TLS_EOF: &str = "truncated TLS record";
+
+struct TestStream {
+    stream: DuplexStream,
+    error_on_eof: bool,
+}
+
+impl AsyncRead for TestStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buf.filled().len();
+        let reading = buf.remaining() != 0;
+        ready!(Pin::new(&mut self.stream).poll_read(cx, buf))?;
+        if self.error_on_eof && reading && buf.filled().len() == before {
+            return Poll::Ready(Err(io::Error::new(io::ErrorKind::UnexpectedEof, TLS_EOF)));
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl AsyncWrite for TestStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
 
 const INITIAL: wheel::WheelAllocationReply = wheel::WheelAllocationReply {
     refused: false,
@@ -33,6 +77,18 @@ enum ResourceReply {
     TruncatedPrefix,
     TruncatedBody,
     P07WrongCommand,
+    TlsEof,
+    P07TlsEof,
+}
+
+impl ResourceReply {
+    fn is_p07(self) -> bool {
+        matches!(self, Self::P07WrongCommand | Self::P07TlsEof)
+    }
+
+    fn is_tls_eof(self) -> bool {
+        matches!(self, Self::TlsEof | Self::P07TlsEof)
+    }
 }
 
 fn identity(marker: u8) -> [u8; 16] {
@@ -141,8 +197,9 @@ async fn peer(
         basic_fragments: 0,
         supreme_fragments: 0,
     });
-    for operation in 0..if n02 { 3 } else { 2 } {
-        let stale_reveal = operation == 1 && resource_reply == ResourceReply::P07WrongCommand;
+    let last_operation = if n02 { 2 } else { 1 };
+    for operation in 0..=last_operation {
+        let stale_reveal = operation == 1 && resource_reply.is_p07();
         for (offset, kind) in [
             if stale_reveal { atelier::COMMAND_TYPE_ATELIER_MUTATE } else { wheel::COMMAND_TYPE_WHEEL_ALLOCATION },
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
@@ -155,7 +212,8 @@ async fn peer(
             let frame = read_frame(&mut stream).await?;
             let command = decode_wire_envelope(&frame)?.client_command(generation)?;
             assert_eq!(command.command_type, kind);
-            if offset == 3 && ((operation == 0 && resource_reply == ResourceReply::WrongCommand) || stale_reveal) {
+            if offset == 3 && ((operation == 0 && resource_reply == ResourceReply::WrongCommand)
+                || (stale_reveal && resource_reply == ResourceReply::P07WrongCommand)) {
                 write_frame(
                     &mut stream,
                     &encode_command_result(generation, 10 + command.command_id, command.command_id + 1,
@@ -163,6 +221,10 @@ async fn peer(
                 )
                 .await?;
                 assert_eq!(stream.read(&mut [0]).await?, 0);
+                return Ok(state);
+            }
+            if offset == 3 && operation == last_operation && resource_reply.is_tls_eof() {
+                // No plaintext from the resource reply reaches the session.
                 return Ok(state);
             }
             if operation == 1 && offset == 3
@@ -315,10 +377,10 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     let (journey, state) = tokio::join!(
         async move {
             let mut streams = [Some(client), fresh_client].into_iter().flatten();
-            let mut connect = async |supported: &[u32]| -> TestResult<Session<CaptureStream<DuplexStream>>> {
+            let mut connect = async |supported: &[u32]| -> TestResult<Session<CaptureStream<TestStream>>> {
                 let stream = streams.next().ok_or("unexpected additional admission")?;
                 Ok(Session::admit(
-                    CaptureStream::new(stream),
+                    CaptureStream::new(TestStream { stream, error_on_eof: resource_reply.is_tls_eof() }),
                     Admission {
                         appearance_items: None,
                         schema_revision: 1,
@@ -333,7 +395,7 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
             };
             if n02 {
                 capture_journey(connect, |session| session, &capture, &diagnostic).await
-            } else if resource_reply == ResourceReply::P07WrongCommand {
+            } else if resource_reply.is_p07() {
                 let mut session = connect(&capture_capabilities()).await?;
                 client_row_p07::capture_journey(&mut session, &capture, &diagnostic).await
             } else {
@@ -374,6 +436,27 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     }
     let state = state?;
     assert_eq!(state.points, INITIAL.points);
+    if resource_reply.is_tls_eof() {
+        let error = journey.err().ok_or("row accepted a TLS EOF error as a clean disconnect")?;
+        assert!(matches!(error.downcast_ref::<SessionError>(),
+            Some(SessionError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof
+                && error.to_string() == TLS_EOF), "{error}");
+        assert!(!records.iter().any(|line| line.contains("RESOURCE_DISCONNECTED")), "{records:?}");
+        if n02 {
+            assert_eq!(state.revision, INITIAL.revision + 2);
+            assert!(captures.contains_key("n02-save-wheel.bin"));
+            assert!(captures.contains_key("n02-save-receipt.bin"));
+        } else {
+            let row = if resource_reply.is_p07() { "p07" } else { "p06" };
+            assert_eq!(state, INITIAL);
+            let bytes = captures.get(&format!("{row}-stale-wheel.bin")).ok_or("missing captured Wheel state")?;
+            assert_eq!(wheel::decode_wheel_reply(bytes).map_err(|error| format!("Wheel capture: {error:?}"))?, INITIAL);
+            assert!(captures.contains_key(&format!("{row}-stale-receipt.bin")));
+            assert!(!captures.contains_key(&format!("{row}-stale-resources.bin")));
+            assert!(!captures.contains_key(&format!("{row}-expected.txt")));
+        }
+        return Ok(());
+    }
     if matches!(resource_reply,
         ResourceReply::TruncatedPrefix | ResourceReply::TruncatedBody | ResourceReply::P07WrongCommand)
     {
@@ -528,4 +611,19 @@ fn p06_rejects_truncated_resource_prefix_and_preserves_wheel_evidence() -> TestR
 #[test]
 fn p07_rejects_wrong_stale_resource_command_id_and_preserves_wheel_evidence() -> TestResult {
     exercise(false, ResourceReply::P07WrongCommand)
+}
+
+#[test]
+fn p06_rejects_tls_eof_on_stale_save_and_preserves_wheel_evidence() -> TestResult {
+    exercise(false, ResourceReply::TlsEof)
+}
+
+#[test]
+fn p07_rejects_tls_eof_on_stale_reveal_and_preserves_wheel_evidence() -> TestResult {
+    exercise(false, ResourceReply::P07TlsEof)
+}
+
+#[test]
+fn n02_rejects_tls_eof_during_restore_after_verifying_allocation() -> TestResult {
+    exercise(true, ResourceReply::TlsEof)
 }
