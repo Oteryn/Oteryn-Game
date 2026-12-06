@@ -269,6 +269,11 @@ enum ProtocolDisposition {
   PROTOCOL_DISPOSITION_TRANSPORT_FATAL = 4;
 }
 
+enum PremiumTriggerKind {
+  PREMIUM_TRIGGER_UNSPECIFIED = 0;
+  PREMIUM_TRIGGER_PREMIUM_ONLY_CHANNEL = 1;
+}
+
 message ProtocolError {
   uint32 error_code = 1;
   ProtocolDisposition disposition = 2;
@@ -288,4 +293,8 @@ message ProtocolError {
   // Only ADMISSION_CAPACITY_EXCEEDED (1115), transport-fatal and uncorrelated.
   uint32 admission_queue_position = 16;
   uint32 admission_retry_after_ms = 17;
+
+  // Required for ADMISSION_PREMIUM_REQUIRED (1126), transport-fatal and uncorrelated.
+  // Sent before ServerAccepted only when the bootstrap selects PREMIUM_REFUSAL_V1 (739).
+  PremiumTriggerKind premium_trigger = 19;
 }

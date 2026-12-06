@@ -1340,6 +1340,31 @@ impl SpellItemAuthority {
     }
 }
 
+/// Observe the current identity for a terminal command result, without producing
+/// a capability that can be passed to a spell or item mutation.
+pub async fn observe_spell_item_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<()> {
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
+    assert_recovery_fence(tx, &record).await?;
+    super::db::lock_admission_relations(tx).await?;
+    if command.game_session_id() != fence.game_session_id
+        || super::character_progression::observe_item_only_fence(tx, fence, node)
+            .await?
+            .is_err()
+    {
+        return Err(SpellItemError::Rejected("current Character item fence"));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn assert_spell_item_authority_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -1572,9 +1597,9 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
                        OR ($9 IS NOT NULL AND game_ordinary_corpse_drag_source(g.item_instance_id))
                    ELSE false END] AS ground_admission,
        g.spatial_position,g.corpse_ref,g.map_revision,g.content_revision,g.native_room_placement_context,
-       ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
+       ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,mp.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
+             COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,mp.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
+             COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,mp.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              nm.transaction_id IS NOT NULL,ef.transaction_id IS NOT NULL,
              COALESCE(game_item_loop_drop_ref(g.corpse_ref),false),
              lm.transaction_id IS NOT NULL, map.in_place_mint] AS collision_flags,
@@ -1662,6 +1687,9 @@ LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_i
   AND fc.content_digest=l.content_generation_digest
 LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id
   AND game_elemental_energy_field_source(i.item_instance_id)
+LEFT JOIN game_monster_item_push_receipts mp ON mp.transaction_id=i.last_transaction_id
+    AND i.item_instance_id IN(mp.item_instance_id,mp.receiver_id)
+    AND game_monster_item_push_ground_current(i.item_instance_id)
 LEFT JOIN game_native_map_item_receipts nm ON nm.item_instance_id=i.item_instance_id
   AND nm.transaction_id=i.minted_transaction_id
   AND nm.reset_epoch=coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=g.world_id),0)
@@ -1713,7 +1741,7 @@ fn opposite_ground_floor(position: &[u8]) -> Option<Vec<u8>> {
     Some(opposite)
 }
 
-fn alternate_ground_cell(target: &SpellGroundTarget) -> Option<(Vec<u8>, String)> {
+pub(super) fn alternate_ground_cell(target: &SpellGroundTarget) -> Option<(Vec<u8>, String)> {
     let position = opposite_ground_floor(&target.spatial_position)?;
     // Native writers hash the bundle revision string and invert the floor.
     // The shared census also tests the reverse revision relation in SQL.

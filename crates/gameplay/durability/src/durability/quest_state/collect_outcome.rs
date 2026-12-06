@@ -39,9 +39,6 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| super::CharacterProgressionError::AuthorityRejected)?;
-        let Some(probe) = active_collect_probe() else {
-            return Ok(());
-        };
         let node = node.clone();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
@@ -49,9 +46,8 @@ impl DurabilityRoot {
                     let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
                     // The receipt is immutable. Only eligible legacy receipts need
                     // the writer fence for a decision from current character state.
-                    let Some(source) =
-                        eligible_source(&mut tx, &fence, command, CollectReceipt::Recovered(receipt))
-                            .await?
+                    let Some(reconstruction) =
+                        prepare_recovered_collect(&mut tx, &fence, command, receipt).await?
                     else {
                         super::super::db::commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(()));
@@ -66,7 +62,7 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(super::CharacterProgressionError::AuthorityRejected));
                     }
-                    record_outcomes(&mut tx, &fence, command, source, &probe).await?;
+                    reconstruction.record(&mut tx, &fence, command).await?;
                     super::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(()))
                 })
@@ -338,6 +334,37 @@ pub(in crate::durability) enum CollectReceipt {
     Transfer,
     RewardMint,
     Recovered(RecoverableCollectReceipt),
+}
+
+/// A legacy decision whose immutable receipt has already been checked.
+pub(in crate::durability) struct RecoveredCollect {
+    source: CollectSource,
+    probe: Arc<CollectProbe>,
+}
+
+impl RecoveredCollect {
+    /// Read current custody and record the decision under the caller's writer fence.
+    pub(in crate::durability) async fn record(
+        self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+    ) -> StoredResult<()> {
+        record_outcomes(tx, fence, command, self.source, &self.probe).await
+    }
+}
+
+pub(in crate::durability) async fn prepare_recovered_collect(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    receipt: RecoverableCollectReceipt,
+) -> StoredResult<Option<RecoveredCollect>> {
+    let Some(probe) = active_collect_probe() else {
+        return Ok(None);
+    };
+    let source = eligible_source(tx, fence, command, CollectReceipt::Recovered(receipt)).await?;
+    Ok(source.map(|source| RecoveredCollect { source, probe }))
 }
 
 async fn eligible_source(

@@ -133,6 +133,38 @@ fn temporarily_unavailable_entry_can_be_repeated_on_the_same_runtime() -> TestRe
 }
 
 #[test]
+fn premium_channel_trigger_reaches_the_native_login_error() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let run = || -> TestResult {
+                let frame = oteryn_session::premium_refusal::encode_premium_refusal(
+                    PremiumTriggerKind::PremiumOnlyChannel,
+                );
+                let stack = Stack::start_with_frames(vec![], vec![frame])?;
+                let error = stack.entry(stack.config())?;
+                assert_eq!(
+                    error,
+                    GameplayEntryError::PremiumRequired {
+                        feature: Some(PremiumAdmissionFeature::PremiumOnlyChannel)
+                    }
+                );
+                assert_eq!(
+                    crate::native_login::error_text(error),
+                    "Premium is required to enter this channel."
+                );
+                assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Premium admission test thread failed")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn same_client_enters_again_after_server_drops_the_session() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)

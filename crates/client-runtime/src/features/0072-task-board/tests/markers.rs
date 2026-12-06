@@ -50,6 +50,7 @@ async fn exchange(selected: bool) -> Result<(), Error> {
             current: 0,
             rerolls: 0,
             daily_reroll_at: 0,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![full::BountyOffer {
                 elite: false,
                 dust: 0,

@@ -99,6 +99,25 @@ impl<S: SessionStream> Session<S> {
             && refusal.expected_command_id == 0
             && refusal.expected_server_sequence == 0
         {
+            if refusal.error_code == FoundationProtocolError::AdmissionPremiumRequired.code() {
+                let Some(trigger) =
+                    premium_refusal::decode_premium_refusal(accepted_envelope.payload())
+                        .map_err(|error| before_acceptance(error.into()))?
+                else {
+                    return Err(before_acceptance(
+                        FoundationProtocolError::MalformedEnvelope.into(),
+                    ));
+                };
+                if !admission
+                    .supported_capabilities
+                    .contains(&premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1)
+                {
+                    return Err(before_acceptance(
+                        FoundationProtocolError::MalformedEnvelope.into(),
+                    ));
+                }
+                return Err(before_acceptance(SessionError::PremiumRequired(trigger)));
+            }
             let capacity = admission_queue::decode_capacity(accepted_envelope.payload())
                 .map_err(|error| before_acceptance(error.into()))?;
             if matches!(

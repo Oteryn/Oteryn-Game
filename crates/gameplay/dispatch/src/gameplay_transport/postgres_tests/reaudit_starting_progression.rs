@@ -349,6 +349,16 @@ fn reaudit_starting_progression_vocations_and_departure_postgres() -> TestResult
                         UseDisposition::Committed,
                         "{vocation}: {result:?}"
                     );
+                    if vocation == "sorcerer" {
+                        let blocker = super::lock_character_root(&h.pool).await?;
+                        let reference = crate::foundation::CommandRef::new(session, crate::foundation::CommandId::new(2).map_err(debug)?);
+                        let replay = h.root.replay_dawnport_departure(
+                            &authority, &h.node, command_fence.get(), reference, unique,
+                            active.native_gameplay().ok_or("native")?.source_digest(),
+                        ).await;
+                        blocker.rollback().await?;
+                        assert!(replay?, "committed departure replays with the Character root locked");
+                    }
                     let (_, (x, y, floor)) = starting_loadout::departure(unique).ok_or("door")?;
                     assert_eq!(
                         owner

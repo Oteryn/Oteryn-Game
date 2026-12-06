@@ -403,6 +403,7 @@ pub(super) struct NoticeInputForTest;
 #[cfg(test)]
 pub(super) fn install_notice_input_for_test(app: &mut App) {
     app.init_resource::<guide::State>();
+    notices::install(app);
     app.add_systems(Startup, notices::setup.after(crate::bevy_shell::ui::setup))
         .add_systems(
             Update,

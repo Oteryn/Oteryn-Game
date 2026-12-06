@@ -168,6 +168,7 @@ fn vitals(health: u32) -> ActorVitals {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     }
 }
 
@@ -911,6 +912,7 @@ fn test_vitals(mana: u32) -> ActorVitals {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     }
 }
 

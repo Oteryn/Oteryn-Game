@@ -284,5 +284,8 @@ fn pvp_status_names_the_visible_incoming_attacker() -> Result<(), Error> {
         .text();
     assert!(text.contains("Incoming attack from Aldo: 9s"), "{text}");
     assert!(text.contains("Incoming attack: 4s"), "{text}");
+    let feedback = link.party_skull_panel().feedback;
+    assert!(feedback.contains("Incoming attack from Aldo: 9s"), "{feedback}");
+    assert!(feedback.contains("Incoming attack: 4s"), "{feedback}");
     Ok(())
 }

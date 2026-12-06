@@ -748,8 +748,18 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
                 .ok_or("House presentation")?
                 .0
         };
+        let fence = admitted.item_fence.ok_or("House USE fence")?;
+        let generation = fence.connection_generation.get();
         for attempt in 0..2 {
+            // The first request commits (or reads the lost acknowledgement).
+            // The second uses the original fence after the session advances.
+            if attempt == 1 {
+                super::super::set_receipt_replay_generation(&h.pool, fence, generation + 1).await?;
+            }
             let result = use_lantern().await.map_err(|()| "House lantern USE")?;
+            if attempt == 1 {
+                super::super::set_receipt_replay_generation(&h.pool, fence, generation).await?;
+            }
             assert_eq!(
                 result.map(|result| result.disposition),
                 Some(UseDisposition::Committed),

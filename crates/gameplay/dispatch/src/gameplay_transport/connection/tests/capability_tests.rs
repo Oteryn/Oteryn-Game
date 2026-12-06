@@ -322,13 +322,18 @@ fn potion_utterance_only_reaches_the_negotiated_use_receipt() -> Result<(), Box<
 }
 
 #[test]
-fn stash_row_edit_uncertainty_does_not_publish_a_terminal_refusal() -> Result<(), Box<dyn Error>> {
+fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command()
+-> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::quick_loot::{
+        COMMAND_TYPE_QUICK_LOOT, QuickLootAction, QuickLootRequest, QuickLootResult,
+        encode_quick_loot_request,
+    };
     use oteryn_protocol_oteryn::stash::{
         CAPABILITY_STASH_ACTIONS_V1, COMMAND_TYPE_STASH_ROW_ACTION, StashRowAction, StashRowIntent,
         encode_stash_row_intent,
     };
-    struct UncertainEdit(Cell<bool>);
-    impl FreshAdmissionAuthority for UncertainEdit {
+    struct UnavailableEdit;
+    impl FreshAdmissionAuthority for UnavailableEdit {
         async fn admit(
             &self,
             _: FreshAdmissionAttempt<'_>,
@@ -348,6 +353,33 @@ fn stash_row_edit_uncertainty_does_not_publish_a_terminal_refusal() -> Result<()
             Some(InventoryItems::default())
         }
 
+        async fn replay_or_fence(
+            &self,
+            _: AdmittedSession,
+            command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        ) -> Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        > {
+            match command.command_id {
+                1 => Err(crate::durability::DurabilityError::CommitOutcomeUnknown),
+                2 => std::future::pending().await,
+                _ => Ok(None),
+            }
+        }
+
+        async fn quick_loot(
+            &self,
+            _: AdmittedSession,
+            _: UseCommand,
+            _: QuickLootRequest,
+        ) -> Option<(CommandStatus, QuickLootResult)> {
+            Some((
+                CommandStatus::Accepted,
+                QuickLootResult { items: Vec::new() },
+            ))
+        }
+
         async fn stash_row_action(
             &self,
             _: ExactActorRef,
@@ -356,15 +388,14 @@ fn stash_row_edit_uncertainty_does_not_publish_a_terminal_refusal() -> Result<()
             _: bool,
         ) -> Result<Option<std::num::NonZeroU32>, crate::durability::DurabilityError> {
             assert_eq!(intent.action, StashRowAction::LootAdd);
-            self.0.set(true);
-            Err(crate::durability::DurabilityError::Unavailable)
+            Ok(Some(std::num::NonZeroU32::MIN))
         }
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
             run(async {
-                let authority = UncertainEdit(Cell::new(false));
+                let authority = UnavailableEdit;
                 let mut admitted = positioned()?;
                 let offered = super::super::super::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
                 admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -377,23 +408,61 @@ fn stash_row_edit_uncertainty_does_not_publish_a_terminal_refusal() -> Result<()
                     action: StashRowAction::LootAdd,
                 })
                 .map_err(|error| format!("{error:?}"))?;
-                let command = oteryn_protocol_oteryn::encode_client_command(
+                let commands = [1, 3].map(|command_id| {
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue {
+                            command_id,
+                            command_type: COMMAND_TYPE_STASH_ROW_ACTION,
+                            payload: &payload,
+                        },
+                    )
+                });
+                let [first, second] = commands;
+                let quick_payload = encode_quick_loot_request(&QuickLootRequest {
+                    action: QuickLootAction::LootAll,
+                    corpse: None,
+                    category: None,
+                    recipient: None,
+                    recipient_id: None,
+                    fallback_to_main: false,
+                    filter_mode: None,
+                    filter_definition_ref: None,
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                let quick_command = oteryn_protocol_oteryn::encode_client_command(
                     1,
                     &oteryn_protocol_oteryn::ClientCommandValue {
-                        command_id: 1,
-                        command_type: COMMAND_TYPE_STASH_ROW_ACTION,
-                        payload: &payload,
+                        command_id: 2,
+                        command_type: COMMAND_TYPE_QUICK_LOOT,
+                        payload: &quick_payload,
                     },
                 )?;
-                let (end, frames) = drive_session(&authority, admitted, &[command]).await?;
-                assert!(authority.0.get());
-                assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
-                for frame in frames {
-                    assert_ne!(
-                        decode_wire_envelope(&frame)?.message_type(),
-                        MessageType::CommandResult
-                    );
+                let (_, frames) =
+                    drive_session(&authority, admitted, &[first?, quick_command, second?]).await?;
+                let mut replies = Vec::new();
+                for frame in &frames {
+                    let envelope = decode_wire_envelope(frame)?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let result =
+                            oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                        replies.push((result.command_id, result.status, result.payload));
+                    }
                 }
+                assert_eq!(
+                    replies,
+                    [
+                        (1, CommandStatus::Rejected, &[][..]),
+                        (2, CommandStatus::Rejected, &[][..]),
+                        (
+                            3,
+                            CommandStatus::Accepted,
+                            &oteryn_protocol_oteryn::stash::encode_stash_row_result(
+                                std::num::NonZeroU32::MIN
+                            )
+                        ),
+                    ]
+                );
                 Ok(())
             })
             .map_err(|error| error.to_string())

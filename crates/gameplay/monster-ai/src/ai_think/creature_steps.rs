@@ -111,7 +111,7 @@ impl CreatureAiTable {
         self.forget_dead(runtime);
         self.refresh_goals(runtime, cells, blocking, None, navigation, now, source);
         self.drain_creature_paths(runtime, cells, blocking, now, budget, player_waiting);
-        self.fire_steps_through(
+        let _ = self.fire_steps_through(
             runtime, cells, blocking, None, source, ground, root, players, now, now,
         );
         let mut next = self.entries.values().filter_map(|e| e.motion.due).min();

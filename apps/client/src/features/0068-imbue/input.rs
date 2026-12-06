@@ -83,11 +83,22 @@ pub(in crate::play) fn enqueue_details(
     }
 }
 
-/// Direct entries of the main backpack, the scope accepted by the shrine.
+/// Unequipped direct entries of the main backpack, the scope accepted by the shrine.
 pub(in crate::play) fn carried_items(
     mailbox: &Mailbox,
-) -> &[oteryn_client_runtime::depot::ItemEntry] {
-    &mailbox.depot.items.inventory.entries
+) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
+    let inventory = &mailbox.depot.items.inventory;
+    inventory
+        .entries
+        .iter()
+        .filter(|entry| {
+            !inventory
+                .equipment
+                .iter()
+                .any(|equipped| equipped.item.handle == entry.handle)
+        })
+        .copied()
+        .collect()
 }
 
 pub(in crate::play) fn select_carried(
@@ -120,7 +131,7 @@ pub enum ImbueViewAction {
 }
 impl PlayLink {
     pub fn imbue_carried_items(&self) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
-        carried_items(&lock(&self.mailbox)).to_vec()
+        carried_items(&lock(&self.mailbox))
     }
 
     pub fn imbue_dispatch_bound(&self, expected: &oteryn_client_ui::imbue::ImbuePanel, action: ImbueViewAction) -> bool {
