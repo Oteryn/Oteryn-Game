@@ -6,7 +6,7 @@
  },
  {
   "id": "L13-308",
-  "test": "apps/client/src/bevy_shell/game_ui/bosstiary/audit_cases.rs::bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308",
+  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::audit_cases::bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. A delayed older catalogue command result replaces the newer progress."
  },

@@ -384,7 +384,9 @@ fn item_cooldown_result_selects_the_spell_fallback()
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
         let (received, remaining_ms) = mailbox.bar_actions.item_cooldowns.get_mut(&256).ok_or("cooldown reply")?;
         assert_eq!(*remaining_ms, 750);
-        *received = std::time::Instant::now() + std::time::Duration::from_secs(31_536_000);
+        *received = received
+            .checked_add(std::time::Duration::from_secs(31_536_000))
+            .ok_or("fixed cooldown receipt")?;
     }
     view.tick(&link).map_err(|_| "bar cooldown")?;
     assert!(matches!(commands.try_recv()?,
