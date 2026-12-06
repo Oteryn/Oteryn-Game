@@ -43,11 +43,12 @@ or activation authority.
 - **Session-generation fencing is unchanged.** The G1 write is a consequence
   of an already-authorized placement transaction and succeeds or rolls back
   with it. The reporter cannot create a placement or advance a Game fence.
-- **Failure is denial, not retargeting.** Missing locator evidence leaves
-  Platform on its bound-channel fallback, and an undelivered update does not by
-  itself invalidate a locator Platform already accepted; stale routing is
-  rejected by Game. A conflicted or unusable locator cannot authorize a
-  substitute channel.
+- **Failure is denial, not retargeting.** When no accepted locator entry exists,
+  or the entry is ignored because its account differs from the handle account,
+  Platform uses the bound-channel fallback. An undelivered update does not
+  invalidate an existing accepted entry: Platform keeps using that entry as
+  the routing target; stale routing is rejected by Game. A conflicted or
+  unusable locator cannot authorize a substitute channel.
 
 ## Sign-off
 

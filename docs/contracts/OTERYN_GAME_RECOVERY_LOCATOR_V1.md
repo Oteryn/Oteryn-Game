@@ -155,9 +155,13 @@ success shape is not delivery acknowledgement.
    At routing, an entry whose `account_id` is not the handle's account is
    ignored: it neither routes nor denies, and the handle's bound channel is the
    target (§19.4 step 5).
-3. An undelivered row never gates admission, resume, logout or shutdown.
-   Platform remains on the handle's bound-channel fallback; stale fallback
-   routing is rejected by Game and grants no control.
+3. An undelivered update never gates admission, resume, logout or shutdown. If
+   Platform already accepted a locator entry, it continues using that accepted
+   entry as the routing target until a later update is delivered and accepted.
+   The handle's bound-channel fallback is used only when no accepted entry
+   exists, or when the accepted entry is ignored because its `account_id`
+   differs from the handle account. Stale routing is rejected by Game and
+   grants no control.
 4. `present = false` can only deny recovery. A conflicted entry, an entry for
    another World, or a target that fails current readiness cannot yield a
    usable recovery route.

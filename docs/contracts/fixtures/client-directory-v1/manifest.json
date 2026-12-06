@@ -30,8 +30,8 @@
     },
     {
       "file": "directory-three-channels.json",
-      "bytes": 354,
-      "sha256": "99e2d67a3750d103450b116504ffb591aa41b8e835ef1ed34c2f458aea8f578b"
+      "bytes": 442,
+      "sha256": "8ed17bfdf0c78da50ca3d5a1c03cedeb43258d640d2e4f801ef7b6f41d87fa3f"
     },
     {
       "file": "directory-empty.json",
@@ -138,5 +138,14 @@
       "response": "directory-empty.json",
       "client_outcome": "accept"
     }
-  ]
+  ],
+  "staging_consumer": {
+    "repository": "Oteryn/Oteryn-Game",
+    "commit": "4e62e5f176276bd62a5dd43b5dbc1f07f7ef85b3",
+    "path": "crates/platform-client/src/lib.rs",
+    "fixtures": [
+      "directory-three-channels.json",
+      "directory-empty.json"
+    ]
+  }
 }

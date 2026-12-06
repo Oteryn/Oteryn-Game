@@ -194,6 +194,8 @@ The sidecar is lowercase SHA-256 over the exact JSON artifact bytes including fi
 This profile is suitable for repository/CI compatibility work and inactive Platform import. It is **not** an authenticated production publication channel.
 ## 12. Authenticated publication profile
 
+**Provenance status:** pending. This profile is proposed by PR #3832 and is not yet canonical.
+
 Testing and pre-production publication reuses the `GAME-CHAR-CMD-0` internal mutual-TLS profile defined by `OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V1.md` §3, **Transport and identity**: HTTP/1.1 over TLS 1.3, a purpose-specific client certificate, configured issuer trust, and routing behind `internal-mtls`. This profile introduces no bearer, signature, API-key or other authentication scheme. The catalogue publisher identity is purpose-specific and MUST be refused on character-command and all other internal routes; character-command identities MUST likewise be refused on catalogue-publication routes.
 
 This acceptance fixes authentication reuse only. The publication operation, compiled internal path, request and response wire, bounds, retry behavior, atomicity, retention and rollback evidence remain open and therefore no network publication endpoint is enabled by this revision. Production credentials and publication still require the separate authority in §13.

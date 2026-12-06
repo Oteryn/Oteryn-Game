@@ -18,11 +18,13 @@
 
 ## Exact-head review evidence (Platform #323, G-4)
 
-- Reviewed commit: `9f4d5606a6a5a49c602645f90916b0cd9ebea2f8` (the exact G-4 base head).
+- Reviewed commit: `839cc2482ac801d36ccacc91667f3f5b30d53ce1` (the exact G-4 base head).
 - Checked: this contract's stable catalogue identity, revision and provenance rules; the account-fact grant
   path; `tools/game-platform-catalog/producer.py`; `tools/game-platform-catalog/build.py`; and
   `docs/contracts/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1.md` for an achievement export that Platform #323 could
   consume without inventing a second wire contract.
+- Achievement export fixture: **DEFERRED** for the reason below; the current producer cannot represent
+  the canonical achievement identity truthfully.
 - Result: the catalogue envelope has `achievement` in its closed capability vocabulary, but the current build
   emits no achievement records, the export contract defines no achievement payload revision, and the
   producer's entity-key grammar does not accept this contract's canonical

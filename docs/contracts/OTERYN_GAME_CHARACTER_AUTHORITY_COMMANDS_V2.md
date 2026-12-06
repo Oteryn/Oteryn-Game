@@ -99,7 +99,7 @@ in the same transaction; HTTP publication of that stored receipt follows later
 through the receipt route and its retry rules. The receipt retains the matched `deletion_operation_id` as the
 immutable audit binding.
 
-Refusal precedence for a cancel, in the order Game decides
+For a fresh decision, refusal precedence for a cancel, in the order Game decides
 (`crates/gameplay/durability/src/durability/character_services.rs`):
 
 1. intent-level checks common to every v2 command, before the character's
@@ -117,6 +117,8 @@ Refusal precedence for a cancel, in the order Game decides
    `CHAR_CMD_DELETION_WINDOW_CLOSED`.
 
 ### Terminal finalization
+
+Stored-receipt replay precedes every fresh-decision check: when the same operation, command and exact intent already has a stored receipt, Game returns that receipt byte-for-byte before applying the precedence below (`crates/gameplay/durability/src/durability/character_services.rs:203-226`).
 
 Finalization is terminal. Once the pending deletion has finalized, no command
 can reactivate or otherwise mutate the character. `CancelCharacterDeletion`

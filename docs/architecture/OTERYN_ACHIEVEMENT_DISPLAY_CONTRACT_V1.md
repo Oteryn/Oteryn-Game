@@ -20,11 +20,13 @@
 
 ## Exact-head review evidence (Platform #323, G-4)
 
-- Reviewed commit: `9f4d5606a6a5a49c602645f90916b0cd9ebea2f8` (the exact G-4 base head).
+- Reviewed commit: `839cc2482ac801d36ccacc91667f3f5b30d53ce1` (the exact G-4 base head).
 - Checked: this contract's D49 amendment, earned-fact display semantics and fail-closed integrity rule;
   `tools/game-platform-catalog/producer.py`; `tools/game-platform-catalog/build.py`; and
   `docs/contracts/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1.md` for the catalogue and earned-achievement inputs
   required by Platform #323.
+- Achievement export fixture: **DEFERRED** for the reason below; the current producer cannot represent
+  the canonical achievement identity truthfully.
 - Result: the catalogue envelope recognizes the `achievement` capability, but the current build emits none,
   the export contract has no achievement payload revision, and the producer's entity-key grammar rejects the
   canonical `oteryn:achievement/<slug>` keys in `content/achievements/`. The export also carries static catalogue

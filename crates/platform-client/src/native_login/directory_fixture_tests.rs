@@ -116,6 +116,61 @@ fn directory_owner_is_accepted_with_the_bearer_and_a_refused_one_is_unauthentica
 }
 
 #[test]
+fn directory_three_channels_and_empty_are_accepted_through_request_path() -> TestResult {
+    let runtime = runtime()?;
+    let server = spawn_server(
+        &runtime,
+        vec![
+            (
+                200,
+                "",
+                String::from_utf8(vector("directory-three-channels.json")?)?,
+            ),
+            (200, "", String::from_utf8(vector("directory-empty.json")?)?),
+        ],
+    )?;
+    let client = directory_client(&server)?;
+    let populated = runtime.block_on(client.fetch_directory(CancellationToken::new()))?;
+    assert_eq!(populated.worlds[0].channels.len(), 3);
+    let empty = runtime.block_on(client.fetch_directory(CancellationToken::new()))?;
+    assert!(empty.worlds.is_empty());
+    Ok(())
+}
+
+#[test]
+fn directory_three_channels_all_encode_as_gateway_logins() -> TestResult {
+    let directory = parse_directory(&vector("directory-three-channels.json")?)?;
+    let attempt_ref = AttemptRef::generate()?;
+    for channel in &directory.worlds[0].channels {
+        let login = GatewayLogin {
+            attempt_ref: &attempt_ref,
+            character_id: "01890a5d-ac96-774b-bcce-b302099a8058",
+            channel_id: Some(channel.channel_ref.as_str()),
+            client_build: "directory-fixture-test",
+        };
+        gateway_request::GatewayOffer::new(login.client_build, None)?.login(
+            "synthetic-ticket",
+            &login,
+            GATEWAY_PROTOCOL_VERSION,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn directory_status_only_503_is_an_http_status_error() -> TestResult {
+    let runtime = runtime()?;
+    let server = spawn_server(&runtime, vec![(503, "", String::new())])?;
+    assert_eq!(
+        runtime
+            .block_on(directory_client(&server)?.fetch_directory(CancellationToken::new()))
+            .err(),
+        Some(PlatformClientError::HttpStatus(503))
+    );
+    Ok(())
+}
+
+#[test]
 fn directory_rejected_route_key_is_a_forbidden_gameplay_field() -> TestResult {
     assert_eq!(
         parse_directory(&vector("directory-rejected-route-key.json")?).err(),
