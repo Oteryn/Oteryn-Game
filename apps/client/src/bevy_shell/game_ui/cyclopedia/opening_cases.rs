@@ -344,3 +344,91 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
         Ok(())
     })
 }
+
+#[test]
+fn cyclopedia_opened_before_handoff_initialization_requests_general_stats() -> TestResult {
+    use crate::bevy_shell::ui::{Control as ToolbarControl, toolbar};
+
+    run_opening_case(async |app, received| {
+        let source = next_exchange(received).await?;
+        click(app, Kind::Close)?;
+        source
+            .reply
+            .send(Completion::Handoff(ActivityScopeSnapshot {
+                handoff: scope_id(2),
+                source_session: scope_id(1),
+                session: scope_id(3),
+                scope: ActivityScope::Instance {
+                    world: scope_id(4),
+                    instance: scope_id(5),
+                },
+                scope_generation: 2,
+                connection_generation: 1,
+                lease_generation: 2,
+                selection: vec![199, filtered::CAPABILITY],
+                requires_ack: false,
+            }))
+            .map_err(|_| "source request ended before activity handoff")?;
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                present(app)?;
+                let owner = app.world().non_send::<HostOwner>();
+                let panel = owner
+                    .play
+                    .as_ref()
+                    .ok_or("play")?
+                    .link
+                    .cyclopedia_character_panel();
+                if !panel.selected {
+                    assert!(!panel.open);
+                    break Ok::<_, Box<dyn std::error::Error>>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+
+        // The session shares this thread. The first projection runs before it can publish 199.
+        assert!(toolbar::open_toolbar(
+            &mut app.world_mut().non_send_mut::<HostOwner>(),
+            ToolbarControl::Shortcut("cyclopedia"),
+        ));
+        app.update();
+        assert!(received.try_recv().is_err());
+
+        let general = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                app.update();
+                if let Ok(exchange) = received.try_recv() {
+                    break exchange;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .map_err(|_| "initial General Stats request was lost during handoff initialization")?;
+        assert_eq!(
+            (general.command.capability, general.command.kind),
+            (199, 388)
+        );
+        assert_eq!(general.command.payload, [1, 0, 0, 20]);
+        general.reply(
+            CommandStatus::Accepted,
+            TabView::GeneralStats(GeneralStats {
+                level: 42,
+                ..Default::default()
+            })
+            .encode()
+            .map_err(|_| "encode General Stats")?,
+        )?;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !texts(app).iter().any(|line| line == "Level: 42") {
+                app.update();
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    })
+}

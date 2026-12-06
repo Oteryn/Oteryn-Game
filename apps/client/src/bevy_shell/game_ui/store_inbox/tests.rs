@@ -12,6 +12,12 @@ use oteryn_client_runtime::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;
 fn fixture(selected: bool) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+    fixture_with(selected, |_| {})
+}
+fn fixture_with(
+    selected: bool,
+    configure: impl FnOnce(&mut App),
+) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
     let (link, rx, outbox) = play_channel();
     outbox.bevy_cyclopedia_initialize(selected, false, false);
     let mut owner = HostOwner::new(None)?;
@@ -29,6 +35,7 @@ fn fixture(selected: bool) -> Result<(App, Receiver, Outbox), Box<dyn std::error
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    configure(&mut app);
     app.world()
         .non_send::<HostOwner>()
         .play
@@ -335,6 +342,80 @@ fn store_inbox_next_claim_page_selects_the_item_after_twenty_deliveries() -> Tes
     assert_eq!(
         store_command(&mut rx)?,
         (186, wire::encode_inbox_query(None))
+    );
+    Ok(())
+}
+
+#[test]
+fn store_inbox_closed_during_claim_still_announces_receipt() -> TestResult {
+    use crate::bevy_shell::{game_ui, text_messages, ui};
+
+    let (mut app, mut rx, outbox) = fixture_with(false, |app| {
+        app.add_systems(Startup, game_ui::setup.after(ui::setup))
+            .add_systems(Update, game_ui::project);
+        text_messages::install(app);
+    })?;
+    outbox.bevy_store_initialize();
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .store_inbox_set_open(true);
+    assert_eq!(
+        store_command(&mut rx)?,
+        (186, wire::encode_inbox_query(None))
+    );
+    item_reply(&outbox, inbox_entry(inbox_key(1), 42));
+    app.update();
+    click(&mut app, Kind::Claim(0))?;
+    let (kind, payload) = store_command(&mut rx)?;
+    assert_eq!(kind, wire::COMMAND_TYPE_STORE_INBOX_CLAIM);
+    let claim = wire::decode_inbox_claim_request(&payload).map_err(|error| format!("{error:?}"))?;
+    let owner = app.world().non_send::<HostOwner>();
+    assert!(
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .store_panel()
+            .pending
+    );
+
+    click(&mut app, Kind::Close)?;
+    assert!(app.world().resource::<State>().root.is_none());
+    item_reply(
+        &outbox,
+        wire::encode_claim_receipt(&wire::StoreClaimReceipt {
+            operation_id: inbox_key(2),
+            fulfilment_unit_id: claim.fulfilment_unit_id,
+            result: wire::StoreClaimCode::Committed,
+            recovery_generation: 1,
+            decided_at_unix_ms: 1,
+        })
+        .map_err(|error| format!("{error:?}"))?,
+    );
+
+    app.update();
+    let text = "Inbox claim: Committed";
+    assert!(
+        texts(&mut app).iter().any(|label| label == text),
+        "closing the Inbox dropped the on-screen claim notice"
+    );
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    let store = link.store_panel();
+    assert!(!store.pending);
+    assert!(store.claim.is_none());
+    assert_eq!(store.inbox.entries.len(), 1);
+    let console = link.chat_panel().console;
+    assert!(
+        console
+            .notices
+            .text(console.filters, console.display)
+            .contains(text)
     );
     Ok(())
 }
