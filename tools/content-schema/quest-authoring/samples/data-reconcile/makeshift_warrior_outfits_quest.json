@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.makeshift_warrior_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Crystal sources the Tinged Pot from the Count of the Core and defines all three redemptions. Neither donor loot table establishes the Baron and Duke drops named by the wiki, leaving two acquisition operands unverified."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The donor outfit-use callbacks check premium and outfit ownership without defining a quest-wide level. Pinned TibiaWiki page 83854 revision 849124 leaves lvl blank."
+    }
+  ]
+}

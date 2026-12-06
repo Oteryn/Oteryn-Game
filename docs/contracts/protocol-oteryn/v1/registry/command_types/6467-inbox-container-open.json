@@ -1,0 +1,10 @@
+{
+  "id": 6467,
+  "name": "INBOX_CONTAINER_OPEN",
+  "owner_decision": "Coordinator GO 2026-12-01 for the depot locker inbox container",
+  "capability": 694,
+  "payload_schema": "docs/contracts/protocol-oteryn/v1/inbox-container-v1.md#request",
+  "result_schema": "docs/contracts/protocol-oteryn/v1/inbox-container-v1.md#reply",
+  "max_payload_bytes": 0,
+  "max_result_payload_bytes": 2
+}

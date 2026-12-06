@@ -1,0 +1,33 @@
+use crate::play::{PlayLink, mailbox::lock};
+use oteryn_client_ui::chat::ChatPanel;
+
+impl PlayLink {
+    #[must_use]
+    pub fn chat_panel(&self) -> ChatPanel {
+        lock(&self.mailbox).chat.clone()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn chat_transcript(&self) -> (ChatPanel, Option<oteryn_session::EntityRef>) {
+        let mailbox = lock(&self.mailbox);
+        let target = (mailbox.chat.console.current == Some(oteryn_client_ui::chat::ChannelTab::Npc))
+            .then_some(mailbox.dialogue.target)
+            .flatten();
+        (mailbox.chat.clone(), target)
+    }
+}
+
+
+#[cfg(test)]
+#[path = "console_tests.rs"]
+mod console_tests;
+
+#[path = "console.rs"]
+mod console;
+
+#[cfg(test)]
+#[path = "filter_tests.rs"]
+mod filter_tests;
+
+#[path = "lists.rs"]
+pub(in crate::play) mod lists;

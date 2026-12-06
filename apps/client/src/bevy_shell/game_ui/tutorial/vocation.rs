@@ -1,0 +1,567 @@
+//! The tutorial's five cards submit only a current server offer.
+use super::super::{GameModal, modal::ModalGuard};
+use crate::bevy_shell::{owner::HostOwner, ui::Skins};
+use bevy::{prelude::*, ui_widgets::Activate};
+use oteryn_client_ui::tutorial_vocation::{VocationPanel, choices};
+use oteryn_client_ui_bevy as source;
+use std::time::Duration;
+
+#[derive(Default, Resource)]
+struct State {
+    generation: u64,
+    last_poll: Option<Duration>,
+    prompted: bool,
+    hint_pending: bool,
+    polled_backpack: Option<oteryn_session::ItemHandle>,
+    preview: Option<u8>,
+    panel: Option<Entity>,
+    rendered: Option<VocationPanel>,
+}
+#[derive(Component)]
+struct Choice {
+    generation: u64,
+    id: u8,
+    confirming: bool,
+}
+
+#[derive(Component)]
+struct RetryOffer(u64);
+
+pub(super) fn install(app: &mut App) {
+    app.init_resource::<State>()
+        .add_systems(Update, project.after(super::super::project));
+}
+fn project(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    assets: Res<AssetServer>,
+    time: Res<Time<Real>>,
+    mut state: ResMut<State>,
+) {
+    if state.generation != owner.generation() {
+        if let Some(panel) = state.panel.take() {
+            commands.entity(panel).despawn();
+        }
+        *state = State {
+            generation: owner.generation(),
+            ..Default::default()
+        };
+    }
+    let Some(play) = owner.play.as_ref() else {
+        if let Some(panel) = state.panel.take() {
+            commands.entity(panel).despawn();
+        }
+        state.rendered = None;
+        state.preview = None;
+        return;
+    };
+    let panel = play.link.tutorial_vocation_panel();
+    let prompted = play
+        .link
+        .notices_panel()
+        .tutorial
+        .back()
+        .is_some_and(|line| line == "Tutorial: choose your vocation to begin your adventure.");
+    state.hint_pending |= prompted && !state.prompted;
+    state.prompted = prompted;
+    let backpack = play.link.main_backpack_handle();
+    let restored =
+        panel.background_poll_refused && backpack.is_some() && backpack != state.polled_backpack;
+    let refresh = (panel.needs_background_poll()
+        && (!panel.background_poll_refused || backpack.is_some()))
+        || ((state.hint_pending || restored) && !panel.observation.is_some_and(|o| o.offered));
+    if panel.selected
+        && refresh
+        && !panel.pending
+        && !panel.observation.is_some_and(|o| o.chosen != 0)
+        && state
+            .last_poll
+            .is_none_or(|last| time.elapsed().saturating_sub(last) >= Duration::from_secs(2))
+    {
+        play.link.tutorial_vocation_request(None);
+        state.last_poll = Some(time.elapsed());
+        state.polled_backpack = backpack;
+        state.hint_pending = false;
+    }
+    if state.rendered.as_ref() == Some(&panel) {
+        return;
+    }
+    if let Some(panel) = state.panel.take() {
+        commands.entity(panel).despawn();
+    }
+    let offered = choices(&panel);
+    if offered.is_empty() || panel.pending {
+        state.preview = None;
+    }
+    state.rendered = Some(panel.clone());
+    if offered.is_empty() && panel.feedback.is_none() {
+        return;
+    }
+    let root = commands
+        .spawn((
+            Name::new("Choose your vocation"),
+            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            Node {
+                position_type: PositionType::Absolute,
+                top: percent(20.),
+                left: percent(20.),
+                width: px(540.),
+                max_width: percent(70.),
+                padding: UiRect::all(px(12.)),
+                row_gap: px(8.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            GlobalZIndex(150),
+        ))
+        .id();
+    if !offered.is_empty() {
+        commands.entity(root).insert(GameModal);
+    }
+    let title = commands
+        .spawn(source::text(
+            "Choose your vocation",
+            source::font(skins.font.clone(), false),
+        ))
+        .id();
+    commands.entity(root).add_child(title);
+    for (id, title) in offered {
+        let Some([(first, first_cell), (second, second_cell)]) =
+            super::super::spell_art::vocation_spells(id)
+        else {
+            continue;
+        };
+        let spells = format!("{first} · {second}");
+        let row = commands
+            .spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: px(4.),
+                ..default()
+            })
+            .id();
+        commands.entity(root).add_child(row);
+        for cell in [first_cell, second_cell] {
+            let image = commands
+                .spawn((
+                    super::super::spell_art::image(&assets, cell),
+                    Node {
+                        width: px(32.),
+                        height: px(32.),
+                        ..default()
+                    },
+                ))
+                .id();
+            commands.entity(row).add_child(image);
+        }
+        let confirming = state.preview == Some(id);
+        let button = commands
+            .spawn((
+                source::button(skins.buttons.clone(), 220.),
+                Name::new(if confirming {
+                    "Confirm vocation"
+                } else {
+                    "Select vocation"
+                }),
+                Choice {
+                    confirming,
+                    generation: owner.generation(),
+                    id,
+                },
+            ))
+            .observe(activate)
+            .id();
+        let caption = commands
+            .spawn(source::button_caption(
+                &format!("{} {title}", if confirming { "Confirm" } else { "Select" }),
+                skins.font.clone(),
+            ))
+            .id();
+        commands.entity(button).add_child(caption);
+        commands.entity(row).add_child(button);
+        let spell_names = commands
+            .spawn(source::text(
+                spells,
+                source::font(skins.font.clone(), false),
+            ))
+            .id();
+        commands.entity(row).add_child(spell_names);
+    }
+    if let Some(feedback) = panel.feedback {
+        let feedback = commands
+            .spawn(source::text(
+                feedback,
+                source::font(skins.font.clone(), false),
+            ))
+            .id();
+        commands.entity(root).add_child(feedback);
+    }
+    if can_retry_offer(&panel) {
+        let retry = commands
+            .spawn((
+                source::button(skins.buttons.clone(), 220.),
+                Name::new("Retry vocation offer"),
+                RetryOffer(owner.generation()),
+            ))
+            .observe(retry_offer)
+            .id();
+        let caption = commands
+            .spawn(source::button_caption("Retry", skins.font.clone()))
+            .id();
+        commands.entity(retry).add_child(caption);
+        commands.entity(root).add_child(retry);
+    }
+    if panel.pending {
+        let waiting = commands
+            .spawn(source::text(
+                "Waiting for the server",
+                source::font(skins.font.clone(), false),
+            ))
+            .id();
+        commands.entity(root).add_child(waiting);
+    }
+    state.panel = Some(root);
+}
+fn can_retry_offer(panel: &VocationPanel) -> bool {
+    panel.selected
+        && !panel.pending
+        && panel.observation.is_none()
+        && panel.background_poll_refused
+        && panel.background_poll_retried
+}
+
+fn retry_offer(
+    event: On<Activate>,
+    buttons: Query<&RetryOffer>,
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+) {
+    if guard.allows(event.entity)
+        && let Ok(retry) = buttons.get(event.entity)
+        && retry.0 == owner.generation()
+        && let Some(play) = &owner.play
+        && can_retry_offer(&play.link.tutorial_vocation_panel())
+    {
+        play.link.tutorial_vocation_request(None);
+    }
+}
+
+fn activate(
+    event: On<Activate>,
+    buttons: Query<&Choice>,
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    mut state: ResMut<State>,
+) {
+    if !guard.allows(event.entity) {
+        return;
+    }
+    if let Ok(choice) = buttons.get(event.entity)
+        && choice.generation == owner.generation()
+        && let Some(play) = &owner.play
+    {
+        if choice.confirming {
+            if state.preview.take() == Some(choice.id) {
+                play.link.tutorial_vocation_request(Some(choice.id));
+            }
+        } else {
+            state.preview = Some(choice.id);
+        }
+        state.rendered = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tutorial_vocation_polls_again_when_the_backpack_returns()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, mut rx, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            link,
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        rx.try_recv()?;
+        let mut result = oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: vec![],
+        };
+        outbox.bevy_tutorial_vocation_result(&result);
+        crate::play::PlayLink::bevy_items_fixture(
+            &outbox,
+            Some(oteryn_session::CharacterInventory {
+                main_backpack: Some(oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: 1.try_into()?,
+                    item_definition_ref: 1.try_into()?,
+                    count: 1.try_into()?,
+                    sub_type: 0,
+                }),
+                ..Default::default()
+            }),
+            None,
+            false,
+            false,
+        );
+        app.update();
+        assert!(
+            rx.try_recv().is_err(),
+            "backpack changes respect the poll interval"
+        );
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_secs(2),
+        ));
+        app.update();
+        assert!(
+            rx.try_recv().is_ok(),
+            "restored backpack must prompt a fresh poll"
+        );
+        result.command_id = 2;
+        result.server_sequence = 2;
+        result.status = oteryn_session::CommandStatus::Accepted;
+        result.payload = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+        ))
+        .to_vec();
+        outbox.bevy_tutorial_vocation_result(&result);
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Choice>().iter(app.world()).count(),
+            5
+        );
+        assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn tutorial_vocation_retry_recovers_after_two_offer_refusals()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, mut rx, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            link,
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(owner)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_secs(2),
+            ))
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        rx.try_recv()?;
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        });
+        crate::play::PlayLink::bevy_items_fixture(
+            &outbox,
+            Some(oteryn_session::CharacterInventory {
+                main_backpack: Some(oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: 1.try_into()?,
+                    item_definition_ref: 1.try_into()?,
+                    count: 1.try_into()?,
+                    sub_type: 0,
+                }),
+                ..Default::default()
+            }),
+            None,
+            false,
+            false,
+        );
+        app.update();
+        rx.try_recv()?;
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        });
+        app.update();
+        assert!(
+            rx.try_recv().is_err(),
+            "second refusal should wait for player action"
+        );
+        let retry = app
+            .world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == "Retry vocation offer").then_some(entity))
+            .ok_or("failed vocation panel lacks a retry action")?;
+        app.world_mut().trigger(Activate { entity: retry });
+        let crate::combat_input::PlayCommand::Feature(command) = rx.try_recv()? else {
+            return Err("expected vocation offer query".into());
+        };
+        assert_eq!(
+            command.kind,
+            oteryn_session::tutorial_vocation::COMMAND_TYPE_TUTORIAL_VOCATION
+        );
+        assert!(command.payload.is_empty());
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 3,
+            server_sequence: 3,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+            ))
+            .to_vec(),
+        });
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Choice>().iter(app.world()).count(),
+            5
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn offered_choice_survives_poll_interval() -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, mut rx, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            link,
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        rx.try_recv()?;
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+            ))
+            .to_vec(),
+        });
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_secs(3),
+        ));
+        app.update();
+        let mut icons: Vec<_> = app
+            .world_mut()
+            .query::<&ImageNode>()
+            .iter(app.world())
+            .filter_map(|image| {
+                image
+                    .rect
+                    .filter(|rect| rect.size() == Vec2::splat(32.))
+                    .map(|rect| (rect.min.x / 32.) as u32)
+            })
+            .collect();
+        for node in app.world_mut().query::<&ImageNode>().iter(app.world()) {
+            if let Some(rect) = node.rect {
+                let asset = node.image.path().ok_or("missing spell atlas path")?;
+                let sheet = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("installer/ui-assets")
+                    .join(asset.path());
+                let bytes = std::fs::read(sheet)?;
+                assert_eq!(bytes.get(..8), Some(&b"\x89PNG\r\n\x1a\n"[..]));
+                let width = u32::from_be_bytes(bytes[16..20].try_into()?);
+                let height = u32::from_be_bytes(bytes[20..24].try_into()?);
+                assert!(rect.max.x <= width as f32 && rect.max.y <= height as f32);
+            }
+        }
+        icons.sort_unstable();
+        assert_eq!(icons, [19, 21, 38, 41, 46, 102, 153, 155, 169, 177]);
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0.contains("Great Fire Wave")
+                    && text.0.contains("Great Energy Beam")),
+            "the installed theme can preview genuine spells without an external atlas"
+        );
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &Choice)>()
+            .iter(app.world())
+            .find(|(_, c)| c.id == 4)
+            .ok_or("choice")?
+            .0;
+        app.world_mut().trigger(Activate { entity });
+        assert!(rx.try_recv().is_err(), "preview must await confirmation");
+        app.update();
+        let confirm = app
+            .world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find(|(_, name)| name.as_str() == "Confirm vocation")
+            .ok_or("confirm button")?
+            .0;
+        app.world_mut().trigger(Activate { entity: confirm });
+        let crate::combat_input::PlayCommand::Feature(command) = rx.try_recv()? else {
+            return Err("vocation command".into());
+        };
+        assert_eq!(command.payload, [4]);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../features/0504-tutorial-vocation/tests/native_poll.rs"]
+mod native_poll;
+
+#[cfg(test)]
+mod audit_reconnect_tests {
+    use super::*;
+    #[test]
+    fn eligible_tutorial_reconnect_resumes_committed_vocation_step_once()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L12-213
+        let (link, mut commands, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        link.tutorial_vocation_request(None);
+        assert!(commands.try_recv().is_ok());
+        // The acknowledgement is lost; re-entry supplies the committed offer snapshot.
+        outbox.bevy_tutorial_vocation_initialize();
+        link.tutorial_vocation_request(None);
+        assert!(commands.try_recv().is_ok());
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+            ))
+            .to_vec(),
+        });
+        let panel = link.tutorial_vocation_panel();
+        assert!(panel.observation.is_some_and(|value| value.offered));
+        assert!(!panel.pending);
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    }
+}

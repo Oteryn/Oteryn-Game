@@ -1,0 +1,97 @@
+quest_key_suffix	status	test	scope
+alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
+an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
+authored.asura_palace_quest	Slice	engenc_asura_dispatch::engenc_postgres_orchid_death_and_treasure	Orchid death and treasure after a seeded predecessor. Separate cases cover chamber admission.
+authored.braindeath_quest	Journey	questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay	Exploration, creature death and the chosen coffin claim.
+authored.child_of_destiny_quest	Slice	engenc_ordinary_hits::engenc_postgres_framed_ordinary_spear_hit_credits_child_training	Framed spear lesson. Separate rune lesson also starts at its own predecessor.
+authored.demon_wars_world_change	Journey	worldchg_demon_trial::demon_wars_priestess_report_requires_ordered_native_deaths	Chosen Priestess route with ordered native deaths and report.
+authored.drift_watch	Journey	drift_watch_journey::drift_watch_native_journey_and_replay_postgres	Journal, survey briefing, live Rat observation, final report and replay over the wire.
+authored.elvenbane_quest	Journey	elvenbane_treasure::elvenbane_source_treasure_exit_and_journal_via_wire	Source exploration, defenders, four claims, exit and journal.
+authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
+authored.magic_sword_quest	Slice	questpc8_magic_sword::questpc8_magic_sword_two_and_four_native_demons_both_caches_once	Native demon quotas and both caches.
+authored.make_believe_quest	Slice	questpc7_wayland::questpc7_wayland_callbacks_require_premium_and_level_without_make_believe	Wayland eligibility. The final report and access binding remain held.
+authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
+authored.mystery_of_the_valley_quest	Slice	questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts	Lai and native landmarks. Component assembly has a separate case.
+authored.radiant_expedition	Journey	radiant_expedition::radiant_expedition_talk_round_trip_gates_departure_without_achievement_credit	Founder briefing, level-gated departure and free return after a level reduction. The journey constructs its NPC table from committed placement shards.
+authored.small_sapphire_quest	Slice	qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres	Premium chest and its once claim from the island approach.
+authored.top_of_the_city_quest	Journey	top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once	Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation.
+authored.venore_daily_tasks_quest	Journey	questpc8_venore::questpc8_venore_native_daily_circuit_and_exact_repeat_boundary	Selected daily circuit and repeat boundary.
+behemoth_quest	Slice	m35_claim_sets::m35_behemoth_dispatch_completes_after_four_native_chests	All four reward chests. Entry and lever are exercised separately.
+between_the_lines_quest	Slice	between_the_lines::between_the_lines_phillip_accepts_the_investigation	Phillip's investigation start. Separate test checks checkpoints.
+black_knight_quest	Journey	black_knight_journey::black_knight_from_source_key_through_both_crown_rewards	Source key, villa lock, expertise gate, chamber teleport, Black Knight defeat, both Crown rewards and exit. Travel between floors uses fixture relocation.
+blood_herb_quest	Slice	qready1_reward_claims::qready1_blood_herb_quest_exact_reward_once	Exact once-only reward claim.
+children_of_the_revolution_quest	Slice	m44_children_lifecycle::m44_native_children_readset_reset_manual_close_reopen_and_stale_timer	Native timed mechanism and lifecycle only.
+crusader_helmet_quest	Journey	crusader_helmet_journey::crusader_helmet_from_expertise_gate_to_native_cache	Source expertise door, descent and once-only helmet cache.
+crystal_wand_quest	Journey	crystal_wand_journey::crystal_wand_from_demona_gate_through_parchment_and_rewards	Demona expertise door, parchment, both source claims and durable completion.
+cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres	Native boss phases and settlement only.
+deeper_fibula_quest	Journey	questpc6_fibula_completion::questpc6_fibula_complete_native_path_level_claims_replay_and_paid_repurchase	Native portal, source key, caches, kills and completion.
+draconia_quest	Slice	classic_quest_native::classic_quest_native_draconia_bags_complete_in_either_order	Final pyramid bags. Separate cases cover keys, doors, levers and escape.
+dragon_tower_quest	Slice	classic_quest_native::classic_quest_native_dragon_tower_backpacks_complete_in_either_order	Final supply boxes. Shadowthorn approach and tower ascent are outside the case.
+fanfare_quest	Slice	m35_claim_sets::m35_fanfare_access_key_does_not_complete_but_final_chest_does	Key and final chest in separate characters. The crypt route remains unproven.
+feaster_of_souls_quest	Slice	questpc7_feaster::questpc7_feaster_native_sampling_prefix	Native sampling prefix only.
+ferumbras_ascension_quest	Journey	questpc7_ferumbras::questpc7_ferumbras_full_native_seals_and_reward_bundle	Selected seal route and atomic reward bundle.
+flower_month	Slice	srvwld_dryad_garden::srvwld_dryad_garden_enter_teleports_and_publishes_destination_splash	Dryad Garden event passage. A separate case exercises the return.
+forgotten_knowledge_quest	Journey	questpc7_forgotten_story::questpc7_forgotten_whole_native_paths_and_learning	Selected expedition and powerful imbuement learning.
+formogar_mine_hoist	Journey	questpc7_hoist_story::questpc7_hoist_full_knowledge_control_completion_and_native_binding	Knowledge programme and position-bound transport.
+friends_and_traders	Journey	questpc7_friends::questpc7_friends_full_route_and_repeatable_unlocked_services	Selected friendships, priests and unlocked services.
+ghoul_room_quest	Slice	questpc6_access::ghoul_room_well_descends_to_the_key_door_landing	Native well access to the key-door landing.
+goblin_merchant_quest	Slice	questpc7_goblin::questpc7_goblin_six_jobs_and_exact_paid_tools	Six-job start and tools. Individual job fixtures cover separate predecessors.
+golden_outfits_quest	Journey	questpc7_golden::questpc7_golden_full_commission_charges_exactly_once	Selected commission and each charged milestone.
+grave_danger_quest	Journey	questpc7_grave::questpc7_grave_whole_native_journey_and_reward	Selected route through native world, death and reward owners.
+grimvale_quest	Journey	questpc7_grimvale_story::questpc7_grimvale_whole_native_investigation_and_rewards	Selected personal investigation with native subject state.
+heart_of_destruction_quest	Journey	questpc7_heart_story::questpc7_heart_whole_native_breaches_and_rewards	Selected breaches, boss victories and reward effects.
+hero_of_rathleton_quest	Journey	questpc7_hero::questpc7_hero_full_native_investigation	Selected investigation and native death settlement.
+hidden_threats_quest	Journey	questpc7_native_deaths::questpc7_hidden_full_native_route_and_atomic_valuables	Native route and atomic valuables.
+hot_cuisine_quest	Slice	m42_hot_cuisine::m42_final_menu_and_culinary_master_use_real_typed_receipts	Final menu and Culinary Master receipts after seeded progress.
+killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once	Grizzly enlistment, all required hunt and boss credits, promotion, journal and atomic final rewards.
+kilmaresh_quest	Slice	qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem	Alyxo's two item hand-ins and emblem only.
+koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through its terminal reward.
+life_ring_quest	Journey	questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay	Native exploration, pick, descent, cache and once reward.
+medusa_shield_quest	Journey	medusa_shield_journey::medusa_shield_from_drefia_guardians_through_the_full_cache	Two Vampire deaths, Demon Skeleton death, expertise door and complete shield cache. Transfers between guardian floors use fixture relocation.
+noble_armor_quest	Journey	noble_armor_journey::noble_armor_from_skjaar_quiz_through_both_crypt_rewards	Skjaar paid quiz and numbered key, native level door and crypt lock, both once-only rewards.
+orc_fortress_quest	Journey	orc_fortress_journey::orc_fortress_from_expertise_door_through_all_three_rewards	Level gate, treasury approach and all three once-only source claims.
+panpipe_quest	Slice	quest_reward_claims::quest_reward_claims_panpipe_locked_door_to_reward_and_replay	Locked door, reward and replay. A separate case acquires the source key.
+pilgrimage_of_ashes	Journey	qbind_terminal::qbind_terminal_pilgrimage_final_report_completes	Native guided route through durable completion.
+rock_steady_collection	Journey	engoutfit::engoutfit_rock_steady_collection_commits_exact_handins_and_weapon	Selected collection, hand-ins and weapon.
+rotten_blood_quest	Other lane	w11_world_journeys::w11_world_rotten_blood_paid_access_levers_and_one_outfit_postgres	Rotten Blood lane.
+rottin_wood_and_the_married_men_quest	Slice	rottin_bushwhacking::rottin_merchant_step_loot_and_mission_turn_in_postgres	Merchant scene and one mission turn-in. Separate cases cover repair and Lucky Charms.
+sam_s_old_backpack_quest	Slice	qd_world::qd_sams_old_backpack_kroox_door_and_dwarven_armor_chest	Sam and Kroox, sealed door and final chest with the backpack supplied by the fixture.
+serpentine_tower_quest	Journey	serpentine_tower_journey::serpentine_tower_full_journey	Chosen tower mechanisms and reward.
+shadows_of_yalahar_quest	Slice	qcx_shadows_of_yalahar::telas_entry_gate_and_all_five_research_notes	Telas entry and research notes only.
+soul_war_quest	Other lane	w11_world_journeys::w11_world_soul_war_levers_victories_and_one_chest_postgres	Soul War lane.
+steal_from_thieves_quest	Journey	qd_steal_from_thieves::qd_steal_from_thieves_mission_bag_return_and_global_reward	Ahmet briefing, native oasis box and return for the chosen reward.
+thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route and canonical once claims.
+the_ancient_tombs_quest	Slice	qcx_the_ancient_tombs::morguthis_seven_flames_preserve_higher_imported_progress	Morguthis flames. Separate cases cover boss-room passes and helmet effects.
+the_annihilator	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Access callback key for the indexed Annihilator journey.
+the_annihilator_quest	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Genuine party, native room clearance, earned reward and exit.
+the_ape_city_quest	Journey	ape_city_journey::ape_city_full_journey_earns_banuta_and_shaman	Chosen journey through Banuta access and Shaman reward.
+the_djinn_war_efreet_faction	Journey	questl2_djinn::questl2_djinn_efreet_full_player_journey	Enlistment, native missions and faction shop access.
+the_djinn_war_marid_faction	Journey	questl2_djinn::questl2_djinn_marid_full_player_journey	Enlistment, native missions and faction shop access.
+the_dream_courts_quest	Slice	qcx_the_dream_courts::anatomy_book_is_delivered_once	Native pickup rewards only.
+the_dream_courts_quest.labyrinth_supplies	Slice	qcx_the_dream_courts::anatomy_book_is_delivered_once	Dream Courts supply claims use this dedicated key.
+the_explorer_society_quest	Journey	explorer_society_journey::explorer_society_full_field_course_earns_backpack_and_access	Chosen field course, backpack and access.
+the_first_dragon_quest	Slice	qcx_the_first_dragon::gelidrazah_quiz_requires_all_three_answers_in_order	Native knowledge trial only.
+the_inquisition_quest	Slice	inquisition_coffin_recovery::inquisition_coffin_recovers_paid_weakened_count_after_losing_pending_state	Native coffin recovery. Unbroken introduction, trials and reward remain unproven.
+the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards.
+the_outlaw_camp_quest	Journey	outlaw_camp_journey::outlaw_camp_full_journey	Chosen route on the shipped map through USE, STEP and journal.
+the_paradox_tower_quest	Journey	paradox_tower_journey::paradox_tower_full_journey	Native route including riddles and reward.
+the_pits_of_inferno_quest	Slice	qengine_m03_pits::m03_pits_native_step_enforces_live_premium_level_and_replay_postgres	Premium and level at the entrance. The seven thrones, shortcut and final rewards are outside the case.
+the_postman_missions_quest	Slice	postman_npc::crystal_kevin_postgres_requires_the_full_tour_briefing_and_takes_all_bones	Kevin's tour briefing and bone exchange.
+the_secret_library_quest	Journey	questpc8_secret_library::questpc8_secret_library_raft_research_fiddle_gail_oberon_and_access	Selected raft, research, fiddle, report, Oberon and access.
+the_shattered_isles_quest	Journey	shattered_isles_journey::shattered_isles_full_journey_earns_four_passages	Selected route and four earned passages.
+the_travelling_trader_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trader_complete_native_journey	Native trader itinerary.
+the_white_raven_monastery_quest	Journey	qengine_rewards::questl2_passages::questl2_passage_batch_white_raven_full_journey	Brooch, paid passage, Costello, crypt and diary return.
+threatened_dreams_quest	Slice	threatened_dreams_journey::threatened_dreams_poacher_book_journey	Poacher's book, wolf and swan. Remaining goals and final rewards lack a continuous case.
+tinder_box_quest_chyllfroest	Journey	questpc8_authored_programmes::questpc8_tinder_box_summit_and_once_reward	Native summit route and once reward.
+to_blind_the_enemy_quest	Journey	to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward	Eroth, scrying ball and source chests.
+tomes_of_knowledge_quest	Journey	m39_tomes_journey::m39a_tomes_twelve_source_books_and_incremental_handins	Twelve native books and incremental hand-ins.
+too_hot_to_handle_quest	Slice	quest_native_journeys::too_hot_research_native_coffin_repairs_and_white_gem	Research and coffin route through the white gem.
+tower_defence_quest	Journey	quest_native_journeys::tower_defence_native_contacts_earn_password_and_four_arrow_stacks	Native contacts, password and arrow rewards.
+travora_ticket	Slice	travora_ticket_and_return::travora_ticket_and_last_port_survive_expiry_postgres	Travel ticket purchase and return-port persistence.
+treasure_island_quest	Journey	questpc8_remaining_routes::questpc8_remaining_treasure_island_paid_ship_tools_cave_return	Paid ship, tools, cave and return.
+twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state.
+vampire_hunter_quest	Slice	source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks	Storkus gate and ranks. Separate death test checks one boss token.
+vampire_shield_quest	Journey	vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards	Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation.
+waterfall_quest	Slice	waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles	Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked.
+winterlight_solstice	Slice	questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit	Native disguise, fires, Queen and the base outfit.
+wrath_of_the_emperor_quest	Slice	questpc8_wrath_hunt::questpc8_wrath_imperial_hunt_native_exact_quotas_and_replay	Imperial hunt slice. Separate tests prove the opening and crystals.

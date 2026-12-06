@@ -1,0 +1,66 @@
+syntax = "proto3";
+package oteryn.party_skull.v1;
+// PARTY-SKULL-1; optional capability 134 requires 6 and 42. Command 155.
+// Offered only when the client advertises capability 134; older clients receive no icon extension.
+// No new state domain or payload type: optional field 6 on the existing domain-1
+// type-2 delta contains one PartyIconsV1. An icons delta has the ordinary content
+// generation / observer position header and no spatial enter/update/leave fields.
+// That field is rejected without capability 134, and cannot repeat.
+// Spatial snapshots/enters retain their existing schema; the visibility cadence
+// follows them with icons for every currently shown player, including outsiders.
+// An absent/unavailable owner observation sends nothing; it never means solo.
+// The bundle replaces the icon view. Entity leaves remove their icons; a resume
+// reconstructs the bundle from current owners. No CharacterId/PartyId is sent.
+// Empty: icons, unchanged. Canonical bytes 08 01: own PvP observation.
+// Other selectors, duplicate/unknown fields and alternate encodings are rejected.
+message PartySkullQueryV1 { uint32 view = 1; }
+message PartyIconsV1 {
+  PvpStatusV1 own_pvp = 2; // only for view=1; mutually exclusive with icons
+  repeated PartyIconV1 icons = 1; // <=256, distinct identities, <=12288 bytes
+}
+message PartyIconV1 {
+  bytes identity = 1; // exactly 16 runtime placement bytes
+  uint64 generation = 2; // nonzero; must name an entity the observer sees
+  // 0 none, 1 inviter white/yellow, 2 invitee white/blue, 3 member blue,
+  // 4 leader yellow, 5/6 shared member/leader, 7/8 inactive blink member/leader,
+  // 9/10 inactive steady member/leader, 11 outsider gray.
+  uint32 shield = 3;
+  // 0 none, 1 yellow, 2 green, 3 white, 4 red, 5 black, 6 orange.
+  uint32 skull = 4;
+}
+// All scalars are required by the strict codec, including zero values. Unknown,
+// repeated, truncated, out-of-range or over-bound fields fail closed.
+// Refusal ledger 1640: AGGRESSION_CONFLICT at invite or accept when either side
+// has an unexpired aggression edge to the other side / any destination member.
+// Retains the existing receipted PARTY-1 REJECTED wire outcome for old clients.
+// No blanket ban on permanent red/black skulls is inferred from reference code.
+
+// Self-only, session-fenced; amounts and remaining durations are server-owned.
+// Millipoints retain assist fractions. Durations are milliseconds at observation.
+// The client counts down skull time with its monotonic presentation clock.
+message PvpStatusV1 {
+  uint64 daily_points_milli = 1;
+  uint64 weekly_points_milli = 2;
+  uint64 monthly_points_milli = 3;
+  uint64 daily_red_limit_milli = 4;
+  uint64 weekly_red_limit_milli = 5;
+  uint64 monthly_red_limit_milli = 6;
+  uint64 daily_black_limit_milli = 7;
+  uint64 weekly_black_limit_milli = 8;
+  uint64 monthly_black_limit_milli = 9;
+  uint32 skull = 10; // 0 none, 3 white, 4 red, 5 black
+  uint64 remaining_ms = 11; // <=45 days; zero for no skull
+  repeated PvpSituationV1 situations = 12; // <=64 current-placement aggression edges
+}
+message PvpSituationV1 {
+  bool incoming = 1;
+  uint64 remaining_ms = 2; // 1..900000
+  // Capability 616 (requires 134). Present and positive on every selected reply
+  // entry, absent without selection. Stable across observations of one committed
+  // edge; replacement and renewal issue a new value even if the timer looks equal.
+  // Treat as opaque equality evidence; gaps and ordering carry no client meaning.
+  optional uint64 situation_id = 3;
+  // Capability 674. Present only on incoming entries when selected. The same
+  // opaque placement identity appears on attributed analyser damage receipts.
+  optional bytes attacker_placement = 4; // exactly 16 bytes
+}

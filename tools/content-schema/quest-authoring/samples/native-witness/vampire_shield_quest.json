@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.vampire_shield_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.vampireshield1",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/vampireshield1"
+      },
+      "recipe_digest": "sha256:dec118e91223e0676149f2195456925a1b1aa44ac0a05fc80c4da6135d1c22da",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.vampireshield1"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.vampireshield1"
+      },
+      "pg_case": "r4_c03_vampire_shield_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

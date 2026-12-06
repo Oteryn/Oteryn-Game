@@ -1,0 +1,294 @@
+//! Running-node planned reset composition. A failed probe cannot authorize a drain.
+use super::*;
+use crate::gameplay_transport::gameplay_drain::GameplayDrain;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Default)]
+pub(super) struct ResetWatch {
+    requested: AtomicBool,
+}
+
+pub(super) async fn serve_watching_reset(
+    listener: &tokio::net::TcpListener,
+    config: GameplayListenerConfig,
+    owners: GameplaySeamOwners<'_, '_, '_>,
+    shutdown: &CancellationToken,
+    state: &ResetWatch,
+    reset_epoch: u64,
+) -> Result<(), crate::gameplay_transport::GameplayServeError> {
+    let drain = GameplayDrain::at_reset_epoch(reset_epoch);
+    let root = owners.root;
+    let world = owners.world_id;
+    let watch = async {
+        loop {
+            if observe_reset(root, world, state, &drain).await {
+                std::future::pending::<()>().await;
+            }
+            if first(
+                tokio::time::sleep(Duration::from_secs(5)),
+                shutdown.cancelled(),
+            )
+            .await
+            .is_none()
+            {
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    let serving =
+        crate::gameplay_transport::serve_gameplay(listener, config, owners, shutdown, Some(&drain));
+    match first(serving, watch).await {
+        Some(result) => result,
+        None => unreachable!("reset watch parks after requesting the sealed drain"),
+    }
+}
+
+async fn observe_reset(
+    root: &DurabilityRoot,
+    world: WorldId,
+    state: &ResetWatch,
+    drain: &GameplayDrain,
+) -> bool {
+    let reset = DurabilityRoot::with_holder_owner(async {
+        // Older loss retries can use a full recovery window before this
+        // probe gets the holder. Leave a separate window for its own read.
+        let deadline =
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW.saturating_mul(2);
+        crate::durability::with_holder_deadline(deadline, async {
+            let mut waiter = None;
+            loop {
+                match root.retiring_world_reset(world).await {
+                    Ok(reset) => return reset,
+                    Err(error) if root_busy(&error) => {}
+                    Err(_) => return None,
+                }
+                // Take a FIFO turn behind older operations. Polling only on
+                // the watch cadence lets consecutive loss retries overtake us.
+                if waiter.is_none() {
+                    waiter = root.holder_waiter_by(deadline);
+                }
+                let now = tokio::time::Instant::now();
+                // When the FIFO is full, try to register again as it drains.
+                let next = if waiter.is_some() {
+                    deadline
+                } else {
+                    (now + HOLDER_RETRY_FLOOR).min(deadline)
+                };
+                if now >= deadline || !root.wait_holder_turn(now, next).await {
+                    return None;
+                }
+            }
+        })
+        .await
+    })
+    .await;
+    if let Some(reset) = reset {
+        state.requested.store(true, Ordering::Release);
+        drain.request(reset);
+        return true;
+    }
+    false
+}
+
+pub(super) fn classify_exit(
+    state: &ResetWatch,
+    error: Option<crate::gameplay_transport::GameplayServeError>,
+) -> Result<(), BootError> {
+    if state.requested.load(Ordering::Acquire) {
+        return Err(BootError::Readiness("World reset drain"));
+    }
+    if error.is_some() {
+        return Err(BootError::Serve);
+    }
+    Ok(())
+}
+
+pub(super) async fn recover_retiring(
+    root: &DurabilityRoot,
+    material: &Material,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+) -> Result<u64, BootError> {
+    let retiring = with_retries(
+        root,
+        "World reset record",
+        material.config.boot_pass_deadline(),
+        boot_step_retryable,
+        root_busy,
+        || root.retiring_world_reset(material.world),
+    )
+    .await
+    .map_err(|_| BootError::Readiness("World reset record"))?;
+    if let Some(reset) = retiring {
+        // A full bundle still has Unknown House metadata (D1246). Never use
+        // the entry-room proof to authorize retirement of a bundle World.
+        if material.config.world_bundle.is_some() {
+            return Err(BootError::Readiness("World reset House qualification"));
+        }
+        let source_manifest = std::env::var_os("OTERYN_NATIVE_GAMEPLAY_MANIFEST");
+        let target_manifest = std::env::var_os("OTERYN_WORLD_RESET_TARGET_MANIFEST")
+            .or_else(|| source_manifest.clone());
+        let source = qualify_room(material.world, source_manifest.as_deref())?;
+        let target = qualify_room(material.world, target_manifest.as_deref())?;
+        let started = std::time::Instant::now();
+        let wait_until = tokio::time::Instant::now()
+            + Duration::from_millis(material.config.scope.assignment_wait_ms);
+        loop {
+            match root
+                .finish_world_reset(authority, node, &reset, &source, &target)
+                .await
+            {
+                Ok(Some(epoch)) => {
+                    let elapsed_ms = started.elapsed().as_millis();
+                    eprintln!(
+                        "event=world_reset_activated elapsed_ms={elapsed_ms} limit=MAP01-RESET-RETIRE-MS limit_ms=600000 world_reset_alarm={} reset_epoch={epoch}",
+                        elapsed_ms > 600_000
+                    );
+                    return Ok(epoch);
+                }
+                Ok(None) if tokio::time::Instant::now() < wait_until => {}
+                Ok(None) => return Err(BootError::Readiness("World reset drain wait")),
+                Err(crate::durability::item_decay_retire::DecayRetireError::Unavailable(error))
+                    if (boot_step_retryable(&error)
+                        || matches!(
+                            error,
+                            crate::durability::DurabilityError::CommitTransactionTimeout
+                        ))
+                        && tokio::time::Instant::now() < wait_until => {}
+                Err(_) => return Err(BootError::Readiness("World reset completion")),
+            }
+            tokio::time::sleep(ASSIGNMENT_POLL).await;
+        }
+    }
+    Ok(root
+        .active_world_event_epoch(material.world)
+        .await
+        .map_err(|_| BootError::Readiness("World reset active epoch"))?
+        .unwrap_or(0))
+}
+
+fn qualify_room(
+    world: WorldId,
+    manifest: Option<&std::ffi::OsStr>,
+) -> Result<crate::content::QualifiedNativeEntryRoom, BootError> {
+    match manifest {
+        Some(path) => {
+            crate::content::qualify_native_entry_room_from_gameplay_manifest(world, Path::new(path))
+        }
+        None => crate::content::qualify_native_entry_room(world),
+    }
+    .map_err(|_| BootError::Readiness("World reset content qualification"))
+}
+
+#[cfg(test)]
+mod fifo_tests {
+    use super::*;
+    use crate::bestiary_postgres_harness::{
+        Harness, TestResult, configured_admin, debug, runtime, scope,
+    };
+    use crate::durability::world_reset::test_support::seed_retiring;
+    use std::{future::poll_fn, task::Poll};
+
+    #[test]
+    fn reset_watch_takes_its_turn_between_older_and_newer_holder_waiters() -> TestResult {
+        let Some(admin) = configured_admin() else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                runtime()
+                    .map_err(debug)?
+                    .block_on(async {
+                        let h = Harness::create(admin, "reset_watch_fifo", true).await?;
+                        let result = watch_fifo(&h).await;
+                        h.cleanup().await?;
+                        result
+                    })
+                    .map_err(debug)
+            })?
+            .join()
+            .map_err(|_| "reset watch FIFO thread failed")?
+            .map_err(Into::into)
+    }
+
+    async fn watch_fifo(h: &Harness) -> TestResult {
+        let world = scope()?.world_id();
+        seed_retiring(&h.pool, world).await?;
+        let root = &h.root;
+        root.await_ready().await?;
+        let holder = (match root.checkout_ready().checkout_outcome() {
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+            }
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
+        let old_turn = CancellationToken::new();
+        let mut older = std::pin::pin!(DurabilityRoot::with_holder_owner(async {
+            let _ticket = root.holder_waiter().ok_or("older FIFO ticket")?;
+            old_turn.cancelled().await;
+            drop(
+                (match root.checkout_ready().checkout_outcome() {
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                        Ok(value)
+                    }
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(
+                        oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable,
+                    ),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                        Err(error)
+                    }
+                })?,
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }));
+        assert!(
+            poll_fn(|cx| Poll::Ready(older.as_mut().poll(cx)))
+                .await
+                .is_pending()
+        );
+
+        let state = ResetWatch::default();
+        let drain = GameplayDrain::at_reset_epoch(0);
+        let mut watch = std::pin::pin!(observe_reset(root, world, &state, &drain));
+        eprintln!("WORLD-RESET-PG: polling the reset watch with a busy holder");
+        if poll_fn(|cx| Poll::Ready(watch.as_mut().poll(cx)))
+            .await
+            .is_ready()
+        {
+            return Err("reset watch abandoned its probe while the holder was occupied".into());
+        }
+        assert!(!state.requested.load(Ordering::Acquire));
+
+        let mut newer = std::pin::pin!(DurabilityRoot::with_holder_owner(async {
+            let _ticket = root.holder_waiter().ok_or("newer FIFO ticket")?;
+            // Retain the newer ticket until the watch gets its turn.
+            std::future::pending::<()>().await;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }));
+        assert!(
+            poll_fn(|cx| Poll::Ready(newer.as_mut().poll(cx)))
+                .await
+                .is_pending()
+        );
+
+        drop(holder);
+        root.await_ready().await?;
+        assert!(
+            poll_fn(|cx| Poll::Ready(watch.as_mut().poll(cx)))
+                .await
+                .is_pending()
+        );
+        assert!(!state.requested.load(Ordering::Acquire));
+        old_turn.cancel();
+        older.await?;
+        assert!(tokio::time::timeout(Duration::from_secs(2), watch).await?);
+        assert!(state.requested.load(Ordering::Acquire));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "world_reset_tests.rs"]
+mod tests;

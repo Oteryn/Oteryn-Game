@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.thais_lighthouse_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.thais_lighthouse_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:d633371520b8e60de1de873ecf375d1dbbd3d2b9ee073c56383e3f7d56a1be64",
+      "native": {
+        "path": "content/quests/claim-sets.json",
+        "entry": "oteryn:quest.thais_lighthouse_quest"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.lighthouse2"
+      },
+      "pg_case": "thais_lighthouse_full_journey",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

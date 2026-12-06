@@ -1,0 +1,161 @@
+use crate::combat_input::{BarFallback, CombatCommand, CombatReport, PlayCommand};
+use crate::play::PlayView;
+
+impl PlayView {
+    /// Shows the server's answer to a combat command.
+    pub fn apply_combat(&mut self, report: CombatReport) {
+        self.combat_line = report.text().map(oteryn_client_ui::localization::tr);
+        self.action_line = None;
+        self.logout_line = None;
+    }
+}
+
+impl crate::play::Outbox {
+    pub(in crate::play) async fn battle_run<T: crate::play::Stepper>(
+        &self,
+        session: &mut T,
+        request: PlayCommand,
+    ) -> Result<(), oteryn_session::SessionError> {
+        let (command, panel_command) = match request {
+            PlayCommand::Battle(command) => (command, Some(command)),
+            PlayCommand::Combat(command) => (command, None),
+            PlayCommand::StopAttacking(target) => {
+                if crate::play::mailbox::lock(&self.0).battle.combat
+                    .is_none_or(|state| state.target != Some(target))
+                {
+                    return Ok(());
+                }
+                (CombatCommand::Stop, None)
+            }
+            _ => return Err(oteryn_session::SessionError::SessionUnusable),
+        };
+        self.battle_execute(session, command, panel_command).await?;
+        Ok(())
+    }
+
+    pub(in crate::play) async fn bar_cast_run<T: crate::play::Stepper>(
+        &self,
+        session: &mut T,
+        command: CombatCommand,
+        fallback: BarFallback,
+    ) -> Result<Option<BarFallback>, oteryn_session::SessionError> {
+        use crate::play::feature_local_spell_action_bar::view::bar_cast_current;
+        if !bar_cast_current(&crate::play::mailbox::lock(&self.0), &fallback) {
+            return Ok(None);
+        }
+        let report = self.battle_execute(session, command, None).await?;
+        Ok(matches!(
+            report,
+            CombatReport::Cast(oteryn_session::SpellCastDisposition::CoolingDown)
+        )
+        .then_some(fallback))
+    }
+
+    async fn battle_execute<T: crate::play::Stepper>(
+        &self,
+        session: &mut T,
+        command: CombatCommand,
+        panel_command: Option<CombatCommand>,
+    ) -> Result<CombatReport, oteryn_session::SessionError> {
+        let wire = crate::play::mailbox::lock(&self.0).wire_combat(command);
+        let report = session.combat(wire).await?;
+        self.battle_result(report, session.battle_state(), panel_command);
+        Ok(report)
+    }
+
+    pub(in crate::play) fn battle_result(
+        &self,
+        report: CombatReport,
+        state: Option<oteryn_session::ActorCombatState>,
+        panel_command: Option<CombatCommand>,
+    ) {
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.observe_capture_combat(state);
+        mailbox.battle.combat = state;
+        mailbox.battle_feedback(report, panel_command);
+        mailbox.combat_report(report);
+    }
+
+    pub(crate) fn battle_publish(
+        &self,
+        state: Option<oteryn_session::ActorCombatState>,
+        own_floor: Option<i16>,
+        entities: &[oteryn_session::WorldSpatialEntity],
+    ) {
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.observe_capture_combat(state);
+        mailbox.battle.combat = state;
+        let frame = mailbox.wire_frame();
+        let entities = mailbox.native_entities(entities);
+        mailbox
+            .battle
+            .replace_entities(&entities, own_floor.map(|floor| frame.floor_to_native(floor)));
+    }
+}
+
+impl crate::play::mailbox::Mailbox {
+    fn observe_capture_combat(&mut self, state: Option<oteryn_session::ActorCombatState>) {
+        if self.battle.combat.is_some_and(|previous| previous.in_fight)
+            && state.is_some_and(|current| !current.in_fight)
+        {
+            self.capture_player_hits.close_engagements();
+        }
+    }
+    /// Cursor-aimed casts name their tile in the wire frame.
+    fn wire_combat(&self, command: CombatCommand) -> CombatCommand {
+        let wire = |position: oteryn_session::SpellTargetPosition| {
+            let wire = self.wire_position(oteryn_session::ActorPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            });
+            oteryn_session::SpellTargetPosition {
+                x: wire.x,
+                y: wire.y,
+                floor: wire.floor,
+            }
+        };
+        match command {
+            CombatCommand::CastCursor {
+                spell,
+                position,
+                direction,
+            } => CombatCommand::CastCursor {
+                spell,
+                position: wire(position),
+                direction,
+            },
+            CombatCommand::CastAt { spell, position } => CombatCommand::CastAt {
+                spell,
+                position: wire(position),
+            },
+            other => other,
+        }
+    }
+
+    pub(in crate::play) fn battle_feedback(
+        &mut self,
+        report: CombatReport,
+        panel_command: Option<CombatCommand>,
+    ) {
+        if matches!(report, CombatReport::Cast(_)) {
+            return;
+        }
+        let matching_kind = matches!(
+            (panel_command, report),
+            (Some(CombatCommand::Attack(_)), CombatReport::Attack(_))
+                | (Some(CombatCommand::Stop), CombatReport::Stop(_))
+                | (Some(CombatCommand::Modes(_)), CombatReport::Modes(_))
+        );
+        if matching_kind && self.battle.pending_command == panel_command {
+            self.battle.pending = false;
+            self.battle.pending_command = None;
+        }
+        self.battle.feedback = report.text().map(oteryn_client_ui::localization::tr);
+    }
+
+    pub(in crate::play) fn battle_end(&mut self) {
+        self.battle.shutdown = true;
+        self.battle.open = false;
+    }
+}

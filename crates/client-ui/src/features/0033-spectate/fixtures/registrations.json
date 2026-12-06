@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0033-spectate",
+    "kind": "handlers",
+    "id": "0033-spectate-retired",
+    "status": "retired",
+    "reason": "Cast owns live viewing and consent in place of legacy observe grants.",
+    "commands": [
+      34,
+      35
+    ],
+    "replacement": 289,
+    "entry_owner": "native",
+    "entry": "cast_watch/mod.rs::spawn",
+    "test": "cast_watch/tests.rs::cgap_0033_spectate",
+    "not_applicable": {
+      "state": "Cast owns audience visibility and broadcaster consent.",
+      "protocol": "The live viewer joins the negotiated Cast stream.",
+      "view": "The native Cast viewer draws the watch picture.",
+      "input": "The Cast viewer owns spectator controls.",
+      "settings": "This capability adds no client settings."
+    }
+  }
+]

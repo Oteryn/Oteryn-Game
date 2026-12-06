@@ -1,0 +1,1121 @@
+//! Visibility completion must leave room for input after a slow browse owner read.
+
+use super::*;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+use crate::gameplay_transport::container_view::ContainerObservation;
+use crate::gameplay_transport::item_view::{InventoryItems, ItemViewSnapshotDomain, ViewItem};
+use crate::gameplay_transport::world_map::{MapUpdate, MapViewError};
+use crate::gameplay_transport::world_spatial::ActorPosition;
+use oteryn_protocol_oteryn::browse_field::{
+    BrowseFieldIntent, COMMAND_TYPE_BROWSE_FIELD_INTENT, encode_browse_field_intent,
+};
+use oteryn_protocol_oteryn::container_tree::{
+    COMMAND_TYPE_CONTAINER_VIEW_INTENT, ContainerViewIntent, encode_container_view_intent,
+};
+use oteryn_protocol_oteryn::item_view::{EquipmentSlot, WorldTilePosition};
+use oteryn_protocol_oteryn::world_map::{
+    MapViewHeader, WorldMapViewSnapshot, encode_world_map_snapshot,
+};
+use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+use std::cell::Cell;
+use tokio::io::DuplexStream;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const FIELD: WorldTilePosition = WorldTilePosition {
+    x: 300,
+    y: 300,
+    floor: 7,
+};
+
+fn observation() -> WorldSpatialObservation {
+    WorldSpatialObservation {
+        content_generation: [7; 32],
+        actor_position: ActorPosition {
+            x: FIELD.x,
+            y: FIELD.y,
+            floor: 7,
+        },
+    }
+}
+
+#[derive(Default)]
+struct SlowOwner {
+    idle_cue: Cell<bool>,
+    slow_browse: Cell<bool>,
+    named_refusal: Cell<Option<AdmissionRefusal>>,
+    refuse_browse: Cell<bool>,
+    visibility_delay: Cell<std::time::Duration>,
+    vitals_delay: Cell<std::time::Duration>,
+    browse_reads: Cell<usize>,
+    sound_reads: Cell<usize>,
+    step_calls: Cell<usize>,
+    last_step: Cell<Option<StepDirection>>,
+    pending_successor: Cell<Option<AdmittedSession>>,
+    switch_checks: Cell<usize>,
+}
+
+impl FreshAdmissionAuthority for SlowOwner {
+    async fn observe_current_actor_movement_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        after: u64,
+    ) -> Vec<(u64, crate::map::overlay::TilePos, u16)> {
+        let Ok(current) = admitted(false) else {
+            return Vec::new();
+        };
+        if current.runtime_actor != Some(actor) || current.game_session_id != session {
+            return Vec::new();
+        }
+        self.observe_movement_effects(after)
+    }
+    fn observe_movement_effects(
+        &self,
+        after: u64,
+    ) -> Vec<(u64, crate::map::overlay::TilePos, u16)> {
+        if self.idle_cue.get() && after == 0 {
+            vec![(
+                1,
+                crate::map::overlay::TilePos {
+                    x: 300,
+                    y: 300,
+                    floor: 7,
+                },
+                11,
+            )]
+        } else {
+            Vec::new()
+        }
+    }
+    async fn step(&self, _actor: ExactActorRef, direction: StepDirection) -> StepOutcome {
+        self.step_calls.set(self.step_calls.get() + 1);
+        self.last_step.set(Some(direction));
+        StepOutcome::rejected()
+    }
+
+    async fn pending_activity_switch(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Option<crate::gameplay_transport::activity_runtime::ActivityConnectionSwitch>, ()>
+    {
+        let Some(destination) = self.pending_successor.get() else {
+            return Ok(None);
+        };
+        if admitted.game_session_id == destination.game_session_id {
+            return Ok(None);
+        }
+        let checks = self.switch_checks.get();
+        self.switch_checks.set(checks + 1);
+        if checks != 1 {
+            return Ok(None);
+        }
+        self.pending_successor.set(None);
+        use oteryn_protocol_oteryn::activity_scope::{
+            ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
+        };
+        let payload = encode_activity_scope(&ActivityScopeSnapshot {
+            handoff: uuid_v7(0x67),
+            source_session: *admitted.game_session_id.as_bytes(),
+            session: *destination.game_session_id.as_bytes(),
+            scope: ActivityScope::Channel {
+                world: *destination.world_id.as_bytes(),
+                channel: *destination.channel_id.as_bytes(),
+            },
+            scope_generation: 1,
+            connection_generation: 1,
+            lease_generation: 1,
+            // This authority-double transport fixture resumes with a bound
+            // command1; acknowledged production handoffs have separate tests.
+            requires_ack: false,
+            selection: destination
+                .continuity
+                .selected_capabilities
+                .as_slice()
+                .to_vec(),
+        })
+        .map_err(|_| ())?;
+        Ok(Some(
+            crate::gameplay_transport::activity_runtime::ActivityConnectionSwitch {
+                movement_effect_start: None,
+                source: admitted,
+                destination,
+                payload,
+            },
+        ))
+    }
+
+    async fn observe_sounds(
+        &self,
+        _actor: ExactActorRef,
+        _session: GameSessionId,
+        _after: u64,
+    ) -> Option<(
+        u64,
+        Vec<oteryn_protocol_oteryn::presentation::PresentationEvent>,
+    )> {
+        self.sound_reads.set(self.sound_reads.get() + 1);
+        Some((1, Vec::new()))
+    }
+
+    async fn admit(
+        &self,
+        _attempt: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe(&self, _actor: ExactActorRef) -> Option<WorldSpatialObservation> {
+        let delay = self.visibility_delay.get();
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        Some(observation())
+    }
+
+    async fn tick_vitals(
+        &self,
+        _actor: ExactActorRef,
+        _session: GameSessionId,
+        _continuity: &SessionContinuity,
+    ) -> Option<(u64, crate::gameplay_transport::actor_spell::ActorVitals)> {
+        let delay = self.vitals_delay.get();
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        None
+    }
+
+    async fn observe_named_visible_entities(
+        &self,
+        actor: ExactActorRef,
+    ) -> Option<ChannelEntities> {
+        self.observe_named_visible_entities_result(actor).await.ok()
+    }
+
+    async fn observe_named_visible_entities_result(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<ChannelEntities, AdmissionRefusal> {
+        if let Some(refusal) = self.named_refusal.get() {
+            return Err(refusal);
+        }
+        let mut channel = self
+            .observe_visible_entities(actor)
+            .await
+            .ok_or(AdmissionRefusal::Rejected)?;
+        for entity in &mut channel.entities {
+            entity.display_name = Some(
+                oteryn_protocol_oteryn::entity_names::EntityDisplayName::new("Observer")
+                    .map_err(|_| AdmissionRefusal::Rejected)?,
+            );
+        }
+        Ok(channel)
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _actor: ExactActorRef,
+        _game_session_id: GameSessionId,
+    ) -> Option<InventoryItems> {
+        Some(InventoryItems::default())
+    }
+
+    async fn observe_character_equipment(
+        &self,
+        _actor: ExactActorRef,
+        _game_session_id: GameSessionId,
+    ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
+        Some(Vec::new())
+    }
+
+    async fn observe_container(
+        &self,
+        _actor: ExactActorRef,
+        _fence: Option<CurrentCharacterItemFence>,
+        target: ItemKey,
+    ) -> Option<ContainerObservation> {
+        assert_eq!(
+            target,
+            ItemKey::BrowseField {
+                x: FIELD.x,
+                y: FIELD.y,
+                floor: FIELD.floor,
+            }
+        );
+        self.browse_reads.set(self.browse_reads.get() + 1);
+        if self.refuse_browse.get() {
+            return None;
+        }
+        if self.slow_browse.get() {
+            // A valid owner read longer than the existing cadence reproduces the starvation.
+            tokio::time::sleep(VISIBILITY_REFRESH * 2).await;
+        }
+        Some(ContainerObservation::BrowseField {
+            position: FIELD,
+            entries: Vec::new(),
+            lease: None,
+        })
+    }
+
+    async fn observe_world_map(
+        &self,
+        _actor: ExactActorRef,
+        view: &mut SessionMapView,
+        _items: &mut SessionItemView,
+    ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
+        if view.revision() != 0 {
+            return Some(Ok(None));
+        }
+        // This fixed map owner serves a valid empty snapshot, then no changes. The test
+        // exercises the real admission setup with all browse capability dependencies.
+        let payload = encode_world_map_snapshot(&WorldMapViewSnapshot {
+            header: MapViewHeader {
+                content_generation: [7; 32],
+                bundle_digest: [8; 32],
+                reset_epoch: 0,
+                origin: ActorPosition {
+                    x: FIELD.x,
+                    y: FIELD.y,
+                    floor: FIELD.floor,
+                },
+                first_visible_floor: 7,
+            },
+            tiles: Vec::new(),
+        })
+        .ok()?;
+        *view = SessionMapView::starting_after(1);
+        Some(Ok(Some(MapUpdate::Snapshot(ItemViewSnapshotDomain {
+            domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
+            revision: 1,
+            snapshot_type: 1,
+            payload,
+        }))))
+    }
+}
+
+fn uuid_v7(tag: u8) -> [u8; 16] {
+    let mut bytes = [tag; 16];
+    bytes[6] = 0x70 | (tag & 0x0f);
+    bytes[8] = 0x80 | (tag & 0x3f);
+    bytes
+}
+
+fn admitted(browse: bool) -> TestResult<AdmittedSession> {
+    let world_id = WorldId::decode(&uuid_v7(0x33))?;
+    let channel_id = ChannelId::decode(&uuid_v7(0x44))?;
+    let supported: &[u32] = if browse {
+        &[4, 6, 12, 14, 18, 230]
+    } else {
+        &[6]
+    };
+    Ok(AdmittedSession {
+        game_session_id: GameSessionId::decode(&uuid_v7(0x22))?,
+        world_id,
+        channel_id,
+        runtime_actor: Some(ExactActorRef::transport_fixture(world_id, channel_id)),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: None,
+        continuity: SessionContinuity {
+            selected_capabilities: SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                supported,
+            )
+            .ok_or("select fixture capabilities")?,
+            ..SessionContinuity::FRESH
+        },
+        item_fence: None,
+    })
+}
+
+fn command_frame(id: u64, command_type: u32, payload: &[u8]) -> TestResult<Vec<u8>> {
+    Ok(encode_client_command(
+        1,
+        &ClientCommandValue {
+            command_id: id,
+            command_type,
+            payload,
+        },
+    )?)
+}
+
+async fn execute_ready_frame(
+    stream: &mut DuplexStream,
+    authority: &SlowOwner,
+    session: &mut ServeState,
+) -> TestResult {
+    let next = poll::next(stream, authority, session).await;
+    assert!(
+        matches!(next, Next::Frame(Ok(_))),
+        "the ready client command must run before a second visibility refresh"
+    );
+    let input = receive(stream, authority, session, next)
+        .await
+        .map_err(|_| "receive ready frame")?
+        .ok_or("ready frame did not reach dispatch")?;
+    command::execute(stream, authority, session, input)
+        .await
+        .map_err(|_| "dispatch ready frame")?;
+    Ok(())
+}
+
+async fn scenario(browse: bool) -> TestResult {
+    let authority = SlowOwner::default();
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut admitted = admitted(browse)?;
+    let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+    let mut session = setup::prepare(
+        &mut server,
+        &mut admitted,
+        &authority,
+        IDLE_LIVENESS,
+        actor,
+        observation(),
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "prepare connection")?;
+    refresh::sounds(&mut server, &authority, &mut session)
+        .await
+        .map_err(|_| "sound refresh")?;
+    assert_eq!(
+        authority.sound_reads.get(),
+        0,
+        "clients without capability 23 never read the sound owner"
+    );
+    let mut command_id = 1;
+    if browse {
+        let payload = encode_browse_field_intent(&BrowseFieldIntent::Open { position: FIELD })
+            .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut client,
+            &command_frame(command_id, COMMAND_TYPE_BROWSE_FIELD_INTENT, &payload)?,
+        )
+        .await?;
+        execute_ready_frame(&mut server, &authority, &mut session).await?;
+        assert_eq!(
+            session.container_views.as_ref().map(|v| v.open_views()),
+            Some(1)
+        );
+        command_id += 1;
+    }
+    let first = poll::next(&mut server, &authority, &mut session).await;
+    assert!(matches!(first, Next::Visibility));
+    let close = encode_container_view_intent(&ContainerViewIntent::Close { view_id: 15 })
+        .map_err(|error| format!("{error:?}"))?;
+    write_frame(
+        &mut client,
+        &command_frame(command_id, COMMAND_TYPE_CONTAINER_VIEW_INTENT, &close)?,
+    )
+    .await?;
+    authority.browse_reads.set(0);
+    authority.slow_browse.set(browse);
+    authority.visibility_delay.set(if browse {
+        std::time::Duration::ZERO
+    } else {
+        VISIBILITY_REFRESH * 2
+    });
+    let started = tokio::time::Instant::now();
+    assert!(
+        receive(&mut server, &authority, &mut session, first)
+            .await
+            .map_err(|_| "slow visibility refresh")?
+            .is_none()
+    );
+    let finished = tokio::time::Instant::now();
+    assert!(finished - started >= VISIBILITY_REFRESH * 2);
+    if browse {
+        assert_eq!(authority.browse_reads.get(), 1);
+        execute_ready_frame(&mut server, &authority, &mut session).await?;
+        assert_eq!(
+            session.container_views.as_ref().map(|v| v.open_views()),
+            Some(0)
+        );
+        assert_eq!(session.admitted.continuity.next_command_id, command_id + 1);
+        assert_eq!(authority.browse_reads.get(), 1);
+        assert!(matches!(
+            poll::next(&mut server, &authority, &mut session).await,
+            Next::Visibility
+        ));
+        assert!(tokio::time::Instant::now() - finished >= VISIBILITY_REFRESH);
+    } else {
+        execute_ready_frame(&mut server, &authority, &mut session).await?;
+        assert_eq!(session.admitted.continuity.next_command_id, command_id + 1);
+        // A due refresh still runs after the bounded input turn.
+        assert!(matches!(
+            poll::next(&mut server, &authority, &mut session).await,
+            Next::Visibility
+        ));
+        assert_eq!(tokio::time::Instant::now(), finished);
+    }
+    Ok(())
+}
+
+fn run(browse: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(scenario(browse))
+        })?
+        .join()
+        .map_err(|_| "visibility scheduler test thread panicked")?
+}
+
+#[test]
+fn periodic_named_visibility_holder_busy_keeps_admitted_peer_live() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let authority = SlowOwner::default();
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[6, oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2],
+                    ).ok_or("named visibility capabilities")?;
+                    let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+                    let mut session = setup::prepare(
+                        &mut server, &mut admitted, &authority, IDLE_LIVENESS,
+                        actor, observation(),
+                        integrity::Integrity::default(),
+                    ).await.map_err(|_| "prepare named visibility connection")?;
+                    let before = (session.sequence, session.revision);
+                    authority.named_refusal.set(Some(AdmissionRefusal::Unavailable));
+                    let next = poll::next(&mut server, &authority, &mut session).await;
+                    assert!(matches!(next, Next::Visibility));
+                    assert!(receive(&mut server, &authority, &mut session, next)
+                        .await.map_err(|_| "server closed live peer during a busy name lookup")?.is_none());
+                    assert_eq!((session.sequence, session.revision), before);
+                    let close = encode_container_view_intent(&ContainerViewIntent::Close { view_id: 15 })
+                        .map_err(|error| format!("{error:?}"))?;
+                    write_frame(
+                        &mut client,
+                        &command_frame(1, COMMAND_TYPE_CONTAINER_VIEW_INTENT, &close)?,
+                    ).await?;
+                    execute_ready_frame(&mut server, &authority, &mut session).await?;
+                    assert_eq!(session.admitted.continuity.next_command_id, 2);
+                    authority.named_refusal.set(None);
+                    assert!(receive(&mut server, &authority, &mut session, Next::Visibility)
+                        .await.map_err(|_| "visibility did not recover")?.is_none());
+                    authority.named_refusal.set(Some(AdmissionRefusal::Rejected));
+                    assert!(matches!(receive(&mut server, &authority, &mut session, Next::Visibility)
+                        .await, Err(ServeEnd::Disconnected)));
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "named visibility fixture thread panicked")?
+}
+
+#[test]
+fn browse_slow_visibility_refresh_dispatches_ready_client_before_next_refresh() -> TestResult {
+    run(true)
+}
+
+#[test]
+fn legacy_slow_visibility_refresh_dispatches_ready_client_before_next_refresh() -> TestResult {
+    run(false)
+}
+
+#[test]
+fn slow_vitals_refresh_services_ready_chat_before_next_vitals() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let authority = SlowOwner::default();
+                    authority
+                        .vitals_delay
+                        .set(SERENE_EVALUATION + std::time::Duration::from_millis(400));
+                    let (mut server, _client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+                    let mut session = setup::prepare(
+                        &mut server,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "prepare connection")?;
+                    // Isolate two ready periodic owners. Delay measures from tick
+                    // selection, so completing a slow Serene leaves it due again.
+                    session.visibility_refresh = None;
+                    let started = tokio::time::Instant::now();
+                    session.serene = Some(tokio::time::interval_at(
+                        started + SERENE_EVALUATION,
+                        SERENE_EVALUATION,
+                    ));
+                    session.chat_refresh = Some(tokio::time::interval_at(
+                        started + CHAT_REFRESH,
+                        CHAT_REFRESH,
+                    ));
+                    for refresh in session
+                        .serene
+                        .iter_mut()
+                        .chain(session.chat_refresh.iter_mut())
+                    {
+                        refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    }
+                    tokio::time::advance(SERENE_EVALUATION).await;
+                    let first = poll::next(&mut server, &authority, &mut session).await;
+                    assert!(matches!(first, Next::Serene));
+                    assert!(
+                        receive(&mut server, &authority, &mut session, first)
+                            .await
+                            .map_err(|_| "slow vitals refresh")?
+                            .is_none()
+                    );
+                    assert!(
+                        matches!(
+                            poll::next(&mut server, &authority, &mut session).await,
+                            Next::Chat
+                        ),
+                        "ready chat must run even when Serene is overdue again"
+                    );
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "periodic scheduler test thread panicked")?
+}
+
+#[test]
+fn slow_refresh_answers_probes_and_dispatches_client_input() -> TestResult {
+    slow_refresh_session(std::time::Duration::from_millis(650))
+}
+
+#[test]
+fn refresh_longer_than_probe_interval_keeps_answering_client_in_control() -> TestResult {
+    slow_refresh_session(IDLE_LIVENESS.interval + std::time::Duration::from_millis(650))
+}
+
+// Unlike pre-buffered, one-command PG connections, the peer stays connected
+// across six production liveness intervals while the refresh remains due.
+fn slow_refresh_session(delay: std::time::Duration) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let authority = SlowOwner::default();
+                    authority.visibility_delay.set(delay);
+                    let started = tokio::time::Instant::now();
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    let served = async {
+                        let end = serve_admitted_actor(
+                            &mut server,
+                            admitted(false)?,
+                            &authority,
+                            IDLE_LIVENESS,
+                            None,
+                        )
+                        .await;
+                        drop(server);
+                        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(end)
+                    };
+                    let peer = async {
+                        let mut frames = FrameReader::default();
+                        let mut probes = 0;
+                        let mut result_seen = false;
+                        while probes < 6 || !result_seen {
+                            let bytes = frames.next(&mut client).await?;
+                            let envelope = decode_wire_envelope(&bytes)?;
+                            match envelope.message_type() {
+                                MessageType::LivenessProbe => {
+                                    let id = oteryn_protocol_oteryn::decode_liveness_probe(
+                                        envelope.payload(),
+                                    )?;
+                                    probes += 1;
+                                    let ack =
+                                        oteryn_protocol_oteryn::encode_liveness_ack(1, id, 0)?;
+                                    write_frame(&mut client, &ack).await?;
+                                    if probes == 1 {
+                                        let payload = encode_container_view_intent(
+                                            &ContainerViewIntent::Close { view_id: 15 },
+                                        )
+                                        .map_err(|e| format!("{e:?}"))?;
+                                        write_frame(
+                                            &mut client,
+                                            &command_frame(
+                                                1,
+                                                COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+                                                &payload,
+                                            )?,
+                                        )
+                                        .await?;
+                                    }
+                                }
+                                MessageType::CommandResult => result_seen = true,
+                                _ => {}
+                            }
+                        }
+                        drop(client);
+                        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+                    };
+                    let (mut served, mut peer) = (std::pin::pin!(served), std::pin::pin!(peer));
+                    let (mut end, mut peer_done) = (None, None);
+                    std::future::poll_fn(|cx| {
+                        if end.is_none()
+                            && let std::task::Poll::Ready(value) = served.as_mut().poll(cx)
+                        {
+                            end = Some(value);
+                        }
+                        if peer_done.is_none()
+                            && let std::task::Poll::Ready(value) = peer.as_mut().poll(cx)
+                        {
+                            peer_done = Some(value);
+                        }
+                        if end.is_some() && peer_done.is_some() {
+                            std::task::Poll::Ready(())
+                        } else {
+                            std::task::Poll::Pending
+                        }
+                    })
+                    .await;
+                    let end = end.ok_or("server incomplete")??;
+                    assert!(
+                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+                        "answering client lost control"
+                    );
+                    peer_done.ok_or("peer incomplete")??;
+                    eprintln!(
+                        "slow_refresh delay_ms={} session_ms={}",
+                        delay.as_millis(),
+                        started.elapsed().as_millis()
+                    );
+                    assert!(started.elapsed() >= IDLE_LIVENESS.interval * 6);
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "slow refresh test thread panicked")?
+}
+
+#[test]
+fn background_visibility_refusal_keeps_container_open_and_retries_next_tick() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let authority = SlowOwner::default();
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(true)?;
+                    let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+                    let mut session = setup::prepare(
+                        &mut server,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "prepare connection")?;
+                    let payload =
+                        encode_browse_field_intent(&BrowseFieldIntent::Open { position: FIELD })
+                            .map_err(|error| format!("{error:?}"))?;
+                    write_frame(
+                        &mut client,
+                        &command_frame(1, COMMAND_TYPE_BROWSE_FIELD_INTENT, &payload)?,
+                    )
+                    .await?;
+                    execute_ready_frame(&mut server, &authority, &mut session).await?;
+                    let revision = session
+                        .item_view
+                        .as_ref()
+                        .ok_or("item view")?
+                        .continuity()
+                        .views_revision;
+                    authority.browse_reads.set(0);
+                    authority.refuse_browse.set(true);
+                    for refused in [true, false] {
+                        authority.refuse_browse.set(refused);
+                        crate::durability::DurabilityRoot::with_background_holder(receive(
+                            &mut server,
+                            &authority,
+                            &mut session,
+                            Next::Visibility,
+                        ))
+                        .await
+                        .map_err(|_| "visibility refresh")?;
+                        assert_eq!(
+                            session.container_views.as_ref().map(|v| v.open_views()),
+                            Some(1),
+                            "a refused observation must keep the container open"
+                        );
+                        assert_eq!(
+                            session
+                                .item_view
+                                .as_ref()
+                                .ok_or("item view")?
+                                .continuity()
+                                .views_revision,
+                            revision
+                        );
+                    }
+                    assert_eq!(
+                        authority.browse_reads.get(),
+                        2,
+                        "next tick retries observation"
+                    );
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "visibility refusal test thread panicked")?
+}
+
+#[path = "background_regression_tests.rs"]
+mod background_regression_tests;
+
+#[test]
+fn activity_successor_rejects_already_queued_old_move_before_counter() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let authority = SlowOwner::default();
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    let old = admitted(false)?;
+                    let payload = oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                        StepDirection::East,
+                    );
+                    // The non-initiator already sent this source-session command before
+                    // another participant's transfer installed the new session.
+                    let old_frame = command_frame(1, 1, &payload)?;
+                    write_frame(&mut client, &old_frame).await?;
+                    let mut successor = old;
+                    successor.game_session_id = GameSessionId::decode(&uuid_v7(0x23))?;
+                    let actor = successor.runtime_actor.ok_or("actor")?;
+                    let mut session = setup::prepare(
+                        &mut server,
+                        &mut successor,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "successor setup")?;
+                    session.require_session_binding = true;
+                    assert!(
+                        !receive_ready_session_frame(&mut server, &authority, &mut session).await?,
+                        "late old frame must be filtered before any command/replacement peek"
+                    );
+                    assert_eq!(
+                        session.commands.next_command_id(),
+                        1,
+                        "old bytes must not consume successor command1"
+                    );
+                    assert_eq!(
+                        authority.step_calls.get(),
+                        0,
+                        "old bytes must not reach the destination owner"
+                    );
+                    let value = ClientCommandValue {
+                        command_id: 1,
+                        command_type: 1,
+                        payload: &payload,
+                    };
+                    let stale_bound = oteryn_protocol_oteryn::encode_client_command_for_session(
+                        1,
+                        &value,
+                        old.game_session_id.as_bytes(),
+                    )?;
+                    write_frame(&mut client, &stale_bound).await?;
+                    assert!(
+                        !receive_ready_session_frame(&mut server, &authority, &mut session).await?,
+                        "a command explicitly bound to the source session is equally stale"
+                    );
+                    assert_eq!(session.commands.next_command_id(), 1);
+                    assert_eq!(authority.step_calls.get(), 0);
+                    // Direct dispatch must independently reject a previously held frame.
+                    command::execute(
+                        &mut server,
+                        &authority,
+                        &mut session,
+                        Input {
+                            frame: old_frame,
+                            arrived_while_buffered: false,
+                            buffered_original: false,
+                            received_at: tokio::time::Instant::now(),
+                        },
+                    )
+                    .await
+                    .map_err(|_| "direct stale dispatch")?;
+                    assert_eq!(session.commands.next_command_id(), 1);
+                    assert_eq!(authority.step_calls.get(), 0);
+                    let current = oteryn_protocol_oteryn::encode_client_command_for_session(
+                        1,
+                        &value,
+                        successor.game_session_id.as_bytes(),
+                    )?;
+                    write_frame(&mut client, &current).await?;
+                    assert!(
+                        receive_ready_session_frame(&mut server, &authority, &mut session).await?
+                    );
+                    assert_eq!(
+                        session.commands.next_command_id(),
+                        2,
+                        "current bound command1 must execute"
+                    );
+                    assert_eq!(authority.step_calls.get(), 1);
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "activity command fence test panicked")?
+}
+
+async fn receive_ready_session_frame(
+    stream: &mut DuplexStream,
+    authority: &SlowOwner,
+    session: &mut ServeState,
+) -> TestResult<bool> {
+    let next = poll::next(stream, authority, session).await;
+    assert!(
+        matches!(next, Next::Frame(Ok(_))),
+        "actual queued client frame"
+    );
+    let Some(input) = receive(stream, authority, session, next)
+        .await
+        .map_err(|_| "session-bound receive")?
+    else {
+        return Ok(false);
+    };
+    command::execute(stream, authority, session, input)
+        .await
+        .map_err(|_| "session-bound dispatch")?;
+    Ok(true)
+}
+
+/// Actual serve loop and domain99 publication, with a trusted authority double.
+/// This tests transport fencing, not SQL admission or a source encounter grant.
+#[test]
+fn activity_noninitiator_serve_barrier_fences_two_already_queued_frames() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let authority = SlowOwner::default();
+                    let mut source = admitted(false)?;
+                    source.continuity.selected_capabilities = SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[
+                            6,
+                            oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+                        ],
+                    )
+                    .ok_or("activity capability")?;
+                    let mut destination = source;
+                    destination.game_session_id = GameSessionId::decode(&uuid_v7(0x23))?;
+                    authority.pending_successor.set(Some(destination));
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    let east = oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                        StepDirection::East,
+                    );
+                    let old = command_frame(1, 1, &east)?;
+                    // First packet is read before the non-initiator's barrier is noticed;
+                    // the second remains unread in the socket until after new setup.
+                    write_frame(&mut client, &old).await?;
+                    write_frame(&mut client, &old).await?;
+                    let serving = Box::pin(serve_admitted_actor(
+                        &mut server,
+                        source,
+                        &authority,
+                        IDLE_LIVENESS,
+                        None,
+                    ));
+                    let driving = async move {
+                        let mut commits = 0;
+                        for _ in 0..64 {
+                            let frame = tokio::time::timeout(
+                                std::time::Duration::from_secs(2),
+                                read_frame(&mut client),
+                            )
+                            .await??;
+                            let envelope = decode_wire_envelope(&frame)?;
+                            if envelope.message_type() == MessageType::SnapshotCommit {
+                                commits += 1;
+                            }
+                            if commits == 3 {
+                                break;
+                            }
+                        }
+                        assert_eq!(
+                            commits, 3,
+                            "source initial, actual domain99 barrier, destination initial"
+                        );
+                        let west = oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                            StepDirection::West,
+                        );
+                        let current = oteryn_protocol_oteryn::encode_client_command_for_session(
+                            1,
+                            &ClientCommandValue {
+                                command_id: 1,
+                                command_type: 1,
+                                payload: &west,
+                            },
+                            destination.game_session_id.as_bytes(),
+                        )?;
+                        write_frame(&mut client, &current).await?;
+                        let mut result = false;
+                        for _ in 0..64 {
+                            let frame = tokio::time::timeout(
+                                std::time::Duration::from_secs(2),
+                                read_frame(&mut client),
+                            )
+                            .await??;
+                            let envelope = decode_wire_envelope(&frame)?;
+                            if envelope.message_type() == MessageType::CommandResult {
+                                assert_eq!(
+                                    oteryn_protocol_oteryn::decode_command_result(
+                                        envelope.payload()
+                                    )?
+                                    .command_id,
+                                    1
+                                );
+                                result = true;
+                                break;
+                            }
+                        }
+                        assert!(result, "fresh bound command1 receives its own result");
+                        tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                    };
+                    // This crate intentionally does not enable Tokio macros.
+                    // Poll both real socket peers until each completed once.
+                    let mut serving = std::pin::pin!(serving);
+                    let mut driving = std::pin::pin!(driving);
+                    let mut served = false;
+                    let mut driven = None;
+                    std::future::poll_fn(|cx| {
+                        if !served && std::future::Future::poll(serving.as_mut(), cx).is_ready() {
+                            served = true;
+                        }
+                        if driven.is_none()
+                            && let std::task::Poll::Ready(result) =
+                                std::future::Future::poll(driving.as_mut(), cx)
+                        {
+                            driven = Some(result);
+                        }
+                        if served && let Some(result) = driven.take() {
+                            return std::task::Poll::Ready(result);
+                        }
+                        std::task::Poll::Pending
+                    })
+                    .await?;
+                    assert_eq!(authority.step_calls.get(), 1);
+                    assert_eq!(
+                        authority.last_step.get(),
+                        Some(StepDirection::West),
+                        "only new-session input reaches owner"
+                    );
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "serve barrier test panicked")?
+}
+
+#[path = "inbound/native_idle_cues_tests.rs"]
+mod native_idle_cues_tests;
+
+#[test]
+fn reconnect_acceptance_replay_closes_after_partial_frame_timeout() -> TestResult {
+    use super::super::fast_reconnect_exchange::{Confirmation, retain_acceptance};
+    use super::super::join_recovery::{JOIN_RECOVERY, JoinRecovery};
+    use tokio::io::AsyncReadExt;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+                    tokio::time::pause();
+                    let authority = SlowOwner::default();
+                    let mut admitted = admitted(false)?;
+                    let actor = admitted.runtime_actor.ok_or("test actor")?;
+                    let (mut setup_stream, _setup_peer) = tokio::io::duplex(1 << 20);
+                    let mut session = setup::prepare(
+                        &mut setup_stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "test setup")?;
+                    let echo = oteryn_protocol_oteryn::recovery::encode_client_resume(
+                        &oteryn_protocol_oteryn::recovery::ClientResumeValue {
+                            game_session_id: admitted.game_session_id,
+                            reconnect_material: b"test successor",
+                            last_applied_server_sequence: 0,
+                            schema_revision: 1,
+                            client_build_id: "replay-fixture",
+                            supported_capabilities: &[],
+                        },
+                    )?;
+                    retain_acceptance(
+                        Confirmation {
+                            material: Vec::new(),
+                            digest: crate::gameplay_transport::game_reconnect_key::digest(&echo),
+                        },
+                        admitted,
+                        vec![1; 32],
+                    );
+                    let (mut server, mut peer) = tokio::io::duplex(2);
+                    let result = inbound::receive(
+                        &mut server,
+                        &authority,
+                        &mut session,
+                        Next::Frame(Ok(echo)),
+                    )
+                    .await;
+                    assert!(matches!(result, Err(ServeEnd::Disconnected)));
+                    drop(server);
+                    let mut partial = Vec::new();
+                    peer.read_to_end(&mut partial).await?;
+                    assert_eq!(partial, [0, 0], "only the first two length bytes fit");
+                    Ok(())
+                }))
+        })?
+        .join()
+        .map_err(|_| "replay timeout test thread panicked")?
+}

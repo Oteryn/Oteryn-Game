@@ -1,0 +1,749 @@
+//! Chat message rows and their context menu.
+use super::*;
+use bevy::{
+    clipboard::{Clipboard, ClipboardRead},
+    picking::{
+        events::{PointerDragStart, PointerPress},
+        pointer::PointerButton,
+    },
+    text::{
+        ComputedTextBlock, EditableTextSystems, FontCx, LayoutCx, LineHeight, TextEdit,
+        TextLayoutInfo,
+    },
+    ui::{ComputedUiRenderTargetInfo, UiGlobalTransform},
+};
+
+#[derive(Component, Clone)]
+pub(super) struct MessageRow {
+    generation: u64,
+    row: RenderedRow,
+}
+
+pub(in crate::bevy_shell::game_ui::chat) fn message_row(
+    commands: &mut Commands,
+    skins: &Skins,
+    generation: u64,
+    row: &RenderedRow,
+) -> Entity {
+    let font_size = f32::from(row.font_px);
+    let font = bevy::text::TextFont {
+        font_size: bevy::text::FontSize::Px(font_size),
+        ..source::font(skins.font.clone(), false)
+    };
+    let line_height = LineHeight::RelativeToFont(1.2);
+    let text = if row.npc.is_some() {
+        row.text.strip_suffix('\n').unwrap_or(&row.text)
+    } else {
+        &row.text
+    };
+    let mut editor = EditableText::new(text);
+    if row.npc.is_some() {
+        editor.visible_lines = None;
+    }
+    let entity = commands
+        .spawn((
+            Transcript,
+            MessageRow {
+                generation,
+                row: row.clone(),
+            },
+            TextInput,
+            bevy::input_focus::tab_navigation::TabIndex(-1),
+            editor,
+            bevy::text::TextReadWriteMode::ReadOnly,
+            TextCursorStyle::default(),
+            source::text(text, font.clone()),
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                min_height: px(16.),
+                ..default()
+            },
+        ))
+        .insert((
+            chat_font(font_size),
+            Pickable::default(),
+            TextColor(speech_color(row.line.as_ref())),
+            line_height,
+        ))
+        .observe(message_menu)
+        .id();
+    if let Some(npc) = &row.npc {
+        // Keep the read-only editor for mouse selection and copying. Its glyphs are drawn
+        // by the rich text child because Bevy's plain editor cannot color individual spans.
+        commands
+            .entity(entity)
+            .remove::<Text>()
+            .insert((
+                TextColor(Color::NONE),
+                TextLayout::default(),
+                KeywordDrag::default(),
+            ))
+            .observe(keyword_press)
+            .observe(keyword_drag)
+            .observe(keyword_click);
+        let rich = commands
+            .spawn((
+                source::text("", font.clone()),
+                chat_font(font_size),
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ))
+            .insert((TextLayout::default(), line_height))
+            .id();
+        let mut offset = 0;
+        let mut span = |label: &str, keyword| {
+            if label.is_empty() {
+                return;
+            }
+            // TibiaWiki's NPCs Channel article documents the highlight as #1F9FFE.
+            let color = if keyword {
+                Color::srgb_u8(0x1f, 0x9f, 0xfe)
+            } else {
+                source::TEXT_COLOR
+            };
+            let mut span = commands.spawn((
+                TextSpan::new(label),
+                font.clone(),
+                chat_font(font_size),
+                line_height,
+                TextColor(color),
+                ChildOf(rich),
+            ));
+            if keyword {
+                span.insert(Keyword);
+            }
+        };
+        for range in &npc.spans {
+            span(&text[offset..range.start], false);
+            span(&text[range.clone()], true);
+            offset = range.end;
+        }
+        span(&text[offset..], false);
+        commands.entity(entity).add_child(rich);
+    }
+    entity
+}
+
+#[derive(Component)]
+struct Keyword;
+
+#[derive(Component, Default)]
+struct KeywordDrag(bool);
+
+fn keyword_press(event: On<PointerPress>, mut rows: Query<&mut KeywordDrag>) {
+    if event.button == PointerButton::Primary
+        && let Ok(mut drag) = rows.get_mut(event.entity)
+    {
+        drag.0 = false;
+    }
+}
+
+fn keyword_drag(event: On<PointerDragStart>, mut rows: Query<&mut KeywordDrag>) {
+    if event.button == PointerButton::Primary
+        && let Ok(mut drag) = rows.get_mut(event.entity)
+    {
+        drag.0 = true;
+    }
+}
+
+fn keyword_click(
+    event: On<PointerClick>,
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    (state, scale): (Res<ChatState>, Res<UiScale>),
+    rows: Query<(&MessageRow, &Children, &KeywordDrag)>,
+    blocks: Query<(
+        &ComputedNode,
+        &UiGlobalTransform,
+        &ComputedUiRenderTargetInfo,
+        &ComputedTextBlock,
+        &TextLayoutInfo,
+    )>,
+    keywords: Query<&TextSpan, With<Keyword>>,
+) {
+    if event.button != PointerButton::Primary || owner.modal_active() || !guard.allows(event.entity)
+    {
+        return;
+    }
+    let Ok((row, children, drag)) = rows.get(event.entity) else {
+        return;
+    };
+    if drag.0 || row.generation != owner.generation() || !state.row_entities.contains(&event.entity)
+    {
+        return;
+    }
+    let (Some(play), Some(actor), Some((scope, _, _)), Some(npc)) =
+        (&owner.play, state.npc_target, &state.source, &row.row.npc)
+    else {
+        return;
+    };
+    let Some(&rich) = children.first() else {
+        return;
+    };
+    let Ok((node, transform, target, block, layout)) = blocks.get(rich) else {
+        return;
+    };
+    let Some(inverse) = transform.try_inverse() else {
+        return;
+    };
+    // Same pointer coordinates as Bevy's text editor, with the rich layout's origin.
+    let point = inverse.transform_point2(event.pointer.position * target.scale_factor() / scale.0);
+    if !node.content_box().contains(point) {
+        return;
+    }
+    let point = point - node.content_box().min;
+    if let Some(keyword) = layout
+        .run_geometry
+        .iter()
+        .filter(|run| run.bounds.contains(point))
+        .filter_map(|run| block.entities().get(run.section_index as usize))
+        .find_map(|section| keywords.get(section.entity).ok())
+    {
+        play.link
+            .npc_chat_keyword(*scope, actor, &npc.source, keyword.as_str());
+    }
+}
+
+pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
+    use oteryn_session::{ChatLine, ChatRoom, ChatSpeechMode};
+    match line {
+        Some(ChatLine::Private { .. } | ChatLine::PrivateChannel(_)) => {
+            Color::srgb_u8(95, 195, 195)
+        }
+        // Crystal uses orange channel speech for the leader and vice-leaders.
+        Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => Color::srgb_u8(255, 165, 0),
+        Some(ChatLine::Local {
+            mode: ChatSpeechMode::MonsterSay,
+            ..
+        }) => Color::srgb_u8(255, 154, 0),
+        Some(ChatLine::Room {
+            room: ChatRoom::Gamemaster,
+            ..
+        }) => Color::srgb_u8(250, 96, 96),
+        Some(
+            ChatLine::Local { .. }
+            | ChatLine::Room { .. }
+            | ChatLine::Party { .. }
+            | ChatLine::Guild(_),
+        ) => Color::srgb_u8(255, 255, 0),
+        _ => source::TEXT_COLOR,
+    }
+}
+
+impl RenderedRow {
+    fn target(&self) -> Option<&str> {
+        use oteryn_session::ChatLine;
+        match self.line.as_ref()? {
+            ChatLine::Local {
+                speaker_name, mode, ..
+            } if *mode != oteryn_session::ChatSpeechMode::MonsterSay => Some(speaker_name),
+            ChatLine::Private { speaker_name, .. } => {
+                Some(self.recipient.as_deref().unwrap_or(speaker_name))
+            }
+            ChatLine::Room { speaker_name, .. } | ChatLine::Party { speaker_name, .. } => {
+                Some(speaker_name)
+            }
+            ChatLine::Guild(line) => Some(&line.speaker_name),
+            ChatLine::PrivateChannel(line) => Some(&line.speaker_name),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum MessageAction {
+    Copy,
+    CopyName,
+    Clear,
+    SelectAll,
+    Private,
+    Ignore,
+    Report,
+    Lists,
+    Save,
+    SaveAs,
+    SaveTo { editor: Entity, append: bool },
+    Mirror,
+    CloseMirror,
+}
+
+#[derive(Component, Clone)]
+pub(super) struct MessageControl {
+    message: MessageRow,
+    action: MessageAction,
+    tab: ConsoleTab,
+    channel: Option<oteryn_client_ui::chat::ChannelTab>,
+    scope: u64,
+    position: Vec2,
+}
+
+pub(super) fn message_menu(
+    event: On<PointerClick>,
+    rows: Query<&MessageRow>,
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    mut commands: Commands,
+    (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
+    mut state: ResMut<ChatState>,
+) {
+    if event.button != bevy::picking::pointer::PointerButton::Secondary
+        || owner.modal_active()
+        || !guard.allows(event.entity)
+    {
+        return;
+    }
+    let Ok(message) = rows.get(event.entity) else {
+        return;
+    };
+    if message.generation != owner.generation() {
+        return;
+    }
+    if let Some(old) = state.menu.take() {
+        commands.entity(old).despawn();
+    }
+    let Some((scope, tab, channel)) = state.source.clone() else {
+        return;
+    };
+    let position = event.pointer.location().position;
+    let name = message.row.target();
+    let mut actions = Vec::new();
+    if let Some(name) = name {
+        actions.extend([
+            (Some(MessageAction::Private), format!("Message to {name}")),
+            (Some(MessageAction::Ignore), format!("Ignore {name}")),
+            (Some(MessageAction::Report), format!("Report {name}")),
+            (Some(MessageAction::CopyName), "Copy Name".into()),
+            (None, String::new()),
+        ]);
+    }
+    actions.extend([
+        (Some(MessageAction::Copy), "Copy Message".to_string()),
+        (Some(MessageAction::SelectAll), "Select All".into()),
+        (None, String::new()),
+        (Some(MessageAction::Lists), "Communication Lists".into()),
+        (Some(MessageAction::Clear), "Clear Messages".into()),
+        (Some(MessageAction::Save), "Save Messages".into()),
+        (Some(MessageAction::SaveAs), "Save Messages As…".into()),
+    ]);
+    actions.push(
+        if owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.chat_panel().console.mirror.is_some())
+        {
+            (
+                Some(MessageAction::CloseMirror),
+                "Close Mirrored Tab".into(),
+            )
+        } else {
+            (Some(MessageAction::Mirror), "Mirror This Tab".into())
+        },
+    );
+    let items: Vec<_> = actions
+        .iter()
+        .map(|(action, label)| match action {
+            Some(_) => popup::Item::entry(label.as_str()),
+            None => popup::Item::Separator,
+        })
+        .collect();
+    let look = menu_look(&skins);
+    let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
+        &mut commands,
+        &look,
+        position,
+        scale.as_deref(),
+        &items,
+    );
+    commands.entity(menu.scrim).observe(message_dismiss);
+    for (entity, action) in menu
+        .entries
+        .iter()
+        .zip(actions.iter().filter_map(|(action, _)| *action))
+    {
+        commands
+            .entity(*entity)
+            .insert(MessageControl {
+                message: message.clone(),
+                scope,
+                position,
+                tab,
+                channel: channel.clone(),
+                action,
+            })
+            .observe(message_action);
+    }
+    state.menu = Some(layer);
+}
+
+#[derive(Resource, Default)]
+struct LogExport {
+    task: Option<bevy_tasks::Task<()>>,
+    pending: Option<(Entity, Entity)>,
+    deferred_paste: Option<DeferredPathPaste>,
+}
+
+struct DeferredPathPaste {
+    editor: Entity,
+    read: ClipboardRead,
+    edits: Vec<TextEdit>,
+}
+
+pub(in crate::bevy_shell::game_ui::chat) fn install(app: &mut App) {
+    app.init_resource::<LogExport>().add_systems(
+        PostUpdate,
+        (
+            check_export_paste
+                .run_if(|export: Res<LogExport>| export.pending.is_some())
+                .before(EditableTextSystems),
+            finish_export.after(EditableTextSystems),
+        ),
+    );
+}
+
+fn check_export_paste(
+    owner: NonSend<HostOwner>,
+    controls: Query<&MessageControl>,
+    mut editors: Query<&mut EditableText>,
+    mut export: ResMut<LogExport>,
+    mut clipboard: ResMut<Clipboard>,
+    (mut fonts, mut layout): (ResMut<FontCx>, ResMut<LayoutCx>),
+) {
+    let Some((_, button)) = export.pending else {
+        return;
+    };
+    let Ok(control) = controls.get(button) else {
+        return;
+    };
+    let MessageAction::SaveTo { editor, .. } = control.action else {
+        return;
+    };
+    let Ok(mut text) = editors.get_mut(editor) else {
+        return;
+    };
+    loop {
+        // Bevy clears a failed paste like a successful edit. Check the clipboard result
+        // before the normal edit system can consume it and leave the old path in place.
+        if let Some(mut read) = text.pending_paste.take() {
+            match read.poll_result() {
+                Some(Ok(value)) => text.pending_paste = Some(ClipboardRead::Ready(Ok(value))),
+                Some(Err(_)) => {
+                    export.pending = None;
+                    if let Some(play) = &owner.play {
+                        play.link
+                            .local_persistence_notice("Could not paste the log file path".into());
+                    }
+                    return;
+                }
+                None => {
+                    // Keep Bevy from racing this check if the read completes during PostUpdate.
+                    export.deferred_paste = Some(DeferredPathPaste {
+                        editor,
+                        read,
+                        edits: std::mem::take(&mut text.pending_edits),
+                    });
+                    return;
+                }
+            }
+        }
+        let Some(paste) = text
+            .pending_edits
+            .iter()
+            .position(|edit| matches!(edit, TextEdit::Paste))
+        else {
+            return;
+        };
+        // Apply the prefix first so selection changes and clipboard writes keep their order.
+        let remaining = text.pending_edits.split_off(paste + 1);
+        text.pending_edits.pop();
+        text.apply_pending_edits(&mut fonts, &mut layout.0, &mut clipboard, |_| true);
+        text.pending_paste = Some(clipboard.fetch_text());
+        text.pending_edits = remaining;
+    }
+}
+
+impl LogExport {
+    fn submit(
+        &mut self,
+        link: &crate::play::PlayLink,
+        control: &MessageControl,
+        destination: Option<(std::path::PathBuf, bool)>,
+    ) {
+        if let Some(task) = &mut self.task
+            && bevy_tasks::futures::check_ready(task).is_none()
+        {
+            link.local_persistence_notice("A channel log is already being saved".into());
+            return;
+        }
+        self.task = link.chat_export_log(
+            control.scope,
+            control.tab,
+            control.channel.as_ref(),
+            destination,
+        );
+    }
+}
+
+fn finish_export(
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    (controls, mut editors): (Query<&MessageControl>, Query<&mut EditableText>),
+    mut state: ResMut<ChatState>,
+    mut export: ResMut<LogExport>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    if let Some(deferred) = export.deferred_paste.take()
+        && let Ok(mut text) = editors.get_mut(deferred.editor)
+    {
+        text.pending_paste = Some(deferred.read);
+        text.pending_edits.splice(..0, deferred.edits);
+    }
+    let Some((menu, button)) = export.pending.take() else {
+        return;
+    };
+    let (Some(play), Ok(control)) = (&owner.play, controls.get(button)) else {
+        return;
+    };
+    let MessageAction::SaveTo { editor, append } = control.action else {
+        return;
+    };
+    if state.menu != Some(menu)
+        || owner.modal_active()
+        || !guard.allows(button)
+        || !guard.allows(editor)
+        || control.message.generation != owner.generation()
+        || state.source.as_ref().is_none_or(|(scope, tab, channel)| {
+            *scope != control.scope || *tab != control.tab || channel != &control.channel
+        })
+    {
+        return;
+    }
+    let Ok(text) = editors.get(editor) else {
+        return;
+    };
+    if text.pending_paste.is_some() || !text.pending_edits.is_empty() {
+        export.pending = Some((menu, button));
+        return;
+    }
+
+    let path = std::path::PathBuf::from(text.value().to_string());
+    if path.is_absolute() {
+        export.submit(&play.link, control, Some((path, append)));
+    } else {
+        play.link
+            .local_persistence_notice("Enter an absolute log file path".into());
+    }
+    if focus.get() == Some(editor) {
+        focus.clear();
+    }
+    state.menu = None;
+    commands.entity(menu).despawn();
+}
+
+fn menu_look(skins: &Skins) -> popup::Look {
+    popup::Look {
+        font: skins.font.clone(),
+        frame: skins.frame.clone(),
+        checked: Some(skins.checked.clone()),
+        unchecked: Some(skins.unchecked.clone()),
+    }
+}
+
+fn save_as(
+    commands: &mut Commands,
+    skins: &Skins,
+    control: &MessageControl,
+    scale: Option<&UiScale>,
+    focus: &mut InputFocus,
+) -> Entity {
+    let items = [
+        popup::Item::entry("Append"),
+        popup::Item::entry("Overwrite"),
+    ];
+    let (menu, layer) = crate::bevy_shell::game_ui::hud_panes::context_menu::spawn(
+        commands,
+        &menu_look(skins),
+        control.position,
+        scale,
+        &items,
+    );
+    commands.entity(menu.scrim).observe(message_dismiss);
+    let label = commands
+        .spawn(source::text(
+            "Log file (absolute path)",
+            source::font(skins.font.clone(), false),
+        ))
+        .id();
+    let editor = commands
+        .spawn((
+            TextInput,
+            EditableText::new(""),
+            source::font(skins.font.clone(), false),
+            TextLayout::no_wrap(),
+            TextCursorStyle::default(),
+            BackgroundColor(Color::srgb_u8(28, 28, 28)),
+            Node {
+                width: px(300.),
+                min_height: px(20.),
+                padding: UiRect::horizontal(px(4.)),
+                ..default()
+            },
+        ))
+        .id();
+    commands
+        .entity(menu.root)
+        .insert_children(0, &[label, editor]);
+    focus.set(editor, bevy::input_focus::FocusCause::Navigated);
+    for (entity, append) in menu.entries.into_iter().zip([true, false]) {
+        commands
+            .entity(entity)
+            .insert(MessageControl {
+                action: MessageAction::SaveTo { editor, append },
+                ..control.clone()
+            })
+            .observe(message_action);
+    }
+    layer
+}
+
+/// A click outside the message menu closes it.
+pub(super) fn message_dismiss(
+    _event: On<PointerClick>,
+    mut commands: Commands,
+    mut state: ResMut<ChatState>,
+) {
+    if let Some(menu) = state.menu.take() {
+        commands.entity(menu).despawn();
+    }
+}
+
+fn message_action(
+    event: On<bevy::ui_widgets::Activate>,
+    controls: Query<&MessageControl>,
+    (mut focus, transcripts, skins): (
+        ResMut<InputFocus>,
+        Query<Entity, With<TranscriptRoot>>,
+        Res<Skins>,
+    ),
+    (scale, mut export): (Option<Res<UiScale>>, ResMut<LogExport>),
+    (owner, guard): (NonSend<HostOwner>, ModalGuard),
+    mut commands: Commands,
+    mut state: ResMut<ChatState>,
+) {
+    if owner.modal_active() || !guard.allows(event.entity) {
+        return;
+    }
+    let Ok(control) = controls.get(event.entity) else {
+        return;
+    };
+    let Some(play) = &owner.play else { return };
+    if control.message.generation != owner.generation() {
+        return;
+    }
+    let panel = play.link.chat_panel();
+    if control.scope != panel.scope
+        || control.tab != panel.console.tab
+        || control.channel != panel.console.current
+    {
+        if let Some(menu) = state.menu.take() {
+            commands.entity(menu).despawn();
+        }
+        return;
+    }
+    let name = control.message.row.target();
+    match control.action {
+        MessageAction::Copy => {
+            commands.trigger(super::copy_link::Request(control.message.row.text.clone()));
+        }
+        MessageAction::Clear => {
+            play.link
+                .chat_clear_transcript(control.scope, control.tab, control.channel.as_ref())
+        }
+        MessageAction::SelectAll => {
+            if let Ok(parent) = transcripts.single() {
+                let text: String = state.rows.iter().map(|row| row.text.as_str()).collect();
+                let row = RenderedRow {
+                    text,
+                    line: None,
+                    recipient: None,
+                    npc: None,
+                    font_px: control.message.row.font_px,
+                };
+                commands.entity(parent).despawn_children();
+                let entity = message_row(&mut commands, &skins, owner.generation(), &row);
+                let mut input = EditableText::new(&row.text);
+                input.queue_edit(bevy::text::TextEdit::SelectAll);
+                commands.entity(entity).insert((input, ChildOf(parent)));
+                state.row_entities = vec![entity];
+                state.selection = Some(entity);
+                focus.set(entity, bevy::input_focus::FocusCause::Navigated);
+            }
+        }
+        MessageAction::CopyName => {
+            let speaker = match &control.message.row.line {
+                Some(oteryn_session::ChatLine::Private { speaker_name, .. }) => {
+                    Some(speaker_name.as_str())
+                }
+                _ => name,
+            };
+            if let Some(speaker) = speaker {
+                commands.trigger(super::CopyText(speaker.to_owned()));
+            }
+        }
+        MessageAction::Private => {
+            if let Some(name) = name {
+                play.link.chat_open_conversation(name);
+            }
+        }
+        MessageAction::Ignore => {
+            if let Some(name) = name {
+                play.link.chat_communication(
+                    Some(oteryn_client_ui::chat::CommunicationList::Ignore),
+                    name,
+                    true,
+                );
+            }
+        }
+        MessageAction::Report => {
+            if let Some(name) = name {
+                play.link.rule_violation_open(name);
+            }
+        }
+        MessageAction::Lists => play.link.chat_lists_open(name),
+        MessageAction::Save => export.submit(&play.link, control, None),
+        MessageAction::SaveAs => {
+            if let Some(menu) = state.menu.take() {
+                commands.entity(menu).despawn();
+            }
+            state.menu = Some(save_as(
+                &mut commands,
+                &skins,
+                control,
+                scale.as_deref(),
+                &mut focus,
+            ));
+            return;
+        }
+        MessageAction::SaveTo { .. } => {
+            if let Some(menu) = state.menu
+                && export.pending.is_none_or(|(previous, _)| previous != menu)
+            {
+                export.pending = Some((menu, event.entity));
+            }
+            return;
+        }
+        MessageAction::Mirror => {
+            let _ = play.link.chat_console_mirror();
+        }
+        MessageAction::CloseMirror => play.link.chat_console_mirror_close(),
+    }
+    if let Some(menu) = state.menu.take() {
+        commands.entity(menu).despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests;

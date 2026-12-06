@@ -1,0 +1,376 @@
+use crate::{
+    combat_input::PlayCommand,
+    play::{
+        PlayLink,
+        mailbox::{Mailbox, lock},
+    },
+};
+use oteryn_client_ui::inspection::{Request, catalogue, request};
+use tokio::sync::mpsc::UnboundedSender;
+#[cfg(bevy_shell)]
+type CataloguePrice = (
+    Option<u64>,
+    Option<u64>,
+    Option<u64>,
+    Option<oteryn_client_ui::analyser::PriceSource>,
+);
+#[cfg(bevy_shell)]
+impl Mailbox {
+    fn catalogue_price(&self, item: u32) -> CataloguePrice {
+        let market = self
+            .market
+            .details
+            .statistics
+            .as_ref()
+            .filter(|s| s.definition == item)
+            .and_then(|s| s.average);
+        let merchant = self
+            .npc_shop
+            .live
+            .quotes()
+            .iter()
+            .filter(|q| {
+                q.item == item
+                    && q.side == oteryn_client_ui::npc_shop::NpcTradeSide::Sell
+                    && q.count == 1
+            })
+            .map(|q| u64::from(q.price))
+            .max();
+        (
+            market,
+            merchant,
+            self.analyser.loot_prices.get(&item).copied(),
+            self.analyser.loot_sources.get(&item).copied(),
+        )
+    }
+}
+impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn catalogue_price(&self, item: u32) -> CataloguePrice {
+        let mailbox = lock(&self.mailbox);
+        mailbox.catalogue_price(item)
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn catalogue_choose_price(
+        &self,
+        id: u32,
+        source: oteryn_client_ui::analyser::PriceSource,
+        shown: u64,
+    ) -> bool {
+        use oteryn_client_ui::analyser::{PriceSource, Tool};
+        let mut mailbox = lock(&self.mailbox);
+        let (market, merchant, _, _) = mailbox.catalogue_price(id);
+        if match source {
+            PriceSource::Market => market != Some(shown),
+            PriceSource::Merchant => merchant != Some(shown),
+            PriceSource::Own => false,
+        } {
+            return false;
+        }
+        let panel = &mailbox.discovery.inspection;
+        if !mailbox.analyser.selected
+            || !panel.catalogue_open
+            || !panel.selected
+            || panel.pending
+            || panel.catalogue_definition.parse() != Ok(id)
+            || !panel.catalogue.contains_key(&id)
+        {
+            return false;
+        }
+        let analyser = &mut mailbox.analyser;
+        let old = analyser.tool;
+        analyser.tool = Tool::Loot;
+        let saved = oteryn_client_ui::analyser::set_item_price(
+            analyser,
+            &id.to_string(),
+            &shown.to_string(),
+        );
+        analyser.tool = old;
+        if saved {
+            analyser.loot_sources.insert(id, source);
+        }
+        saved
+    }
+    pub fn item_catalogue_set_open(&self, open: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        set_catalogue_open(&mut mailbox, open);
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn catalogue_loot_options(&self, id: Option<u32>) -> (bool, bool, bool) {
+        let mailbox = lock(&self.mailbox);
+        (
+            mailbox.analyser.selected,
+            id.is_some_and(|id| mailbox.analyser.loot_tracked.contains(&id)),
+            id.is_some_and(|id| mailbox.npc_shop.sale_exclusions.contains(&id)),
+        )
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn catalogue_loot_preference(&self, id: u32, tracking: bool, enabled: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mailbox.discovery.inspection;
+        if !panel.catalogue_open
+            || !panel.selected
+            || panel.pending
+            || panel.catalogue_definition.parse() != Ok(id)
+            || !panel.catalogue.contains_key(&id)
+        {
+            return;
+        }
+        if tracking {
+            if mailbox.analyser.selected {
+                oteryn_client_ui::analyser::tracking::select_confirmed(
+                    &mut mailbox.analyser,
+                    id,
+                    enabled,
+                );
+            }
+        } else if enabled {
+            mailbox.npc_shop.sale_exclusions.insert(id);
+        } else {
+            mailbox.npc_shop.sale_exclusions.remove(&id);
+        }
+    }
+    pub fn item_catalogue_select(&self, definition: u32) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.discovery.inspection;
+        if panel.selected && !panel.pending && panel.catalogue.contains_key(&definition) {
+            panel.catalogue_definition = definition.to_string();
+            panel.catalogue_drop_next = None;
+            panel.catalogue_market = None;
+        }
+    }
+
+    /// Consume the displayed drop cursor without changing the selected catalogue item.
+    pub fn item_catalogue_continue_drops(&self, reference: u32, after: u16) {
+        let command = {
+            let mut mailbox = lock(&self.mailbox);
+            let panel = &mut mailbox.discovery.inspection;
+            if panel.pending
+                || !panel.selected
+                || panel.catalogue_definition.parse() != Ok(reference)
+                || panel.catalogue_drop_next != Some(after)
+                || !panel.catalogue.contains_key(&reference)
+            {
+                return;
+            }
+            panel.catalogue_drop_next = None;
+            request(
+                panel,
+                Request::CatalogueQuery(catalogue::Query::Drops { reference, after }),
+            )
+        };
+        if let Some(command) = command {
+            self.discovery_send(command);
+        }
+    }
+
+    pub fn item_catalogue_filter(&self, search: &str, category: &str) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.discovery.inspection;
+        if !panel.pending
+            && search.len() <= 256
+            && category.len() <= 128
+            && !search.contains('\0')
+            && !category.contains('\0')
+        {
+            panel.search = search.into();
+            panel.category = category.into();
+        }
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn request_equipment_details(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.discovery.inspection;
+        if let Some(command) = oteryn_client_ui::inspection::request_equipment(panel)
+            && self
+                .commands
+                .send(PlayCommand::ServerMechanic(command))
+                .is_err()
+        {
+            panel.equipment_pending = None;
+            panel.pending = false;
+            panel.feedback = "The session has ended".into();
+        }
+    }
+    pub fn item_catalogue_request(&self, action: usize) {
+        submit(&mut lock(&self.mailbox), &self.commands, action);
+    }
+    pub fn item_catalogue_open(&self) {
+        self.item_catalogue_request(0);
+        self.item_catalogue_set_open(true);
+    }
+    pub fn item_catalogue_input(
+        &self,
+        events: &[oteryn_input_actions::NormalizedInputEvent],
+    ) -> bool {
+        if !oteryn_client_ui::inspection::open_key(events) {
+            return false;
+        }
+        if !lock(&self.mailbox).discovery.inspection.selected {
+            return false;
+        }
+        self.item_catalogue_open();
+        true
+    }
+}
+pub(super) fn set_catalogue_open(mailbox: &mut crate::play::mailbox::Mailbox, open: bool) {
+    #[cfg(bevy_shell)]
+    if open && !mailbox.discovery.inspection.catalogue_open {
+        use crate::play::feature_0199_cyclopedia_character::input::Window;
+        mailbox.cyclopedia_openings.begin(Window::Catalogue);
+    }
+    mailbox.discovery.inspection.catalogue_open = open;
+}
+
+pub(in crate::play) fn submit(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    action: usize,
+) {
+    let panel = &mut mailbox.discovery.inspection;
+    if !panel.selected || panel.pending {
+        return;
+    }
+    panel.category = panel.category.trim().into();
+    let selected = panel
+        .catalogue_definition
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0);
+    if let Some(reference) = selected {
+        panel.catalogue_definition = reference.to_string();
+    }
+    if action == 9 {
+        let Some(definition) = selected.filter(|n| panel.catalogue.contains_key(n)) else {
+            panel.feedback = "Select a catalogue item before browsing offers".into();
+            return;
+        };
+        if mailbox.market.pending.is_some() || !mailbox.market.selected {
+            panel.feedback = "Market offers are unavailable or waiting for the server".into();
+            return;
+        }
+        panel.catalogue_market = Some(definition);
+        mailbox.market.definition = definition;
+        mailbox.market.page = 0;
+        mailbox.market.view = oteryn_client_ui::market::MarketView::Browse;
+        mailbox.market.rows.clear();
+        mailbox.market.selected_offer = None;
+        crate::play::feature_0063_market::input::enqueue(
+            mailbox,
+            commands,
+            oteryn_client_ui::market::Intent::Browse,
+        );
+        return;
+    }
+    if action == 4 || action == 5 {
+        let keys: Vec<_> = panel.catalogue.keys().copied().collect();
+        if keys.is_empty() {
+            return;
+        }
+        let current = selected
+            .and_then(|id| keys.iter().position(|key| *key == id))
+            .unwrap_or(0);
+        let index = if action == 4 {
+            (current + keys.len() - 1) % keys.len()
+        } else {
+            (current + 1) % keys.len()
+        };
+        panel.catalogue_definition = keys[index].to_string();
+        panel.catalogue_drop_next = None;
+        panel.catalogue_market = None;
+        return;
+    }
+    let query = match action {
+        0..=3 => {
+            if action == 2 || action == 3 {
+                panel.select_category(action == 2);
+            }
+            let category = if panel.category.trim().is_empty() {
+                0
+            } else {
+                let Some(index) = panel
+                    .catalogue_query_categories
+                    .iter()
+                    .position(|name| name.eq_ignore_ascii_case(panel.category.trim()))
+                else {
+                    panel.feedback =
+                        "Browse first, then select one of the server's categories".into();
+                    return;
+                };
+                (index + 1) as u8
+            };
+            let after = if action == 1 {
+                let same_filters = match panel.catalogue_items_query {
+                    Some(
+                        query @ catalogue::Query::Items {
+                            category: previous, ..
+                        },
+                    ) => {
+                        previous == category
+                            && catalogue::search(query).ok().as_deref() == Some(panel.search.trim())
+                    }
+                    _ => false,
+                };
+                if !same_filters {
+                    panel.feedback = "Browse again after changing catalogue filters".into();
+                    return;
+                }
+                let Some(next) = panel.catalogue_next else {
+                    panel.feedback = "End of item catalogue".into();
+                    return;
+                };
+                next
+            } else {
+                0
+            };
+            let Ok(query) = catalogue::items(after, category, panel.search.trim()) else {
+                panel.feedback = "Use a shorter item name for the search".into();
+                return;
+            };
+            Request::CatalogueQuery(query)
+        }
+        6..=8 => {
+            let Some(reference) = selected else {
+                panel.feedback = "Select a catalogue item".into();
+                return;
+            };
+            if action == 6 {
+                Request::Catalogue(reference)
+            } else {
+                let after = if action == 8 {
+                    if !matches!(panel.last_request, Some(Request::CatalogueQuery(catalogue::Query::Drops { reference: previous, .. })) if previous == reference) {
+                        panel.feedback = "Browse drop sources again after changing the selected item".into();
+                        return;
+                    }
+                    let Some(next) = panel.catalogue_drop_next else {
+                        panel.feedback = "End of drop sources".into();
+                        return;
+                    };
+                    next
+                } else {
+                    0
+                };
+                Request::CatalogueQuery(catalogue::Query::Drops { reference, after })
+            }
+        }
+        _ => return,
+    };
+    // A refused or malformed reply must not leave a cursor from an older query usable.
+    if matches!(
+        query,
+        Request::CatalogueQuery(catalogue::Query::Items { .. })
+    ) {
+        panel.equipment_details.clear();
+        panel.catalogue_next = None;
+    }
+    if matches!(query, Request::CatalogueQuery(catalogue::Query::Drops { .. })) {
+        panel.catalogue_drop_next = None;
+    }
+    if let Some(command) = request(panel, query)
+        && commands.send(PlayCommand::ServerMechanic(command)).is_err()
+    {
+        panel.pending = false;
+        panel.feedback = "The session has ended".into();
+    }
+}

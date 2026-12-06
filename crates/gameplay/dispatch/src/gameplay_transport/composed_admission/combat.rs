@@ -1,0 +1,249 @@
+use super::*;
+
+#[cfg(test)]
+tokio::task_local! {
+    static FIXTURE_ATTACK_TURNS: ();
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn select_attack_target(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        command_id: u64,
+        target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
+        let permit = if target.is_some() {
+            let Some(permit) = self.spell_lane_permit().await else {
+                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+            };
+            Some(permit)
+        } else {
+            None
+        };
+        let now = self.owner_now();
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        let Some(state) = states.get(&runtime, actor, game_session_id) else {
+            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+        };
+        // CONDITIONS-0 §3.5 / ATTACK-0 §3: a `pacified` held in the player store or the runtime
+        // slot refuses a new target first; the typed gate stays in the operator log (§7) and
+        // `set_target` rechecks the slot. Clearing (`None`) stays open.
+        if target.is_some() {
+            let gate = state
+                .owned_conditions()
+                .attack_target_gate(now.get())
+                .err()
+                .or_else(|| {
+                    runtime
+                        .actor_conditions(actor, Some(game_session_id))
+                        .ok()
+                        .and_then(|store| store.attack_target_gate(now.get()).err())
+                });
+            if let Some(gate) = gate {
+                operator_event(&format!(
+                    "event=attack_target_condition_gated gate={}",
+                    gate.key()
+                ));
+                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+            }
+            if states.is_dead(actor) {
+                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+            }
+        }
+        let room = self.rooms().gate_attack_target();
+        if target.is_some_and(|target| states.player_ref_hidden_from(&runtime, actor, target, now))
+        {
+            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible;
+        }
+        if let Some(permit) = permit.as_ref()
+            && !self
+                .pvp_selection_allowed(
+                    permit,
+                    &runtime,
+                    &states,
+                    room,
+                    actor,
+                    game_session_id,
+                    command_id,
+                    target,
+                )
+                .await
+        {
+            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+        }
+        self.states.attack.lock().await.set_target(
+            &runtime,
+            room,
+            actor,
+            game_session_id,
+            now,
+            target,
+            command_id,
+        )
+    }
+
+    pub(in crate::gameplay_transport) async fn set_fight_modes(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        modes: oteryn_protocol_oteryn::attack::FightModes,
+    ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
+        let (runtime, states, mut attack) = self.runtime_with_combat_states().await;
+        if states.get(&runtime, actor, game_session_id).is_some()
+            && attack.set_modes(&runtime, actor, game_session_id, modes)
+        {
+            oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+        } else {
+            oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn runtime_with_combat_states(
+        &self,
+    ) -> (
+        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+        tokio::sync::MutexGuard<'_, super::attack::ChannelAttackStates>,
+    ) {
+        // A queued attack waiter keeps its turn if it can take the earlier
+        // ATTACK-1b locks without waiting.
+        loop {
+            let (runtime, spells) = self.runtime_with_spell_states().await;
+            if let Ok(attack) = self.states.attack.try_lock() {
+                return (runtime, spells, attack);
+            }
+            drop(spells);
+            drop(runtime);
+            let attack = self.states.attack.lock().await;
+            if let Ok(runtime) = self.runtime.try_lock()
+                && let Ok(spells) = self.states.spell_states.try_lock()
+            {
+                return (runtime, spells, attack);
+            }
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn observe_actor_combat_state(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
+        self.actor_combat_state(actor, game_session_id, false).await
+    }
+
+    pub(super) async fn actor_combat_state(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        advance_tier_procs: bool,
+    ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
+        let mut permit = None;
+        let mut staged_generation = None;
+        let mut advance_tier_procs = advance_tier_procs;
+        loop {
+            {
+                let (mut runtime, mut states, mut attack) = self.runtime_with_combat_states().await;
+                let now = self.owner_now();
+                attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
+                attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
+                let mut state = attack.combat_state(actor, game_session_id, now);
+                state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
+                if !advance_tier_procs
+                    || staged_generation.is_some_and(|generation| {
+                        !states.current_cooldown_transport(actor, game_session_id, generation)
+                    })
+                {
+                    return Some(state);
+                }
+                let tiered_legs = states
+                    .get(&runtime, actor, game_session_id)
+                    .is_some_and(|state| state.equipped_offence().legs_tier != 0);
+                let outside_protection_zone = (state.in_fight || tiered_legs)
+                    && actor_spell::qualified_protection_zone(
+                        &mut runtime,
+                        self.movement_cells(),
+                        actor,
+                    ) == Some(false);
+                let who = (actor, game_session_id);
+                let transcendence = if tiered_legs && outside_protection_zone {
+                    self.active_generation
+                        .and_then(|active| active.native_gameplay())
+                        .and_then(|content| {
+                            attack.prepare_transcendence(&runtime, &states, content, who, now)
+                        })
+                } else {
+                    None
+                };
+                let momentum = attack.prepare_momentum(
+                    &runtime,
+                    &states,
+                    who,
+                    now,
+                    outside_protection_zone,
+                    |tick| {
+                        let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                            runtime.content_pin().server_artifact_digest(),
+                        );
+                        super::super::attack::momentum::seeded_roll(&root, actor, tick)
+                    },
+                );
+                if transcendence.is_none() && momentum.is_none() {
+                    return Some(state);
+                }
+                if permit.is_some() {
+                    if let Some(trial) = transcendence {
+                        attack.commit_transcendence(&runtime, &mut states, who, trial);
+                    }
+                    if let Some(trial) = momentum {
+                        attack.commit_momentum(&runtime, &mut states, who, now, trial);
+                    }
+                    return Some(state);
+                }
+                staged_generation =
+                    Some(states.cooldown_transport_generation(actor, game_session_id));
+            }
+            // A winning trial may have gone stale while the writer was busy.
+            // Recheck session, gear, fight status and cooldowns under the owner.
+            permit = self.spell_lane_permit().await;
+            advance_tier_procs = permit.is_some();
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn tick_actor_combat(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
+        if !self.ensure_source_map_initialized().await {
+            return None;
+        }
+        self.refresh_attack_and_rewards(actor, game_session_id)
+            .await;
+        self.actor_combat_state(actor, game_session_id, true).await
+    }
+
+    pub(super) async fn refresh_attack_and_rewards(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+    ) {
+        #[cfg(test)]
+        if FIXTURE_ATTACK_TURNS.try_with(|()| ()).is_ok() {
+            return;
+        }
+        self.refresh_attack_weapon(actor, game_session_id).await;
+        self.drain_auto_attacks().await;
+        let _ = self.drain_kill_rewards(game_session_id).await;
+    }
+
+    /// A fixture that drives swings and reward settlement explicitly still sends
+    /// its commands through the wire. Its connection timers only observe combat.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) async fn with_fixture_attack_turns<F: std::future::Future>(
+        fixture: F,
+    ) -> F::Output {
+        FIXTURE_ATTACK_TURNS.scope((), fixture).await
+    }
+}

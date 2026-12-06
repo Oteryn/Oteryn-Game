@@ -1,0 +1,328 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_mummys_curse_world_change",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "coverage": [
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+              "line": 23
+            },
+            "value": {
+              "kind": "jar_break_attempt",
+              "action_id": 50006,
+              "required_item_id": 12511,
+              "previous_global_stage": null,
+              "global_storage": {
+                "key": "GlobalStorage.TheMummysCurse",
+                "id": 65008,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 3302
+                }
+              },
+              "next_stage": 1,
+              "draw_minimum": 1,
+              "draw_maximum": 10,
+              "success_draw": 1,
+              "success_transform_item_id": 12506,
+              "cooldown_storage": {
+                "key": "Storage.TheMummysCurse.Time1",
+                "id": 52351,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 316
+                }
+              },
+              "cooldown_expires_at_or_before_use": true,
+              "failure_cooldown_seconds": 1800,
+              "failure_effect": "CONST_ME_POFF"
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+              "line": 38
+            },
+            "value": {
+              "kind": "jar_break_attempt",
+              "action_id": 50007,
+              "required_item_id": 12511,
+              "previous_global_stage": 1,
+              "global_storage": {
+                "key": "GlobalStorage.TheMummysCurse",
+                "id": 65008,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 3302
+                }
+              },
+              "next_stage": 2,
+              "draw_minimum": 1,
+              "draw_maximum": 10,
+              "success_draw": 1,
+              "success_transform_item_id": 12506,
+              "cooldown_storage": {
+                "key": "Storage.TheMummysCurse.Time2",
+                "id": 52352,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 317
+                }
+              },
+              "cooldown_expires_at_or_before_use": true,
+              "failure_cooldown_seconds": 1800,
+              "failure_effect": "CONST_ME_POFF"
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+              "line": 57
+            },
+            "value": {
+              "kind": "jar_break_attempt",
+              "action_id": 50008,
+              "required_item_id": 12511,
+              "previous_global_stage": 2,
+              "global_storage": {
+                "key": "GlobalStorage.TheMummysCurse",
+                "id": 65008,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 3302
+                }
+              },
+              "next_stage": 3,
+              "draw_minimum": 1,
+              "draw_maximum": 10,
+              "success_draw": 1,
+              "success_transform_item_id": 12506,
+              "cooldown_storage": {
+                "key": "Storage.TheMummysCurse.Time3",
+                "id": 52353,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 318
+                }
+              },
+              "cooldown_expires_at_or_before_use": true,
+              "failure_cooldown_seconds": 1800,
+              "failure_effect": "CONST_ME_POFF"
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+              "line": 76
+            },
+            "value": {
+              "kind": "jar_break_attempt",
+              "action_id": 50009,
+              "required_item_id": 12511,
+              "previous_global_stage": 3,
+              "global_storage": {
+                "key": "GlobalStorage.TheMummysCurse",
+                "id": 65008,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 3302
+                }
+              },
+              "next_stage": 4,
+              "draw_minimum": 1,
+              "draw_maximum": 10,
+              "success_draw": 1,
+              "success_transform_item_id": 12506,
+              "cooldown_storage": {
+                "key": "Storage.TheMummysCurse.Time4",
+                "id": 52354,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 319
+                }
+              },
+              "cooldown_expires_at_or_before_use": true,
+              "failure_cooldown_seconds": 1800,
+              "failure_effect": "CONST_ME_POFF"
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+              "line": 95
+            },
+            "value": {
+              "kind": "final_jar_break",
+              "action_id": 50010,
+              "required_item_id": 12511,
+              "required_global_stage": 4,
+              "global_storage": {
+                "key": "GlobalStorage.TheMummysCurse",
+                "id": 65008,
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/lib/core/storages.lua",
+                  "line": 3302
+                }
+              },
+              "success_transform_item_id": 12506,
+              "remove_items": [
+                {
+                  "position": [
+                    32941,
+                    32754,
+                    12
+                  ],
+                  "item_id": 3514
+                },
+                {
+                  "position": [
+                    32942,
+                    32754,
+                    12
+                  ],
+                  "item_id": 3514
+                },
+                {
+                  "position": [
+                    32943,
+                    32754,
+                    12
+                  ],
+                  "item_id": 3514
+                },
+                {
+                  "position": [
+                    32944,
+                    32754,
+                    12
+                  ],
+                  "item_id": 3514
+                }
+              ],
+              "spawn": [
+                {
+                  "monster": "Horestis",
+                  "position": [
+                    32943,
+                    32791,
+                    12
+                  ],
+                  "delay_ms": 0
+                },
+                {
+                  "monster": "Horestis",
+                  "position": [
+                    32942,
+                    32765,
+                    12
+                  ],
+                  "delay_ms": 45000
+                }
+              ],
+              "restore_items": [
+                {
+                  "item_id": 3514,
+                  "positions": [
+                    [
+                      32941,
+                      32754,
+                      12
+                    ],
+                    [
+                      32942,
+                      32754,
+                      12
+                    ],
+                    [
+                      32943,
+                      32754,
+                      12
+                    ],
+                    [
+                      32944,
+                      32754,
+                      12
+                    ]
+                  ],
+                  "delay_ms": 1200000
+                },
+                {
+                  "item_id": 1603,
+                  "positions": [
+                    [
+                      32941,
+                      32754,
+                      12
+                    ],
+                    [
+                      32942,
+                      32754,
+                      12
+                    ],
+                    [
+                      32943,
+                      32754,
+                      12
+                    ],
+                    [
+                      32944,
+                      32754,
+                      12
+                    ]
+                  ],
+                  "delay_ms": 277000
+                }
+              ],
+              "restore_wall_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+                "line": 9
+              }
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua",
+        "line": 23
+      }
+    }
+  ],
+  "unresolved": []
+}

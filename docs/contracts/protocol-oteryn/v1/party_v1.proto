@@ -1,0 +1,52 @@
+syntax = "proto3";
+package oteryn.party.v1;
+// PARTY-1 basic subset of PARTYPVP0 §11, capability 42. Commands 45/46.
+// Strict codecs require all scalar fields shown, reject duplicates/unknowns and zero handles.
+// No durable identity is accepted or returned. Query again after reconnect to obtain handles.
+message PartyIntentV1 {
+  // 1 invite, 2 accept, 3 leave, 4 kick, 5 pass leadership, 6 revoke (requires capability 592).
+  uint32 action = 1;
+  bytes actor_identity = 2; // exactly 16 bytes, invite or revoke only
+  uint64 actor_generation = 3; // nonzero, invite or revoke only
+  uint64 handle = 4; // accept: invitation; kick/pass: member; absent otherwise
+}
+message PartyQueryV1 {} // Own current membership and up to 20 live invitations.
+message PartyEntryV1 {
+  uint64 handle = 1;
+  string name = 2; // 1..64 UTF-8 bytes
+  bool leader = 3;
+  uint64 expires_at = 4; // invitation Unix seconds; zero for members
+  // Field 5: capability 383; field 6: capability 461.
+  // Capability 513 SOCIAL_CHANNEL_V1 only: the member's current 16-byte ChannelId of the
+  // World. Absent for invitations, hidden or offline members and peers without 513.
+  optional bytes channel = 7;
+}
+message PartyResultV1 {
+  // 1 OK, 2 NOT_LEADER, 3 ALREADY_IN_PARTY, 4 NOT_INVITED, 5 NOT_VISIBLE,
+  // 6 LOGOUT_BLOCKED, 7 PARTY_UNAVAILABLE, 8 REJECTED, 9 NOT_MEMBER.
+  uint32 disposition = 1;
+  bool shared_xp_enabled = 2;
+  repeated PartyEntryV1 members = 3; // <=50, invitation order
+  repeated PartyEntryV1 invitations = 4; // <=20, expiry checked in PostgreSQL
+}
+// Intents return only their original receipted disposition. Queries return current data.
+// Transport retains FND-02 sequence/replay rules; mutations use World party receipts.
+// A session retains <=4096 observed handles; exhaustion returns PARTY_UNAVAILABLE.
+// PARTY_REVOKE_V1 uses command 45 and the same current visible player reference as invite.
+// The World owner checks leadership and removes only that party's live invitation.
+// A missing or expired invitation returns NOT_INVITED. Unselected action 6 gets
+// common REJECTED with empty payload. Results and all legacy actions retain their wire shape.
+
+// Crystal 201189f8 src/creatures/players/grouping/party.cpp:211-218,296-325.
+// Domain 57 delta type 2, only with capability 576 (requires 42 and 92).
+// Each active member at the committed join/leave, including the changed member,
+// receives the change on its own connection, including in an activity or House.
+// Receipts and rejected mutations do
+// not emit it again. A kick is a leave. The existing query 46 refreshes the roster.
+// Field 1 matches the recipient's opaque member handle in that roster; the
+// handle in this message alone does not authorize an action on a member.
+// Live delivery is bounded to the latest 64 pending changes per connection.
+message PartyMembershipNoticeV1 {
+  uint64 member_handle = 1; // Required, nonzero.
+  uint32 change = 2; // Required. 1 joined, 2 left.
+}

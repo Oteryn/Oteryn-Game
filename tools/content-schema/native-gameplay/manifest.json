@@ -1,0 +1,19 @@
+{
+  "schema": "OTERYN_NATIVE_GAMEPLAY_MANIFEST/v1",
+  "catalog": {
+    "path": "../spell-authoring/samples/executable-spell-catalog.json",
+    "sha256": "c3a5f6917b61b4f8e3fa04777fbf31c9e666b61df2fa36e72a8aa1a974b98acb"
+  },
+  "source_selection": {
+    "path": "../spell-authoring/samples/executable-spell-source-selection.json",
+    "sha256": "03e578d9d95d717c590e34eb9d15be1fe6b8d7597b821721f2171f7169b3182c"
+  },
+  "creature_profiles": {
+    "path": "creature_profiles.json",
+    "sha256": "d8e38c5c521a2187109dedb288e90843e5cc2b48289408b6d7bb7cbb6e1da19e"
+  },
+  "presentation_profiles": {
+    "path": "presentation_profiles.json",
+    "sha256": "eed783098409d88e281ced7c7744641643955476417d635ba0bf6cb92af562a7"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.machinery_of_war_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Baxter’s dialogue exposes an Orc War component. It does not establish the construction and sabotage targets, the war-plans path, or the timer/rank/reward transitions needed by this coverage hold."
+    }
+  ]
+}

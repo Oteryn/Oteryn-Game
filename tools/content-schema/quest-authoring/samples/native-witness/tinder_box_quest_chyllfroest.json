@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.tinder_box_quest_chyllfroest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.tinder_box_quest_chyllfroest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:6e72f52742a7aa98b10ad8b58aed251defdf8fe7af706f0d089ee9c985d38aff",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-tinder-box-bones"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-tinder-box-bones"
+      },
+      "pg_case": "questpc8_tinder_box_summit_and_once_reward",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

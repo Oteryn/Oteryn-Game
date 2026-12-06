@@ -1,0 +1,18 @@
+{
+  "id": 722,
+  "name": "MULTI_OFFLINE_TRAINING_V1",
+  "constant": "world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1",
+  "requires": [
+    11,
+    604
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": false
+  }
+}

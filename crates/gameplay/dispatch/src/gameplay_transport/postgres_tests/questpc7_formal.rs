@@ -1,0 +1,30 @@
+//! Personal exhibition, native display, consumptive accessories and final achievement.
+
+use super::TestResult;
+
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
+
+#[test]
+fn questpc7_formal_exhibition_display_and_consumptive_accessories() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let start = std::time::Instant::now();
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("questpc7-formal", || {
+        super::quest_world_callbacks_fixtures::scenario(
+            "questpc7-outfits-formal",
+            Position {
+                x: 32315,
+                y: 32170,
+                floor: -6,
+            },
+            false,
+        )
+    });
+    eprintln!(
+        "QUESTPC7_FORMAL POSTGRES_CASE_COMPLETED duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}

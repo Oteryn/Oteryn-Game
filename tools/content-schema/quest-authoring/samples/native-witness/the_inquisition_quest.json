@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_inquisition_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_2.the_inquisition_quest.reward_room_text",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "crystalserver:reward-claim/quest/u8_2/the_inquisition_quest/reward_room_text"
+      },
+      "recipe_digest": "sha256:8640ff8b2094be86afa7eb07ac666133ffe3d944cffc85de47b7a5b782665c08",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00100-00104.json",
+        "entry": "oteryn:reward-claim.quest.u8_2.the_inquisition_quest.reward_room_text"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_2.the_inquisition_quest.reward_room_text"
+      },
+      "pg_case": "quest_catalogue_chests_qchk6_the_inquisition_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    }
+  ]
+}
