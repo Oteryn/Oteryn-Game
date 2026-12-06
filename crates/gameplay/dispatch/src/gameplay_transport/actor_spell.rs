@@ -2853,7 +2853,7 @@ impl ChannelSpellStates {
                 } => {
                     // PAR-M10: environment drown has no source actor; it is dealt like a
                     // creature hit.
-                    if !tick.provenance.is_unattributed() && !crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
+                    if !tick.provenance.is_unattributed() && !tick.provenance.is_self_inflicted() && !crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
                     ) && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
@@ -2984,6 +2984,7 @@ impl ChannelSpellStates {
                 TickKind::Agony { amount, refused } => {
                     if !refused {
                         if !tick.provenance.is_unattributed()
+                            && !tick.provenance.is_self_inflicted()
                             && (tick.provenance.source_kind != ConditionSourceKind::Creature
                                 || !tick
                                     .provenance

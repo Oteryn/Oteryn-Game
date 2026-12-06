@@ -45,6 +45,11 @@ mod result;
 mod route;
 mod use_effects;
 
+/// Routes a storage refusal through the ordinary sequenced USE result.
+pub(crate) fn reject_unavailable_use() -> UseOutcome {
+    UseOutcome::rejected()
+}
+
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.
 async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output = T>) -> T {

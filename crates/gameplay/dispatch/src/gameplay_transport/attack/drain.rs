@@ -885,6 +885,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let race_key = snapshot.state.policy.definition_key.clone();
+                let (bestiary_class_id, boss_or_forged) = proficiency
+                    .filter(|effects| effects.bestiary_class_id != 0 || effects.boss_numerator > 0)
+                    .map_or((None, false), |_| {
+                        use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
+                        let (class_id, boss) = content
+                            .creature_proficiency_target(&race_key)
+                            .unwrap_or_default();
+                        let forged = matches!(
+                            snapshot.forge,
+                            Some(ForgeCreature::Influenced(_) | ForgeCreature::Fiendish)
+                        );
+                        (class_id, boss || forged)
+                    });
                 let Some(talisman) = talismans.get(&entry.session) else {
                     continue;
                 };
@@ -954,7 +967,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let proficiency_damage = |value| {
                     proficiency.map_or(value, |effects| {
-                        effects.apply_percent(value, creature_health, creature_max_health)
+                        effects.apply_target_percent(
+                            value,
+                            creature_health,
+                            creature_max_health,
+                            bestiary_class_id,
+                            boss_or_forged,
+                        )
                     })
                 };
                 if selected.weapon.ranged.is_none() && !split_melee && physical_immune {

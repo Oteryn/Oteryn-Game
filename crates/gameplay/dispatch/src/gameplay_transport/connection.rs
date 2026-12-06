@@ -143,6 +143,7 @@ use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
+pub(crate) use serve::reject_unavailable_use;
 
 /// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
 #[cfg(test)]
