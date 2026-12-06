@@ -1200,6 +1200,18 @@ pub trait FreshAdmissionAuthority {
         async { Some(LoopMoveReplay::Absent) }
     }
 
+    /// The exact receipt probe for a named-House command. An authority outside
+    /// a named House has no House receipt to qualify.
+    fn committed_house_loop_move(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _wire: &[u8],
+    ) -> impl Future<Output = Result<Option<LoopMoveReplay>, crate::durability::DurabilityError>>
+    {
+        async { Ok(None) }
+    }
+
     /// ITEM-LOOP-1 (CP D1438): one move, merge, drop or pickup of the carried tree through the
     /// item loop owner, keyed by this command 9's CommandRef. The connection has resolved the
     /// handles; the owner checks reach and decides the rest in one transaction.
@@ -1221,6 +1233,17 @@ pub trait FreshAdmissionAuthority {
         _house_capacity_v2: bool,
     ) -> impl Future<Output = LoopMoveResult> {
         self.move_loop_item(actor, command, request)
+    }
+
+    fn move_loop_item_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: LoopMove,
+        house_capacity_v2: bool,
+        _binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+    ) -> impl Future<Output = LoopMoveResult> {
+        self.move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
     }
 
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the

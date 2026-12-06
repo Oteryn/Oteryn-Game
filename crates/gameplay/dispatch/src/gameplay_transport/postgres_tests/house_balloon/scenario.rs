@@ -51,7 +51,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             "oteryn:item.tibia.i10210".to_owned(),
             "oteryn:item.tibia.i10210".to_owned(),
         ),
-        Case::Container | Case::ContainerMove(_) => (
+        Case::Container | Case::ContainerAccess(..) | Case::ContainerMove(..) => (
             "oteryn:item.tibia.i34276".to_owned(),
             "oteryn:item.tibia.i34276".to_owned(),
         ),
@@ -81,7 +81,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::TimedNearExpiry
             | Case::TimedWrap
             | Case::Container
-            | Case::ContainerMove(_)
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
             | Case::ContainerCapacity
             | Case::CarpetTile { .. }
             | Case::CarpetWire { .. }
@@ -110,7 +111,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::ResidentMount
             | Case::ResidentTick
             | Case::ResidentAppearanceRevoked
-            | Case::ContainerMove(Some(_))
+            | Case::ContainerMove(Some(_), _)
     ) {
         super::super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
@@ -221,7 +222,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
     ).map_err(debug)?;
-    if matches!(case, Case::ContainerMove(Some(_))) {
+    if matches!(case, Case::ContainerMove(Some(_), _)) {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
@@ -380,7 +381,14 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::TimedNearExpiry
         | Case::TimedWrap => &[4, 6, 11, 15, 18, 49, 86, 445],
         Case::Container => &[4, 6, 11, 12, 14, 15, 18, 49, 86],
-        Case::ContainerMove(_) => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
+        Case::ContainerAccess(capabilities, _) => capabilities,
+        Case::ContainerMove(None, _) => &[
+            4, 6, 11, 12, 14, 15, 18, 49,
+            oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+            86, 510,
+            oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+        ],
+        Case::ContainerMove(Some(_), _) => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
         Case::ContainerCapacity => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 446],
         Case::BedKit(_) => &[4, 6, 11, 15, 18, 49, 86],
         Case::Placed
@@ -411,11 +419,20 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let offered = crate::gameplay_transport::server_info::offered(&offered, true);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, capabilities).ok_or("House USE offers")?;
+    if matches!(case, Case::ContainerAccess(..) | Case::ContainerMove(..)) {
+        assert_eq!(
+            admitted.continuity.selected_capabilities.as_slice(),
+            capabilities
+        );
+    }
     let contents = if matches!(case, Case::CarpetTile { .. } | Case::CarpetWire { .. }) {
         vec![(before_key, 1), (other_key.as_str(), 1)]
     } else if matches!(
         case,
-        Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
+        Case::Container
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
+            | Case::ContainerCapacity
     ) {
         vec![(before_key, 1), (INNER, 1), ("oteryn:item.tibia.i3031", 10)]
     } else if case == Case::Nested {
@@ -425,7 +442,11 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     if matches!(
         case,
-        Case::Nested | Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
+        Case::Nested
+            | Case::Container
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
+            | Case::ContainerCapacity
     ) {
         // Capability 12 reads the existing equipment owner even with no worn items.
         // Its independent activation fact must agree with the live runtime pin.
@@ -463,7 +484,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::Lantern { .. }
             | Case::NativeNoop(_)
             | Case::Container
-            | Case::ContainerMove(_)
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
             | Case::ContainerCapacity
             | Case::StaticAqueduct
             | Case::TimedRotation
@@ -596,7 +618,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
     // Leave the interior tile east of the entry door open for the reconnecting resident.
-    let placed_position = if matches!(case, Case::ContainerMove(Some(_))) {
+    let placed_position = if matches!(case, Case::ContainerMove(Some(_), _)) {
         [POSITION[0] + 1, POSITION[1], POSITION[2]]
     } else {
         POSITION
@@ -853,12 +875,15 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     if let Case::BedKit(kit) = case {
         return super::super::house_base_decorations::bed_scenario(&owner, h, admitted, kit).await;
     }
-    if let Case::ContainerMove(fault) = case {
-        return super::container::wire_move(&owner, h, admitted, before_ref, inner_ref, fault)
+    if let Case::ContainerMove(fault, check) = case {
+        return super::container::wire_move(&owner, h, admitted, before_ref, inner_ref, fault, check)
             .await;
     }
     if case == Case::ContainerCapacity {
         return super::container::capacity_scenario(&owner, h, admitted).await;
+    }
+    if let Case::ContainerAccess(_, expected) = case {
+        return super::container::access_scenario(&owner, h, admitted, before_ref, expected).await;
     }
     if case == Case::Container {
         return super::container::scenario(&owner, h, admitted).await;
