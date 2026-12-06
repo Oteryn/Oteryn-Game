@@ -130,6 +130,14 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<crate::gameplay_transport::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
     }
+    async fn observe_spell_catalog(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<oteryn_protocol_oteryn::actor_spell_catalog::SpellCatalogEntry>> {
+        self.0.observe_spell_catalog(actor, session).await
+    }
+
     async fn action_bar_cooldowns_query(
         &self,
         admitted: AdmittedSession,
