@@ -202,6 +202,7 @@ struct State {
     xp_unavailable: bool,
     tab: Tab,
     displayed_tab: Tab,
+    initial_request_pending: bool,
     grid: bool,
     projection_dirty: bool,
     snapshot: Option<CyclopediaCharacterPanel>,
@@ -348,6 +349,7 @@ fn project(
         }
         state.snapshot = None;
         state.projection_dirty = true;
+        state.initial_request_pending = false;
         state.pending_filter = None;
         state.generation = owner.generation();
         state.tab = Tab::default();
@@ -360,11 +362,15 @@ fn project(
     let Some(play) = &owner.play else {
         return;
     };
-    if state.widgets.is_none()
+    if state.widgets.is_none() {
+        state.initial_request_pending = true;
+    }
+    if state.initial_request_pending
+        && panel.selected
         && let Some(intent) = state.tab.intent()
     {
         play.link.cyclopedia_visible_tab(state.tab.character_tab());
-        play.link.cyclopedia_character_request(intent);
+        state.initial_request_pending = !play.link.cyclopedia_character_request(intent);
         (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
     }
     // A PostUpdate submission still needs the editor and control from this projection.
@@ -482,7 +488,11 @@ fn perform(
         play.link.window_toggle(WINDOW, &[]);
         return;
     }
-    if play.view.gameplay_input_blocked(&play.link) || !panel.selected {
+    let summary_click = control.kind == Kind::Tab(Tab::Items)
+        || (control.kind == Kind::Refresh && state.tab == Tab::Items);
+    let displayed_summary =
+        summary_click && state.snapshot.as_ref().is_some_and(|shown| shown.selected);
+    if play.view.gameplay_input_blocked(&play.link) || (!panel.selected && !displayed_summary) {
         return;
     }
     if let Kind::BadgeFilter(filter) = control.kind
@@ -503,6 +513,7 @@ fn perform(
     let intent = match control.kind {
         Kind::Tab(tab) => {
             let entering_titles = tab == Tab::Titles && state.tab != Tab::Titles;
+            state.initial_request_pending = false;
             state.tab = tab;
             play.link.cyclopedia_visible_tab(tab.character_tab());
             if entering_titles {
@@ -569,22 +580,12 @@ fn perform(
             let tab = state.displayed_tab;
             let Some(intent) = tab
                 .page(forward, displayed)
-                .filter(|_| tab != Tab::KillCredits || tab.can_page(forward, &panel))
+                .filter(|_| tab != Tab::KillCredits || tab.can_page(forward, displayed))
             else {
                 return;
             };
-            if matches!(
-                intent,
-                Intent::ItemsNext
-                    | Intent::ItemsPrevious
-                    | Intent::GalleryNext
-                    | Intent::GalleryPrevious
-                    | Intent::HistoryPage { .. }
-            ) {
-                play.link.cyclopedia_page_request(intent, displayed);
-                return;
-            }
-            intent
+            play.link.cyclopedia_page_request(intent, displayed);
+            return;
         }
         Kind::BadgeVisibility(_)
         | Kind::BadgeFilter(_)
@@ -600,7 +601,9 @@ fn perform(
             return;
         }
     };
-    play.link.cyclopedia_character_request(intent);
+    if play.link.cyclopedia_character_request(intent) {
+        state.initial_request_pending = false;
+    }
     state.projection_dirty = true;
 }
 fn activate(

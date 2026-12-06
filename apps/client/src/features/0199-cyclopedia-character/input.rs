@@ -121,6 +121,12 @@ pub(in crate::play) struct ActiveRequest {
     holdings_started: bool,
 }
 
+impl ActiveRequest {
+    fn matches_page(&self, opening: Opening, prepared: &PreparedRequest) -> bool {
+        self.entry.opening == Some(opening) && self.entry.prepared.command() == prepared.command()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::play) enum ReplyFor {
     Primary(u64),
@@ -485,10 +491,10 @@ fn submit_inbox(
     // Repeated paging on the same displayed page can select the exact page already in flight.
     if matches!(intent, Intent::ItemsNext | Intent::ItemsPrevious)
         && mailbox.cyclopedia_requests.is_empty()
-        && mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
-            active.entry.opening == Some(opening)
-                && active.entry.prepared.command() == prepared.command()
-        })
+        && mailbox
+            .cyclopedia_active
+            .as_ref()
+            .is_some_and(|active| active.matches_page(opening, &prepared))
     {
         return;
     }
@@ -695,6 +701,8 @@ impl PlayLink {
         intent: Intent,
         displayed: &CyclopediaCharacterPanel,
     ) {
+        use oteryn_client_ui::{combat_occurrences::Page, cyclopedia_character::AugmentIntent};
+
         let mut mailbox = lock(&self.mailbox);
         if displayed.target != mailbox.cyclopedia_character.target {
             return;
@@ -702,6 +710,17 @@ impl PlayLink {
         if let Some(opening) = Window::Character.opening(&mailbox)
             && let Some(prepared) = PreparedRequest::character(displayed, intent)
         {
+            if matches!(
+                intent,
+                Intent::SpellAugments(AugmentIntent::Next | AugmentIntent::Previous)
+                    | Intent::KillCredits(Page::Next | Page::Previous)
+            ) && mailbox
+                .cyclopedia_active
+                .as_ref()
+                .is_some_and(|active| active.matches_page(opening, &prepared))
+            {
+                return;
+            }
             submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
         }
     }

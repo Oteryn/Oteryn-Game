@@ -321,6 +321,13 @@ impl Mailbox {
             cyclopedia_commands: self.cyclopedia_commands.take(),
             #[cfg(bevy_shell)]
             cyclopedia_visible_tab: self.cyclopedia_visible_tab,
+            store_inbox_query_queued: self.store_inbox_query_queued,
+            cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
+            cyclopedia_request_id: self.cyclopedia_request_id,
+            cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
+            cyclopedia_commands: self.cyclopedia_commands.take(),
+            #[cfg(bevy_shell)]
+            cyclopedia_visible_tab: self.cyclopedia_visible_tab,
             store_inbox_query_queued: self.cyclopedia_character.inbox_items.open,
             #[cfg(bevy_shell)]
             store_inbox_list_revision: self.store_inbox_list_revision.wrapping_add(1),

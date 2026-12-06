@@ -141,7 +141,11 @@ fn play(selected_only: bool) -> Result<(), Error> {
                 assert!(
                     oteryn_client_ui::arena::panel_text(&link.arena_panel()).contains("green seed")
                 );
-                view.project_arena_hazards(&link,std::time::Instant::now()+std::time::Duration::from_secs(7))
+                let received_at = link
+                    .arena_panel()
+                    .hazards_received_at
+                    .ok_or("missing hazard receipt time")?;
+                view.project_arena_hazards(&link,received_at+std::time::Duration::from_secs(7))
                     .map_err(|error|format!("native visual expiry: {error:?}"))?;
                 assert_eq!(view.scene().drome_hazard_tiles(),0);
                 assert_eq!(link.arena_panel().drome.map(|reply|reply.phase),Some(2),"visual expiry cannot end the server battle");

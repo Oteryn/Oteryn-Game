@@ -85,27 +85,39 @@ impl Outbox {
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {
+        use oteryn_client_runtime::cui3::store::COMMAND_TYPE_STORE_INBOX_CLAIM;
         let mut mailbox = lock(&self.0);
-        if !inbox_opening_is_current(&mut mailbox) {
+        let action = mailbox.store.pending_action;
+        let inbox_claim = action == COMMAND_TYPE_STORE_INBOX_CLAIM
+            && mailbox.store.inbox_query_pending.is_none();
+        let mut retired_claim;
+        let panel = if inbox_opening_is_current(&mut mailbox) {
+            #[cfg(bevy_shell)]
+            if action == COMMAND_TYPE_STORE_INBOX_CLAIM {
+                mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+            }
+            &mut mailbox.store
+        } else {
             mailbox.store.pending = false;
             mailbox.store.inbox_query_pending = None;
-            return;
-        }
-        let action = mailbox.store.pending_action;
-        let inbox_query = mailbox.store.inbox_query_pending.is_some();
-        #[cfg(bevy_shell)]
-        if action == oteryn_client_runtime::cui3::store::COMMAND_TYPE_STORE_INBOX_CLAIM {
-            mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
-        }
-        oteryn_client_ui::store::apply_result(&mut mailbox.store, response);
-        let text = if let Some(feedback) = &mailbox.store.feedback {
+            if !inbox_claim {
+                return;
+            }
+            // Keep the retired receipt separate from the current Inbox projection.
+            retired_claim = oteryn_client_ui::store::StorePanel {
+                pending_action: action,
+                ..Default::default()
+            };
+            &mut retired_claim
+        };
+        oteryn_client_ui::store::apply_result(panel, response);
+        let text = if let Some(feedback) = &panel.feedback {
             feedback.clone()
         } else if matches!(action, 185 | 6188)
-            && let Some(purchase) = &mailbox.store.purchase
+            && let Some(purchase) = &panel.purchase
         {
             format!("Purchase: {:?}", purchase.code)
-        } else if action == 186 && !inbox_query
-            && let Some(claim) = &mailbox.store.claim
+        } else if inbox_claim && let Some(claim) = &panel.claim
         {
             format!("Inbox claim: {:?}", claim.result)
         } else if action == 183 {

@@ -103,6 +103,10 @@ impl Outbox {
         self.cyclopedia_character_initialize(selected);
         self.cyclopedia_character_extensions(vocation, deaths);
     }
+    pub(crate) fn bevy_kill_credits_initialize(&self) {
+        self.kill_credits_initialize(true);
+    }
+
     pub(crate) fn bevy_holdings_initialize(&self) {
         self.holdings_initialize(true);
     }
@@ -115,6 +119,10 @@ impl Outbox {
     pub(crate) fn bevy_blessing_holdings_result(&self, result: &GatedCommandResult) {
         input::test_reply(&mut lock(&self.0), None, true, result);
     }
+    pub(crate) fn bevy_start_cyclopedia_exchange(&self, command: &FeatureCommand) -> bool {
+        self.start_cyclopedia_exchange(command).is_some()
+    }
+
     pub(crate) fn bevy_cyclopedia_result(&self, result: &GatedCommandResult) {
         self.cyclopedia_character_result(result);
     }
