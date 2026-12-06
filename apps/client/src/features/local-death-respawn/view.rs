@@ -15,6 +15,23 @@ impl PlayView {
     }
 
     pub(in crate::play) fn death_notice(&self) -> Option<String> {
+        let mut lines = self.death_details();
+        lines.extend(self.death_feedback().map(str::to_owned));
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    /// The production HUD keeps the report and query feedback available after Continue.
+    #[cfg(bevy_shell)]
+    pub(crate) fn death_hud_notice(&self) -> Option<(String, String)> {
+        if self.death.awaiting_acknowledgement() {
+            return None;
+        }
+        let report = self.death_details().join("\n");
+        let feedback = self.death_feedback().collect::<Vec<_>>().join("\n");
+        (!report.is_empty() || !feedback.is_empty()).then_some((report, feedback))
+    }
+
+    fn death_details(&self) -> Vec<String> {
         let receipt = self.death.current_protection();
         let protection = receipt.map(|receipt| self.death.receipt_notice(receipt));
         let drome = matches!(self.death.observed, ObservedDeath::Tibiadrome);
@@ -54,6 +71,10 @@ impl PlayView {
         {
             lines.push(loss_notice(outcome, items));
         }
+        lines
+    }
+
+    fn death_feedback(&self) -> impl Iterator<Item = &'static str> {
         let occurrence_feedback = self.death.occurrence_failure.map(|failure| match failure {
             ReplyFailure::Refused => tr!("The server refused the death occurrence query."),
             ReplyFailure::Invalid => tr!("The server sent an invalid death occurrence reply."),
@@ -68,13 +89,9 @@ impl PlayView {
             .death
             .protection_refused
             .then(|| tr!("The server refused the death protection query."));
-        lines.extend(
-            [report_feedback, occurrence_feedback, protection_feedback]
-                .into_iter()
-                .flatten()
-                .map(str::to_owned),
-        );
-        (!lines.is_empty()).then(|| lines.join("\n"))
+        [report_feedback, occurrence_feedback, protection_feedback]
+            .into_iter()
+            .flatten()
     }
 }
 

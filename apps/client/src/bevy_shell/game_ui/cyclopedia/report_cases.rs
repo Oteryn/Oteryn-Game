@@ -20,14 +20,10 @@ fn id(marker: u8) -> [u8; 16] {
     id
 }
 
-async fn peer(
-    mut stream: tokio::io::DuplexStream,
-    selected: &[u32],
-    replies: Vec<Exchange>,
-) -> TestResult {
-    read_frame(&mut stream).await?;
+async fn admit_peer(stream: &mut tokio::io::DuplexStream, selected: &[u32]) -> TestResult {
+    read_frame(stream).await?;
     write_frame(
-        &mut stream,
+        stream,
         &wire::encode_server_accepted(&wire::ServerAcceptedValue {
             game_session_id: wire::GameSessionId::decode(&id(1))?,
             world_id: wire::WorldId::decode(&id(2))?,
@@ -69,29 +65,51 @@ async fn peer(
             },
         ],
     )? {
-        write_frame(&mut stream, &frame).await?;
+        write_frame(stream, &frame).await?;
     }
-    for (kind, request, reply) in replies {
-        let frame = read_frame(&mut stream).await?;
-        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
-        if (command.command_type, command.payload) != (kind, request.as_slice()) {
-            return Err(format!(
-                "expected command {kind} {request:?}, got {} {:?}",
-                command.command_type, command.payload
-            )
-            .into());
-        }
-        write_frame(
-            &mut stream,
-            &wire::encode_command_result(
-                1,
-                command.command_id,
-                command.command_id,
-                CommandStatus::Accepted,
-                &reply,
-            )?,
+    Ok(())
+}
+
+async fn read_command(
+    stream: &mut tokio::io::DuplexStream,
+    kind: u32,
+    request: &[u8],
+) -> Result<u64, Box<dyn std::error::Error>> {
+    let frame = read_frame(stream).await?;
+    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+    if (command.command_type, command.payload) != (kind, request) {
+        return Err(format!(
+            "expected command {kind} {request:?}, got {} {:?}",
+            command.command_type, command.payload
         )
-        .await?;
+        .into());
+    }
+    Ok(command.command_id)
+}
+
+async fn send_result(
+    stream: &mut tokio::io::DuplexStream,
+    id: u64,
+    status: CommandStatus,
+    payload: &[u8],
+) -> TestResult {
+    write_frame(
+        stream,
+        &wire::encode_command_result(1, id, id, status, payload)?,
+    )
+    .await?;
+    Ok(())
+}
+
+async fn peer(
+    mut stream: tokio::io::DuplexStream,
+    selected: &[u32],
+    replies: Vec<Exchange>,
+) -> TestResult {
+    admit_peer(&mut stream, selected).await?;
+    for (kind, request, reply) in replies {
+        let id = read_command(&mut stream, kind, &request).await?;
+        send_result(&mut stream, id, CommandStatus::Accepted, &reply).await?;
     }
     // Keep the session open while Bevy projects the last reply.
     std::future::pending().await
@@ -102,11 +120,25 @@ fn play_reports(
     replies: Vec<Exchange>,
     actions: impl AsyncFnOnce(&mut App, &Outbox) -> TestResult + Send + 'static,
 ) -> TestResult {
+    play_reports_with_peer(
+        selected,
+        install_report_views,
+        async move |stream| peer(stream, selected, replies).await,
+        actions,
+    )
+}
+
+fn play_reports_with_peer(
+    selected: &'static [u32],
+    configure: impl FnOnce(&mut App) + Send + 'static,
+    serve: impl AsyncFnOnce(tokio::io::DuplexStream) -> TestResult + Send + 'static,
+    actions: impl AsyncFnOnce(&mut App, &Outbox) -> TestResult + Send + 'static,
+) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
             let run = || -> TestResult {
-                let (mut app, commands, outbox) = fixture_with(install_report_views)?;
+                let (mut app, commands, outbox) = fixture_with(configure)?;
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
@@ -137,7 +169,7 @@ fn play_reports(
                     };
                     tokio::time::timeout(Duration::from_secs(8), async {
                         tokio::select! {
-                            result = peer(server, selected, replies) => result,
+                            result = serve(server) => result,
                             result = run => result,
                         }
                     })
@@ -496,3 +528,6 @@ fn cyclopedia_gap_0584_preserves_legacy_blessings_and_death_bytes() -> TestResul
         },
     )
 }
+
+#[path = "death_hud_cases.rs"]
+mod death_hud_cases;
