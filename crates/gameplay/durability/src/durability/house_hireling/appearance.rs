@@ -74,6 +74,7 @@ impl DurabilityRoot {
             let entries=rows.iter().map(|r|model::decode(r).map(receipts::entry)).collect::<Result<Vec<_>,_>>()?;
             let reply=Reply::State(entries);
             receipts::write(&mut tx,&current,command,None,digest,&reply,None).await?;
+            super::super::db::house_command_ordinal_issued(current.game_session_id, command);
             commit_semantic_transaction(tx,deadline).await?;Ok(reply)
         })).await
     }
@@ -135,6 +136,7 @@ impl DurabilityRoot {
                 }
             };
             receipts::write(&mut tx,&current,command,snapshot.as_ref().map(|h|h.id),digest,&reply,snapshot.and_then(|h|h.position)).await?;
+            super::super::db::house_command_ordinal_issued(current.game_session_id, command);
             commit_semantic_transaction(tx,deadline).await?;Ok(reply)
         })).await
     }

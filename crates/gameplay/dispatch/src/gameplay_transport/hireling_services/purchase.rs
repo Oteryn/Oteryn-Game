@@ -253,7 +253,7 @@ pub(super) async fn cook(
         &weights,
     );
     #[cfg(test)]
-    let writing = trap_purchase_ack(writing);
+    let writing = trap_food_ack(writing);
     let result = writing.await;
     match result {
         Ok(_) => completed(intent, "Your meal has been delivered to your Inbox."),
@@ -432,6 +432,17 @@ tokio::task_local! {
 async fn trap_purchase_ack<F: std::future::Future>(writing: F) -> F::Output {
     if let Ok(reached) = PURCHASE_ACK_LOST.try_with(Clone::clone) {
         let (result, stalled) = crate::durability::with_stalled_commit_response(writing).await;
+        reached.store(stalled, std::sync::atomic::Ordering::Release);
+        result
+    } else {
+        writing.await
+    }
+}
+
+#[cfg(test)]
+async fn trap_food_ack<F: std::future::Future>(writing: F) -> F::Output {
+    if let Ok(reached) = PURCHASE_ACK_LOST.try_with(Clone::clone) {
+        let (result, stalled) = crate::durability::with_stalled_food_mint_response(writing).await;
         reached.store(stalled, std::sync::atomic::Ordering::Release);
         result
     } else {

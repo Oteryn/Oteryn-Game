@@ -132,6 +132,12 @@ pub(crate) fn record_unresolved() {
     }
 }
 
+pub(crate) fn record_house_commit_issue(reference: CommandRef) {
+    if COMMAND_IDENTITY.try_with(|pending| pending.reference == reference) == Ok(true) {
+        record_unresolved();
+    }
+}
+
 pub(crate) fn unresolved_write() -> Option<WriteState> {
     COMMAND_IDENTITY
         .try_with(|pending| WriteState::IssuedUnknown(*pending))

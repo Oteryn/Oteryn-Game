@@ -439,7 +439,11 @@ impl DurabilityRoot {
                         return Ok(Err(error.into()));
                     }
                     let positions = context.positions.into_iter().flatten().collect();
-                    context.transaction.commit(deadline).await?;
+                    super::super::db::house_command_commit_issued(context.plan.command);
+                    let commit = context.transaction.commit(deadline);
+                    #[cfg(any(test, feature = "test-support"))]
+                    let commit = super::super::db::commit_food_mint_for_test(commit);
+                    commit.await?;
                     Ok(Ok(RewardClaimInboxOutcome::Committed { source, positions }))
                 })
             })

@@ -712,7 +712,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
         let recovered_use = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            Box::pin(self.recover_pending_use_receipt(&lost)),
+            Box::pin(self.recover_pending_use_receipt_at_loss(&lost, Some(epoch))),
         )
         .await;
         if !matches!(recovered_use, Ok(Some(()))) {

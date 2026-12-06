@@ -637,14 +637,13 @@ impl SessionCommandStream {
         match state.ingress.classify_duplicate(id, &identity) {
             DuplicateDisposition::PendingOriginal => {
                 return Ok(if buffered_original {
-                    // Taking the original out of its pacing buffer is not terminal proof.
-                    // Before any execution await, stop treating it as never dispatched.
+                    // Taking a paced STEP clears its movement proof. A command parked
+                    // in the guard retains its proof until actual dispatch begins.
                     let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
                     if pending.command != command {
                         return Err(unavailable);
                     }
                     pending.buffered_step = false;
-                    pending.buffered_guard = None;
                     CommandAction::Execute
                 } else {
                     CommandAction::Pending
@@ -701,6 +700,7 @@ impl SessionCommandStream {
             && pending.command == command_id
         {
             pending.entered_dispatch = true;
+            pending.buffered_guard = None;
         }
     }
 
@@ -725,6 +725,16 @@ impl SessionCommandStream {
         true
     }
 
+    pub(super) fn has_buffered_guard(&self, command_id: u64, command_type: u32) -> bool {
+        self.state.as_ref().is_some_and(|entry| {
+            entry.lock().is_ok_and(|state| {
+                state.pending_delivery.is_some_and(|pending| {
+                    pending.command == command_id && pending.buffered_guard == Some(command_type)
+                })
+            })
+        })
+    }
+
     pub(super) fn cancel_buffered_guard(
         &mut self,
         frame: &[u8],
@@ -740,11 +750,14 @@ impl SessionCommandStream {
         {
             return None;
         }
+        let (status, payload) =
+            super::connection::discarded_guard_refusal(self.selected, command.command_type)?;
         self.cancel_undispatched(
             command.command_id,
             generation,
             sequence,
-            &super::connection::discarded_guard_refusal(self.selected, command.command_type)?,
+            status == oteryn_protocol_oteryn::CommandStatus::Rejected,
+            &payload,
         )
     }
 
@@ -775,6 +788,7 @@ impl SessionCommandStream {
             command.command_id,
             generation,
             server_sequence,
+            true,
             &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
         )
     }
@@ -786,6 +800,7 @@ impl SessionCommandStream {
         command_id: u64,
         generation: u64,
         server_sequence: u64,
+        rejected: bool,
         payload: &[u8],
     ) -> Option<()> {
         let Some(entry) = &self.state else {
@@ -816,7 +831,7 @@ impl SessionCommandStream {
         // Periodic pushes can advance the wire after the original reservation.
         // Retain the cancellation immediately after the last actual frame.
         state.pending_delivery.as_mut()?.sequence = result_sequence;
-        state.complete_reconciled(id, true, payload)
+        state.complete_reconciled(id, rejected, payload)
     }
 
     #[cfg(test)]

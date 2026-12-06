@@ -249,12 +249,14 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
     use crate::durability::character_inbox::{RewardClaimInboxPlan,RewardClaimInboxMintRequest,RewardClaimInboxMintOutput};
     let fence=command.item_fence?;
     if let Some(reply)=owner.root.read_hireling_bound_receipt(owner.character,fence,command.command_id,input.binding(hireling)).await.ok()?{
+        super::record_committed();
         refresh_if_house(owner,actor,command).await?;return Some(reply)
     }
     if owner.runtime.lock().await.house_actor_state(actor,command.game_session_id).is_err(){
         return record_refusal(owner,command,input.binding(hireling),Refusal::NotInHouse).await
     }
     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+    super::with_fresh_house_command_window(async {
     let definition=lamp_definition(owner).await?;
     let native=owner.active_generation?.native_gameplay()?;
     let item=super::item_ref_admission::generation_inbox_item_facts(native,&definition).ok()?;
@@ -283,6 +285,7 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
     // transaction does not consume the player's position within that House.
     let reply=owner.root.return_hireling_to_lamp(owner.character,owner.holder,fence,HirelingLampReturn{hireling,input,source,mint},&super::item_ref_admission::NativeInboxItemWeights::new(native, owner)).await.ok()?;
     refresh(owner,actor,command).await?;Some(reply)
+    }).await
 }
 
 /// Runs on the existing House disposition/recovery pass, including while the former owner is offline.

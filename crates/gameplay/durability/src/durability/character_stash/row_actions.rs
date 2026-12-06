@@ -142,6 +142,7 @@ impl DurabilityRoot {
                     .bind(session).bind(command_id).bind(character).bind(binding)
                     .bind(encode_stash_row_result(reference))
                     .bind(super::super::command_replay::encode_receipt_fence(fence)).bind(i64::from(command_type)).execute(&mut *tx).await?;
+                super::super::db::house_command_commit_issued(request.command);
             }
             super::super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(Some(reference))

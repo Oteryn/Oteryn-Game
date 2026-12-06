@@ -57,6 +57,7 @@ pub struct HouseSaleSnapshot {
 struct Work {
     p: Value,
     mode: &'static str,
+    command: CommandRef,
 }
 impl DurabilityRoot {
     pub async fn house_sale_request<G: PremiumGateOwner>(
@@ -122,6 +123,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
         request: HouseSaleRequest,
+        loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
     ) -> Result<Option<HouseSaleSnapshot>> {
         if request.action == 0 || !request.valid() || command.game_session_id() != fence.game_session_id {
             return Err(HouseSaleError::Rejected);
@@ -134,12 +136,19 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             let inspected = port(&mut tx, &node, work.mode, &work.p).await?;
+            if let Some(epoch) = loss_epoch
+                && !super::house_hireling::fence::assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
+            {
+                return Ok(Err(HouseSaleError::Rejected));
+            }
             if inspected.get("conflict").is_some() {
                 return Ok(Err(HouseSaleError::Conflict));
             }
             let result = if let Some(prior) = inspected.get("prior") {
                 snapshot(prior.clone()).map(Some)
-            } else if port(&mut tx, &node, "fence", &work.p).await? == Value::Bool(true) {
+            } else if loss_epoch.is_some()
+                || port(&mut tx, &node, "fence", &work.p).await? == Value::Bool(true)
+            {
                 Ok(None)
             } else {
                 Err(HouseSaleError::Rejected)
@@ -166,6 +175,7 @@ fn sale_inspection(
     Work {
         p,
         mode: "inspect",
+        command,
     }
 }
 
@@ -244,6 +254,9 @@ async fn execute(
         if let Some(event) = value.get("event").and_then(Value::as_str) {
             audit::write(tx, node, &work.p, event).await?;
         }
+    }
+    if work.mode == "command" && value.get("outcome").is_some() {
+        super::db::house_command_commit_issued(work.command);
     }
     Ok(value)
 }

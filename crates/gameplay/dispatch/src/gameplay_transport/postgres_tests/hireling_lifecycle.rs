@@ -31,6 +31,26 @@ fn hireling_postgres_0405_upgrade_preserves_owned_banker_and_real_provenance() -
 fn hireling_postgres_scoped_bank_deposit_withdraw_and_replay() -> TestResult {
     run_case(Case::Bank)
 }
+
+#[test]
+fn house_bank_settlement_uses_a_fresh_window_postgres() -> TestResult {
+    run_case(Case::BankLateSettle)
+}
+
+#[test]
+fn house_bank_lost_enqueue_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::BankEnqueueAckLost)
+}
+
+#[test]
+fn house_sale_receipt_misses_use_original_loss_epoch_postgres() -> TestResult {
+    run_case(Case::SaleReceiptLoss)
+}
+
+#[test]
+fn house_hireling_dialogue_return_lamp_commits_on_same_socket_postgres() -> TestResult {
+    run_case(Case::DialogueReturnLamp)
+}
 #[test]
 fn hireling_postgres_guest_service_rechecks_acl_and_house_content_fence() -> TestResult {
     run_case(Case::GuestAcl)

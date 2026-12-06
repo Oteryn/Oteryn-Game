@@ -93,6 +93,10 @@ pub(super) enum Case {
     InboxFull,
     LegacyConversion,
     Bank,
+    BankLateSettle,
+    BankEnqueueAckLost,
+    SaleReceiptLoss,
+    DialogueReturnLamp,
     GuestAcl,
     Wire,
     OutfitAckLost,
@@ -944,8 +948,56 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::Furniture) {
         return furniture::scenario(h, &owner, admitted, deps.actor, hireling).await;
     }
-    if matches!(case, Case::Bank) {
-        return bank::scenario(h, &owner, admitted, deps.actor, hireling).await;
+    if matches!(case, Case::Bank | Case::BankLateSettle | Case::BankEnqueueAckLost) {
+        return bank::scenario(h, &owner, admitted, deps.actor, hireling, case).await;
+    }
+    if matches!(case, Case::SaleReceiptLoss) {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::connection::ControlLossResult;
+        use oteryn_protocol_oteryn::house_sale::HouseSaleRequest;
+
+        let fence = admitted.item_fence.ok_or("House sale item fence")?;
+        assert_eq!(
+            owner.lose_control_for_cause(admitted, std::time::Duration::ZERO, None).await,
+            ControlLossResult::Recorded,
+        );
+        let (session, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(admitted.game_session_id).await?;
+        let epoch = session.current_control_loss_epoch().ok_or("House sale loss epoch")?;
+        for action in 1..=6 {
+            let reference = CommandRef::new(admitted.game_session_id, CommandId::new(u64::from(action)).map_err(debug)?);
+            let request = HouseSaleRequest {
+                action,
+                house: HOUSE.into(),
+                expected_revision: 1,
+                due_at_unix_ms: if matches!(action, 1 | 3) { 1 } else { 0 },
+                recipient: if action == 3 { "Bank Friend".into() } else { String::new() },
+                price: 0,
+                after_house: String::new(),
+            };
+            assert!(request.valid());
+            assert!(h.root.read_house_sale_receipt(
+                owner.character, owner.holder, fence, reference, request, Some(epoch),
+            ).await.map_err(debug)?.is_none(), "lost House sale action {action} must prove absence");
+        }
+        return Ok(());
+    }
+    if matches!(case, Case::DialogueReturnLamp) {
+        let npc = cook::prepare_npc(&owner, admitted, deps.actor, hireling).await?;
+        let inbox_before = inbox_count(h).await?;
+        let (mut server, peer) = tokio::io::duplex(1 << 20);
+        let mut client = cook::Client::new(peer, admitted);
+        cook::drive(&owner, admitted, &mut server, async {
+            client.talk(npc, "hi").await?;
+            let prompt = client.talk(npc, "lamp").await?;
+            assert!(prompt.lines.iter().any(|line| line.contains("go back to my lamp")));
+            let reply = client.talk(npc, "yes").await?;
+            assert!(reply.lines.iter().any(|line| line == "As you wish!"));
+            client.close().await
+        }).await?;
+        assert_eq!(inbox_count(h).await?, inbox_before + 1);
+        assert!(!active(h, hireling).await?);
+        return Ok(());
     }
 
     if matches!(case, Case::InboxFull) {

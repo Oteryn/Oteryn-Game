@@ -2887,6 +2887,28 @@ pub async fn commit_semantic_transaction(
     commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
 }
 
+tokio::task_local! {
+    static HOUSE_COMMAND_ISSUED: fn(crate::foundation::CommandRef);
+}
+
+/// Observe the write boundary of the House command that owns this operation.
+pub async fn observe_house_command_commit<F: Future>(
+    issued: fn(crate::foundation::CommandRef),
+    operation: F,
+) -> F::Output {
+    HOUSE_COMMAND_ISSUED.scope(issued, operation).await
+}
+
+pub(super) fn house_command_commit_issued(command: crate::foundation::CommandRef) {
+    let _ = HOUSE_COMMAND_ISSUED.try_with(|issued| issued(command));
+}
+
+pub(super) fn house_command_ordinal_issued(session: crate::foundation::GameSessionId, ordinal: u64) {
+    if let Ok(id) = crate::foundation::CommandId::new(ordinal) {
+        house_command_commit_issued(crate::foundation::CommandRef::new(session, id));
+    }
+}
+
 /// Finish a pass that did not mutate durable state. This also permits reads that
 /// take locks and therefore cannot use a PostgreSQL READ ONLY transaction.
 pub(super) async fn commit_semantic_read(
@@ -2900,6 +2922,29 @@ pub(super) async fn commit_semantic_read(
 tokio::task_local! {
     static STALL_COMMIT_RESPONSE: std::cell::Cell<bool>;
     static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
+    static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
+}
+
+/// Arm the Inbox delivery COMMIT only, excluding purchase receipt and mint preparation.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_stalled_food_mint_response<F: Future>(operation: F) -> (F::Output, bool) {
+    STALL_FOOD_MINT_RESPONSE
+        .scope(std::cell::Cell::new(false), async {
+            let result = operation.await;
+            (result, STALL_FOOD_MINT_RESPONSE.with(std::cell::Cell::get))
+        })
+        .await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub(super) async fn commit_food_mint_for_test<F: Future>(commit: F) -> F::Output {
+    if STALL_FOOD_MINT_RESPONSE.try_with(|_| ()).is_ok() {
+        let (result, stalled) = with_stalled_commit_response(commit).await;
+        STALL_FOOD_MINT_RESPONSE.with(|reached| reached.set(stalled));
+        result
+    } else {
+        commit.await
+    }
 }
 
 /// Withhold a successful COMMIT response until the pass deadline cancels it.

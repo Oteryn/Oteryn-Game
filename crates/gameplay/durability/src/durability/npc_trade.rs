@@ -1346,6 +1346,7 @@ impl DurabilityRoot {
                         &request.transaction_id,
                     )
                     .await?;
+                    super::db::house_command_commit_issued(request.command);
                     tx.commit(deadline).await?;
                     Ok(Ok(NpcTradeOutcome::Committed(CommittedNpcTrade {
                         transaction_id: request.transaction_id,

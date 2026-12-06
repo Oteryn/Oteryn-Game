@@ -357,6 +357,26 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "hireling_food_receipt_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Hireling food receipt reconciliation could not classify the original purchase."
+    },
+    {
+      "event": "hireling_package_receipt_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "Hireling package receipt reconciliation could not classify the original purchase."
+    },
+    {
       "event": "holder_checkout_failed",
       "level": "warn",
       "span": false,
@@ -387,6 +407,46 @@
       ],
       "codes": [],
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "house_mail_receipt_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "House mail receipt reconciliation could not classify the original rewrite."
+    },
+    {
+      "event": "house_npc_trade_receipt_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "House NPC trade receipt reconciliation could not classify the original trade."
+    },
+    {
+      "event": "house_transfer_recovery_fence_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The rolled-back House transfer could not restore its original actor fence during recovery."
+    },
+    {
+      "event": "house_transfer_source_fence_lift_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The source actor fence could not be lifted after a House transfer refusal."
     },
     {
       "event": "join_appearance_refused",
@@ -496,6 +556,16 @@
       ],
       "codes": [],
       "note": "NBEOF-2: closed-schema logout stage and unknown/authority failure kind before transport closure."
+    },
+    {
+      "event": "map_mint_recovery_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The map pickup recovery could not classify the original mint."
     },
     {
       "event": "map_view_snapshot",

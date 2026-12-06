@@ -146,10 +146,10 @@ fn unissued_refusal(
 pub(crate) fn discarded_guard_refusal(
     selected: SelectedCapabilities,
     command_type: u32,
-) -> Option<Vec<u8>> {
+) -> Option<(CommandStatus, Vec<u8>)> {
     match unissued_refusal(selected, command_type, false) {
-        Ok(ParkedCommandExit::Reply(CommandStatus::Rejected, payload)) => Some(payload),
-        Ok(ParkedCommandExit::Unregistered) => Some(Vec::new()),
+        Ok(ParkedCommandExit::Reply(status, payload)) => Some((status, payload)),
+        Ok(ParkedCommandExit::Unregistered) => Some((CommandStatus::Rejected, Vec::new())),
         Ok(_) | Err(_) => None,
     }
 }

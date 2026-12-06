@@ -886,7 +886,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 deadline,
                                 crate::durability::with_pass_issuance_deadline(
                                     deadline,
-                                    crate::gameplay_transport::detect_parked_command(route),
+                                    crate::durability::observe_house_command_commit(
+                                        crate::gameplay_transport::command_write::record_house_commit_issue,
+                                        crate::gameplay_transport::detect_parked_command(route),
+                                    ),
                                 ),
                             ),
                         ),

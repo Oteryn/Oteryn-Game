@@ -886,6 +886,7 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static BANK_ENQUEUE_ACK_LOST: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 /// Command 7 Bank integration: native retained command first, then the current NPC owner's
@@ -1572,6 +1573,11 @@ pub(super) async fn npc_bank_talk(
         // Consuming the matched confirmation reserves this command under the current NPC,
         // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
         drop(runtime);
+        admission.mark_house_command(
+            reference,
+            fence,
+            super::use_receipt_recovery::HouseCommandReceipt::Bank,
+        );
         #[cfg(test)]
         if let Ok((entered, resume)) = BANK_CONFIRMATION_ENQUEUE.try_with(Clone::clone) {
             entered.notify_one();
@@ -1586,16 +1592,25 @@ pub(super) async fn npc_bank_talk(
             if !admission.states.player_trades.physical_service(session) {
                 return Err(BankError::AuthorityRejected);
             }
-            admission
-                .root
-                .enqueue_npc_bank(
-                    admission.character,
-                    admission.holder,
-                    fence,
-                    source.clone(),
-                    request.clone(),
-                )
-                .await?;
+            let enqueue = admission.root.enqueue_npc_bank(
+                admission.character,
+                admission.holder,
+                fence,
+                source.clone(),
+                request.clone(),
+            );
+            #[cfg(test)]
+            let enqueue = async {
+                if let Ok(reached) = BANK_ENQUEUE_ACK_LOST.try_with(Clone::clone) {
+                    let (result, stalled) =
+                        crate::durability::with_stalled_commit_response(enqueue).await;
+                    reached.store(stalled, std::sync::atomic::Ordering::Release);
+                    result
+                } else {
+                    enqueue.await
+                }
+            };
+            enqueue.await?;
             Ok(permit)
         })
         .await
@@ -1619,6 +1634,13 @@ pub(super) async fn npc_bank_talk(
             Err(_) => return rejected(),
         };
         drop(enqueue_retry);
+        if matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            // A returned enqueue can also be the replay of an accepted confirmation.
+            super::record_unresolved();
+        }
         #[cfg(test)]
         if let Ok((entered, resume)) = BANK_CONFIRMATION_SETTLE.try_with(Clone::clone) {
             entered.notify_one();
@@ -1626,15 +1648,25 @@ pub(super) async fn npc_bank_talk(
         }
         // The accepted confirmation owns the operation. Keep its lane through settlement
         // and give the settlement pass its own checkout budget.
-        let settle_retry = super::AdmissionRetryBudget::for_command(admission.root);
-        return match retry_bank_holder(&settle_retry, async || {
-            admission
-                .root
-                .resume_npc_bank(admission.character, admission.holder, fence, reference)
-                .await
-        })
-        .await
-        {
+        let settlement = async {
+            let settle_retry = super::AdmissionRetryBudget::for_command(admission.root);
+            retry_bank_holder(&settle_retry, async || {
+                admission
+                    .root
+                    .resume_npc_bank(admission.character, admission.holder, fence, reference)
+                    .await
+            })
+            .await
+        };
+        let settled = if matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            super::with_fresh_house_command_window(settlement).await
+        } else {
+            settlement.await
+        };
+        return match settled {
             Ok(Some(completion)) => {
                 completed_bank_talk(
                     admission,

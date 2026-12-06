@@ -125,7 +125,11 @@ impl State {
         use oteryn_protocol_oteryn::{hireling, stash, world_object};
         // These legacy owners can lose a write acknowledgement or a later
         // projection. An opaque failure cannot authorize a terminal refusal.
-        let unavailable = ServeEnd::Disconnected;
+        let unavailable = || {
+            Ok(Dispatch::Interrupted(
+                crate::gameplay_transport::current_write(),
+            ))
+        };
         if matches!(
             command.command_type,
             oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
@@ -141,7 +145,7 @@ impl State {
             self.stash_rows = None;
             return routing::house_sale::route(authority, admitted, command)
                 .await
-                .ok_or(unavailable);
+                .map_or_else(unavailable, Ok);
         }
         // W18 rotation has its own capability445 and current named-House owner,
         // independently of the hireling service. The registered route retains
@@ -150,7 +154,7 @@ impl State {
             self.stash_rows = None;
             return routing::house_rotation::route(authority, admitted, command)
                 .await
-                .ok_or(unavailable);
+                .map_or_else(unavailable, Ok);
         }
         match command.command_type {
             oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING => {
@@ -197,7 +201,7 @@ impl State {
         {
             return routing::mail::route(authority, self.actor, admitted, command, &self.items)
                 .await
-                .ok_or(unavailable);
+                .map_or_else(unavailable, Ok);
         }
         // Ordinary item USE and container views keep their existing capability gates
         // in a House without requiring the independent hireling mechanic.
@@ -287,12 +291,12 @@ impl State {
             hireling::COMMAND_TYPE_HIRELING => {
                 routing::hireling::route(authority, admitted, command)
                     .await
-                    .ok_or(unavailable)
+                    .map_or_else(unavailable, Ok)
             }
             hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT => {
                 routing::hireling_management::route(authority, admitted, command)
                     .await
-                    .ok_or(unavailable)
+                    .map_or_else(unavailable, Ok)
             }
             oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
                 let mut buffered = None;
@@ -306,13 +310,13 @@ impl State {
                     &mut relocation,
                 )
                 .await
-                .ok_or(unavailable)
+                .map_or_else(unavailable, Ok)
             }
             // Existing native commands: NPC-TRADE-2, BAGS-WIRE-1 and NPC-TRADE-SELLALL-1.
             8 => {
                 routing::npc_trade::route(authority, self.actor, admitted, command, &mut self.items)
                     .await
-                    .ok_or(unavailable)
+                    .map_or_else(unavailable, Ok)
             }
             oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => {
                 let selected = admitted.continuity.selected_capabilities;
@@ -336,11 +340,11 @@ impl State {
                 &mut self.items,
             )
             .await
-            .ok_or(unavailable),
+            .map_or_else(unavailable, Ok),
             97 => {
                 routing::npc_shop::route(authority, self.actor, admitted, command, &mut self.items)
                     .await
-                    .ok_or(unavailable)
+                    .map_or_else(unavailable, Ok)
             }
             stash::COMMAND_TYPE_STASH_INTENT => routing::stash::route(
                 authority,
@@ -351,7 +355,7 @@ impl State {
                 &mut self.stash_rows,
             )
             .await
-            .ok_or(unavailable),
+            .map_or_else(unavailable, Ok),
             stash::COMMAND_TYPE_STASH_ROW_ACTION => routing::stash::row_action(
                 authority,
                 self.actor,
@@ -360,7 +364,7 @@ impl State {
                 self.stash_rows.as_deref(),
             )
             .await
-            .ok_or(unavailable),
+            .map_or_else(unavailable, Ok),
             _ => Ok(Dispatch::Unregistered),
         }
     }

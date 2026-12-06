@@ -1553,6 +1553,15 @@ fn operation_deadline(window: Duration) -> tokio::time::Instant {
     crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
 }
 
+async fn with_fresh_house_command_window<F: std::future::Future>(operation: F) -> F::Output {
+    let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+    crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
+        deadline,
+        crate::durability::with_pass_issuance_deadline(deadline, operation),
+    ))
+    .await
+}
+
 async fn within_operation<F: std::future::Future>(
     deadline: tokio::time::Instant,
     operation: F,

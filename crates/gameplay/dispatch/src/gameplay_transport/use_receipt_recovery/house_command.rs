@@ -23,6 +23,8 @@ pub(in crate::gameplay_transport) enum HouseCommandReceipt {
     Mail(FrozenItemTextWriteBinding),
     HirelingFood([u8; 32]),
     HirelingPackage([u8; 32]),
+    HirelingReturnLamp([u8; 16]),
+    Bank,
     NpcTrade(NpcTradeIntent, super::super::npc_trade_command::Mode),
     Stash(oteryn_protocol_oteryn::stash::StashIntent),
     StashRow(Vec<u8>),
@@ -47,9 +49,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     std::sync::Arc::new(receipt),
                 )),
             );
-            // A holder retry can expire after the writer issued or a projection failed.
-            // Leave this original command for its bound receipt owner in either case.
-            super::super::record_unresolved();
         }
     }
 
@@ -58,6 +57,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reference: CommandRef,
         fence: CurrentCharacterItemFence,
         receipt: &HouseCommandReceipt,
+        loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
     ) -> Option<(bool, Vec<u8>)> {
         use HouseCommandReceipt as Kind;
         let command = reference.command_id().get();
@@ -70,6 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     reference,
                     request.clone(),
+                    loss_epoch,
                 )
                 .await
             {
@@ -200,6 +201,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ));
                         None
                     }
+                }
+            }
+            Kind::HirelingReturnLamp(hireling) => {
+                use crate::durability::house_hireling::HirelingReturnInput;
+                match self
+                    .root
+                    .read_hireling_bound_receipt(
+                        self.character,
+                        fence,
+                        command,
+                        HirelingReturnInput::Management.binding(*hireling),
+                    )
+                    .await
+                {
+                    Ok(reply) => Some(npc_purchase_reply(matches!(
+                        reply,
+                        Some(management::Reply::Committed)
+                    ))),
+                    Err(error) => failed(&error),
+                }
+            }
+            Kind::Bank => {
+                use crate::durability::bank::BankError;
+                let epoch = loss_epoch?;
+                match super::super::with_fresh_house_command_window(
+                    self.root.resume_house_npc_bank(
+                        self.character,
+                        self.holder,
+                        fence,
+                        reference,
+                        epoch,
+                    ),
+                )
+                .await
+                {
+                    Ok(Some(_)) | Err(BankError::SuspendedConfirmation { .. }) => {
+                        Some(npc_purchase_reply(true))
+                    }
+                    Ok(None) => Some(npc_purchase_reply(false)),
+                    Err(BankError::Unavailable(error)) => failed(&error),
+                    Err(_) => None,
                 }
             }
             Kind::NpcTrade(intent, mode) => {

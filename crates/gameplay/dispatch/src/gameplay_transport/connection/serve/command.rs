@@ -37,9 +37,9 @@ pub(super) fn park_retry(
     let command = decode_wire_envelope(&frame)
         .and_then(|envelope| envelope.client_command(generation))
         .map_err(|_| ServeEnd::Disconnected)?;
-    let eof_recovery =
+    let buffered_step =
         write.is_not_issued() && command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
-    if eof_recovery {
+    if buffered_step {
         commands
             .buffer_step(command)
             .ok_or(ServeEnd::Disconnected)?;
@@ -47,6 +47,9 @@ pub(super) fn park_retry(
     if holder_waiter.is_none() {
         holder_waiter = root.and_then(|root| root.holder_waiter_by(deadline));
     }
+    let eof_recovery = buffered_step
+        || (write.is_not_issued()
+            && commands.has_buffered_guard(command.command_id, command.command_type));
     Ok(BufferedStep {
         frame,
         due: tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR,

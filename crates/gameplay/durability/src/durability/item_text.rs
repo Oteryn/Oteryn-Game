@@ -466,6 +466,7 @@ impl DurabilityRoot {
                     .await
                     {
                         Ok(outcome) => {
+                            super::db::house_command_commit_issued(request.command);
                             tx.commit(deadline).await?;
                             Ok(Ok(outcome))
                         }

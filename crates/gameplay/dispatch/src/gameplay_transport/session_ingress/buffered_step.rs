@@ -69,7 +69,7 @@ impl SessionIngress {
         {
             return None;
         }
-        let payload = if let Some(command_type) = pending.buffered_guard {
+        let (status, payload) = if let Some(command_type) = pending.buffered_guard {
             super::super::connection::discarded_guard_refusal(pending.selected, command_type)?
         } else {
             let mut payload =
@@ -79,11 +79,15 @@ impl SessionIngress {
                 pending.selected.as_slice(),
                 RefusalDetail::of_step(StepDisposition::Rejected),
             );
-            payload
+            (oteryn_protocol_oteryn::CommandStatus::Rejected, payload)
         };
         // Periodic egress may have advanced while the command waited. Allocate its one local
         // terminal result after the current loss cursor, then reconcile that exact successor.
         self.pending_delivery.as_mut()?.sequence = sequence;
-        self.complete_reconciled(id, true, &payload)
+        self.complete_reconciled(
+            id,
+            status == oteryn_protocol_oteryn::CommandStatus::Rejected,
+            &payload,
+        )
     }
 }

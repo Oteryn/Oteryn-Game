@@ -377,7 +377,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// its pending quest collection. Recovery does not grant control.
     /// Returning None preserves the original reservation and receipt so a successor
     /// can retry an unreadable receipt without treating the failed read as absence.
+    #[cfg(test)]
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
+        self.recover_pending_use_receipt_at_loss(lost, None).await
+    }
+
+    pub(super) async fn recover_pending_use_receipt_at_loss(
+        &self,
+        lost: &AdmittedSession,
+        loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
+    ) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let Some((reference, wire, receipt)) =
             ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)?
@@ -438,7 +447,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             let (rejected, payload) =
-                Box::pin(self.read_house_command_receipt(reference, fence, receipt)).await?;
+                Box::pin(self.read_house_command_receipt(reference, fence, receipt, loss_epoch))
+                    .await?;
             return ingress.complete_reconciled(reference, rejected, &payload);
         }
         use crate::durability::command_replay::{CommandReceipt, ReceiptKey};

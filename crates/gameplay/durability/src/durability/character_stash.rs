@@ -279,6 +279,7 @@ impl DurabilityRoot {
                 let planned = plan(&mut tx, fence, &request, context.0, context.1, None).await?;
                 writer.write(&mut tx, planned, 0, 0).await?
             };
+            super::db::house_command_commit_issued(request.command);
             super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(Some(receipt))
         })).await
