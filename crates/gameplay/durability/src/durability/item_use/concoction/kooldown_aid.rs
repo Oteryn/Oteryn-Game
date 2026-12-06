@@ -72,13 +72,6 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let result = read_receipt(&mut tx, fence, command, &wire).await;
-                    match result {
-                        Err(ItemUseError::Unavailable(error)) => return Err(error),
-                        Err(_) => return Ok(result),
-                        Ok(_) => {}
-                    }
-                    let live_node_was_checked = live_node.is_some();
                     if let Some(node) = live_node {
                         lock_admission_relations(&mut tx).await?;
                         match assert_item_only_fence(&mut tx, &fence, &node).await? {
@@ -89,11 +82,10 @@ impl DurabilityRoot {
                             Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
                         }
                     }
-                    let result = if live_node_was_checked && matches!(result, Ok(false)) {
-                        read_receipt(&mut tx, fence, command, &wire).await
-                    } else {
-                        result
-                    };
+                    let result = read_receipt(&mut tx, fence, command, &wire).await;
+                    if let Err(ItemUseError::Unavailable(error)) = result {
+                        return Err(error);
+                    }
                     commit_semantic_read(tx, deadline).await?;
                     Ok(result)
                 })

@@ -47,6 +47,153 @@ pub(super) async fn interrupted_commit(
     Ok(())
 }
 
+pub(super) async fn commit_race(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    // Pause the writer inside PostgreSQL COMMIT while it holds the character
+    // lock. Its real acknowledgement is then lost after the transaction commits.
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_kooldown_commit_barrier() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN PERFORM pg_advisory_xact_lock(3805); RETURN NEW; END $$;
+         CREATE CONSTRAINT TRIGGER test_kooldown_commit_barrier
+          AFTER INSERT ON game_character_concoction_effects
+          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+          EXECUTE FUNCTION test_kooldown_commit_barrier()",
+    )
+    .execute(&harness.pool)
+    .await?;
+    let mut barrier = harness.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(3805)")
+        .execute(&mut *barrier)
+        .await?;
+    let reader = crate::durability::DurabilityRoot::connect_test_runtime(&harness.database.url)?;
+    assert!(reader.maintain_ready_once().await?);
+    let seal = harness.recovery.seal_current().map_err(debug)?;
+    let authority = reader.open_character_authority(&seal).await.map_err(debug)?;
+    runtime_role(&reader).await?;
+    let command = crate::foundation::CommandRef::new(
+        session,
+        crate::foundation::CommandId::new(2).map_err(debug)?,
+    );
+    let open = encode_use_item_intent(NonZeroU64::new(2).ok_or("bag handle")?);
+    let used = encode_use_item_intent(NonZeroU64::new(3).ok_or("concoction handle")?);
+    ComposedFreshAdmission::stall_next_kooldown_ack();
+    let exchange = wire::exchange_commands(
+        owner,
+        cases::admitted(owner, actor, session)?,
+        [(1, &open), (2, &used)],
+        true,
+    );
+    let concurrent_read = async {
+        let writer = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let blocked: Option<i32> = sqlx::query_scalar(
+                    "SELECT pid FROM pg_locks WHERE locktype='advisory'
+                       AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                       AND objid=3805 AND NOT granted LIMIT 1",
+                )
+                .fetch_optional(&harness.pool)
+                .await?;
+                if let Some(pid) = blocked {
+                    return Ok::<_, sqlx::Error>(pid);
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await??;
+        let release = async {
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                           WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                    )
+                    .bind(writer)
+                    .fetch_one(&harness.pool)
+                    .await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await??;
+            barrier.commit().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (receipt, released) = tokio::join!(
+            reader.read_current_kooldown_aid_receipt(
+                &authority, &harness.node, item_fence()?, command, used.clone(),
+            ),
+            release
+        );
+        released?;
+        Ok::<_, Box<dyn std::error::Error>>(receipt?)
+    };
+    let (exchange, receipt) = tokio::join!(exchange, concurrent_read);
+    assert!(receipt?, "the read observed a false absence before COMMIT");
+    assert_eq!(exchange?.results, [UseDisposition::Committed, UseDisposition::Committed]);
+    assert_eq!(harness.count("game_item_use_records").await?, 1);
+    Ok(())
+}
+
+pub(super) async fn recover_on_successor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    route_deadline: bool,
+) -> TestResult {
+    let before = armed(owner.owner_now())?;
+    install(owner, actor, session, before.clone()).await?;
+    let open = encode_use_item_intent(NonZeroU64::new(2).ok_or("bag handle")?);
+    let used = encode_use_item_intent(NonZeroU64::new(3).ok_or("concoction handle")?);
+    if route_deadline {
+        ComposedFreshAdmission::time_out_next_kooldown_after_commit();
+    } else {
+        ComposedFreshAdmission::lose_next_kooldown_ack();
+    }
+    let lost = wire::exchange_commands(
+        owner, cases::admitted(owner, actor, session)?, [(1, &open), (2, &used)], true,
+    ).await?;
+    assert_eq!(lost.results, [UseDisposition::Committed]);
+    assert_eq!(source_quantity(harness).await?, 0);
+    assert_eq!(snapshot(owner, actor, session).await?, before);
+
+    let ingress = &owner.states.command_ingress;
+    let mut resumed = lost.retained;
+    owner.recover_pending_use_receipt(&resumed).await.ok_or("resolve the issued command from its original receipt")?;
+    ingress.recover_trade_continuity(&mut resumed).ok_or("recover the issued ordinal")?;
+
+    // Install the fixture successor after recovering against generation 1.
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET current_generation=2 WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(session.as_bytes().as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    resumed.continuity.connection_generation = 2;
+    resumed.item_fence.as_mut().ok_or("item fence")?.connection_generation =
+        crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states.replace_cooldown_transport(actor, session, 2);
+        assert!(owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
+        assert!(!owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
+    }
+    let after = snapshot(owner, actor, session).await?;
+    assert!(after.spells.values().all(|due| *due <= owner.owner_now()));
+    let replayed = wire::exchange_commands(owner, resumed, [(2, &used), (3, &open)], true).await?;
+    assert_eq!(replayed.results, [UseDisposition::Committed, UseDisposition::Committed]);
+    assert_eq!(replayed.statuses, [
+        crate::foundation::CommandStatus::DuplicateReplay,
+        crate::foundation::CommandStatus::Accepted,
+    ]);
+    assert_eq!(harness.count("game_item_use_records").await?, 1);
+    Ok(())
+}
+
 pub(super) async fn run(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
@@ -119,6 +266,8 @@ pub(super) async fn run(
         assert_eq!(replayed.notices, [TutorialNotice::StatusText(TEXT.into())]);
         assert_eq!(source_quantity(harness).await?, 0);
         assert_eq!(harness.count("game_item_use_records").await?, 1);
+        let reset = snapshot(owner, actor, session).await?;
+        assert!(reset.spells.values().all(|due| *due <= owner.owner_now()));
         return Ok(());
     }
 

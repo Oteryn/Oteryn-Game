@@ -84,7 +84,7 @@ async fn command_frames<'a>(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     for (command_id, payload) in commands {
         let frame = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type,

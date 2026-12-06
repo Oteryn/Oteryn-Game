@@ -9,6 +9,9 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         Case::ConcurrentLastUnit => "drome_cube_concurrent",
         Case::KooldownAid => "kooldown_aid",
         Case::KooldownAidBusyReceipt => "kooldown_busy_receipt",
+        Case::KooldownAidCommitRace => "kooldown_commit_race",
+        Case::KooldownAidRouteDeadline => "kooldown_route_deadline",
+        Case::KooldownAidReceiptFailureSuccessor => "kooldown_failed_receipt_successor",
         Case::KooldownAidInterruptedCommit => "kooldown_interrupted_commit",
         Case::ActionBarCooldown => "concoction_action_bar",
     };
@@ -53,6 +56,9 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         Case::KooldownAid
         | Case::ActionBarCooldown
         | Case::KooldownAidBusyReceipt
+        | Case::KooldownAidCommitRace
+        | Case::KooldownAidRouteDeadline
+        | Case::KooldownAidReceiptFailureSuccessor
         | Case::KooldownAidInterruptedCommit => {
             crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY
         }
@@ -192,6 +198,15 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         }
         Case::KooldownAidBusyReceipt => {
             super::kooldown_aid::run(&owner, &harness, actor, session, index, true).await
+        }
+        Case::KooldownAidCommitRace => {
+            super::kooldown_aid::commit_race(&owner, &harness, actor, session).await
+        }
+        Case::KooldownAidRouteDeadline | Case::KooldownAidReceiptFailureSuccessor => {
+            super::kooldown_aid::recover_on_successor(
+                &owner, &harness, actor, session,
+                matches!(case, Case::KooldownAidRouteDeadline),
+            ).await
         }
         Case::KooldownAidInterruptedCommit => {
             super::kooldown_aid::interrupted_commit(&owner, &harness, actor, session).await

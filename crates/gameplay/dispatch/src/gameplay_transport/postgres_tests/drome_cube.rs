@@ -39,6 +39,9 @@ enum Case {
     KooldownAid,
     ActionBarCooldown,
     KooldownAidBusyReceipt,
+    KooldownAidCommitRace,
+    KooldownAidRouteDeadline,
+    KooldownAidReceiptFailureSuccessor,
     KooldownAidInterruptedCommit,
 }
 
@@ -87,6 +90,21 @@ fn kooldown_aid_lost_ack_replays_once_and_keeps_its_durable_cooldown() -> TestRe
 #[test]
 fn kooldown_aid_busy_after_receipt_returns_sequenced_committed_result() -> TestResult {
     scenario(Case::KooldownAidBusyReceipt)
+}
+
+#[test]
+fn kooldown_aid_receipt_waits_for_the_in_flight_commit() -> TestResult {
+    scenario(Case::KooldownAidCommitRace)
+}
+
+#[test]
+fn kooldown_aid_post_commit_route_deadline_recovers_before_successor_use() -> TestResult {
+    scenario(Case::KooldownAidRouteDeadline)
+}
+
+#[test]
+fn kooldown_aid_failed_receipt_read_preserves_the_successor_use() -> TestResult {
+    scenario(Case::KooldownAidReceiptFailureSuccessor)
 }
 
 #[test]
@@ -176,6 +194,14 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         self.0
             .action_bar_cooldowns_query(admitted, command_id, definitions)
             .await
+    }
+
+    async fn drome_use_after_timeout(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.0.drome_use_after_timeout(actor, command).await
     }
 
     async fn use_drome_cube(

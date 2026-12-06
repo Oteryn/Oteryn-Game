@@ -13,12 +13,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn lose_next_kooldown_ack() {
         test_faults::STALL_ACK.set(true);
+        test_faults::NO_HOLDER_EVIDENCE.set(true);
         super::super::super::FAIL_NEXT_CONSUMABLE_LOOKUP.set(true);
     }
 
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn stall_next_kooldown_ack() {
         test_faults::STALL_ACK.set(true);
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn time_out_next_kooldown_after_commit() {
+        test_faults::STALL_ACK.set(true);
+        test_faults::WAIT_FOR_ROUTE_DEADLINE.set(true);
     }
 
     #[cfg(test)]
@@ -318,6 +325,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let (outcome, reached_commit) =
                     crate::durability::with_stalled_commit_response(commit).await;
                 assert!(reached_commit);
+                if test_faults::WAIT_FOR_ROUTE_DEADLINE.replace(false) {
+                    std::future::pending::<()>().await;
+                }
+                if test_faults::NO_HOLDER_EVIDENCE.replace(false) {
+                    return Err(ItemUseError::Unavailable(
+                        DurabilityError::InvalidStoredState,
+                    ));
+                }
                 return outcome;
             }
             if test_faults::INTERRUPT_COMMIT.replace(false) {
@@ -327,11 +342,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             commit.await
         };
         let written = commit.await;
-        let mut permit = Some(permit);
         let reply = match written {
             Ok(_) => outcome(UseDisposition::Committed),
             Err(error) if item_use_commit_unknown(&error) => {
-                drop(permit.take());
+                // Keep the spell lane across the receipt and reset so another cast
+                // cannot arm a new cooldown between the activation and its effect.
+                #[cfg(test)]
+                if test_faults::HOLD_FINISH.get() {
+                    assert!(
+                        self.spell_lane.try_acquire().is_none(),
+                        "the competing cast got the lane before the reset"
+                    );
+                }
                 let retry = AdmissionRetryBudget::for_command(self.root);
                 let receipt = self
                     .current_kooldown_aid_receipt(&retry, fence, command_ref, wire)
@@ -339,10 +361,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 let receipt = super::super::super::fail_consumable_lookup(receipt);
                 match ConsumableSettlement::from(receipt) {
-                    ConsumableSettlement::Committed => {
-                        permit = Some(self.spell_lane_permit().await.ok_or(())?);
-                        outcome(UseDisposition::Committed)
-                    }
+                    ConsumableSettlement::Committed => outcome(UseDisposition::Committed),
                     ConsumableSettlement::NotCommitted => reject_unavailable_use(),
                     ConsumableSettlement::IssuedUnknown => return Err(()),
                 }
@@ -536,6 +555,8 @@ fn clear_kooldown_cooldowns(
 pub(in crate::gameplay_transport) mod test_faults {
     use std::cell::Cell;
     thread_local! {
+        pub(super) static NO_HOLDER_EVIDENCE: Cell<bool> = const { Cell::new(false) };
+        pub(super) static WAIT_FOR_ROUTE_DEADLINE: Cell<bool> = const { Cell::new(false) };
         pub(super) static STALL_ACK: Cell<bool> = const { Cell::new(false) };
         pub(super) static HOLD_FINISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         pub(super) static INTERRUPT_COMMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
