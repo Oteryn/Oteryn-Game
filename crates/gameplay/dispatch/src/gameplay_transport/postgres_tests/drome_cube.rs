@@ -129,6 +129,16 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<crate::gameplay_transport::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
     }
+    async fn action_bar_cooldowns_query(
+        &self,
+        admitted: AdmittedSession,
+        command_id: u64,
+        definitions: Vec<u32>,
+    ) -> Option<Vec<u8>> {
+        self.0
+            .action_bar_cooldowns_query(admitted, command_id, definitions)
+            .await
+    }
     async fn use_drome_cube(
         &self,
         actor: ExactActorRef,

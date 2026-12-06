@@ -127,7 +127,7 @@ async fn remaining(
     let payload = cooldowns::encode_query(&[definition]).ok_or("encode cooldown query")?;
     let command = admitted.continuity.next_command_id;
     let (status, reply) = exchange(
-        owner,
+        &super::WireOwner(owner),
         admitted,
         command,
         COMMAND_TYPE_ACTION_BAR_COOLDOWNS_QUERY,

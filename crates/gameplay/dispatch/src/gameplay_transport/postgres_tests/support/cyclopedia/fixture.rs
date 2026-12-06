@@ -5,7 +5,7 @@ use crate::foundation::{MessageType, decode_wire_envelope};
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
-use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted};
 
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 
@@ -14,7 +14,7 @@ use oteryn_protocol_oteryn::{
 };
 
 async fn exchange_with_delta(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &impl FreshAdmissionAuthority,
     admitted: &mut AdmittedSession,
     id: u64,
     kind: u32,
@@ -360,7 +360,7 @@ pub(in super::super) async fn seed(h: &Harness, bundle: [u8; 32]) -> TestResult 
 }
 
 pub(in super::super) async fn exchange(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &impl FreshAdmissionAuthority,
     admitted: &mut AdmittedSession,
     id: u64,
     kind: u32,
