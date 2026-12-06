@@ -453,6 +453,16 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage; corpse_pinned says whether the corpse projection is still pinned."
     },
     {
+      "event": "kooldown_aid_live_effect_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "Kooldown Aid has a committed use receipt, but the current actor fence prevented applying the live cooldown reset. Reason is actor_fence. Connection trace when available."
+    },
+    {
       "event": "listener_connection_poll_slow",
       "level": "info",
       "span": false,
