@@ -885,7 +885,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let race_key = snapshot.state.policy.definition_key.clone();
-                let bestiary_class_id = content.creature_bestiary_class_id(&race_key);
+                let bestiary_class_id = proficiency
+                    .filter(|effects| effects.bestiary_class_id != 0)
+                    .and_then(|_| content.creature_bestiary_class_id(&race_key));
                 let boss_or_forged = snapshot.state.policy.reward_boss == Some(true)
                     || matches!(
                         snapshot.forge,

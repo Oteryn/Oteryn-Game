@@ -23,6 +23,7 @@ enum ElementalMeleeCase {
     DamageHealing,
     WandDamageHealing,
     AlphaProficiency,
+    TargetProficiency { boss_perk: bool, matches: bool },
     SplitCritical,
     ProficiencyAttackPoints,
     PlainProficiencyAttackPoints,
@@ -145,11 +146,22 @@ fn crystal_equipment_split_lethal_reports_primary_first_postgres() -> TestResult
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::SplitLethalAttribution)))
 }
 
+#[test]
+fn bestiary_and_boss_proficiency_reach_held_attack_drain_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        for (boss_perk, matches) in [(false, true), (false, false), (true, true), (true, false)] {
+            scenario(false, Some(ElementalMeleeCase::TargetProficiency { boss_perk, matches }))?;
+        }
+        Ok(())
+    })
+}
+
 fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     use ElementalMeleeCase as Case;
     let alpha = matches!(elemental_melee, Some(Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::AlphaPrey));
     let omega = matches!(elemental_melee, Some(Case::OmegaCutoff { .. }));
+    let target_perk = matches!(elemental_melee, Some(Case::TargetProficiency { .. }));
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(
@@ -214,6 +226,9 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             .install_companion_policies(&mut runtime)
             .map_err(debug)?;
         let race = match elemental_melee {
+            Some(Case::TargetProficiency { boss_perk: false, matches: true }) => "oteryn:creature.vampire_bride",
+            Some(Case::TargetProficiency { boss_perk: true, matches: true }) => "oteryn:creature.grand_mother_foulscale",
+            Some(Case::TargetProficiency { matches: false, .. }) => "oteryn:creature.lizard_chosen",
             Some(ElementalMeleeCase::ImmuneTraining) => "oteryn:creature.percht_minion",
             Some(ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical
                 | ElementalMeleeCase::AlphaProficiency) => "oteryn:creature.elf_overseer",
@@ -271,7 +286,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
         seed(&h, hand_defence_only, elemental_melee).await?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
-        if alpha || omega || matches!(elemental_melee, Some(Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints)) {
+        if alpha || omega || target_perk || matches!(elemental_melee, Some(Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints)) {
             owner.proficiency_catalogue = Some(
                 crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue::embedded()
                     .ok_or("proficiency catalogue")?,
@@ -403,12 +418,14 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 Case::SplitLethalAttribution => 10,
                 _ => i64::try_from(maximum_health)?,
             };
-            if alpha || omega || matches!(case, Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints) {
+            if alpha || omega || target_perk || matches!(case, Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints) {
                 use crate::domain::CharacterRevision;
                 use crate::durability::character_proficiency::{
                     DurableProficiencyState, StoredProficiencyTrack,
                 };
                 let (key, definition, level, perk) = match case {
+                    Case::TargetProficiency { boss_perk: false, .. } => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 1),
+                    Case::TargetProficiency { boss_perk: true, .. } => ("oteryn:item.tibia.i27449", "oteryn:proficiency.tibia.p210", 2, 0),
                     Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::AlphaPrey => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 0),
                     Case::OmegaCutoff { .. } => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 2),
                     Case::PlainProficiencyAttackPoints => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 4, 1),
@@ -432,7 +449,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                     assert_eq!(track.effects.alpha_numerator * 10, track.effects.denominator);
                 } else if omega {
                     assert_eq!(track.effects.omega_numerator * 40, track.effects.denominator);
-                } else {
+                } else if !target_perk {
                     assert_eq!(track.effects.flat_attack, 1);
                 }
                 owner.states.proficiencies.lock().map_err(|_| "proficiencies")?
@@ -491,7 +508,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                         "knight", (u16::try_from(state.facts.magic_level)?, 0), [(100, 0); 7],
                     ).map_err(debug)?).map_err(debug)?;
                 }
-                if alpha || omega || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints) {
+                if alpha || omega || target_perk || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints) {
                     use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
                     let mut offence = if matches!(case, Case::SplitCritical | Case::ConvertedCritical) {
                         EquippedOffence::from_sums(10_000, 0, 0, 0)
@@ -846,10 +863,10 @@ fn expected_creature_damage(
     let constants = AttackConstants::checked_in().ok_or("attack constants")?;
     let split_critical = case == ElementalMeleeCase::SplitCritical;
     use ElementalMeleeCase as Case;
-    let key = if split_critical {
-        "oteryn:item.tibia.i49523"
-    } else {
-        "oteryn:item.tibia.i52338"
+    let key = match case {
+        Case::SplitCritical => "oteryn:item.tibia.i49523",
+        Case::TargetProficiency { boss_perk: true, .. } => "oteryn:item.tibia.i27449",
+        _ => "oteryn:item.tibia.i52338",
     };
     let weapon = resolution::swing_weapon(native, |slot| {
         (slot == 5).then_some((key, "definition-r1"))
@@ -932,6 +949,12 @@ fn expected_creature_damage(
                     (landed, boosted)
                 }
             }
+            Case::TargetProficiency { matches, .. } => {
+                let landed = settle(critical(raw)?)?;
+                // Crystal adds ceil(signed damage * 0.03) to each negative component.
+                let boosted = landed + landed * 3 / 100;
+                if matches { (boosted, landed) } else { (landed, boosted) }
+            }
             Case::AlphaPrey => {
                 let landed = settle(critical(raw)?)?;
                 // PREY-0 rounds the 25% contribution up before proficiency applies.
@@ -993,6 +1016,8 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         use ElementalMeleeCase as Case;
         let weapon = match case {
             ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical => "oteryn:item.tibia.i49523",
+            Case::TargetProficiency { boss_perk: true, .. } => "oteryn:item.tibia.i27449",
+            Case::TargetProficiency { boss_perk: false, .. } => "oteryn:item.tibia.i52338",
             Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::OmegaCutoff { .. }
             | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical => "oteryn:item.tibia.i52338",
             Case::SplitLethalAttribution => "oteryn:item.tibia.i49523",
