@@ -133,11 +133,11 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
     let Some(action) = panel.pending.take() else {
         return false;
     };
-    if matches!(
+    let accepted = matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) && let Ok(result) = decode_quick_loot_result(&response.payload)
-    {
+    );
+    if accepted && let Ok(result) = decode_quick_loot_result(&response.payload) {
         let looted = matches!(
             action,
             Action::LootAll | Action::Corpse(_) | Action::Item(_)
@@ -185,6 +185,9 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
         panel.result = Some(result);
         panel.feedback = tr!("Confirmed by the server").into();
         return looted;
+    }
+    if !accepted {
+        panel.result = None;
     }
     panel.feedback = tr!("Loot request refused or invalid reply; try again").into();
     false
