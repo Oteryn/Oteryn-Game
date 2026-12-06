@@ -79,13 +79,9 @@ pub(super) async fn window_scenario(
     let wrong_generation = apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
         .fetch_one(&h.pool)
         .await;
-    let probed = owner
-        .root
-        .replay_house_base_decoration(owner.holder, &context, bundle, 401, &intent)
-        .await;
     let recovered = owner
         .root
-        .read_house_base_decoration_receipt(
+        .reconcile_house_base_decoration(
             owner.holder,
             fence,
             context.house(),
@@ -102,7 +98,6 @@ pub(super) async fn window_scenario(
         .await?;
     assert_eq!(applied?, "committed");
     assert_eq!(wrong_generation?, "stale");
-    assert_eq!(probed?, Some(UseDisposition::Committed));
     assert_eq!(recovered?, Some(UseDisposition::Committed));
     assert_eq!(
         apply(402, 0, "oteryn:item.tibia.i6447", connection)
@@ -126,6 +121,20 @@ pub(super) async fn window_scenario(
             .await?,
         "stale",
         "a replaced connection cannot write or replay the House placement"
+    );
+    let mut legacy = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *legacy).await?;
+    sqlx::query("UPDATE game_house_base_decoration_receipts SET original_fence=NULL
+        WHERE game_session_id=encode($1,'hex')::uuid AND command_id=401")
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .execute(&mut *legacy).await?;
+    legacy.commit().await?;
+    assert_eq!(
+        apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
+            .fetch_one(&h.pool).await?,
+        "stale",
+        "a legacy receipt must pass through the writer fence",
     );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;

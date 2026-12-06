@@ -96,18 +96,17 @@ impl transport::ComposedFreshAdmission<'_, '_, '_> {
         payload: &[u8],
         items: &SessionItemView,
     ) -> Option<(CommandStatus, Vec<u8>)> {
-        match route(
-            self,
-            admitted,
-            ClientCommandView {
-                command_id,
-                command_type: wire::COMMAND_TYPE_QUICK_LOOT,
-                payload,
-            },
-            Some(items),
-        )
-        .await?
-        {
+        let command = ClientCommandView {
+            command_id,
+            command_type: wire::COMMAND_TYPE_QUICK_LOOT,
+            payload,
+        };
+        let dispatch = match super::receipt::replay(self, admitted, command).await {
+            Some(dispatch) => dispatch,
+            None => super::receipt::after_probe(admitted.game_session_id, command,
+                route(self, admitted, command, Some(items))).await?,
+        };
+        match dispatch {
             Dispatch::Reply(status, payload) => Some((status, payload)),
             _ => None,
         }

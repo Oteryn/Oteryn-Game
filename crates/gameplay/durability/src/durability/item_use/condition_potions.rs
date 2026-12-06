@@ -22,6 +22,7 @@ pub struct PreparedConditionPotion {
     content_digest: [u8; 32],
     item_binding: [u8; 32],
     binding: [u8; 32],
+    wire_intent: Option<Vec<u8>>,
 }
 
 impl PreparedConditionPotion {
@@ -133,7 +134,13 @@ impl PreparedConditionPotion {
             content_digest,
             item_binding,
             binding,
+            wire_intent: None,
         })
+    }
+
+    pub fn with_wire_intent(mut self, wire: Option<Vec<u8>>) -> Self {
+        self.wire_intent = wire;
+        self
     }
 
     fn matches(&self, fence: CurrentCharacterItemFence, request: &ItemUseRequest) -> bool {
@@ -210,47 +217,6 @@ impl DurabilityRoot {
         self.condition_potion_operation(authority, node, fence, request, application, None, true)
             .await?
             .ok_or(ItemUseError::StaleState)
-    }
-
-    /// Probe the parked request with its original fence before consulting the current session.
-    pub async fn read_condition_potion_receipt(
-        &self,
-        fence: CurrentCharacterItemFence,
-        request: ItemUseRequest,
-        application: PreparedConditionPotion,
-    ) -> Result<bool> {
-        request.validate()?;
-        if !application.matches(fence, &request) {
-            return Err(ItemUseError::InvalidInput);
-        }
-        let command = crate::foundation::CommandRef::new(
-            fence.game_session_id,
-            crate::foundation::CommandId::new(request.command_id)
-                .map_err(|_| ItemUseError::InvalidInput)?,
-        );
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
-                    let result = match read_receipt(
-                        &mut tx,
-                        &fence,
-                        command,
-                        &request,
-                        &application,
-                    )
-                    .await
-                    {
-                        Ok(receipt) => Ok(receipt.is_some()),
-                        Err(ItemUseError::Unavailable(error)) => return Err(error),
-                        Err(error) => Err(error),
-                    };
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
-            })
-            .await?
     }
 
     /// The same root/session locks wait for the original transaction before proving absence.
@@ -362,11 +328,12 @@ impl DurabilityRoot {
                 Err(ItemUseError::Unavailable(error)) => return Err(error),
                 Err(error) => return Ok(Err(error)),
             };
-            sqlx::query("INSERT INTO game_item_condition_potion_receipts(transaction_id,condition_key,definition_revision,applied_owner_micros,expires_owner_micros,content_digest,application_binding) VALUES(encode($1,'hex')::uuid,$2,$3,$4::text::numeric,$5::text::numeric,$6,$7)")
+            sqlx::query("INSERT INTO game_item_condition_potion_receipts(transaction_id,condition_key,definition_revision,applied_owner_micros,expires_owner_micros,content_digest,application_binding,wire_intent,original_lease) VALUES(encode($1,'hex')::uuid,$2,$3,$4::text::numeric,$5::text::numeric,$6,$7,$8,$9::text::numeric)")
                 .bind(request.transaction_id.as_slice()).bind(application.potion.key())
                 .bind(i64::from(DEFINITION_REVISION)).bind(application.owner_micros.to_string())
                 .bind((application.owner_micros + u64::from(application.potion.duration_ms()) * 1_000).to_string())
                 .bind(application.content_digest.as_slice()).bind(application.binding.as_slice())
+                .bind(application.wire_intent.as_deref()).bind(application.lease_generation.to_string())
                 .execute(&mut **tx).await?;
             if let Some(counted) = application.potion.achievement() {
                 add_progress(&mut tx, fence.character_id, counted.key, counted.total,

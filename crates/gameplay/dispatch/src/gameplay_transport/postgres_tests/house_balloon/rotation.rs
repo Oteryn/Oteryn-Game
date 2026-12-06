@@ -134,7 +134,7 @@ pub(super) async fn scenario(
         let blocker = super::super::lock_character_root(&h.pool).await?;
         let probe = owner
             .root
-            .replay_house_item_action(owner.holder, context.fence(), context.house(), &command)
+            .reconcile_house_item_action(owner.holder, context.fence(), context.house(), &command)
             .await;
         let replay = owner
             .root
@@ -158,6 +158,19 @@ pub(super) async fn scenario(
     assert_eq!(item(h).await?, after);
     if matches!(case, Case::Decoration(2358, _)) {
         instance_receipts(owner, admitted).await?;
+    }
+    if !unchanged {
+        let actor = admitted.runtime_actor.ok_or("House actor")?;
+        owner.runtime.lock().await.record_house_control_loss(
+            actor, admitted.game_session_id, crate::foundation::ControlLossMark {
+                epoch: 1, grace_deadline: i64::MAX,
+            },
+        ).map_err(debug)?;
+        assert_eq!(
+            crate::gameplay_transport::house_rotation::execute(owner, admitted, 2, request).await,
+            Some(rotation::Reply::Applied(UseDisposition::Committed)),
+            "the committed receipt precedes the live House control check",
+        );
     }
     eprintln!(
         "W18 POSTGRES_CASE_COMPLETED explicit730 real_catalogue_route_mutation_duplicate_and_durable_replay source={after_id}"

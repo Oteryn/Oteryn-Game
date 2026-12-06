@@ -235,7 +235,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             native.source_digest(),
             mana_shield_capacity,
         )
-        .map_err(|_| UseDisposition::Rejected)?;
+        .map_err(|_| UseDisposition::Rejected)?
+        .with_wire_intent(crate::gameplay_transport::connection::original_wire(
+            batch.command,
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        ));
         states
             .item_uses
             .gate(&runtime, actor, session)
@@ -337,14 +341,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let attempt = window.attempt();
         let probe = self
             .root
-            .read_condition_potion_receipt(
+            .resolve_condition_potion(
+                self.character,
+                self.holder,
                 original,
                 attempt.request.clone(),
                 attempt.application.clone(),
+                None,
             )
             .await;
         let result = match probe {
-            Ok(false) => {
+            // An exact receipt succeeded without checking the current session.
+            // An absent command may need the successor's writer fence to prove
+            // that the original transaction rolled back.
+            Err(ItemUseError::AuthorityRejected) => {
                 let (current, _) =
                     crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                         self.root.clone(),
@@ -355,10 +365,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok_or(DurabilityError::Unavailable)?;
                 let mut expected = original;
                 expected.connection_generation = fresh.connection_generation;
-                if fresh != expected {
+                if fresh != expected || fresh == original {
                     return Err(DurabilityError::InvalidStoredState);
                 }
-                let predecessor = (fresh != original).then_some(original.connection_generation);
                 self.root
                     .resolve_condition_potion(
                         self.character,
@@ -366,7 +375,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fresh,
                         attempt.request.clone(),
                         attempt.application.clone(),
-                        predecessor,
+                        Some(original.connection_generation),
                     )
                     .await
             }
@@ -431,7 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-pub(super) fn utterance(
+pub(in crate::gameplay_transport) fn utterance(
     potion: PotionCondition,
 ) -> oteryn_protocol_oteryn::world_object::PotionUtterance {
     use oteryn_gameplay_progression::condition_potions::ConditionPotion;

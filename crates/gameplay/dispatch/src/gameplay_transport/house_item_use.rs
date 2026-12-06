@@ -46,6 +46,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ..UseOutcome::rejected()
             })
         };
+        let Some(fence) = command.item_fence else {
+            return Ok(refuse(UseDisposition::Rejected));
+        };
+        let reference = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let command_type = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+        let encoded = match super::connection::original_wire(reference, command_type) {
+            Some(wire) => wire,
+            None => oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
+                .map_err(|_| ())?,
+        };
+        let mut request = ConsumeTransformRequest {
+            command: reference,
+            source: match source {
+                Some(ItemKey::Instance(id)) => id,
+                _ => [0; 16],
+            },
+            target: None,
+            intent: encoded,
+        };
+        match self
+            .probe_owner_receipt(reference, command_type, &request.intent, fence)
+            .await
+        {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::HouseItem(receipt))) => {
+                let _ = self.finish_house_clue(actor, &request, &receipt).await;
+                return Ok(refuse(receipt.disposition));
+            }
+            Ok(_) => {}
+            Err(_) => return Ok(refuse(UseDisposition::Exhausted)),
+        }
         if !matches!(
             intent.target,
             UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
@@ -89,9 +122,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let Some(fence) = command.item_fence else {
-            return Ok(refuse(UseDisposition::Rejected));
-        };
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -116,41 +146,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(_) => return Ok(refuse(UseDisposition::StaleState)),
             }
         };
-        let mut request = ConsumeTransformRequest {
-            command: CommandRef::new(
-                command.game_session_id,
-                CommandId::new(command.command_id).map_err(|_| ())?,
-            ),
-            // A retired handle may still name an existing immutable same-command receipt.
-            source: match source {
-                Some(ItemKey::Instance(id)) => id,
-                _ => [0; 16],
-            },
-            target: None,
-            intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
-                .map_err(|_| ())?,
-        };
         let bed_target = match intent.use_with_map_item.as_ref() {
             Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(target)) => {
                 Some(target)
             }
             _ => None,
         };
-        // Probe the original intent before resolving the current hotkey source or bed.
-        match self
-            .root
-            .replay_house_item_action(self.holder, fence, context.house(), &request)
-            .await
-        {
-            Ok(Some(replay)) => {
-                if replay.disposition == UseDisposition::Committed {
-                    let _ = self.finish_house_clue(actor, &request, &replay).await;
-                }
-                return Ok(refuse(replay.disposition));
-            }
-            Ok(None) => {}
-            Err(_) => return Ok(refuse(UseDisposition::Exhausted)),
-        }
         if source.is_none() && definition.is_none() && bed_target.is_none() {
             return Ok(refuse(UseDisposition::StaleState));
         }

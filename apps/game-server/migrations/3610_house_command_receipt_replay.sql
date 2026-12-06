@@ -4,6 +4,8 @@ ALTER TABLE game_house_base_decoration_receipts ADD COLUMN original_fence NUMERI
 ALTER TABLE game_quick_loot_receipts ADD COLUMN original_fence BYTEA;
 ALTER TABLE game_cake_bite_receipts ADD COLUMN original_fence NUMERIC[],
  ADD COLUMN original_channel_id UUID;
+ALTER TABLE game_item_condition_potion_receipts ADD COLUMN wire_intent BYTEA,
+ ADD COLUMN original_lease NUMERIC;
 
 CREATE FUNCTION game_cake_bite_bind_original_fence() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER
@@ -44,14 +46,15 @@ $$;
 -- Read the ordinal zero receipt before choosing the replay or writer fence.
 CREATE FUNCTION game_house_base_decoration_receipt(
  p_session UUID,p_command NUMERIC,p_character UUID,p_world UUID,p_house TEXT,p_bundle BYTEA,p_intent BYTEA,
- p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC)
+ p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,p_fenced BOOLEAN DEFAULT FALSE)
 RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER AS $$
  SELECT CASE WHEN r.character_id=p_character AND r.world_id=p_world AND r.house_key=p_house
   AND r.bundle_digest=p_bundle AND r.intent=p_intent AND r.parent_item_transaction IS NULL
-  AND (r.original_fence IS NULL OR r.original_fence=ARRAY[p_connection,p_lease,p_scope])
+  AND (r.original_fence=ARRAY[p_connection,p_lease,p_scope] OR (p_fenced AND r.original_fence IS NULL))
   THEN 'committed' ELSE 'stale' END
  FROM game_house_base_decoration_receipts r
  WHERE r.game_session_id=p_session AND r.command_id=p_command AND r.ordinal=0
+  AND (p_fenced OR r.original_fence IS NOT NULL)
 $$;
 
 CREATE OR REPLACE FUNCTION game_house_base_decoration_replay_fenced(
@@ -66,7 +69,7 @@ BEGIN
  IF NOT game_house_base_decoration_authorize(p_session,p_character,p_connection,p_lease,p_scope,
   p_node,p_node_revision,p_world,p_house) THEN RETURN 'stale'; END IF;
  RETURN game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
-  p_connection,p_lease,p_scope);
+  p_connection,p_lease,p_scope,TRUE);
 END $$;
 
 CREATE OR REPLACE FUNCTION game_house_base_decoration_set_fenced(
@@ -94,7 +97,7 @@ BEGIN
  -- Admission's relation locks precede this House-specific serialization in the Rust owner.
  PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:house-base:'||p_world::text||':'||p_house,0));
  replay:=game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
-  p_connection,p_lease,p_scope);
+  p_connection,p_lease,p_scope,TRUE);
  IF replay IS NOT NULL THEN RETURN replay; END IF;
  IF game_house_access_tile(p_world,p_house,p_position) IS DISTINCT FROM TRUE
   OR game_house_base_decoration_pair(p_before,p_after) IS DISTINCT FROM TRUE THEN RETURN 'invalid'; END IF;
@@ -147,7 +150,7 @@ BEGIN
   p_node,p_node_revision,p_world,p_house) THEN RETURN 'stale'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:house-base:'||p_world::text||':'||p_house,0));
  RETURN game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
-  p_connection,p_lease,p_scope);
+  p_connection,p_lease,p_scope,TRUE);
 END $$;
 
 DO $migration$
@@ -156,7 +159,7 @@ BEGIN
  FOREACH signature IN ARRAY ARRAY[
   'game_cake_bite_bind_original_fence()',
   'game_item_action_observe_house_current(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)',
-  'game_house_base_decoration_receipt(UUID,NUMERIC,UUID,UUID,TEXT,BYTEA,BYTEA,NUMERIC,NUMERIC,NUMERIC)',
+  'game_house_base_decoration_receipt(UUID,NUMERIC,UUID,UUID,TEXT,BYTEA,BYTEA,NUMERIC,NUMERIC,NUMERIC,BOOLEAN)',
   'game_house_base_decoration_replay_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,BYTEA)',
   'game_house_base_decoration_set_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,NUMERIC,NUMERIC,TEXT,TEXT,BYTEA,BYTEA)',
   'game_house_base_decoration_recover_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,BYTEA)'
@@ -172,9 +175,58 @@ GRANT EXECUTE ON FUNCTION
  game_house_base_decoration_set_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,NUMERIC,NUMERIC,TEXT,TEXT,BYTEA,BYTEA)
  TO oteryn_game_runtime;
 GRANT EXECUTE ON FUNCTION
- game_house_base_decoration_receipt(UUID,NUMERIC,UUID,UUID,TEXT,BYTEA,BYTEA,NUMERIC,NUMERIC,NUMERIC),
  game_house_base_decoration_recover_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,BYTEA)
  TO oteryn_game_runtime,oteryn_game_control;
+-- One bounded point lookup over the receipts owned by these routes. Its
+-- arguments are the admitted character, original fence and exact wire binding.
+CREATE FUNCTION game_item_route_receipt(
+ p_session UUID,p_command NUMERIC,p_character UUID,p_world UUID,p_channel UUID,p_instance UUID,
+ p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,p_fence BYTEA,
+ p_route TEXT,p_binding BYTEA,p_alternate BYTEA)
+RETURNS TABLE(kind TEXT,payload BYTEA,effects JSONB,recipe TEXT)
+LANGUAGE sql STABLE SECURITY DEFINER AS $$
+ SELECT 'house',NULL::bytea,r.effects,r.recipe
+ FROM game_item_consume_transform_records r
+ WHERE p_route IN('use','rotate') AND r.game_session_id=p_session AND r.command_id=p_command
+  AND r.character_id=p_character AND r.world_id=p_world AND r.source_kind=5
+  AND p_instance=game_house_scope_instance_id(r.world_id,r.source_location->'house'->>'house_key')
+  AND r.intent=p_binding
+  AND r.audit_context @> jsonb_build_object('connection_generation',p_connection,
+   'lease_generation',p_lease,'scope_generation',p_scope)
+ UNION ALL
+ SELECT 'use',NULL,NULL,NULL FROM game_house_base_decoration_receipts r
+ WHERE p_route IN('use','rotate') AND r.game_session_id=p_session AND r.command_id=p_command AND r.ordinal=0
+  AND r.character_id=p_character AND r.world_id=p_world AND r.parent_item_transaction IS NULL AND r.intent=p_binding
+  AND p_instance=game_house_scope_instance_id(r.world_id,r.house_key)
+  AND r.original_fence=ARRAY[p_connection,p_lease,p_scope]
+ UNION ALL
+ SELECT 'use',NULL,NULL,NULL FROM game_cake_bite_receipts r
+ WHERE p_route='use' AND r.game_session_id=p_session AND r.command_id=p_command
+  AND r.character_id=p_character AND r.world_id=p_world AND r.original_channel_id=p_channel AND r.intent=p_binding
+  AND r.original_fence=ARRAY[p_connection,p_lease,p_scope]
+ UNION ALL
+ SELECT 'payload',r.result,NULL,NULL FROM game_quick_loot_receipts r
+ WHERE p_route='loot' AND r.game_session_id=p_session AND r.command_id=p_command
+  AND r.character_id=p_character AND r.original_fence=p_fence
+  AND (r.request=p_binding OR r.request=p_alternate)
+ UNION ALL
+ SELECT 'potion',NULL,NULL,p.condition_key FROM game_item_use_records r
+ JOIN game_item_condition_potion_receipts p USING(transaction_id)
+ WHERE p_route='use' AND r.game_session_id=p_session AND r.command_id=p_command AND r.character_id=p_character
+  AND r.world_id=p_world AND ((p_channel IS NOT NULL AND r.channel_id=p_channel)
+    OR (p_instance IS NOT NULL AND r.activity_instance_id=p_instance))
+  AND r.expected_session_generation=p_connection AND r.runtime_scope_ownership_generation=p_scope
+  AND p.original_lease=p_lease AND p.wire_intent=p_binding
+$$;
+
+DO $route_receipt$
+DECLARE signature TEXT:='game_item_route_receipt(UUID,NUMERIC,UUID,UUID,UUID,UUID,NUMERIC,NUMERIC,NUMERIC,BYTEA,TEXT,BYTEA,BYTEA)';
+BEGIN
+ EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp',signature,current_schema());
+ EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',signature);
+ EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO oteryn_game_runtime,oteryn_game_control',signature);
+END $route_receipt$;
+
 -- Furniture wrap and destroy retain exact command outcomes through their other
 -- placement, timed-state and disposition migrations.
 CREATE FUNCTION game_house_furniture_wrap_replay(

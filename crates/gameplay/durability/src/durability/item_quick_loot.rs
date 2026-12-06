@@ -123,6 +123,7 @@ pub(super) async fn recipient<C: ItemLoopContent>(
 /// The receipt keeps the original wire binding for handle-bearing commands.
 pub enum QuickLootInput<'a> {
     Legacy(QuickLootRequest),
+    LegacyWire(QuickLootRequest, std::borrow::Cow<'a, [u8]>),
     Managed { command_type: u32, payload: &'a [u8], request: Option<QuickLootRequest> },
 }
 
@@ -165,6 +166,7 @@ pub(in crate::durability) async fn read_quick_loot_receipt(
     command: CommandRef,
     fence: CurrentCharacterItemFence,
     binding: &[u8],
+    fenced: bool,
 ) -> std::result::Result<Option<std::result::Result<Vec<u8>, LoopMoveRefusal>>, DurabilityError> {
     let row = super::super::db::read_command_receipt(
         tx,
@@ -173,24 +175,28 @@ pub(in crate::durability) async fn read_quick_loot_receipt(
         command,
         fence.character_id,
     ).await?;
-    row.map(|(matches_character, row)| {
-        let original: Option<Vec<u8>> = row.try_get("original_fence")?;
+    let Some((matches_character, row)) = row else { return Ok(None); };
+    let original: Option<Vec<u8>> = row.try_get("original_fence")?;
+    if original.is_none() && !fenced {
+        return Ok(None);
+    }
+    Ok(Some(
         if matches_character
             && row.try_get::<Vec<u8>, _>("request")? == binding
-            && original.is_none_or(|stored| stored == quick_loot_receipt_fence(fence))
+            && original.map_or(fenced, |stored| stored == quick_loot_receipt_fence(fence))
         {
-            Ok(Ok(row.try_get("result")?))
+            Ok(row.try_get("result")?)
         } else {
-            Ok(Err(LoopMoveRefusal::Rejected))
+            Err(LoopMoveRefusal::Rejected)
         }
-    })
-    .transpose()
+    ))
 }
 
 fn quick_loot_binding(input: &QuickLootInput<'_>) -> std::result::Result<Vec<u8>, DurabilityError> {
     match input {
         QuickLootInput::Legacy(request) => wire::encode_quick_loot_request(request)
             .map_err(|_| DurabilityError::InvalidStoredState),
+        QuickLootInput::LegacyWire(_, payload) => Ok(payload.to_vec()),
         QuickLootInput::Managed {
             command_type,
             payload,
@@ -204,32 +210,6 @@ fn quick_loot_binding(input: &QuickLootInput<'_>) -> std::result::Result<Vec<u8>
 }
 
 impl DurabilityRoot {
-    /// Probe the original wire binding before resolving the current actor or item view.
-    pub async fn replay_quick_loot(
-        &self,
-        fence: CurrentCharacterItemFence,
-        command: CommandRef,
-        input: &QuickLootInput<'_>,
-    ) -> std::result::Result<Option<std::result::Result<Vec<u8>, LoopMoveRefusal>>, DurabilityError>
-    {
-        if command.game_session_id() != fence.game_session_id {
-            return Ok(Some(Err(LoopMoveRefusal::Rejected)));
-        }
-        let binding = quick_loot_binding(input)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
-                    let receipt =
-                        read_quick_loot_receipt(&mut tx, command, fence, &binding).await?;
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(receipt)
-                })
-            })
-            .await
-    }
-
     /// Command 114: replay, settings and all accepted transfers share one fenced item transaction.
     pub async fn commit_quick_loot<C: ItemLoopContent>(
         &self,
@@ -264,9 +244,9 @@ impl DurabilityRoot {
             }
         );
         let encoded = quick_loot_binding(&input)?;
-        let (request, legacy) = match input {
-            QuickLootInput::Legacy(request) => (Some(request), true),
-            QuickLootInput::Managed { request, .. } => (request, false),
+        let request = match input {
+            QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => Some(request),
+            QuickLootInput::Managed { request, .. } => request,
         };
         let has_corpse = request.is_some_and(|request| {
             matches!(
@@ -281,31 +261,28 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content) = *context;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
-            let mut receipt = read_quick_loot_receipt(&mut tx, command, fence, &encoded).await?;
-            if receipt.is_none() {
-                permit.check_scope(fence.runtime_scope)?;
-                assert_recovery_fence(&mut tx, &record).await?;
-                lock_loop_command(&mut tx, command).await?;
-                receipt = read_quick_loot_receipt(&mut tx, command, fence, &encoded).await?;
-            }
-            if let Some(result) = receipt {
-                super::super::db::commit_semantic_read(tx, deadline).await?;
+            if let Some(result) = read_quick_loot_receipt(&mut tx, command, fence, &encoded, false).await? {
+                super::super::command_replay::finish_receipt_read(tx, deadline).await?;
                 return Ok(result);
             }
-            if !legacy && let Err(error) = assert_current_equipment_in_transaction(
+            permit.check_scope(fence.runtime_scope)?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_loop_command(&mut tx, command).await?;
+            if let Err(error) = assert_current_equipment_in_transaction(
                 &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
             ).await {
                 tx.rollback().await?;
                 return loop_error(error.into()).map(Err);
+            }
+            if let Some(result) = read_quick_loot_receipt(&mut tx, command, fence, &encoded, true).await? {
+                super::super::command_replay::finish_receipt_read(tx, deadline).await?;
+                return Ok(result);
             }
             let Some(request) = request else {
                 tx.rollback().await?;
                 return Ok(Err(LoopMoveRefusal::Stale));
             };
             let attempt: LoopResult<Vec<u8>> = async {
-                if legacy {
-                    assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(command), content.loop_content_digest()).await?;
-                }
                 let (world, channel) = scope_of(&fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
                 let world = *world.as_bytes();
                 let mut settings = settings_owner::load(&mut tx, fence.character_id.as_bytes()).await?;

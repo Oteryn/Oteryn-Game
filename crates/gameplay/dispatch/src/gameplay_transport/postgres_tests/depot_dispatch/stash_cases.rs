@@ -1015,6 +1015,7 @@ pub(super) async fn actions(
                                     row: row.handle,
                                     action,
                                 },
+                                wire: None,
                                 row_open: false,
                                 locker_reachable: false,
                                 steward: None,

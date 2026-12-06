@@ -51,11 +51,6 @@ const LOAD: &str = concat!(
     fence_args!(),
     ",$10)"
 );
-const REPLAY: &str = concat!(
-    "SELECT game_house_base_decoration_replay_fenced(",
-    fence_args!(),
-    ",$10,$11::text::numeric,$12)"
-);
 const RECOVER: &str = concat!(
     "SELECT game_house_base_decoration_recover_fenced(",
     fence_args!(),
@@ -97,37 +92,6 @@ fn fenced_query(
         .bind(house.world_id().as_bytes().to_vec())
         .bind(house.house_key().to_owned())
 }
-async fn original_receipt(
-    tx: &mut sqlx::PgConnection,
-    fence: CurrentCharacterItemFence,
-    house: &HouseId,
-    bundle: [u8; 32],
-    command: u64,
-    intent: &[u8],
-) -> Result<Option<UseDisposition>, DurabilityError> {
-    if fence.runtime_scope != house.runtime_scope()? {
-        return Ok(Some(UseDisposition::StaleState));
-    }
-    let value: Option<String> = sqlx::query_scalar(
-        "SELECT game_house_base_decoration_receipt(encode($1,'hex')::uuid,$2::text::numeric,
-          encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,
-          $8::text::numeric,$9::text::numeric,$10::text::numeric)",
-    )
-    .bind(fence.game_session_id.as_bytes().as_slice())
-    .bind(command.to_string())
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(house.world_id().as_bytes().as_slice())
-    .bind(house.house_key())
-    .bind(bundle.as_slice())
-    .bind(intent)
-    .bind(fence.connection_generation.get().to_string())
-    .bind(fence.character_lease_generation.to_string())
-    .bind(fence.scope_ownership_generation.get().to_string())
-    .fetch_one(tx)
-    .await?;
-    Ok(value.as_deref().map(disposition))
-}
-
 fn disposition(value: &str) -> UseDisposition {
     match value {
         "committed" => UseDisposition::Committed,
@@ -227,54 +191,8 @@ impl DurabilityRoot {
             .await
     }
 
-    pub async fn replay_house_base_decoration(
-        &self,
-        node: &NodeIncarnationProof,
-        context: &HouseActionContext,
-        bundle: [u8; 32],
-        command: u64,
-        intent: &[u8],
-    ) -> Result<Option<UseDisposition>, DurabilityError> {
-        let node = node.clone();
-        let context = context.clone();
-        let intent = intent.to_vec();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if let Some(replay) = original_receipt(
-                        &mut tx,
-                        context.fence(),
-                        context.house(),
-                        bundle,
-                        command,
-                        &intent,
-                    )
-                    .await?
-                    {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Some(replay));
-                    }
-                    lock_admission_relations(&mut tx).await?;
-                    if !prove_current_incarnation(&mut tx, &node).await? {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let row = query(REPLAY, &node, &context)
-                        .bind(bundle.to_vec())
-                        .bind(command.to_string())
-                        .bind(intent)
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    let value: Option<String> = row.try_get(0)?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(value.as_deref().map(disposition))
-                })
-            })
-            .await
-    }
-
     /// Read the previous controller's committed rotation. A miss synchronizes with the map writer.
-    pub async fn read_house_base_decoration_receipt(
+    pub async fn reconcile_house_base_decoration(
         &self,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
@@ -291,24 +209,11 @@ impl DurabilityRoot {
         let query = fenced_query(RECOVER, node, fence, &house)
             .bind(bundle.to_vec())
             .bind(command.command_id().get().to_string())
-            .bind(intent.clone());
+            .bind(intent);
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if let Some(replay) = original_receipt(
-                        &mut tx,
-                        fence,
-                        &house,
-                        bundle,
-                        command.command_id().get(),
-                        &intent,
-                    )
-                    .await?
-                    {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Some(replay));
-                    }
                     lock_admission_relations(&mut tx).await?;
                     let row = query.fetch_one(&mut *tx).await?;
                     let value: Option<String> = row.try_get(0)?;
@@ -331,19 +236,6 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if let Some(replay) = original_receipt(
-                        &mut tx,
-                        context.fence(),
-                        context.house(),
-                        request.bundle,
-                        request.command,
-                        &request.intent,
-                    )
-                    .await?
-                    {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(replay);
-                    }
                     lock_admission_relations(&mut tx).await?;
                     if !prove_current_incarnation(&mut tx, &node).await? {
                         return Err(DurabilityError::Unavailable);

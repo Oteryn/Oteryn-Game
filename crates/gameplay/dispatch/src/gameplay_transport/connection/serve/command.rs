@@ -65,7 +65,11 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(route::execute(stream, authority, session, command, outcome))
+    Box::pin(routing::receipt::after_probe(
+        session.admitted.game_session_id,
+        command,
+        route::execute(stream, authority, session, command, outcome),
+    ))
 }
 
 async fn execute_inner<S, A>(
@@ -185,6 +189,30 @@ where
             .command_selected(command.command_type);
     // A retained unknown Bank operation must reconcile its original outcome. Rejecting it
     // here could hide committed money work. A replay above always keeps its retained result.
+    let replayed = if limited {
+        None
+    } else {
+        routing::receipt::replay(authority, &session.admitted, command).await
+    };
+    if let Some(mut dispatch) = replayed {
+        session.sequence = session
+            .sequence
+            .checked_add(1)
+            .ok_or(ServeEnd::Disconnected)?;
+        session.admitted.continuity.server_sequence = session.sequence;
+        let result = result::encode(session, command, &mut dispatch)?;
+        session
+            .commands
+            .terminalize_with(command.command_id, &result, || {
+                authority
+                    .player_trade_terminalized(session.admitted.game_session_id, command.command_id)
+            })
+            .ok_or(ServeEnd::Disconnected)?;
+        session.admitted.continuity.next_command_id = session.commands.next_command_id();
+        return outbound::write_frame(stream, &result)
+            .await
+            .map_err(|_| ServeEnd::Disconnected);
+    }
     if limited && !session.reconcile_original_bank {
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);

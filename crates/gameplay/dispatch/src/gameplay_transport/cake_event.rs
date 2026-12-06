@@ -487,6 +487,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
             return None;
         }
+        let reference = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).ok()?,
+        );
+        let command_type = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+        let intent = match super::connection::original_wire(reference, command_type) {
+            Some(wire) => wire,
+            None => oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?,
+        };
         let map = self.bundle_map()?;
         // An authored door can never have a cake bite receipt for this exact placement.
         // Leave its USE to the door owner even when the cake receipt store is unavailable.
@@ -500,25 +509,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let candidate = self.immutable_cake_candidate(target);
-        let intent = oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?;
-        let reference = CommandRef::new(
-            command.game_session_id,
-            CommandId::new(command.command_id).ok()?,
-        );
         match self
-            .root
-            .replay_world_cake(
-                self.character,
-                self.holder,
-                fence,
-                reference,
-                intent.clone(),
-                native.source_digest(),
-                candidate,
-            )
+            .probe_owner_receipt(reference, command_type, &intent, fence)
             .await
         {
-            Ok(Some(disposition)) => return Some(outcome(disposition)),
+            Ok(Some(_)) => return Some(outcome(UseDisposition::Committed)),
             Ok(None) => {}
             Err(_) => return Some(outcome(UseDisposition::Exhausted)),
         }

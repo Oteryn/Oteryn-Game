@@ -298,7 +298,7 @@ pub(in crate::durability) async fn house_action_current_in_transaction(
 impl DurabilityRoot {
     /// Probe an immutable House USE receipt before resolving a consumed kit or
     /// a bed whose base revision changed in the original atomic operation.
-    pub async fn replay_house_item_action(
+    pub async fn reconcile_house_item_action(
         &self,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
@@ -600,6 +600,12 @@ pub(super) async fn apply_in_transaction(
 fn rotation_binding_valid(context: &HouseActionContext, request: &ConsumeTransformRequest) -> bool {
     use oteryn_protocol_oteryn::house_rotation as wire;
     let prefix = wire::COMMAND.to_be_bytes();
+    let generic = oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE.to_be_bytes();
+    if let Some(bytes) = request.intent.strip_prefix(&generic) {
+        return context.rotation.is_some()
+            && matches!(oteryn_protocol_oteryn::item_rotate::decode(bytes),
+                Ok(oteryn_protocol_oteryn::world_object::UseTarget::Item(_)));
+    }
     let encoded = request.intent.strip_prefix(prefix.as_slice());
     match (context.rotation, encoded) {
         (None, None) => true,

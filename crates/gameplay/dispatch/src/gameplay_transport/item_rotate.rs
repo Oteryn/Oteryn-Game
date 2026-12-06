@@ -61,6 +61,14 @@ pub(super) async fn execute(
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
         return Some(Reply::Rejected);
     };
+    let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
+    if matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
+        match owner.probe_owner_receipt(command, oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE, intent, fence).await {
+            Ok(Some(_)) => return Some(Reply::Committed),
+            Ok(None) => {}
+            Err(_) => return Some(Reply::Exhausted),
+        }
+    }
     if fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
@@ -82,7 +90,6 @@ pub(super) async fn execute(
             expected_revision: map.facts.object_revision(placement_key),
         });
     }
-    let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
     let house = {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -102,12 +109,13 @@ pub(super) async fn execute(
                         },
                         &target,
                         RotationReply::Generic,
+                        Some(intent),
                     )
                     .await
                     .map_or(Reply::Locked, |result| result.disposition),
             ),
             Target::Item(ItemKey::Instance(item)) => {
-                rotate_house_instance(owner, admitted, command, item).await
+                rotate_house_instance(owner, admitted, command, item, intent).await
             }
             Target::Item(_) => Some(Reply::NothingToUse),
             Target::Stale => Some(Reply::StaleState),
@@ -297,6 +305,7 @@ async fn rotate_house_instance(
     admitted: AdmittedSession,
     command: CommandRef,
     item: [u8; 16],
+    wire: &[u8],
 ) -> Option<Reply> {
     let _permit = owner.spell_lane_permit().await?;
     let context = {
@@ -328,15 +337,8 @@ async fn rotate_house_instance(
         return Some(Reply::StaleState);
     };
     let expected_revision = found.state_revision;
-    use oteryn_protocol_oteryn::house_rotation as house;
-    let mut intent = house::COMMAND.to_be_bytes().to_vec();
-    intent.extend(
-        house::Request::Rotate(house::Target::Item {
-            item,
-            expected_revision,
-        })
-        .encode()?,
-    );
+    let command_type = oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE;
+    let intent = [command_type.to_be_bytes().as_slice(), wire].concat();
     let request = ConsumeTransformRequest {
         command,
         source: item,

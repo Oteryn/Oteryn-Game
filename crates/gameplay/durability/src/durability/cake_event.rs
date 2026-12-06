@@ -104,8 +104,9 @@ async fn read_cake_bite_receipt(
     tx: &mut sqlx::PgConnection,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
+    fenced: bool,
 ) -> Result<Option<(bool, sqlx::postgres::PgRow)>, DurabilityError> {
-    Ok(super::db::read_command_receipt(
+    let row = super::db::read_command_receipt(
         tx,
         "SELECT uuid_send(character_id) AS character, uuid_send(world_id) AS world, intent,
                 placement, before_revision, source_item,
@@ -115,7 +116,18 @@ async fn read_cake_bite_receipt(
         command,
         fence.character_id,
     )
-    .await?)
+    .await?;
+    let Some((identity, row)) = row else {
+        return Ok(None);
+    };
+    if !fenced
+        && row
+            .try_get::<Option<Vec<String>>, _>("original_fence")?
+            .is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some((identity, row)))
 }
 
 fn cake_receipt_matches(
@@ -123,6 +135,7 @@ fn cake_receipt_matches(
     row: &sqlx::postgres::PgRow,
     fence: &CurrentCharacterItemFence,
     intent: &[u8],
+    fenced: bool,
 ) -> Result<bool, DurabilityError> {
     let Ok((world, channel)) = scope_of(fence) else {
         return Ok(false);
@@ -144,7 +157,7 @@ fn cake_receipt_matches(
                         .as_deref()
                         == Some(channel.as_bytes())
             }
-            None => true,
+            None => fenced,
         })
 }
 
@@ -153,9 +166,10 @@ fn cake_bite_matches(
     receipt: &sqlx::postgres::PgRow,
     fence: &CurrentCharacterItemFence,
     request: &CakeBite,
+    fenced: bool,
 ) -> Result<bool, DurabilityError> {
     Ok(
-        cake_receipt_matches(matches_character, receipt, fence, &request.intent)?
+        cake_receipt_matches(matches_character, receipt, fence, &request.intent, fenced)?
             && receipt.try_get::<Vec<u8>, _>("placement")? == request.mutation.placement
             && receipt.try_get::<i64, _>("before_revision")? == request.mutation.expected_revision
             && u32::try_from(receipt.try_get::<i16, _>("source_item")?).ok()
@@ -193,8 +207,8 @@ impl DurabilityRoot {
         let mut permit = permit;
         self.try_issue_semantic_pass()?.run_with_context(&mut permit, move|holder,deadline,permit|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
-            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? {
-                if !cake_bite_matches(matches_character, &receipt, &fence, &request)?
+            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command, false).await? {
+                if !cake_bite_matches(matches_character, &receipt, &fence, &request, false)?
                 {
                     return Ok((UseDisposition::StaleState, None));
                 }
@@ -211,8 +225,8 @@ impl DurabilityRoot {
             if !current{return Ok((UseDisposition::StaleState, None))}
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:cake-command:'||encode($1,'hex')||':'||$2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).execute(&mut **tx).await?;
-            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? {
-                if !cake_bite_matches(matches_character, &receipt, &fence, &request)? {
+            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command, true).await? {
+                if !cake_bite_matches(matches_character, &receipt, &fence, &request, true)? {
                     return Ok((UseDisposition::StaleState, None));
                 }
                 let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
@@ -383,50 +397,6 @@ impl DurabilityRoot {
                 })
             })
             .await
-    }
-}
-
-impl DurabilityRoot {
-    /// Probe immutable command history before the current map can hide the eaten
-    /// placement. Only a miss for a cake candidate needs the current writer fence.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn replay_world_cake(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
-        fence: CurrentCharacterItemFence,
-        command: CommandRef,
-        intent: Vec<u8>,
-        content: [u8; 32],
-        candidate: bool,
-    ) -> Result<Option<UseDisposition>, DurabilityError> {
-        if command.game_session_id() != fence.game_session_id {
-            return Ok(Some(UseDisposition::StaleState));
-        }
-        let record = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            let mut receipt = read_cake_bite_receipt(&mut tx, fence, command).await?;
-            if receipt.is_none() && candidate {
-                if assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(command),content).await.is_err(){
-                    return Ok(Some(UseDisposition::StaleState));
-                }
-                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:cake-command:'||encode($1,'hex')||':'||$2,0))")
-                    .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut *tx).await?;
-                receipt = read_cake_bite_receipt(&mut tx, fence, command).await?;
-            }
-            let Some((matches_character, row)) = receipt else {
-                commit_semantic_read(tx, deadline).await?;
-                return Ok(None);
-            };
-            let result = if cake_receipt_matches(matches_character, &row, &fence, &intent)? {
-                UseDisposition::Committed
-            } else { UseDisposition::StaleState };
-            commit_semantic_read(tx,deadline).await?;Ok(Some(result))
-        })).await
     }
 }
 

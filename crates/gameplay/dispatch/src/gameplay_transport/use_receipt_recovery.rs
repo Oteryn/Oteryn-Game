@@ -1,7 +1,9 @@
 //! Reconcile a disconnected USE through its original ledger entry before opening a stream.
 use super::connection::{AdmittedSession, UseCommand};
 use super::item_ref_admission::NativeItemWeights;
-use super::session_ingress::{ItemMutationReceipt, TerrainQuestController, UseReceipt};
+use super::session_ingress::{
+    ItemMutationReceipt, RotationReply, TerrainQuestController, UseReceipt,
+};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
@@ -160,7 +162,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 reply,
             } => (
                 self.root
-                    .replay_house_item_action(self.holder, fence, house, request)
+                    .reconcile_house_item_action(self.holder, fence, house, request)
                     .await
                     .ok()?
                     .map_or(UseDisposition::NotPossible, |result| result.disposition),
@@ -173,7 +175,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 reply,
             } => (
                 self.root
-                    .read_house_base_decoration_receipt(
+                    .reconcile_house_base_decoration(
                         self.holder,
                         fence,
                         house,
@@ -290,6 +292,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = lost.item_fence?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
+        }
+        use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
+        let rotation = match &receipt {
+            UseReceipt::ItemMutation(mutation) => match mutation.as_ref() {
+                ItemMutationReceipt::HouseItemRotation { reply, .. }
+                | ItemMutationReceipt::HouseBaseDecoration { reply, .. } => Some(*reply),
+                _ => None,
+            },
+            _ => None,
+        };
+        if rotation.is_some() || matches!(receipt, UseReceipt::House) {
+            let command_type = match rotation {
+                Some(RotationReply::House) => oteryn_protocol_oteryn::house_rotation::COMMAND,
+                Some(RotationReply::Generic) => {
+                    oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+                }
+                Some(RotationReply::WorldUse) | None => {
+                    oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+                }
+            };
+            if let Some(committed) = self
+                .root
+                .replay_or_fence(
+                    ReceiptKey {
+                        command: reference,
+                        command_type,
+                        payload: &wire,
+                    },
+                    fence,
+                )
+                .await
+                .ok()?
+            {
+                if let Some(reply) = rotation {
+                    return ingress.complete_rotation(reference, UseDisposition::Committed, reply);
+                }
+                if let CommandReceipt::HouseItem(result) = committed
+                    && let Some(actor) = lost.runtime_actor
+                {
+                    let request = crate::durability::consume_transform::ConsumeTransformRequest {
+                        command: reference,
+                        intent: wire,
+                        source: [0; 16],
+                        target: None,
+                    };
+                    let _ = self.finish_house_clue(actor, &request, &result).await;
+                }
+                return ingress.complete_item_use(reference, UseDisposition::Committed);
+            }
         }
         if let UseReceipt::ItemMutation(mutation) = &receipt {
             return self
@@ -425,7 +476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if let Some(result) = self
                     .root
-                    .replay_house_item_action(self.holder, fence, &house, &request)
+                    .reconcile_house_item_action(self.holder, fence, &house, &request)
                     .await
                     .ok()?
                 {

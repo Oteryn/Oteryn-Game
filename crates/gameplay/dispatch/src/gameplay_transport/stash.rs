@@ -216,14 +216,6 @@ pub(super) async fn row_action(
         return Ok(None);
     };
     let reference = CommandRef::new(command.game_session_id, command_id);
-    if intent.action.changes_loot_list()
-        && let Some(reply) = admission
-            .root
-            .replay_stash_loot_list(fence, reference, intent)
-            .await?
-    {
-        return Ok(reply);
-    }
     let permit = admission
         .spell_lane_permit()
         .await
@@ -235,6 +227,7 @@ pub(super) async fn row_action(
     let request = crate::durability::character_stash::StashRowRequest {
         command: reference,
         intent,
+        wire: super::connection::original_wire(reference, COMMAND_TYPE_STASH_ROW_ACTION),
         row_open,
         locker_reachable,
         steward: hireling.map(|id| (admission.channel_id, id)),

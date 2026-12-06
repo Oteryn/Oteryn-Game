@@ -413,7 +413,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else {
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW
                 };
-            let mut permit = if limited {
+            let replayed = if limited {
+                None
+            } else {
+                routing::receipt::replay(authority, &admitted, command).await
+            };
+            let receipt_result = replayed.is_some();
+            let mut permit = if limited || receipt_result {
                 None
             } else {
                 crate::gameplay_transport::within_operation(
@@ -460,7 +466,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut effects = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
-            let (next, payload, status) = if permit.is_some()
+            let (next, payload, status) = if let Some(dispatch) = replayed {
+                let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                (None, payload, status)
+            } else if permit.is_some()
                 && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
                 && admitted
                     .continuity
@@ -570,11 +579,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
-                    match crate::gameplay_transport::detect_parked_command(services.route(
-                        authority,
-                        &mut admitted,
-                        command,
-                    ))
+                    match crate::gameplay_transport::detect_parked_command(
+                        routing::receipt::after_probe(
+                            admitted.game_session_id,
+                            command,
+                            services.route(authority, &mut admitted, command),
+                        ),
+                    )
                     .await
                     {
                         Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
@@ -608,7 +619,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 admitted.game_session_id,
                 command,
             )?;
-            let cooldown_frames = if next.is_none() {
+            let cooldown_frames = if next.is_none() && !receipt_result {
                 super::cooldowns::frames(
                     authority,
                     services.cooldowns.as_ref(),

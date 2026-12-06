@@ -332,7 +332,7 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
         CAPABILITY_STASH_ACTIONS_V1, COMMAND_TYPE_STASH_ROW_ACTION, StashRowAction, StashRowIntent,
         encode_stash_row_intent,
     };
-    struct UnavailableEdit(Cell<bool>);
+    struct UnavailableEdit;
     impl FreshAdmissionAuthority for UnavailableEdit {
         async fn admit(
             &self,
@@ -353,6 +353,21 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
             Some(InventoryItems::default())
         }
 
+        async fn replay_or_fence(
+            &self,
+            _: AdmittedSession,
+            command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        ) -> Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        > {
+            match command.command_id {
+                1 => Err(crate::durability::DurabilityError::CommitOutcomeUnknown),
+                2 => std::future::pending().await,
+                _ => Ok(None),
+            }
+        }
+
         async fn quick_loot(
             &self,
             _: AdmittedSession,
@@ -360,7 +375,7 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
             _: QuickLootRequest,
         ) -> Option<(CommandStatus, QuickLootResult)> {
             Some((
-                CommandStatus::Rejected,
+                CommandStatus::Accepted,
                 QuickLootResult { items: Vec::new() },
             ))
         }
@@ -373,18 +388,14 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
             _: bool,
         ) -> Result<Option<std::num::NonZeroU32>, crate::durability::DurabilityError> {
             assert_eq!(intent.action, StashRowAction::LootAdd);
-            if self.0.replace(true) {
-                Ok(Some(std::num::NonZeroU32::MIN))
-            } else {
-                Err(crate::durability::DurabilityError::Unavailable)
-            }
+            Ok(Some(std::num::NonZeroU32::MIN))
         }
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
             run(async {
-                let authority = UnavailableEdit(Cell::new(false));
+                let authority = UnavailableEdit;
                 let mut admitted = positioned()?;
                 let offered = super::super::super::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
                 admitted.continuity.selected_capabilities = SelectedCapabilities::select(

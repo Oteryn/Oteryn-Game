@@ -124,6 +124,16 @@ pub(super) async fn execute(
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
         return refuse(UseDisposition::Rejected);
     };
+    if matches!(request, wire::Request::Rotate(_))
+        && let (Ok(command_id), Some(payload)) = (CommandId::new(id), request.encode())
+    {
+        let reference = CommandRef::new(admitted.game_session_id, command_id);
+        match owner.probe_owner_receipt(reference, wire::COMMAND, &payload, fence).await {
+            Ok(Some(_)) => return refuse(UseDisposition::Committed),
+            Ok(None) => {}
+            Err(_) => return refuse(UseDisposition::Exhausted),
+        }
+    }
     if fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
@@ -140,6 +150,7 @@ pub(super) async fn execute(
                 },
                 target,
                 RotationReply::House,
+                None,
             )
             .await
             .map(|reply| wire::Reply::Applied(reply.disposition));

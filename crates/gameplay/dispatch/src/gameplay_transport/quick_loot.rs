@@ -98,10 +98,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CommandId::new(command.command_id).ok()?,
         );
         let refused = || Some((CommandStatus::Rejected, Vec::new()));
-        match self.root.replay_quick_loot(fence, reference, &input).await {
-            Ok(Some(Ok(result))) => return Some((CommandStatus::Accepted, result)),
+        use oteryn_protocol_oteryn::quick_loot as wire;
+        let input = match input {
+            QuickLootInput::Legacy(request) => {
+                let payload =
+                    super::connection::original_wire(reference, wire::COMMAND_TYPE_QUICK_LOOT);
+                match payload {
+                    Some(payload) => QuickLootInput::LegacyWire(request, payload.into()),
+                    None => QuickLootInput::Legacy(request),
+                }
+            }
+            other => other,
+        };
+        let canonical;
+        let (command_type, payload) = match &input {
+            QuickLootInput::Legacy(request) => {
+                canonical = wire::encode_quick_loot_request(request).ok()?;
+                (wire::COMMAND_TYPE_QUICK_LOOT, canonical.as_slice())
+            }
+            QuickLootInput::LegacyWire(_, payload) => {
+                (wire::COMMAND_TYPE_QUICK_LOOT, payload.as_ref())
+            }
+            QuickLootInput::Managed {
+                command_type,
+                payload,
+                ..
+            } => (*command_type, *payload),
+        };
+        match self
+            .probe_owner_receipt(reference, command_type, payload, fence)
+            .await
+        {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Payload(result))) => {
+                return Some((CommandStatus::Accepted, result));
+            }
             Ok(None) => {}
-            Ok(Some(Err(_))) | Err(_) => return refused(),
+            Ok(Some(_)) | Err(_) => return refused(),
         }
         let actor = admitted.runtime_actor?;
         let Some(permit) = self.spell_lane_permit().await else {
@@ -121,7 +153,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // D85 corpse identity and the durable instance have different lifetimes.
         // Keep the incoming bytes for replay, and move only from the bound item.
         let corpse = match &input {
-            QuickLootInput::Legacy(request) => request.corpse,
+            QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => {
+                request.corpse
+            }
             QuickLootInput::Managed { request, .. } => request
                 .as_ref()
                 .filter(|request| {
@@ -184,11 +218,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         match result {
             Ok(Ok(result)) => Some((CommandStatus::Accepted, result)),
-            Err(
-                crate::durability::DurabilityError::CommitOutcomeUnknown
-                | crate::durability::DurabilityError::CommitTransactionTimeout,
-            ) => None,
-            Ok(Err(_)) | Err(_) => refused(),
+            Ok(Err(_))
+            | Err(
+                crate::durability::DurabilityError::Unavailable
+                | crate::durability::DurabilityError::RootUnavailable
+                | crate::durability::DurabilityError::RootPassDeadlineExceeded,
+            ) => refused(),
+            // The route probe handles read failures above. Preserve the writer's
+            // no-result path after an opaque transactional failure.
+            Err(_) => None,
         }
     }
 }

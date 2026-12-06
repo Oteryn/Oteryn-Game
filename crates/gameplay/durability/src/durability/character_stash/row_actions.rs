@@ -5,55 +5,26 @@ use std::num::NonZeroU32;
 pub struct StashRowRequest {
     pub command: CommandRef,
     pub intent: StashRowIntent,
+    pub wire: Option<Vec<u8>>,
     pub row_open: bool,
     pub locker_reachable: bool,
     pub steward: Option<(crate::foundation::ChannelId, [u8; 16])>,
 }
 
-fn row_binding(intent: StashRowIntent) -> Result<Vec<u8>, DurabilityError> {
+fn row_binding(intent: StashRowIntent, wire: Option<&[u8]>) -> Result<Vec<u8>, DurabilityError> {
     let mut binding = b"oteryn.stash.row.v1".to_vec();
-    binding
-        .extend(encode_stash_row_intent(intent).map_err(|_| DurabilityError::InvalidStoredState)?);
+    if let Some(wire) = wire {
+        if oteryn_protocol_oteryn::stash::decode_stash_row_intent(wire).ok() != Some(intent) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        binding.extend_from_slice(wire);
+    } else {
+        binding.extend(encode_stash_row_intent(intent).map_err(|_| DurabilityError::InvalidStoredState)?);
+    }
     Ok(binding)
 }
 
 impl DurabilityRoot {
-    /// A conflict is a terminal receipt match with no result.
-    pub async fn replay_stash_loot_list(
-        &self,
-        fence: CurrentCharacterItemFence,
-        command: CommandRef,
-        intent: StashRowIntent,
-    ) -> Result<Option<Option<NonZeroU32>>, DurabilityError> {
-        if !intent.action.changes_loot_list() || command.game_session_id() != fence.game_session_id
-        {
-            return Err(DurabilityError::InvalidStoredState);
-        }
-        let binding = row_binding(intent)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
-                    let receipt = super::super::item_loop_move::read_quick_loot_receipt(
-                        &mut tx, command, fence, &binding,
-                    )
-                    .await?;
-                    let reply = match receipt {
-                        Some(Ok(bytes)) => Some(Some(
-                            decode_stash_row_result(&bytes)
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                        )),
-                        Some(Err(_)) => Some(None),
-                        None => None,
-                    };
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(reply)
-                })
-            })
-            .await
-    }
-
     pub async fn stash_row_action(
         &self,
         permit: &super::super::spell_owner_commit::SpellLanePermit,
@@ -69,29 +40,24 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        let binding = row_binding(request.intent)?;
+        let binding = row_binding(request.intent, request.wire.as_deref())?;
         let mut context = (permit, node, native);
         self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
             let (permit, node, native) = *context;
             let mut tx=super::super::db::begin_semantic_transaction(holder,deadline).await?;
             let changes_list=request.intent.action.changes_loot_list();
+            use super::super::item_loop_move::{lock_loop_command, read_quick_loot_receipt};
+            if changes_list
+                && let Some(previous) = read_quick_loot_receipt(&mut tx, request.command, fence, &binding, false).await?
+            {
+                let Ok(previous) = previous else { return Ok(None); };
+                let result = decode_stash_row_result(&previous).map_err(|_| DurabilityError::InvalidStoredState)?;
+                super::super::command_replay::finish_receipt_read(tx,deadline).await?;
+                return Ok(Some(result));
+            }
+            assert_recovery_fence(&mut tx,&record).await?;
             if changes_list {
-                use super::super::item_loop_move::read_quick_loot_receipt;
-                let mut receipt = read_quick_loot_receipt(&mut tx, request.command, fence, &binding).await?;
-                if receipt.is_none() {
-                    assert_recovery_fence(&mut tx,&record).await?;
-                    super::super::item_loop_move::lock_loop_command(&mut tx,request.command).await?;
-                    receipt = read_quick_loot_receipt(&mut tx, request.command, fence, &binding).await?;
-                }
-                if let Some(previous) = receipt {
-                    let Ok(previous) = previous else { return Ok(None); };
-                    let result = decode_stash_row_result(&previous)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    super::super::db::commit_semantic_read(tx,deadline).await?;
-                    return Ok(Some(result));
-                }
-            } else {
-                assert_recovery_fence(&mut tx,&record).await?;
+                lock_loop_command(&mut tx, request.command).await?;
             }
             let world = fence.runtime_scope.world_id();
             let character = fence.character_id.as_bytes().as_slice();
@@ -106,6 +72,15 @@ impl DurabilityRoot {
                 permit.check_scope(fence.runtime_scope)?;
                 assert_current_equipment_in_transaction(&mut tx,&record,node,&fence,Some(request.command),native.source_digest())
                     .await.map_err(|_| DurabilityError::Unavailable)?;
+            }
+
+            if changes_list
+                && let Some(previous) = read_quick_loot_receipt(&mut tx, request.command, fence, &binding, true).await?
+            {
+                let Ok(previous) = previous else { return Ok(None); };
+                let result = decode_stash_row_result(&previous).map_err(|_| DurabilityError::InvalidStoredState)?;
+                super::super::command_replay::finish_receipt_read(tx,deadline).await?;
+                return Ok(Some(result));
             }
 
             let command_id=request.command.command_id().get().to_string();

@@ -947,6 +947,13 @@ async fn quick_loot_handle_click(
             accepted: true
         }]
     );
+    let retired = SessionItemView::resume(Default::default());
+    assert!(retired.resolve(handle).is_none());
+    assert_eq!(
+        owner.test_dispatch_quick_loot_click(admitted, 4, &click(handle), &retired).await,
+        Some((CommandStatus::Accepted, result)),
+        "the raw command replays after its handle leaves the view",
+    );
     assert_eq!(remaining().await?, vec![sibling.to_vec()]);
     let destination: Vec<u8> = sqlx::query_scalar(
         "SELECT uuid_send(parent_item_instance_id) FROM game_item_nested_entries
