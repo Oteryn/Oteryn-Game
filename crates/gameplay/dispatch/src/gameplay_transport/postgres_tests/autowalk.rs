@@ -40,7 +40,7 @@ const MOVE_SELECTION: ItemMoveSelection = ItemMoveSelection {
 fn autowalk_real_session_use_move_cancel_and_stale_on_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "autowalk e2e panicked")?
         .map_err(Into::into)
@@ -50,9 +50,19 @@ fn autowalk_real_session_use_move_cancel_and_stale_on_postgres() -> TestResult {
 fn target_move_real_dispatch_walk_turn_follow_and_cancel_on_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(true).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(true, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "target move e2e panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn map_pickup_expiry_after_mint_leaves_the_move_pending() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| scenario(false, true).map_err(|error| error.to_string()))?
+        .join()
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
         .map_err(Into::into)
 }
 
@@ -145,8 +155,8 @@ fn snowbunny_transaction_scenario() -> TestResult {
     })
 }
 
-fn scenario(target_move: bool) -> TestResult {
-    run(async |admin| {
+fn scenario(target_move: bool, expire_pickup: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -310,6 +320,16 @@ fn scenario(target_move: bool) -> TestResult {
             )
             .ok_or("target selection")?;
         }
+        if expire_pickup {
+            place(&owner, admitted, at(1, 4)).await?;
+            let result = expire_map_pickup_after_mint(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            let cleanup = h.cleanup().await;
+            result?;
+            return cleanup;
+        }
         let open = owner
             .item_walk_route(
                 deps.actor,
@@ -453,6 +473,143 @@ fn scenario(target_move: bool) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn expire_map_pickup_after_mint(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::loop_move::map_pickup::AFTER_MAP_MINT;
+    use std::{cell::RefCell, sync::Arc};
+    use tokio::sync::Notify;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let server_flow = async {
+        let end = AFTER_MAP_MINT
+            .scope(
+                RefCell::new(Some(Arc::clone(&barrier))),
+                DurabilityRoot::with_holder_owner(serve_admitted(
+                    &mut server,
+                    admitted,
+                    owner,
+                    IDLE_LIVENESS,
+                )),
+            )
+            .await;
+        drop(server);
+        end
+    };
+    let client_flow = async {
+        let mut coin = None;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                    if domain.domain_id == 17 {
+                        let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(
+                            domain.payload,
+                        )
+                        .map_err(debug)?;
+                        coin = map
+                            .tiles
+                            .iter()
+                            .find(|tile| (tile.position.x, tile.position.y) == (1, 5))
+                            .and_then(|tile| {
+                                tile.items.iter().find_map(|item| match item.origin {
+                                    oteryn_protocol_oteryn::world_map::MapOrigin::Handle(
+                                        handle,
+                                    ) => Some(handle),
+                                    _ => None,
+                                })
+                            });
+                    }
+                }
+            }
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let payload = encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source: coin.ok_or("authored coin handle")?,
+                destination: ItemMoveDestination::MainBackpack,
+            },
+            MOVE_SELECTION,
+        )
+        .map_err(debug)?;
+        send(
+            &mut client,
+            1,
+            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+            &payload,
+        )
+        .await?;
+        tokio::time::timeout(Duration::from_secs(10), barrier.0.notified()).await?;
+        let holder = tokio::time::timeout(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            owner.root.issue_ready_semantic_pass(),
+        )
+        .await??;
+        barrier.1.notify_one();
+        let command_result = loop {
+            let frame = match read(&mut client).await {
+                Ok(frame) => frame,
+                Err(error)
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|error| error.kind() == std::io::ErrorKind::UnexpectedEof) =>
+                {
+                    break None;
+                }
+                Err(error) => return Err(error),
+            };
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                break Some((reply.command_id, reply.status, reply.payload.to_vec()));
+            }
+        };
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        if let Some(result) = command_result {
+            return Err(format!("an issued pickup got a terminal result: {result:?}").into());
+        }
+        Ok(())
+    };
+    let (end, result) = tokio::time::timeout(Duration::from_secs(30), async {
+        join_two(server_flow, async {
+            let result = client_flow.await;
+            client.shutdown().await?;
+            result
+        })
+        .await
+    })
+    .await?;
+    result?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    let command = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(1).map_err(debug)?,
+    );
+    assert!(owner.states.command_ingress.pending_reconciliation(command));
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_map_item_mint_receipts mint JOIN
+         game_item_ground_locations ground USING (item_instance_id)),
+         (SELECT count(*) FROM game_item_loop_move_receipts)",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(
+        counts,
+        (1, 0),
+        "only the MINT committed and the coin is still on Ground"
+    );
+    Ok(())
 }
 
 async fn seed_backpack(

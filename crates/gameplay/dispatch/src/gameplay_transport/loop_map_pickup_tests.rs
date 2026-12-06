@@ -1078,12 +1078,28 @@ fn scenario_after_mint(
                 use tokio::sync::Notify;
 
                 let barrier = Arc::new((Notify::new(), Notify::new()));
-                let retry = crate::gameplay_transport::with_command_write(
-                    crate::gameplay_transport::WriteState::not_issued(),
-                    AFTER_MAP_MINT.scope(
-                        std::cell::RefCell::new(Some(Arc::clone(&barrier))),
-                        item_move(
-                            &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                use crate::gameplay_transport::{
+                    PendingCommand, WriteState, with_command_identity, with_command_write,
+                };
+                let original = PendingCommand::from_wire(
+                    session,
+                    oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: command.command_id,
+                        command_type:
+                            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                        payload: &payload,
+                    },
+                )
+                .ok_or("pickup identity")?;
+                let retry = with_command_identity(
+                    original,
+                    with_command_write(
+                        WriteState::not_issued(),
+                        AFTER_MAP_MINT.scope(
+                            std::cell::RefCell::new(Some(Arc::clone(&barrier))),
+                            item_move(
+                                &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                            ),
                         ),
                     ),
                 );
@@ -1108,7 +1124,7 @@ fn scenario_after_mint(
                     ItemMoveStep::RetryReceiptSql,
                     "a committed MINT must not be refused as a precommit failure"
                 );
-                assert_eq!(write, crate::gameplay_transport::WriteState::Committed(()));
+                assert_eq!(write, WriteState::IssuedUnknown(original));
                 assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
                 println!("map pickup slice D: committed MINT retried from its receipt");
             }

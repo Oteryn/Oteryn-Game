@@ -1,5 +1,6 @@
 use super::*;
 use crate::durability::item_transfer::{CommittedItemTransfer, ItemTransferOutcome, TransferShape};
+use crate::foundation::{ChannelRuntimeV1, MovementPositionSnapshot, NodeId};
 use crate::gameplay_transport::container_view::ContainerPlan;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use crate::gameplay_transport::item_view::UseItemTarget;
@@ -56,6 +57,9 @@ struct MoveOwner {
     hotkey_ack_lost: bool,
     receipt_read_failures: Cell<u32>,
     park_committed_move: bool,
+    autowalk_position: Option<MovementPositionSnapshot>,
+    autowalk_input_denied: bool,
+    move_attempts: Cell<usize>,
     holder: Option<crate::durability::DurabilityRoot>,
     holder_released: Cell<bool>,
     guard_busy: Cell<bool>,
@@ -108,12 +112,61 @@ impl FreshAdmissionAuthority for MoveOwner {
         &self,
         _: GameSessionId,
     ) -> Option<crate::gameplay_transport::input_gate::InputPermit<'_>> {
+        if self.autowalk_input_denied && self.step_calls.get() != 0 {
+            return None;
+        }
         let delay = self.input_delay.get();
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
         Some(crate::gameplay_transport::input_gate::InputPermit::ungated())
     }
+    async fn item_walk_route(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: crate::gameplay_transport::AutoWalkTarget,
+    ) -> Result<Option<crate::gameplay_transport::AutoWalkRoute>, ()> {
+        Ok(self
+            .autowalk_position
+            .map(|expected| crate::gameplay_transport::AutoWalkRoute {
+                deferred: false,
+                follow: None,
+                expected,
+                steps: [StepDirection::East].into(),
+            }))
+    }
+
+    async fn item_walk_step(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        expected: MovementPositionSnapshot,
+        _: StepDirection,
+        _: Option<(ExactActorRef, MovementPositionSnapshot)>,
+    ) -> (
+        StepOutcome,
+        Option<std::time::Duration>,
+        Option<MovementPositionSnapshot>,
+    ) {
+        assert_eq!(Some(expected), self.autowalk_position);
+        self.step_calls.set(self.step_calls.get() + 1);
+        // Model the committed item relocation performed by the doorway STEP callback.
+        crate::gameplay_transport::record_committed();
+        let mut outcome = StepOutcome::rejected();
+        outcome.disposition = StepDisposition::Moved;
+        (outcome, None, Some(expected))
+    }
+
+    async fn item_walk_valid(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        expected: MovementPositionSnapshot,
+    ) -> bool {
+        Some(expected) == self.autowalk_position
+    }
+
     async fn begin_actor_step(
         &self,
         actor: ExactActorRef,
@@ -391,6 +444,17 @@ impl FreshAdmissionAuthority for MoveOwner {
         _: UseCommand,
         request: crate::gameplay_transport::item_move::LoopMove,
     ) -> crate::gameplay_transport::item_move::LoopMoveResult {
+        if self.autowalk_position.is_some() {
+            use crate::gameplay_transport::item_move::LoopMoveResult;
+            assert_eq!(request.item, item(2).key);
+            let attempts = self.move_attempts.get();
+            self.move_attempts.set(attempts + 1);
+            return if attempts == 0 {
+                LoopMoveResult::TooFar
+            } else {
+                LoopMoveResult::HolderBusy(crate::durability::HolderBusy::for_test())
+            };
+        }
         assert_eq!(request.item, item(3).key);
         if let Some(attempts) = &self.sql_attempts {
             attempts.set(attempts.get() + 1);
@@ -416,6 +480,128 @@ impl FreshAdmissionAuthority for MoveOwner {
         self.refused.set(true);
         crate::gameplay_transport::item_move::LoopMoveResult::Committed
     }
+}
+
+#[test]
+fn item_move_keeps_too_far_when_autowalk_arrives_without_input() -> TestResult {
+    interrupted_item_move_autowalk(true)
+}
+
+#[test]
+fn item_move_expiry_ignores_the_autowalk_steps_item_commit() -> TestResult {
+    interrupted_item_move_autowalk(false)
+}
+
+fn interrupted_item_move_autowalk(input_denied: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let mut admitted = admitted(false)?;
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6])
+                            .ok_or("item move capabilities")?;
+                    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+                        admitted.world_id,
+                        admitted.channel_id,
+                        NodeId::decode(&uuid_v7(1))?,
+                        1,
+                        1,
+                        1,
+                        "runtime-scope-assignment:1",
+                        2,
+                        crate::content::channel_content_pin::ChannelContentPin::test(
+                            admitted.world_id,
+                        ),
+                    )
+                    .map_err(|err| format!("{err:?}"))?;
+                    let reserved = runtime
+                        .reserve_fresh_session(admitted.game_session_id)
+                        .map_err(|err| format!("{err:?}"))?;
+                    let actor = runtime
+                        .commit_fresh_session(reserved)
+                        .map_err(|err| format!("{err:?}"))?;
+                    runtime
+                        .initialize_first_entry_position(actor)
+                        .map_err(|err| format!("{err:?}"))?;
+                    let position = runtime
+                        .borrow_movement_position()
+                        .read(actor)
+                        .map_err(|err| format!("{err:?}"))?;
+                    admitted.runtime_actor = Some(actor);
+                    let authority = MoveOwner {
+                        autowalk_position: Some(position),
+                        autowalk_input_denied: input_denied,
+                        ..MoveOwner::default()
+                    };
+                    let (mut stream, _client) = tokio::io::duplex(1 << 20);
+                    let mut session = setup::prepare(
+                        &mut stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "item move setup")?;
+                    let source = session
+                        .item_view
+                        .as_ref()
+                        .ok_or("item view")?
+                        .table()
+                        .handle(&item(2).key)
+                        .ok_or("move handle")?;
+                    let payload = encode_item_move_intent(&ItemMoveIntent {
+                        source,
+                        destination: ItemMoveDestination::MainBackpack,
+                    })
+                    .map_err(|err| format!("{err:?}"))?;
+                    let frame = command_frame(1, COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?;
+                    let input = receive(
+                        &mut stream,
+                        &authority,
+                        &mut session,
+                        Next::Held(frame, false, tokio::time::Instant::now()),
+                    )
+                    .await
+                    .map_err(|_| "item move ingress")?
+                    .ok_or("item move input")?;
+                    command::execute(&mut stream, &authority, &mut session, input)
+                        .await
+                        .map_err(|_| "item move dispatch")?;
+
+                    assert_eq!(authority.step_calls.get(), 1);
+                    if input_denied {
+                        assert_eq!(authority.move_attempts.get(), 1);
+                        assert_move_replay(session, &authority, ItemMoveOutcome::TooFar)?;
+                    } else {
+                        assert_eq!(authority.move_attempts.get(), 2);
+                        assert!(session.buffered.is_some(), "the move retry must park");
+                        let input = receive(
+                            &mut stream,
+                            &authority,
+                            &mut session,
+                            Next::StepDue(ParkWake::Expired),
+                        )
+                        .await
+                        .map_err(|_| "expired item move ingress")?
+                        .ok_or("expired item move input")?;
+                        command::execute(&mut stream, &authority, &mut session, input)
+                            .await
+                            .map_err(|_| "expired item move dispatch")?;
+                        assert_move_replay(session, &authority, ItemMoveOutcome::Rejected)?;
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
 }
 
 #[test]

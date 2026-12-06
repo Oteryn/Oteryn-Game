@@ -767,7 +767,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod fluid_routing_tests {
-    #[cfg(any())]
     #[test]
     fn donor_generic_fluid_handler_runs_after_specific_map_handlers() {
         let route = include_str!("use_item.rs");

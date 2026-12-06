@@ -9,6 +9,7 @@ use oteryn_protocol_oteryn::{
     ClientCommandView,
     chat::COMMAND_TYPE_CHAT_INTENT,
     forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
+    item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
 };
 
 pub(super) struct CommandOutcome {
@@ -834,9 +835,14 @@ where
         // Pacing waits must not hold shutdown's player-input permit. The walk takes one
         // permit per actual step, and the original action reacquires one before its retry.
         drop(input_permit.take());
-        let walked = Box::pin(autowalk::walk(stream, authority, session, command, target)).await?;
-        match walked {
-            autowalk::WalkOutcome::Arrived => {
+        // Autonomous STEP effects have their own receipts and cannot settle the queued command.
+        let (walked, _) = crate::gameplay_transport::with_command_write(
+            WriteState::not_issued(),
+            Box::pin(autowalk::walk(stream, authority, session, command, target)),
+        )
+        .await;
+        match walked? {
+            autowalk::WalkOutcome::Arrived => 'arrived: {
                 let retry_by = tokio::time::Instant::now() + window;
                 let retry_input = crate::gameplay_transport::within_operation(
                     retry_by,
@@ -852,6 +858,10 @@ where
                     Err(_) => Some(ReceiptReadFailure::Deadline),
                 };
                 if let Some(failure) = failure {
+                    if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT {
+                        // Keep the original TooFar dispatch when the move never ran again.
+                        break 'arrived;
+                    }
                     let dispatch = wake_exit::resolve(
                         &session.admitted,
                         command,
@@ -896,9 +906,21 @@ where
                 };
             }
             autowalk::WalkOutcome::Cancelled => {}
-            autowalk::WalkOutcome::Unavailable => {
-                dispatch =
-                    Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())
+            autowalk::WalkOutcome::InputDenied
+                if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT => {}
+            autowalk::WalkOutcome::Unavailable
+                if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
+                    && !matches!(
+                        crate::gameplay_transport::current_write(),
+                        WriteState::IssuedUnknown(_)
+                    ) =>
+            {
+                return Err(ServeEnd::Disconnected);
+            }
+            autowalk::WalkOutcome::InputDenied | autowalk::WalkOutcome::Unavailable => {
+                dispatch = Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable,
+                ));
             }
             autowalk::WalkOutcome::NoPath => no_path = true,
             autowalk::WalkOutcome::HolderBusy(busy) => {

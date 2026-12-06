@@ -30,6 +30,8 @@ pub(super) async fn move_map_item(
     source: Option<(SourceItemOrigin, &std::sync::atomic::AtomicBool)>,
 ) -> LoopMoveResult {
     let source_origin = source.map(|(origin, _)| origin);
+    // Doorway relocations use a synthetic command. Their receipts belong to movement.
+    let tracks_command = !matches!(source_origin, Some(SourceItemOrigin::Door { .. }));
     let door_origin = source_origin.map(SourceItemOrigin::tile);
     let ground_cache = &admission.states.loop_ground;
     let refused = LoopMoveResult::Refused;
@@ -121,8 +123,9 @@ pub(super) async fn move_map_item(
         .checkout_outcome()
     {
         super::super::CheckoutOutcome::Acquired(receipt) => {
-            if receipt.is_some() {
-                crate::gameplay_transport::record_committed();
+            if tracks_command && receipt.is_some() {
+                // The MINT alone only proves materialization. Custody still needs its receipt.
+                super::super::record_unresolved();
             }
             receipt
         }
@@ -160,7 +163,9 @@ pub(super) async fn move_map_item(
             .checkout_outcome()
         {
             super::super::CheckoutOutcome::Acquired(Some(_)) => {
-                crate::gameplay_transport::record_committed();
+                if tracks_command {
+                    super::super::record_unresolved();
+                }
             }
             super::super::CheckoutOutcome::Acquired(None) => {
                 // A prior unknown attempt may have reserved but not committed its MINT.
@@ -315,7 +320,9 @@ pub(super) async fn move_map_item(
             .await;
         let result = match result {
             Err(MapItemLoopDropError::CommitUncertain(_)) => {
-                super::super::record_unresolved();
+                if tracks_command {
+                    super::super::record_unresolved();
+                }
                 return LoopMoveResult::Unknown;
             }
             Err(MapItemLoopDropError::NotCommitted(error)) => Err(error),
@@ -325,7 +332,9 @@ pub(super) async fn move_map_item(
         pending_origin(ground_cache, placement_key, None);
         return match result {
             Ok(Ok(_)) => {
-                crate::gameplay_transport::record_committed();
+                if tracks_command {
+                    super::super::record_committed();
+                }
                 admission
                     .states
                     .attack
@@ -381,10 +390,7 @@ pub(super) async fn move_map_item(
             Ok(
                 MapItemMintOutcome::Committed(minted)
                 | MapItemMintOutcome::AlreadyCommitted(minted),
-            ) => {
-                crate::gameplay_transport::record_committed();
-                super::super::CheckoutOutcome::Acquired(Some(minted))
-            }
+            ) => super::super::CheckoutOutcome::Acquired(Some(minted)),
             Err(MapItemMintError::Unavailable(error))
                 if super::super::checkout_outcome(&error).is_some() =>
             {
@@ -432,7 +438,8 @@ pub(super) async fn move_map_item(
     };
     let minted = match committed {
         super::super::CheckoutOutcome::Acquired(Some(minted)) => {
-            crate::gameplay_transport::record_committed();
+            // The requested pickup is outstanding until the Ground-to-container move commits.
+            super::super::record_unresolved();
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
@@ -521,6 +528,9 @@ pub(super) async fn move_map_item(
                 .await
         }
     };
+    if matches!(result, Ok(Ok(_))) {
+        super::super::record_committed();
+    }
     ground_cache.invalidate();
     admission
         .states
