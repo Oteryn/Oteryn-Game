@@ -6,7 +6,7 @@ use crate::play::{
 use oteryn_client_runtime::cyclopedia_character::{CharacterTab, items::Location};
 #[cfg(bevy_shell)]
 use oteryn_client_ui::cyclopedia_character::BadgeFilter;
-use oteryn_client_ui::cyclopedia_character::{Intent, PreparedRequest};
+use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, Intent, PreparedRequest};
 use oteryn_input_actions::NormalizedInputEvent;
 use std::mem::{Discriminant, discriminant};
 use tokio::sync::mpsc::UnboundedSender;
@@ -213,6 +213,7 @@ pub(in crate::play) fn resolve_reply(
                     &mut mailbox.cyclopedia_character,
                     active.statistics,
                     result,
+                    active.entry.opening.is_some_and(|opening| opening.window == Window::Character),
                 );
             } else {
                 active
@@ -328,16 +329,17 @@ fn submit_request(
     prepared: PreparedRequest,
 ) -> bool {
     let panel = &mailbox.cyclopedia_character;
-    if commands.is_closed() || !prepared.supported_by(panel) {
-        return false;
-    }
-    mailbox.cyclopedia_commands = Some(commands.downgrade());
     let entry = PendingRequest {
         kind,
         target: panel.target,
         opening,
         prepared,
     };
+    let defer_support = entry.uses_window_queue() && entry.prepared.is_item_summary();
+    if commands.is_closed() || (!defer_support && !entry.prepared.supported_by(panel)) {
+        return false;
+    }
+    mailbox.cyclopedia_commands = Some(commands.downgrade());
     if entry.uses_window_queue()
         || mailbox.cyclopedia_active.is_some()
         || mailbox.scope_pending
@@ -355,7 +357,7 @@ fn submit_request(
 fn dispatch(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
-    entry: PendingRequest,
+    mut entry: PendingRequest,
 ) -> bool {
     if entry
         .opening
@@ -363,7 +365,11 @@ fn dispatch(
     {
         return false;
     }
+    let window_request = entry.uses_window_queue();
     let panel = &mut mailbox.cyclopedia_character;
+    if window_request && entry.target == panel.target {
+        entry.prepared.bind_holdings_format(panel);
+    }
     if !entry.prepared.supported_by(panel)
         || (!matches!(entry.kind, Kind::Vocation | Kind::Blessings) && entry.target != panel.target)
         || (entry.kind == Kind::Vocation && panel.own_vocation_id.is_some())
@@ -459,12 +465,20 @@ pub(in crate::play) fn vocation_queued(mailbox: &Mailbox) -> bool {
         .any(|entry| entry.kind == Kind::Vocation)
 }
 
-fn submit_inbox(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, intent: Intent) {
+fn submit_inbox(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    intent: Intent,
+    displayed: Option<&CyclopediaCharacterPanel>,
+) {
     let panel = &mailbox.cyclopedia_character;
     let Some(opening) = Window::Inbox.opening(mailbox) else {
         return;
     };
-    let Some(prepared) = PreparedRequest::inbox(panel, intent) else {
+    if panel.target.is_some() {
+        return;
+    }
+    let Some(prepared) = PreparedRequest::inbox(displayed.unwrap_or(panel), intent) else {
         return;
     };
     // Repeated paging on the same displayed page can select the exact page already in flight.
@@ -568,7 +582,8 @@ impl PlayLink {
         }
         panel.inbox_items.page = None;
         panel.inbox_items.refused_request = None;
-        submit_inbox(&mut mailbox, &self.commands, Intent::Items);
+        panel.inbox_items.filtered_unavailable = false;
+        submit_inbox(&mut mailbox, &self.commands, Intent::Items, None);
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
         self.store_inbox_refresh_locked(&mut mailbox);
@@ -632,8 +647,29 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_inbox_summary_request(&self, intent: Intent) {
-        submit_inbox(&mut lock(&self.mailbox), &self.commands, intent);
+    pub(crate) fn cyclopedia_page_request(
+        &self,
+        intent: Intent,
+        displayed: &CyclopediaCharacterPanel,
+    ) {
+        let mut mailbox = lock(&self.mailbox);
+        if displayed.target != mailbox.cyclopedia_character.target {
+            return;
+        }
+        if let Some(opening) = Window::Character.opening(&mailbox)
+            && let Some(prepared) = PreparedRequest::character(displayed, intent)
+        {
+            submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
+        }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_inbox_summary_request(
+        &self,
+        intent: Intent,
+        displayed: Option<&CyclopediaCharacterPanel>,
+    ) {
+        submit_inbox(&mut lock(&self.mailbox), &self.commands, intent, displayed);
     }
 
     #[cfg(bevy_shell)]

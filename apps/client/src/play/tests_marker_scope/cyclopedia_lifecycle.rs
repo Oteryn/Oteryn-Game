@@ -12,17 +12,19 @@ const WINDOW: &str = "0199-cyclopedia-character-open";
 enum Event {
     Offence,
     Defence,
-    Reply,
+    ReplyAccepted,
+    ReplyRefused,
     Close,
     Reopen,
     HandoffStart,
     InitComplete,
 }
 
-const EVENTS: [Event; 7] = [
+const EVENTS: [Event; 8] = [
     Event::Offence,
     Event::Defence,
-    Event::Reply,
+    Event::ReplyAccepted,
+    Event::ReplyRefused,
     Event::Close,
     Event::Reopen,
     Event::HandoffStart,
@@ -52,13 +54,13 @@ impl Model {
         });
     }
 
-    fn step(&mut self, event: Event, accepted: bool) -> Option<CharacterTab> {
+    fn step(&mut self, event: Event) -> Option<CharacterTab> {
         match event {
             Event::Offence if self.open => self.enqueue(CharacterTab::Offence),
             Event::Defence if self.open => self.enqueue(CharacterTab::Defence),
-            Event::Reply => {
+            Event::ReplyAccepted | Event::ReplyRefused => {
                 if let Some(request) = self.flight.take()
-                    && accepted
+                    && event == Event::ReplyAccepted
                     && self.open
                     && request.opening == self.opening
                 {
@@ -190,7 +192,7 @@ fn record(failures: &mut Failures, key: &'static str, events: &[Event], detail: 
         .or_insert_with(|| (1, events.to_vec(), detail));
 }
 
-fn exercise(events: &[Event], accepted: bool, failures: &mut Failures) -> Result<(), Error> {
+fn exercise(events: &[Event], failures: &mut Failures) -> Result<(), Error> {
     let (link, commands, outbox) = play_channel();
     let receiver = Arc::new(Mutex::new(commands));
     outbox.scope_receiver(&receiver);
@@ -225,7 +227,7 @@ fn exercise(events: &[Event], accepted: bool, failures: &mut Failures) -> Result
         let trace = &events[..=index];
         let was_open = model.open;
         let opening_before = Window::Character.opening(&lock(&link.mailbox));
-        let expected_send = model.step(event, accepted);
+        let expected_send = model.step(event);
         match event {
             Event::Offence | Event::Defence if was_open => {
                 let tab = if event == Event::Offence {
@@ -235,9 +237,9 @@ fn exercise(events: &[Event], accepted: bool, failures: &mut Failures) -> Result
                 };
                 assert!(link.cyclopedia_character_request(Intent::SelectTab(tab)));
             }
-            Event::Reply => {
+            Event::ReplyAccepted | Event::ReplyRefused => {
                 if let Some((tab, request)) = flight.take() {
-                    let result = reply(tab, accepted)?;
+                    let result = reply(tab, event == Event::ReplyAccepted)?;
                     let ReplyFor::Primary(id) = request else {
                         unreachable!()
                     };
@@ -325,7 +327,7 @@ fn exercise(events: &[Event], accepted: bool, failures: &mut Failures) -> Result
                     Event::HandoffStart,
                     Event::Defence,
                     Event::InitComplete,
-                    Event::Reply,
+                    Event::ReplyAccepted,
                 ]
             {
                 record(
@@ -393,13 +395,78 @@ fn cyclopedia_window_lifecycle_matches_model_for_all_sequences_through_five_even
                 events.push(EVENTS[number % EVENTS.len()]);
                 number /= EVENTS.len();
             }
-            for accepted in [true, false] {
-                exercise(&events, accepted, &mut failures)?;
-                traces += 1;
-            }
+            exercise(&events, &mut failures)?;
+            traces += 1;
         }
     }
-    assert_eq!(traces, 39_216);
+    assert_eq!(traces, 37_449);
+    assert!(failures.is_empty(), "{failures:#?}");
+    Ok(())
+}
+
+#[test]
+fn cyclopedia_summary_model_keeps_clicks_through_partial_capability_initialization()
+-> Result<(), Error> {
+    use oteryn_client_runtime::cyclopedia_character::items::{self, filtered};
+
+    let mut failures = Vec::new();
+    for inbox in [false, true] {
+        for filtered_selected in [false, true] {
+            let (link, commands, outbox) = play_channel();
+            let receiver = Arc::new(Mutex::new(commands));
+            outbox.scope_receiver(&receiver);
+            outbox.cyclopedia_character_initialize(true);
+            let shortcut = NormalizedInputEvent::Key {
+                code: KeyCode::new(24)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control),
+                repeat: false,
+            };
+            assert!(link.window_toggle(WINDOW, &[shortcut]));
+            let mut peer = destination(2);
+            if filtered_selected {
+                peer.scope.selection.push(filtered::CAPABILITY);
+            }
+            assert!(outbox.scope_publish(&mut peer));
+            link.scope_presented(peer.scope.session);
+            assert!(outbox.scope_needs_initialize());
+            outbox.cyclopedia_character_initialize_with_gallery(true, false);
+            assert!(!link.cyclopedia_character_panel().holdings_selected);
+
+            if inbox {
+                link.store_inbox_set_open(true);
+            } else {
+                assert!(link.cyclopedia_character_request(Intent::Items));
+            }
+            assert!(
+                receiver
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .is_empty()
+            );
+            crate::play::session_initialize::initialize_scope(&peer, &outbox)?;
+
+            let expected = if filtered_selected {
+                filtered::Query {
+                    offset: 0,
+                    search: String::new(),
+                    location: None,
+                }
+                .encode()
+                .map_err(|error| format!("{error:?}"))?
+            } else {
+                items::request(0)
+            };
+            let sent = outbox.scope_command(&receiver);
+            if !matches!(&sent, Ok(PlayCommand::Feature(command)) if command.payload == expected) {
+                failures.push(format!(
+                    "handoff, negotiate 199, click {}, complete init (506={filtered_selected}): {sent:?}",
+                    if inbox { "Store Inbox" } else { "Items" },
+                ));
+            }
+            assert!(outbox.scope_command(&receiver).is_err());
+        }
+    }
     assert!(failures.is_empty(), "{failures:#?}");
     Ok(())
 }

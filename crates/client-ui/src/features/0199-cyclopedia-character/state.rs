@@ -30,6 +30,8 @@ pub struct CyclopediaCharacterPanel {
     pub profile_pending: bool,
     pub badges_open: bool,
     pub offset: u16,
+    /// Offset of the history rows published by the last accepted reply.
+    pub displayed_offset: Option<u16>,
     pub limit: u8,
     pub target: Option<[u8; 16]>,
     pub result: Option<String>,
@@ -83,6 +85,7 @@ impl Default for CyclopediaCharacterPanel {
             profile_pending: false,
             badges_open: false,
             offset: 0,
+            displayed_offset: None,
             limit: 20,
             target: None,
             result: None,
@@ -248,6 +251,7 @@ impl CyclopediaCharacterPanel {
             self.store = None;
             self.history.clear();
             self.history_tab = None;
+            self.displayed_offset = None;
             self.misc_resources_due = false;
         }
     }

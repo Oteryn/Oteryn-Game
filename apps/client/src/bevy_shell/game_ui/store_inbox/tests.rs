@@ -709,3 +709,71 @@ fn earlier_store_inbox_opening_reply_is_drained_without_publishing() -> TestResu
         .map_err(|_| "Store Inbox opening test panicked")??;
     Ok(())
 }
+
+#[test]
+fn store_inbox_paging_model_uses_visible_summary_after_unprojected_reply() -> TestResult {
+    let mut failures = Vec::new();
+    for (direction, status) in [Kind::Next, Kind::Previous]
+        .into_iter()
+        .flat_map(|direction| {
+            [CommandStatus::Accepted, CommandStatus::Rejected].map(|status| (direction, status))
+        })
+    {
+        let (mut app, mut rx, outbox) = fixture(true)?;
+        assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
+        let page = |offset: u16| Page {
+            offset,
+            total: 73,
+            rows: (0..24)
+                .map(|index| Row {
+                    definition: format!("oteryn:item/inbox-{offset}-{index:02}"),
+                    quantities: [0, 0, 0, 1],
+                })
+                .collect(),
+        };
+        reply(&outbox, page(0))?;
+        app.update();
+        let shown = if direction == Kind::Next { 0 } else { 48 };
+        for offset in [24, 48].into_iter().filter(|&offset| offset <= shown) {
+            click(&mut app, Kind::Next)?;
+            assert_eq!(request(&outbox, &mut rx)?, [130, offset as u8, 0]);
+            reply(&outbox, page(offset))?;
+            app.update();
+        }
+        let control = button(&mut app, direction)?;
+        app.world_mut().trigger(Activate { entity: control });
+        assert_eq!(request(&outbox, &mut rx)?, [130, 24, 0]);
+        outbox.bevy_cyclopedia_result(&GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status,
+            payload: page(24).encode().map_err(|e| format!("{e:?}"))?,
+        });
+        let page_visible = |app: &mut App, offset: u16| {
+            texts(app)
+                .iter()
+                .any(|row| row.contains(&format!("Summary entries {}–{}", offset + 1, offset + 24)))
+        };
+        assert!(page_visible(&mut app, shown));
+        app.world_mut().trigger(Activate { entity: control });
+        let sent = request(&outbox, &mut rx);
+        if !matches!(&sent, Ok(payload) if payload == &[130, 24, 0]) {
+            failures.push(format!(
+                "render offset {shown}, page, reply {status:?}, page before projection: {sent:?}"
+            ));
+        }
+        app.update();
+        let confirmed = if status == CommandStatus::Accepted {
+            24
+        } else {
+            shown
+        };
+        if !page_visible(&mut app, confirmed) {
+            failures.push(format!(
+                "{status:?} did not project Inbox offset {confirmed}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    Ok(())
+}

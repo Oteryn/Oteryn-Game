@@ -276,6 +276,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
             auxiliary,
             own_stats,
             kind: p.command_kind,
+            offset: Some(p.offset),
             limit: p.limit,
             extensions: p.extensions,
             movement_speed: p.movement_speed_selected,
@@ -369,6 +370,7 @@ pub(super) struct TabReply {
     pub auxiliary: bool,
     pub own_stats: Option<u64>,
     pub kind: u32,
+    pub offset: Option<u16>,
     pub limit: u8,
     pub extensions: super::TabExtensions,
     pub movement_speed: bool,
@@ -385,6 +387,7 @@ pub(super) fn apply_tab_reply(
         auxiliary,
         own_stats,
         kind,
+        offset,
         limit,
         extensions,
         movement_speed,
@@ -488,9 +491,11 @@ pub(super) fn apply_tab_reply(
                 };
                 p.history = rows;
                 p.history_tab = Some(tab);
+                p.displayed_offset = offset;
             } else {
                 p.history.clear();
                 p.history_tab = None;
+                p.displayed_offset = None;
             }
             p.result = Some(v);
             p.feedback = None;

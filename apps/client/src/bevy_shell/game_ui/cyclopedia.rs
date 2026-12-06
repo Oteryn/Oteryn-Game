@@ -141,7 +141,10 @@ impl Tab {
                 }
             }
             Self::Character(tab @ (CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)) => {
-                let current = if panel.tab == tab { panel.offset } else { 0 };
+                let current = panel
+                    .displayed_offset
+                    .filter(|_| panel.history_tab == Some(tab))
+                    .unwrap_or(0);
                 let step = u16::from(panel.limit);
                 let offset = if next {
                     current.checked_add(step)?
@@ -198,7 +201,9 @@ struct State {
     xp_request: Option<u64>,
     xp_unavailable: bool,
     tab: Tab,
+    displayed_tab: Tab,
     grid: bool,
+    projection_dirty: bool,
     snapshot: Option<CyclopediaCharacterPanel>,
     holdings_input: (String, Option<Location>),
     draft: HoldingsDraft,
@@ -317,7 +322,7 @@ fn project(
                     play.link.store_set_open(false);
 
                     state.xp_unavailable = true;
-                    state.snapshot = None;
+                    state.projection_dirty = true;
                 } else if store.feedback.is_none() && play.link.cyclopedia_character_panel().open {
                     play.link.window_toggle(WINDOW, &[]);
                 }
@@ -342,6 +347,7 @@ fn project(
             commands.entity(widgets.overlay).despawn();
         }
         state.snapshot = None;
+        state.projection_dirty = true;
         state.pending_filter = None;
         state.generation = owner.generation();
         state.tab = Tab::default();
@@ -365,7 +371,10 @@ fn project(
     if state.pending_filter.is_some() {
         return;
     }
-    if state.snapshot.as_ref() == Some(&panel) && state.holdings_input == holdings_input {
+    if !state.projection_dirty
+        && state.snapshot.as_ref() == Some(&panel)
+        && state.holdings_input == holdings_input
+    {
         return;
     }
     let Some(serial) = state.serial.checked_add(1) else {
@@ -414,6 +423,9 @@ fn project(
         }
         commands.entity(content).despawn();
     }
+    // Row builders compare reply ownership against the tab being rendered.
+    let reserved_tab = panel.tab;
+    panel.tab = tab.character_tab().unwrap_or(reserved_tab);
     widgets.content = Some(widgets::render(
         &mut commands,
         &skins,
@@ -423,6 +435,7 @@ fn project(
         &panel,
         editor.map(|editor| (editor, holdings_input.1)),
     ));
+    panel.tab = reserved_tab;
     if xp_unavailable && let Some(content) = widgets.content {
         widgets::text(
             &mut commands,
@@ -432,6 +445,8 @@ fn project(
         );
     }
     state.snapshot = Some(panel);
+    state.displayed_tab = tab;
+    state.projection_dirty = false;
     state.holdings_input = holdings_input;
 }
 fn perform(
@@ -482,7 +497,7 @@ fn perform(
                 badge,
                 public: panel.server_hidden_badges.contains(&badge),
             });
-        state.snapshot = None;
+        state.projection_dirty = true;
         return;
     }
     let intent = match control.kind {
@@ -495,14 +510,14 @@ fn perform(
             }
             let Some(intent) = tab.intent() else {
                 state.pending_filter = None;
-                state.snapshot = None;
+                state.projection_dirty = true;
                 return;
             };
             intent
         }
         Kind::HoldingsLayout if state.tab == Tab::Items => {
             state.grid = !state.grid;
-            state.snapshot = None;
+            state.projection_dirty = true;
             return;
         }
         Kind::XpBoost if state.tab == Tab::General => {
@@ -546,24 +561,29 @@ fn perform(
             };
             intent
         }
-        Kind::Previous => {
-            let Some(intent) = state
-                .tab
-                .page(false, state.snapshot.as_ref().unwrap_or(&panel))
-                .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(false, &panel))
+        Kind::Previous | Kind::Next => {
+            let Some(displayed) = &state.snapshot else {
+                return;
+            };
+            let forward = control.kind == Kind::Next;
+            let tab = state.displayed_tab;
+            let Some(intent) = tab
+                .page(forward, displayed)
+                .filter(|_| tab != Tab::KillCredits || tab.can_page(forward, &panel))
             else {
                 return;
             };
-            intent
-        }
-        Kind::Next => {
-            let Some(intent) = state
-                .tab
-                .page(true, state.snapshot.as_ref().unwrap_or(&panel))
-                .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(true, &panel))
-            else {
+            if matches!(
+                intent,
+                Intent::ItemsNext
+                    | Intent::ItemsPrevious
+                    | Intent::GalleryNext
+                    | Intent::GalleryPrevious
+                    | Intent::HistoryPage { .. }
+            ) {
+                play.link.cyclopedia_page_request(intent, displayed);
                 return;
-            };
+            }
             intent
         }
         Kind::BadgeVisibility(_)
@@ -581,7 +601,7 @@ fn perform(
         }
     };
     play.link.cyclopedia_character_request(intent);
-    state.snapshot = None;
+    state.projection_dirty = true;
 }
 fn activate(
     event: On<Activate>,
@@ -658,7 +678,7 @@ fn finish_filter(
         .link
         .cyclopedia_submit_holdings(draft, location, state.draft.edit_generation)
     {
-        state.snapshot = None;
+        state.projection_dirty = true;
     }
 }
 fn keyboard(

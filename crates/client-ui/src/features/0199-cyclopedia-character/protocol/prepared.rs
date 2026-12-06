@@ -4,7 +4,11 @@ use super::{
 };
 use oteryn_client_runtime::{
     character_info::PageRequest,
-    cyclopedia_character::{CharacterTab, gallery::owned::Query as GalleryQuery, items::Location},
+    cyclopedia_character::{
+        CharacterTab,
+        gallery::owned::Query as GalleryQuery,
+        items::{self as item_wire, Location},
+    },
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 
@@ -212,6 +216,49 @@ impl PreparedRequest {
         matches!(self.reply, Reply::Blessings { holdings: true, .. })
     }
 
+    pub fn is_item_summary(&self) -> bool {
+        matches!(self.reply, Reply::Holdings { .. })
+    }
+
+    /// Encode the captured summary against the destination's completed selection.
+    pub fn bind_holdings_format(&mut self, panel: &mut CyclopediaCharacterPanel) {
+        let Reply::Holdings {
+            inbox,
+            offset,
+            filters,
+            ..
+        } = &mut self.reply
+        else {
+            return;
+        };
+        match (panel.holdings_selected, filters.as_ref()) {
+            (true, None) => {
+                let query = item_wire::filtered::Query {
+                    offset: *offset,
+                    search: String::new(),
+                    location: None,
+                };
+                if let Ok(payload) = query.encode() {
+                    self.command.payload = payload;
+                    *filters = Some((query.search, query.location));
+                }
+            }
+            (false, Some((search, None))) if search.trim().is_empty() => {
+                self.command.payload = item_wire::request(*offset);
+                *filters = None;
+            }
+            (false, Some(_)) => {
+                let summary = if *inbox {
+                    &mut panel.inbox_items
+                } else {
+                    &mut panel.items
+                };
+                summary.filtered_unavailable = true;
+            }
+            _ => {}
+        }
+    }
+
     /// An activity destination can negotiate a different selection from the source.
     pub fn supported_by(&self, panel: &CyclopediaCharacterPanel) -> bool {
         panel.selected
@@ -277,6 +324,7 @@ impl PreparedRequest {
         p: &mut CyclopediaCharacterPanel,
         statistics: Option<u64>,
         result: &GatedCommandResult,
+        keep_gallery_on_refusal: bool,
     ) {
         match self.reply {
             Reply::Blessings { details, .. } => {
@@ -313,6 +361,7 @@ impl PreparedRequest {
             }
             Reply::Character(reply) => match reply {
                 CharacterReply::Tab {
+                    page,
                     requested,
                     auxiliary,
                     ..
@@ -328,6 +377,7 @@ impl PreparedRequest {
                             auxiliary,
                             own_stats: statistics,
                             kind: self.command.kind,
+                            offset: page.map(|(_, offset, _)| offset),
                             limit: self.limit,
                             extensions: self.extensions,
                             movement_speed: self.movement_speed,
@@ -342,7 +392,7 @@ impl PreparedRequest {
                     super::protection::apply_reply(p, result);
                 }
                 CharacterReply::Gallery { offset, owned } => {
-                    super::gallery::apply_reply(p, offset, owned, result);
+                    super::gallery::apply_reply(p, offset, owned, result, keep_gallery_on_refusal);
                 }
                 CharacterReply::Achievements { page, .. } => {
                     super::achievements::apply_reply(p, page, self.target, result);
@@ -401,6 +451,7 @@ impl PreparedRequest {
                 summary.pending_offset = Some(offset);
                 summary.pending_filters = filters;
                 summary.refused_request = None;
+                summary.filtered_unavailable = false;
             }
             Reply::Character(reply) => reply.mark_sent(p),
             Reply::Vocation | Reply::Blessings { .. } => {}

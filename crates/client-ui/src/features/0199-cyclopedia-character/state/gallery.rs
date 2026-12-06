@@ -115,7 +115,7 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
         return false;
     }
     let Some(offset) = wanted else { return false };
-    apply_reply(p, offset, query, result)
+    apply_reply(p, offset, query, result, false)
 }
 
 pub(super) fn apply_reply(
@@ -123,6 +123,7 @@ pub(super) fn apply_reply(
     offset: u16,
     query: Option<Query>,
     result: &GatedCommandResult,
+    keep_page_on_refusal: bool,
 ) -> bool {
     p.gallery.cancel_request();
     p.pending = false;
@@ -142,8 +143,10 @@ pub(super) fn apply_reply(
         .flatten()
         .filter(|(page, _)| page.offset == offset);
     let Some((page, sources)) = page else {
-        p.gallery.page = None;
-        p.gallery.sources.clear();
+        if accepted || !keep_page_on_refusal {
+            p.gallery.page = None;
+            p.gallery.sources.clear();
+        }
         p.feedback = Some(if accepted {
             "The server returned an invalid appearance gallery"
         } else {

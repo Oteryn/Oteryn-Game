@@ -12,6 +12,7 @@ pub struct ItemSummary {
     pub names: std::collections::BTreeMap<String, String>,
     pub pending_offset: Option<u16>,
     pub refused_request: Option<u64>,
+    pub filtered_unavailable: bool,
     pub confirmed_edit_generation: Option<u64>,
     pub(super) pending_filters: Option<(String, Option<Location>)>,
 }
@@ -24,8 +25,12 @@ impl ItemSummary {
     }
 
     pub fn refusal_message(&self) -> Option<&'static str> {
-        self.refused_request
-            .map(|_| "The server refused or returned an invalid item summary")
+        if self.filtered_unavailable {
+            Some("Filtered Holdings is unavailable in this session")
+        } else {
+            self.refused_request
+                .map(|_| "The server refused or returned an invalid item summary")
+        }
     }
 
     pub fn cancel_request(&mut self) {
@@ -102,6 +107,7 @@ fn request_with_filters(
     p.feedback = None;
     p.items.pending_offset = Some(offset);
     p.items.refused_request = None;
+    p.items.filtered_unavailable = false;
     p.items.pending_filters = filters.map(|(search, location)| (search.into(), location));
     Some(FeatureCommand {
         capability: 199,

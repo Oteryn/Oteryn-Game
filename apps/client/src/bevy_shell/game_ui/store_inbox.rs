@@ -82,7 +82,12 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
             play.link.store_inbox_refresh();
         }
         if panel.selected {
-            play.link.store_inbox_summary_request(intent);
+            if control.kind == Kind::Refresh {
+                play.link.store_inbox_summary_request(intent, None);
+            } else if let Some(displayed) = &state.snapshot {
+                play.link
+                    .store_inbox_summary_request(intent, Some(displayed));
+            }
         }
         return;
     }

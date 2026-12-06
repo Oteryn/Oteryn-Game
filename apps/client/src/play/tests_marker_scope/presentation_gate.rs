@@ -12,7 +12,8 @@ struct Destination {
 }
 impl Stepper for Destination {
     fn feature_selected(&self, capability: u32) -> bool {
-        matches!(capability, 199 | 450 | 451 | 487) && self.scope.selection.contains(&capability)
+        matches!(capability, 199 | 450 | 451 | 487 | 506)
+            && self.scope.selection.contains(&capability)
     }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         (domain == 99)
