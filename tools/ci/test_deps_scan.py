@@ -3,12 +3,15 @@
 from http.client import IncompleteRead
 import io
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from deps_scan import (CratesClient, cargo_documents, classify_version, exact_pin,
-                       load_toml, lock_duplicates, parse_pins, render_report)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from deps_scan import (ISSUE_BODY_LIMIT, CratesClient, cargo_documents, classify_version,
+                       exact_pin, load_toml, lock_duplicates, parse_pins, render_report)
 
 
 class DependencyScanTests(unittest.TestCase):
@@ -121,6 +124,20 @@ sqlx = {
         for advisory, crate in (("RUSTSEC-2026-0386", "tokio"),
                                 ("RUSTSEC-2026-0459", "libsqlite3-sys")):
             self.assertIn(f"- `{advisory}` (`{crate}`):", report[section:])
+
+    def test_oversized_report_keeps_tables_and_truncates_tool_output(self):
+        dependencies = [(f"crate{i}", "1.0.0", "1.0.0", "current") for i in range(50)]
+        report = render_report(dependencies, {}, ("1.80.0", "1.80.0", "current"), [], [],
+                               "a" * 100_000, "d" * 100, "https://example.test/run/1")
+        self.assertLessEqual(len(report), ISSUE_BODY_LIMIT)
+        self.assertIn("| `crate49` |", report)
+        self.assertIn("full output in https://example.test/run/1", report)
+        self.assertIn("d" * 100 + "\n```", report)
+        self.assertTrue(report.endswith("```\n"))
+
+    def test_report_within_limit_is_not_truncated(self):
+        report = render_report([], {}, ("1.80.0", "1.80.0", "current"), [], [], "audit", "deny")
+        self.assertNotIn("truncated", report)
 
 
 if __name__ == "__main__":
