@@ -1,14 +1,16 @@
 # Character Authority services v2 (G-3)
 
 Status: **implemented against Platform proposal revision 2 @01fe12b and
-accepted for testing/pre-production; canonical merge and activation pending**. This records
+accepted for testing, pre-production and staging; canonical merge and
+activation pending**. This records
 the Game producer-side contract and the resolved LCFA interpretation below;
 it does not activate services or authorize production.
 
 Owner implementation authorization: 2026-11-13. Source:
 [Platform proposal at the pinned revision](https://github.com/Oteryn/oteryn-platform/blob/01fe12b496672089d09e70936f2781f9dded0410/docs/contracts/OTERYN_V2_CHARACTER_SERVICES_COMMAND_CONTRACT_PROPOSAL.md).
-The proposal is accepted with notes for testing and pre-production only.
-Production requires separate authority.
+The proposal is accepted with notes for testing, pre-production and staging
+(owner 2026-11-28, as its status line records). Production requires a separate
+owner decision.
 
 ## Wire implementation
 
@@ -84,23 +86,31 @@ Exact replay publishes the original bytes; contradictory binding cannot overwrit
 
 The `RestoreCharacter` service operation is represented on this wire by
 `CancelCharacterDeletion`. Game commits it only while the character is in
-`DELETION_PENDING`, trusted service time remains strictly inside the deletion
-grace interval, `deletion_operation_id` matches the pending deletion generation,
+`DELETION_PENDING`, trusted service time is strictly before the deletion's
+`deletion_effective_at`, `deletion_operation_id` matches the pending deletion generation,
 and `expected_character_revision` matches the current CharacterRevision. The
 same ownership, account-security, offline, process and recovery fences described
 above also apply.
 
 On success, Game atomically returns the character to `ACTIVE`, clears the
 pending deletion schedule from current state, advances CharacterRevision and
-the applicable projections, and publishes a `COMMITTED` receipt with
-`CHAR_CMD_OK`. The receipt retains the matched `deletion_operation_id` as the
-immutable audit binding. A revision or deletion-generation mismatch is refused
-with `CHAR_CMD_STALE_PRECONDITION`; a character that is neither pending
-deletion nor finalized is refused with `CHAR_CMD_LIFECYCLE_CONFLICT`; and an
-attempt at or after the grace deadline, or against a finalized character, is
-refused with `CHAR_CMD_DELETION_WINDOW_CLOSED`. The other closed §5 refusal codes continue
-to apply to their named ownership, session, eligibility, expiry and validity
-preconditions.
+the applicable projections, and stores a `COMMITTED` receipt with `CHAR_CMD_OK`
+in the same transaction; HTTP publication of that stored receipt follows later
+through the receipt route and its retry rules. The receipt retains the matched `deletion_operation_id` as the
+immutable audit binding.
+
+Refusal precedence for a cancel, in the order Game decides
+(`crates/gameplay/durability/src/durability/character_services.rs`, `execute`):
+
+1. a finalized character: `CHAR_CMD_DELETION_WINDOW_CLOSED`, before any
+   revision check;
+2. `expected_character_revision` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+3. a character that is not pending deletion: `CHAR_CMD_LIFECYCLE_CONFLICT`;
+4. the session, Store-reservation and other closed §5 checks for their named
+   ownership, session, eligibility, expiry and validity preconditions;
+5. `deletion_operation_id` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+6. trusted time at or after `deletion_effective_at`:
+   `CHAR_CMD_DELETION_WINDOW_CLOSED`.
 
 ### Terminal finalization
 
@@ -111,11 +121,25 @@ can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
 code a cancel receives when the deadline is reached or finalization wins a race
 (`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
 Every other character service command is refused with
-`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check. The character is
-omitted from account/list projections, including LCFA, and the finalization
-receipt and its decided facts are final and replayed byte-for-byte. The refused
-post-finalization golden is a cancel and carries only the REJECTED prefix and
-suffix; this contract introduces no new result code.
+`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check.
+
+Automatic finalization is not a command and has no command receipt: Game
+records a `FINALIZE` change without an operation id and emits a private
+`DELETED` tombstone on the services feed
+(`apps/game-server/migrations/2833_character_service_projection.sql`). LCFA
+omits the finalized character; the private services feed keeps the tombstone.
+A refused cancel after finalization stores its REJECTED receipt like any other
+decision, and that stored receipt is replayed byte-for-byte. The refused
+post-finalization golden carries only the REJECTED prefix and suffix; this
+contract introduces no new result code.
+
+The fixtures in `docs/contracts/fixtures/character-authority-commands-v2/`
+are two alternative branches from the proposal's §9 schedule receipt
+(operation `...0001`, character revision 9), not one history: branch A is the
+cancel before the deadline (`cancel-before-finalization-*`); branch B skips
+that cancel, lets finalization run, and sends the late cancel
+(`post-finalization-*`). A successful cancel removes the schedule it
+references, so branch B cannot follow branch A.
 
 ## Standard World transfer
 
@@ -142,6 +166,17 @@ remain Platform concerns.
 `ChangeCharacterSex` remains unsupported and flag-off. Its presence in the
 closed v2 vocabulary and its validation/refusal shape do not authorize serving
 or enabling sex changes.
+
+Activation prerequisite: the current v2 consumer has one shared switch
+(`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` / `platform.services_v2_enabled`) and,
+when it is on, dispatches every v2 command to the decider
+(`crates/gameplay/native-admission-source/src/character_commands.rs`,
+`decide_services`), which can commit a sex change or a World transfer
+(`crates/gameplay/durability/src/durability/character_services.rs`). Before
+the switch is turned on in any environment, Game must gate fresh execution to
+`ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`
+and refuse the other v2 commands, while keeping exact replay of already stored
+receipts. Until that gate exists the switch stays off.
 
 `TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
 World transfer* above, but its activation is a follow-up tracked by
@@ -254,7 +289,7 @@ horizon must also be pinned before activation, as §8/Q7 require. Legal erasure
 or a paused grace window requires operator recovery review. No deployment,
 production enablement, PKI allocation or joint Platform E2E is implied.
 
-## Resolved interpretation, pending Platform wording confirmation
+## Resolved interpretation, confirmed by the pinned proposal
 
 The proposal §6 says, verbatim:
 
@@ -281,8 +316,11 @@ outbox path. Rename advances both feeds; schedule/cancel/finalize change LCFA
 availability or membership and also advance both. Services revisions remain an
 independent per-account namespace under the shared epoch. Receipt
 `projection_revision` always means the services revision. Each feed has its own
-acknowledgement. A services-only change queues only services work. Platform is
-asked to confirm this wording; implementation does not wait for confirmation.
+acknowledgement. A services-only change queues only services work. The pinned
+proposal revision 2 confirms this rule (its revision-2 changes and Q1 answer,
+and §6 `projection_epoch`/`projection_revision`): service-only changes leave
+LCFA unchanged; a change to an LCFA-listed field or to membership advances
+both feeds in one Character Authority transaction.
 
 ## Projection isolation and conservative lifecycle handling
 

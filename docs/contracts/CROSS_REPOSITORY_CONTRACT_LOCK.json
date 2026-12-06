@@ -485,8 +485,8 @@
       "status": "PENDING_CANONICAL_MERGE",
       "canonical_repository": "Oteryn/Oteryn-Game",
       "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V2.md",
-      "pending_pull_request": 3830,
-      "contract_status": "ACCEPTED_WITH_NOTES_TESTING_PREPRODUCTION_ONLY_PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3832,
+      "contract_status": "ACCEPTED_WITH_NOTES_TESTING_PREPRODUCTION_STAGING_PENDING_CANONICAL_MERGE",
       "governing_issues": [
         "Oteryn/Oteryn-Platform#2061"
       ],
@@ -515,10 +515,11 @@
       "rollout_order": [
         "merge the Game canonical contract and record its merge commit, schema revision and digest before switching this entry to LOCKED",
         "keep Game command decisions and receipts default off while Platform consumer integration uses shared golden fixtures",
-        "qualify the coordinated testing stack, then pre-production, with sex change still unsupported and flag-off",
+        "gate fresh v2 execution to schedule, cancel and rename before any environment turns the v2 switch on (sex change unsupported and flag-off, World transfer a follow-up)",
+        "qualify the coordinated testing stack, then pre-production and staging",
         "production requires separate explicit authority"
       ],
-      "notes": "Accepted with notes for testing and pre-production only; production needs separate authority. ChangeCharacterSex remains unsupported and flag-off. World transfer (Oteryn/Oteryn-Platform#320) is a follow-up only and outside this slice. No canonical Game commit is recorded before merge."
+      "notes": "Accepted with notes for testing, pre-production and staging (owner 2026-11-28); production needs a separate owner decision. Activation needs a Game per-command gate first: the shared v2 switch currently dispatches every v2 command, including sex change and World transfer. ChangeCharacterSex remains unsupported and flag-off. World transfer (Oteryn/Oteryn-Platform#320) is a follow-up only and outside this slice. No canonical Game commit is recorded before merge."
     }
   ]
 }
