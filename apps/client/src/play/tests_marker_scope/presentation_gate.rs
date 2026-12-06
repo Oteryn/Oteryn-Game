@@ -424,3 +424,7 @@ fn reply_bound_lookup_survives_handoff_before_wire_dispatch() -> Result<(), Erro
 
 #[path = "cyclopedia_lifecycle.rs"]
 mod cyclopedia_lifecycle;
+
+#[cfg(bevy_shell)]
+#[path = "paging_sweep.rs"]
+mod paging_sweep;

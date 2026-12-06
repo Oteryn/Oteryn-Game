@@ -446,3 +446,11 @@ fn choice_double_click(
         submission::request(&owner, &mut state, action.key, button, event.entity, &input);
     }
 }
+
+#[cfg(test)]
+pub(super) fn paging_sweep_houses(app: &mut bevy::prelude::App, generation: u64) {
+    houses::install(app);
+    app.world_mut()
+        .resource_mut::<houses::HouseWindow>()
+        .navigate(true, generation);
+}

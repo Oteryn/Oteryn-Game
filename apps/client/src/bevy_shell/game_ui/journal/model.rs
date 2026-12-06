@@ -20,6 +20,7 @@ pub(super) struct Projection {
     pub tracker: String,
     pub status: String,
     pub selected_spell: Option<u32>,
+    pub quest_page: Option<(usize, usize)>,
 }
 pub(super) fn project(
     tab: Tab,
@@ -79,19 +80,14 @@ pub(super) fn project(
         tracker: String::new(),
         status,
         selected_spell,
+        quest_page: None,
     }
 }
-pub(super) fn quest_rows(
-    panel: &QuestPanel,
-    hide_completed: bool,
-) -> Vec<&quest_log::QuestListEntry> {
-    quest_log::quest_rows(panel)
+pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> Projection {
+    let visible: Vec<_> = quest_log::quest_rows(panel)
         .into_iter()
         .filter(|entry| !hide_completed || !entry.completed)
-        .collect()
-}
-pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> Projection {
-    let visible = quest_rows(panel, hide_completed);
+        .collect();
     let pages = visible.len().div_ceil(32).max(1);
     let page = page.min(pages - 1);
     let line = panel.journal_line();
@@ -190,6 +186,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
         tracker: quest_log::tracker_text(panel),
         status,
         selected_spell: None,
+        quest_page: Some((page, pages)),
     }
 }
 fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection {
@@ -245,5 +242,6 @@ fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection 
         tracker: String::new(),
         status,
         selected_spell,
+        quest_page: None,
     }
 }

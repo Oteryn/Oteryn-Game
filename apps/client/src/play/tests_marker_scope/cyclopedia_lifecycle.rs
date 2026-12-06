@@ -147,7 +147,7 @@ fn reply(tab: CharacterTab, accepted: bool) -> Result<GatedCommandResult, Error>
     })
 }
 
-fn destination(generation: u8) -> Destination {
+pub(super) fn destination(generation: u8) -> Destination {
     let mut id = [generation; 16];
     id[6] = 0x70;
     id[8] = 0x80;

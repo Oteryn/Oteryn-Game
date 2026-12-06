@@ -9,7 +9,7 @@ mod exit;
 mod frame_pacing;
 mod game_ui;
 #[cfg(test)]
-pub(crate) use game_ui::{lifecycle_app, lifecycle_open_journal};
+pub(crate) use game_ui::{lifecycle_app, lifecycle_open_journal, paging_sweep_app};
 mod gameplay_dialogs;
 mod health_circle;
 mod hints;

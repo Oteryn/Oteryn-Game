@@ -228,6 +228,41 @@ impl PlayLink {
         submit(&mut mailbox, &self.commands, selection);
         true
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn house_catalogue_next(
+        &self,
+        revision: u64,
+        displayed: &oteryn_client_ui::house::Panel,
+        world: &str,
+        town: &str,
+    ) {
+        let mut mailbox = lock(&self.mailbox);
+        let current = &mailbox.properties.house;
+        let live = &current.model;
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+            || current.activity_revision != revision
+            || live.pending.is_some()
+            || live.world != displayed.world || live.town != displayed.town
+            || live.auction_order != displayed.auction_order
+            || live.page_after != displayed.page_after
+            || live.page.cursor != displayed.page.cursor
+            || crate::play::feature_0115_mail::protocol::uuid(world.trim()).ok() != Some(displayed.world)
+            || town.trim() != displayed.town
+        {
+            return;
+        }
+        let panel = &mut mailbox.properties.house.model;
+        match oteryn_client_ui::house::request(panel, None, true) {
+            Ok(command) => {
+                if self.commands.send(PlayCommand::Feature(command)).is_err() {
+                    panel.pending = None;
+                    panel.feedback = tr!("The session has ended").into();
+                }
+            }
+            Err(message) => panel.feedback = message.into(),
+        }
+    }
+
     #[cfg(all(test, bevy_shell))]
     fn probe_house_handoff(&self) {
         SUBMIT_HANDOFF.with(|hook| {

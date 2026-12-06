@@ -131,6 +131,26 @@ impl PlayLink {
     pub fn stash_request(&self, intent: Intent) {
         Self::stash_enqueue_request(&mut lock(&self.mailbox), &self.commands, intent);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn stash_page(&self, displayed: &oteryn_client_ui::stash::StashPanel, intent: Intent) {
+        let mut mailbox = lock(&self.mailbox);
+        let live = &mailbox.stash;
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+            || !live.open
+            || matches!(live.container_stow, oteryn_client_ui::stash::ContainerStow::Quoted { .. })
+            || !matches!(intent, Intent::Next | Intent::Previous)
+            || (intent == Intent::Next && (!displayed.has_more || !live.has_more))
+            || live.page != displayed.page
+            || live.query != displayed.query
+            || live.category != displayed.category
+            || live.trader != displayed.trader
+            || live.sort != displayed.sort
+        {
+            return;
+        }
+        Self::stash_enqueue_request(&mut mailbox, &self.commands, intent);
+    }
+
     /// Close presentation without issuing a new gameplay request.
     pub fn stash_close(&self) {
         let mut mailbox = lock(&self.mailbox);

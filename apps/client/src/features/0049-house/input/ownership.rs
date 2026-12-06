@@ -104,6 +104,29 @@ impl PlayLink {
     pub fn house_ownership_page(&self, direction: i8) {
         page(&mut lock(&self.mailbox), &self.commands, direction);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn house_ownership_page_bound(
+        &self,
+        revision: u64,
+        displayed: &super::super::state::ownership::Ownership,
+        direction: i8,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let house = &mailbox.properties.house;
+        let live = &house.ownership;
+        let cursor = displayed.page_cursor(direction);
+        if !mailbox.world_input_blocked() && !mailbox.scope_initialize && !mailbox.activity_reset_commands
+            && house.activity_revision == revision
+            && live.open && live.model.available() && !live.model.pending()
+            && live.current_cursor() == displayed.current_cursor()
+            && cursor.is_some() && live.page_cursor(direction) == cursor
+        {
+            page(&mut mailbox, &self.commands, direction);
+            return mailbox.properties.house.ownership.model.pending();
+        }
+        false
+    }
+
     pub fn house_ownership_select(&self, index: usize) -> Result<(), &'static str> {
         lock(&self.mailbox).properties.house.ownership.select(index)
     }

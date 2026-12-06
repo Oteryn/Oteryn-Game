@@ -80,8 +80,24 @@ fn activate(
     if action.generation != owner.generation()
         || action.serial != state.serial
         || !panel.geometry.open
-        || state.snapshot.as_ref() != Some(&panel)
     {
+        return;
+    }
+    let Some(displayed) = &state.snapshot else {
+        return;
+    };
+    match action.kind {
+        Kind::Atlas(page @ (12 | 13)) => {
+            play.link.cyclopedia_atlas_page(displayed, page == 12);
+            return;
+        }
+        Kind::Explore(Intent::AtlasNext) => {
+            play.link.cyclopedia_map_atlas_next(displayed);
+            return;
+        }
+        _ => {}
+    }
+    if displayed != &panel {
         return;
     }
     match action.kind {

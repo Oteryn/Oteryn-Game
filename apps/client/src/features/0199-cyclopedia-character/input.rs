@@ -523,6 +523,44 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn outfit_gallery(&self) -> (oteryn_client_ui::cyclopedia_character::Gallery, Option<u64>) {
+        let mailbox = lock(&self.mailbox);
+        let opening = Window::Outfit.opening(&mailbox).map(|opening| opening.id);
+        (mailbox.cyclopedia_character.gallery.clone(), opening)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn outfit_gallery_page(
+        &self,
+        displayed_opening: u64,
+        displayed: &oteryn_client_ui::cyclopedia_character::Gallery,
+        intent: Intent,
+    ) {
+        use oteryn_client_runtime::cyclopedia_character::gallery::PAGE_SIZE;
+
+        let mut mailbox = lock(&self.mailbox);
+        let live = &mailbox.cyclopedia_character;
+        let Some(opening) = Window::Outfit.opening(&mailbox) else { return; };
+        let Some(page) = displayed.page.as_ref() else { return; };
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+            || opening.id != displayed_opening
+            || live.gallery.owned_selected != displayed.owned_selected
+            || live.gallery.outfit_source != displayed.outfit_source
+            || live.gallery.page.as_ref().is_none_or(|current| current.offset != page.offset)
+            || (intent == Intent::GalleryNext && usize::from(page.offset) + PAGE_SIZE >= usize::from(page.total))
+        {
+            return;
+        }
+        let Some(prepared) = PreparedRequest::character(live, intent) else { return; };
+        if mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
+            active.entry.opening == Some(opening) && active.entry.prepared.command() == prepared.command()
+        }) {
+            return;
+        }
+        submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn catalogue_character_request(&self, intent: Intent) -> bool {
         submit_from(
             &mut lock(&self.mailbox),

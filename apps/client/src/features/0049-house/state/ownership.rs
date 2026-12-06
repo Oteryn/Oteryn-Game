@@ -56,6 +56,23 @@ impl Ownership {
         self.sync_fields();
         Ok(())
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn page_cursor(&self, direction: i8) -> Option<&str> {
+        if direction < 0 {
+            return self.history.last().map(String::as_str);
+        }
+        let page = self.model.data()?;
+        if !page.has_more {
+            return None;
+        }
+        page.rows.last().map(|row| row.house.as_str())
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn current_cursor(&self) -> &str {
+        &self.cursor
+    }
+
     pub(in crate::play) fn page(&mut self, direction: i8) -> Result<FeatureCommand, &'static str> {
         let (cursor, history) = if direction > 0 {
             let data = self.model.data().ok_or("Refresh the house list")?;
