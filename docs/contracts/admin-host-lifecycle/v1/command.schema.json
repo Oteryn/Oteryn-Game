@@ -338,6 +338,14 @@
         "node-drain"
       ]
     },
+    "HostDelegatedVerb": {
+      "type": "string",
+      "enum": [
+        "start",
+        "stop",
+        "restart"
+      ]
+    },
     "HostDelegation": {
       "description": "Signed reference to authenticated, one-use ADM-01 approval evidence.",
       "type": "object",
@@ -347,6 +355,9 @@
         },
         "approval_id": {
           "$ref": "#/$defs/HostId"
+        },
+        "approved_verb": {
+          "$ref": "#/$defs/HostDelegatedVerb"
         },
         "delegation_id": {
           "$ref": "#/$defs/HostId"
@@ -368,6 +379,7 @@
       "required": [
         "delegation_id",
         "operation",
+        "approved_verb",
         "admin_operation_id",
         "request_digest",
         "approval_id",

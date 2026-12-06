@@ -4,6 +4,7 @@
     "binding": {
       "admin_operation_id": "adm01-operation-test",
       "approval_id": "adm01-approval-test",
+      "approved_verb": "restart",
       "delegation_id": "delegation-test",
       "node_id": "node-test",
       "operation": "node-drain",
@@ -39,6 +40,7 @@
     "delegation": {
       "admin_operation_id": "adm01-operation-test",
       "approval_id": "adm01-approval-test",
+      "approved_verb": "restart",
       "delegation_id": "delegation-test",
       "node_id": "node-test",
       "operation": "node-drain",
@@ -52,7 +54,7 @@
     "node_id": "node-test",
     "not_before": 1700000000,
     "seq": 8,
-    "signature": "8OklilJEAPuAlL6bTSlmJhkZrG6FIo0nPejPA-thXlgExOsQjxpyHfjElRwQeo929ORGAVncXH_uSchH-yAHAg",
+    "signature": "IWZLbUYBbeexQvJ4sjFfrsJ28Sv-j0RMmYG_wnCsgDjtkfXYKBpttvORhc7C3sK1UQCAENYcop0FPkB35OS0Bg",
     "signer_key_id": "test-ops"
   },
   "expected": "valid",

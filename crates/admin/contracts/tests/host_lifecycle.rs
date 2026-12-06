@@ -210,7 +210,7 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
     Ok(out)
 }
 fn delegation_binding() -> Value {
-    json!({"delegation_id":"delegation-test", "operation":"world-restart",
+    json!({"delegation_id":"delegation-test", "operation":"world-restart", "approved_verb":"restart",
         "admin_operation_id":"adm01-operation-test", "request_digest":"b".repeat(64),
         "approval_id":"adm01-approval-test", "world_id":"world-test", "node_id":"node-test"})
 }
@@ -284,6 +284,57 @@ fn delegation_vectors() -> Result<BTreeMap<String, String>, WireError> {
         v["expected"] = json!(expected);
         out.insert(format!("vectors/{name}-invalid.json"), pretty(&v)?);
     }
+    let mut wrong_verb = base.clone();
+    wrong_verb["envelope"]["action"]["verb"] = json!("stop");
+    wrong_verb["envelope"] = signed(wrong_verb["envelope"].clone(), 31)?;
+    wrong_verb["expected"] = json!("delegation-verb-mismatch");
+    out.insert(
+        "vectors/delegation-verb-mismatch-invalid.json".into(),
+        pretty(&wrong_verb)?,
+    );
+    let mut start = base.clone();
+    start["envelope"]["delegation"]["approved_verb"] = json!("start");
+    start["delegation_authorization"]["binding"]["approved_verb"] = json!("start");
+    start["envelope"]["action"] = json!({"verb":"start", "arguments":{}});
+    start["envelope"] = signed(start["envelope"].clone(), 31)?;
+    out.insert(
+        "vectors/delegation-start-valid.json".into(),
+        pretty(&start)?,
+    );
+    for (name, field, value, expected) in [
+        ("step-up", "step_up_at", Value::Null, "control-missing"),
+        ("approver", "approvals", json!([]), "control-missing"),
+        (
+            "distinct-approver",
+            "approvals",
+            json!([{"admin_id":"admin-a","approval_id":"approval-test","approved_at":1699999999}]),
+            "control-missing",
+        ),
+        ("preview", "preview_digest", Value::Null, "preview-stale"),
+        (
+            "confirmation",
+            "target_confirmation",
+            Value::Null,
+            "control-missing",
+        ),
+    ] {
+        let mut v = start.clone();
+        v["envelope"]["controls"][field] = value;
+        v["envelope"] = signed(v["envelope"].clone(), 31)?;
+        v["expected"] = json!(expected);
+        out.insert(
+            format!("vectors/delegation-start-missing-{name}-invalid.json"),
+            pretty(&v)?,
+        );
+    }
+    let mut changed_binding = base.clone();
+    changed_binding["envelope"]["delegation"]["approved_verb"] = json!("stop");
+    changed_binding["envelope"] = signed(changed_binding["envelope"].clone(), 31)?;
+    changed_binding["expected"] = json!("delegation-verb-mismatch");
+    out.insert(
+        "vectors/delegation-changed-approved-verb-invalid.json".into(),
+        pretty(&changed_binding)?,
+    );
     // node.drain uses the same world/node binding, rather than a second authority path.
     let mut drain = base.clone();
     drain["envelope"]["delegation"]["operation"] = json!("node-drain");
@@ -310,6 +361,45 @@ fn delegated_transitions_require_live_approval_and_world_ownership() -> Result<(
         }
     }
     assert_eq!(mismatches, Vec::new(), "delegation conformance failures");
+    Ok(())
+}
+#[test]
+fn delegated_start_requires_every_r4_control() -> Result<(), WireError> {
+    let mut direct = json!({"envelope":fixture("start", json!({}))?,"now":1700000000,"last_seq":7});
+    direct["envelope"]["controls"]["step_up_at"] = Value::Null;
+    direct["envelope"]["controls"]["approvals"] = json!([]);
+    direct["envelope"]["controls"]["preview_digest"] = Value::Null;
+    direct["envelope"]["controls"]["target_confirmation"] = Value::Null;
+    direct["envelope"] = signed(direct["envelope"].clone(), 31)?;
+    assert_eq!(
+        verify(&direct),
+        Ok(()),
+        "independently authorized direct start remains R2"
+    );
+    for (name, bytes) in delegation_vectors()? {
+        if name.contains("delegation-start-") {
+            let v: Value = serde_json::from_str(&bytes)?;
+            let actual = match verify(&v) {
+                Ok(()) => json!("valid"),
+                Err(e) => serde_json::to_value(e)?,
+            };
+            assert_eq!(actual, v["expected"], "{name}");
+        }
+    }
+    Ok(())
+}
+#[test]
+fn restart_delegation_cannot_authorize_stop() -> Result<(), WireError> {
+    let all = delegation_vectors()?;
+    let v: Value = serde_json::from_str(
+        all.get("vectors/delegation-verb-mismatch-invalid.json")
+            .ok_or("missing verb vector")?,
+    )?;
+    let actual = match verify(&v) {
+        Ok(()) => json!("valid"),
+        Err(e) => serde_json::to_value(e)?,
+    };
+    assert_eq!(actual, json!("delegation-verb-mismatch"));
     Ok(())
 }
 fn verify(v: &Value) -> Result<(), HostError> {
@@ -440,12 +530,37 @@ fn nullable_fields_are_required_in_every_host_schema() -> Result<(), WireError> 
 
 #[test]
 fn command_schema_rejects_omitted_null_delegation() -> Result<(), WireError> {
+    // These checks run even without the optional Python validator.
+    let schemas = host_lifecycle_schemas()?;
+    let schema: Value =
+        serde_json::from_str(schemas.get("command.schema.json").ok_or("missing schema")?)?;
+    assert!(
+        schema["required"]
+            .as_array()
+            .ok_or("missing required")?
+            .contains(&json!("delegation"))
+    );
+    let all = vectors()?;
+    let mut v: Value = serde_json::from_str(
+        all.get("vectors/signed-omitted-null-delegation-invalid.json")
+            .ok_or("missing vector")?,
+    )?;
+    assert_eq!(verify(&v), Err(HostError::InvalidParams));
+    v["envelope"]["delegation"] = Value::Null;
+    v["envelope"] = signed(v["envelope"].clone(), 31)?;
+    assert_eq!(verify(&v), Ok(()));
     let status = std::process::Command::new("python3")
         .args([
             "-c",
             r#"
 import json, pathlib, sys
-from jsonschema import Draft202012Validator
+try:
+    from jsonschema import Draft202012Validator
+except ModuleNotFoundError as e:
+    if e.name != 'jsonschema':
+        raise
+    print('SKIP: optional Python jsonschema unavailable; Rust required/null and roundtrip checks remain active')
+    sys.exit(0)
 root = pathlib.Path(sys.argv[1])
 schema = json.loads((root / 'command.schema.json').read_text())
 vector = json.loads((root / 'vectors/signed-omitted-null-delegation-invalid.json').read_text())

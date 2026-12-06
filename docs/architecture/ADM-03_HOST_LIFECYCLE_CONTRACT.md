@@ -78,7 +78,10 @@ closed local profiles, not cloud API requests, executable templates or scripts.
 Reconciliation never erases a high-water mark, audit record or failed effect.
 
 A dry run has no host effect, uses its own command id/seq, and can be performed
-before collecting the second approval. R3/R4 still require step-up. For R4
+before collecting the second approval. R3/R4 still require step-up. For a
+restart, the preview that binds the exact action (including `drain_receipt`)
+is obtained after the runtime drain/save receipt exists; an earlier planning
+preview cannot authorize execution. For R4
 execution, supervisor recomputes the impact digest against current inventory,
 revision, world/session count and the unsigned preview payload (excluding its
 `digest`). Preview includes exact action, environment and targets, expires
@@ -216,6 +219,7 @@ Closed error codes (kebab-case wire names):
 | release-untrusted, unsafe-rollback | release provenance or destination safety | no |
 | delegation-missing | missing signed delegation or authenticated ADM-01 approval | no |
 | delegation-target-mismatch | parent request/operation/approval binding, owning node or approved world mismatch | no |
+| delegation-verb-mismatch | signed or requested host verb differs from the authenticated approved verb | no |
 | delegation-expired, delegation-consumed | expired or already-used ADM-01 delegation authorization | no |
 | precondition-failed | drain/save, revision, ABI, migration or reconciliation precondition | no |
 | busy, target-unavailable, internal | concurrent work, unavailable local target, internal failure | yes |
@@ -256,8 +260,12 @@ reopened since; a hash alone is not proof. Stop/restart/deploy refuse stale or
 missing evidence. `world.restart` keeps its countdown/drain/save/reopen ledger,
 requests a separately signed ADM-03 transition and waits for its verified
 terminal receipt before reopening. Its R3 orchestration envelope cannot lower
-the R4 host-transition controls. The console must obtain the host approval and
-preview before entering the disruptive part of that workflow.
+the R4 host-transition controls. The console obtains approval for the disruptive
+ADM-01 orchestration before countdown/drain/save. After drain/save produces the
+verified receipt, it obtains a fresh host preview bound to that exact receipt
+and the host-action approval/confirmation before the host transition. If that
+preview expires or its inputs change, obtain a new preview and confirmation;
+do not reuse a planning preview from before drain/save.
 
 ### Delegated transition authorization
 
@@ -266,7 +274,8 @@ workflow needs a host transition, MUST carry `delegation` inside the ops-signed
 envelope. The closed `HostDelegation` carries `delegation_id`, operation
 (`world-restart` or `node-drain`), ADM-01 `admin_operation_id`, `request_digest`
 (SHA-256 of the canonical unsigned approved ADM-01 request), `approval_id`,
-approved `world_id` and owning `node_id`. The identifiers refer to authenticated
+approved `world_id`, owning `node_id` and `approved_verb` (exactly one of
+`start`, `stop`, `restart`). The identifiers refer to authenticated
 ADM-01 ledger/approval evidence; strings supplied by the relay are not evidence.
 Each one-use authorization is specific to one node transition. Multiple owning
 nodes or restart substeps require separately approved delegation authorizations.
@@ -275,7 +284,7 @@ a deploy or a configuration change through this path.
 
 Before fresh admission, both the orchestrating agent and supervisor MUST resolve
 the parent request and its approval through authenticated evidence, require the
-same operation/request digest/approval/delegation ids and approved world/node,
+same operation/request digest/approval/delegation ids, approved world/node and host verb,
 and verify the approval is present, unexpired and unused. The supervisor MUST
 check current authenticated Game assignment evidence: the envelope's node is
 assigned to that approved world and matches the delegation's node. Merely
@@ -289,13 +298,18 @@ effect boundary and fence its revision so reassignment cannot race execution.
 its authoritative expiry and consumed state; `assigned_world_id` is resolved
 from the current assignment of the target node for this operation. Neither comes
 from the request. `verify_host_command` compares this evidence with the signed
-binding. It rejects a missing wire delegation when the authenticated workflow
+binding. A changed signed `approved_verb` or an action verb different from the
+authenticated approved verb is rejected as `delegation-verb-mismatch`.
+It rejects a missing wire delegation when the authenticated workflow
 requires one, and rejects any supplied delegation without matching approval
 state. The authenticated delegated ingress path MUST always provide this
 context, even when the wire field is absent. It cannot downgrade a delegated
 request to a direct host operation. Direct operations use null delegation and
 must enter through independently authorized host-action ingress. A delegated
-command still requires all ADM-03 R4 controls; parent approval is additional
+command, including `start`, has an R4 floor: step-up and, for execution, a
+distinct approver, current preview digest and target confirmation. Only an
+independently authorized direct `start` without delegation retains R2.
+Parent approval is additional
 scope evidence, not a substitute for the second host-action approval.
 
 Consumption is durable and atomic with acceptance of the fresh host command,

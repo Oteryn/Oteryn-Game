@@ -4,6 +4,7 @@
     "binding": {
       "admin_operation_id": "adm01-operation-test",
       "approval_id": "adm01-approval-test",
+      "approved_verb": "restart",
       "delegation_id": "delegation-test",
       "node_id": "node-test",
       "operation": "world-restart",

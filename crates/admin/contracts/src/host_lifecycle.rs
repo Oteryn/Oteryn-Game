@@ -133,6 +133,7 @@ choices!(HostError {
     UnsafeRollback,
     DelegationMissing,
     DelegationTargetMismatch,
+    DelegationVerbMismatch,
     DelegationExpired,
     DelegationConsumed,
     PreconditionFailed,
@@ -239,12 +240,18 @@ choices!(HostDelegatedOperation {
     WorldRestart,
     NodeDrain
 });
+choices!(HostDelegatedVerb {
+    Start,
+    Stop,
+    Restart
+});
 /// Signed reference to authenticated, one-use ADM-01 approval evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostDelegation {
     pub delegation_id: HostId,
     pub operation: HostDelegatedOperation,
+    pub approved_verb: HostDelegatedVerb,
     pub admin_operation_id: HostId,
     pub request_digest: HostHash,
     pub approval_id: HostId,
@@ -350,6 +357,17 @@ pub fn verify_host_command(e: &HostEnvelope, c: &HostVerification<'_>) -> Result
             if authorization.consumed {
                 return Err(HostError::DelegationConsumed);
             }
+            let verb = match e.action {
+                HostAction::Start(_) => Some(HostDelegatedVerb::Start),
+                HostAction::Stop(_) => Some(HostDelegatedVerb::Stop),
+                HostAction::Restart(_) => Some(HostDelegatedVerb::Restart),
+                _ => None,
+            };
+            if binding.approved_verb != authorization.binding.approved_verb
+                || verb != Some(authorization.binding.approved_verb)
+            {
+                return Err(HostError::DelegationVerbMismatch);
+            }
             if binding != authorization.binding
                 || binding.node_id != e.node_id
                 || c.assigned_world_id != Some(&binding.world_id)
@@ -363,7 +381,11 @@ pub fn verify_host_command(e: &HostEnvelope, c: &HostVerification<'_>) -> Result
         }
         _ => return Err(HostError::DelegationMissing),
     }
-    let risk = e.action.risk(c.environment);
+    let risk = if e.delegation.is_some() {
+        HostRisk::R4
+    } else {
+        e.action.risk(c.environment)
+    };
     let controls = &e.controls;
     if risk != HostRisk::R2
         && !controls
