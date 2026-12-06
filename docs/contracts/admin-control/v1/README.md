@@ -68,6 +68,10 @@ with location and parent ids. ADM-G3 implements the Phase-1 reads below.
 | `sanction.list` | Game staff mutes and account bans, plus the Game projection of Platform sanction decisions. Character bindings must be visible in scope. An account-wide sanction requires a visible Character of that account in scope, matching any signed Character selector. |
 | `admin.ledger.query` | Existing Game ledger, restricted to the result fields. Time ranges are half-open and at most 31 days. |
 | `admin.policy.get` | Pinned local policy. |
+| `ops.metrics.series` | Configured loopback `/metrics` using existing reqwest; exact unlabelled allowlisted names, 10-second collection after first query, 360 samples per series, missing data null. A signed configured Node and policy-scoped source World are required. Windows are at most one hour, steps multiples of 10 seconds. Restart loses history. |
+| `ops.logs.tail` | Configured regular diagnostic file, last 1 MiB, at most 2,000 redacted closed Lines. Token allowlist and unconditional bearer/Authorization/seed rejection precede buffering. Signed Node, World, time, channel and level filters apply. No journald adapter. |
+| `ops.alerts.list` | Agent-local `admin_diagnostic_alerts` through a security-barrier view; World and configured Node scope, bounded keyset pagination. Alert creation and acknowledgement are unavailable in this slice. |
+| `analytics.query`, `ops.alerts.ack` | Unadvertised: required authoritative economy context and atomic acknowledgement/ledger integration remain pending. `gold_sources_sinks` belongs to PR-C2. |
 
 The database operations `db.status` and `db.migrations.list` and the local
 `admin.policy.get` are global and require an empty signed target. All other

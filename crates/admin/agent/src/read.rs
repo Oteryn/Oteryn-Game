@@ -1,5 +1,6 @@
-//! Phase-one queries. The channel owns replay protection and audit writes.
+//! Read executors. The channel owns replay protection and audit writes.
 pub(crate) mod database;
+pub(crate) mod ops;
 mod players;
 mod topology;
 
@@ -17,6 +18,9 @@ pub(crate) const IMPLEMENTED: &[Operation] = &[
     Operation::DbStatus,
     Operation::NodeGet,
     Operation::NodeList,
+    Operation::OpsAlertsList,
+    Operation::OpsLogsTail,
+    Operation::OpsMetricsSeries,
     Operation::OpsOverviewGet,
     Operation::PlayerCharacterGet,
     Operation::PlayerInventoryGet,
@@ -118,6 +122,19 @@ pub(crate) async fn execute(
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect();
 
+    if op == Operation::OpsMetricsSeries {
+        return Ok(R::OpsMetricsSeries(ops::metrics(
+            config,
+            &worlds,
+            target,
+            parse(params)?,
+        )?));
+    }
+    if op == Operation::OpsLogsTail {
+        return Ok(R::OpsLogsTail(
+            ops::logs(config, &worlds, target, parse(params)?).await?,
+        ));
+    }
     if op == Operation::OpsOverviewGet {
         return Ok(R::OpsOverviewGet(
             topology::overview(pool, &worlds, &world_ids, &nodes, deadline).await?,
@@ -134,6 +151,16 @@ pub(crate) async fn execute(
         cursor: None,
     };
     let result = match op {
+        Operation::OpsAlertsList => R::OpsAlertsList(
+            ops::alerts(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                &world_ids,
+                &nodes,
+                target,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::WorldList => {
             R::WorldList(topology::world_page(conn, &worlds, parse(params)?).await?)
         }

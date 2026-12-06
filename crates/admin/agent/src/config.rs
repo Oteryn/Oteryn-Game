@@ -17,6 +17,8 @@ pub struct Config {
     pub worlds: Vec<String>,
     pub nodes: Vec<String>,
     pub build_revision: String,
+    #[serde(default)]
+    pub(crate) diagnostics: crate::read::ops::DiagnosticsConfig,
 }
 impl Config {
     pub fn parse(text: &str) -> Result<Self, WireError> {
@@ -37,6 +39,7 @@ impl Config {
         {
             return Err("invalid agent configuration".into());
         }
+        config.diagnostics.validate()?;
         Ok(config)
     }
 }
