@@ -119,7 +119,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Select PostgreSQL package scope
         id: scope
@@ -497,7 +497,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         if: needs.node_boot_plan.outputs.artifact_mode == 'legacy' || matrix.shard.entry == 'game_platform' || matrix.shard.env.NODE_BOOT_SPELLS == '1'
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       # Only spell preflight and portal-specific builds still invoke Cargo here.
       - name: Restore trimmed Cargo cache from protected main
@@ -509,10 +509,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.event.pull_request.head.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.event.pull_request.head.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       - name: Normalize source mtimes for the restored Cargo cache
         if: needs.node_boot_plan.outputs.artifact_mode == 'shared' && (matrix.shard.entry == 'game_platform' || matrix.shard.env.NODE_BOOT_SPELLS == '1')

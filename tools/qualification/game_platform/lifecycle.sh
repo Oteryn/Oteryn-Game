@@ -76,9 +76,9 @@ import json, pathlib, sys
 print(json.dumps({"executable": str(pathlib.Path(sys.argv[1]).resolve(strict=True))}))
 PY
   else
-    cargo +1.100.0 build --locked --manifest-path "$PLATFORM_SOURCE/portal-rs/Cargo.toml" -p oteryn-portal > "$WORK/portal-build.log" 2>&1 \
+    cargo +1.100.1 build --locked --manifest-path "$PLATFORM_SOURCE/portal-rs/Cargo.toml" -p oteryn-portal > "$WORK/portal-build.log" 2>&1 \
       || game_platform_fail platform binary_build_failed
-    cargo +1.100.0 metadata --manifest-path "$PLATFORM_SOURCE/portal-rs/Cargo.toml" --no-deps --format-version 1 > "$WORK/portal-meta.json"
+    cargo +1.100.1 metadata --manifest-path "$PLATFORM_SOURCE/portal-rs/Cargo.toml" --no-deps --format-version 1 > "$WORK/portal-meta.json"
   fi
 }
 game_platform_start() {

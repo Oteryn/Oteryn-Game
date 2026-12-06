@@ -157,7 +157,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         if: matrix.shard.entry == 'game_platform' || matrix.shard.env.NODE_BOOT_SPELLS == '1'
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       # Only spell preflight and portal-specific builds still invoke Cargo here.
       - name: Restore trimmed Cargo cache from protected main
@@ -169,10 +169,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       - name: Normalize source mtimes for the restored Cargo cache
         if: matrix.shard.entry == 'game_platform' || matrix.shard.env.NODE_BOOT_SPELLS == '1'

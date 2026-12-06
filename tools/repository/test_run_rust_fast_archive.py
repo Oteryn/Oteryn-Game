@@ -126,7 +126,7 @@ sys.exit(code)
         result = self.invoke("run")
         self.assertEqual(result.returncode, 0, result.stderr)
         args = json.loads((self.root / "calls").read_text())
-        self.assertEqual(args[:3], ["+1.100.0", "nextest", "run"])
+        self.assertEqual(args[:3], ["+1.100.1", "nextest", "run"])
         self.assertEqual(args[args.index("--archive-file") + 1], str(self.artifact / "unit-tests.tar.zst"))
         self.assertEqual(args[args.index("--partition") + 1], "hash:2/5")
         self.assertEqual(args[args.index("-E") + 1],

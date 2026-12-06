@@ -118,7 +118,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                             selected = [dispatch]
                         actual_shard, actual_units, actual_jobs, *args = actual.splitlines()
                         self.assertEqual((actual_shard, actual_units, actual_jobs), (shard, units, jobs))
-                        self.assertEqual(args[:3], ["+1.100.0", "nextest", "archive"])
+                        self.assertEqual(args[:3], ["+1.100.1", "nextest", "archive"])
                         self.assertEqual([args[i + 1] for i, arg in enumerate(args) if arg == "-p"], selected)
                         features = [args[i + 1] for i, arg in enumerate(args) if arg == "--features"]
                         self.assertEqual(features, [] if archive == "lib" else ["test-support"])

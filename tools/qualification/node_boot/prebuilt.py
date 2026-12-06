@@ -15,7 +15,7 @@ import tempfile
 from matrix import ROOT, pinned_sha, validate_shard
 
 
-CARGO = ("cargo", "+1.100.0")
+CARGO = ("cargo", "+1.100.1")
 SERVER_BINS = ("oteryn-game-server", "oteryn-game-ops", "oteryn-game-migrate")
 LIBTEST = "node-boot-libtest"
 COMPILER = "oteryn-world-bundle-compiler"
@@ -98,7 +98,7 @@ def identity(variant, platform_source=None):
         raise ValueError("invalid Node boot checkout identity")
     manifest = {
         "head": head, "workspace": workspace, "variant": variant,
-        "toolchain": "1.100.0", "features": list(FEATURES.get(variant, ())),
+        "toolchain": "1.100.1", "features": list(FEATURES.get(variant, ())),
         "profile": {"world-compiler": "release", "server-seam": "test", "platform": "dev"}.get(variant, "dev+test"),
     }
     if variant == "platform":
