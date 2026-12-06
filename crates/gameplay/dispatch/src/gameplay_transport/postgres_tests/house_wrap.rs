@@ -36,6 +36,7 @@ enum WrapFault {
     None,
     CommitRollback,
     CommitAckLost,
+    CommittedBeforeAclEdit,
     PreflightRead,
     ContendedReceipt,
 }
@@ -68,6 +69,11 @@ fn house_wrap_unreadable_preflight_settles_on_resume_postgres() -> TestResult {
 #[test]
 fn house_wrap_lost_ack_and_unreadable_receipt_settles_on_resume_postgres() -> TestResult {
     run_wrap_case(false, false, WrapFault::CommitAckLost)
+}
+
+#[test]
+fn house_wrap_committed_before_acl_edit_replays_on_resume_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::CommittedBeforeAclEdit)
 }
 
 #[test]
@@ -171,7 +177,10 @@ async fn scenario(
         .await
         .map_err(debug)?;
     let base = Dependencies::new()?;
-    let reconnects = matches!(fault, WrapFault::CommitAckLost | WrapFault::PreflightRead);
+    let reconnects = matches!(
+        fault,
+        WrapFault::CommitAckLost | WrapFault::CommittedBeforeAclEdit | WrapFault::PreflightRead
+    );
     let world = if handles || reconnects {
         super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
@@ -1017,7 +1026,16 @@ async fn resume_lost_wrap(
         admitted.game_session_id,
         CommandId::new(command).map_err(debug)?,
     );
-    let result = if matches!(fault, WrapFault::CommitAckLost) {
+    let committed = matches!(fault, WrapFault::CommittedBeforeAclEdit);
+    let result = if committed {
+        let (result, stalled) =
+            crate::durability::house_wrap::with_house_wrap_stalled_commit_response(Box::pin(
+                exchange(owner, &mut admitted, command, request),
+            ))
+            .await;
+        assert!(stalled, "the wrap must commit before losing its response");
+        result
+    } else if matches!(fault, WrapFault::CommitAckLost) {
         let armed = Arc::new(AtomicBool::new(true));
         let result = crate::durability::house_wrap::with_house_wrap_commit_transport_loss(
             Arc::clone(&armed),
@@ -1040,7 +1058,20 @@ async fn resume_lost_wrap(
     let error = result.expect_err("a failed wrap must withhold the reply");
     assert!(error.to_string().contains("AdmittedThenDisconnected"), "{error}");
     assert!(owner.states.command_ingress.pending_reconciliation(reference));
-    assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+    let (key, in_house, expected_reply) = if committed {
+        (
+            "oteryn:item.tibia.i6371",
+            false,
+            wire::Reply::Committed(request.expected_revision + 1),
+        )
+    } else {
+        (
+            "oteryn:item.tibia.i6355",
+            true,
+            wire::Reply::Refused(wire::Refusal::Stale),
+        )
+    };
+    assert_custody(h, key, in_house).await?;
     h.root.await_ready().await?;
     assert_eq!(
         owner
@@ -1049,6 +1080,9 @@ async fn resume_lost_wrap(
         ControlLossResult::Recorded
     );
 
+    if committed {
+        edit_wrap_guest_list(h, &admitted, command + 1, request.acl_revision).await?;
+    }
     if matches!(fault, WrapFault::CommitAckLost) {
         let armed = Arc::new(AtomicBool::new(true));
         assert_eq!(
@@ -1075,12 +1109,51 @@ async fn resume_lost_wrap(
     )
     .await?;
     assert_on_house_entry_threshold(owner, successor).await?;
-    assert_eq!(
-        wire::Reply::decode(&reply),
-        Some(wire::Reply::Refused(wire::Refusal::Stale))
-    );
+    assert_eq!(wire::Reply::decode(&reply), Some(expected_reply));
     assert!(!owner.states.command_ingress.pending_reconciliation(reference));
-    assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+    assert_custody(h, key, in_house).await
+}
+
+async fn edit_wrap_guest_list(
+    h: &Harness,
+    admitted: &AdmittedSession,
+    command: u64,
+    original_acl: u64,
+) -> TestResult {
+    // Seed a guest-list edit through the ACL triggers. Adding the owner to
+    // the guest list leaves their effective OWNER grant unchanged.
+    let session = admitted.game_session_id.as_bytes().as_slice();
+    let command = command.to_string();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query(
+        "WITH edit AS (
+            INSERT INTO game_house_management_receipts(
+                game_session_id,command_id,character_id,world_id,house_key,
+                request_binding,result_revision,action_kind,list_key)
+            SELECT encode($1,'hex')::uuid,$2::text::numeric,owner_character_id,world_id,house_key,
+                   decode(repeat('01',32),'hex'),acl_revision+1,1,'guest'
+            FROM game_house_properties
+            WHERE world_id=encode($3,'hex')::uuid AND house_key=$4 AND acl_revision=$5::text::numeric
+            RETURNING world_id,house_key,list_key,character_id
+         )
+         INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
+         SELECT world_id,house_key,list_key,character_id FROM edit",
+    )
+    .bind(session)
+    .bind(&command)
+    .bind(admitted.world_id.as_bytes().as_slice())
+    .bind(HOUSE)
+    .bind(original_acl.to_string())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "SELECT game_house_management_acl_advance(encode($1,'hex')::uuid,$2::text::numeric)",
+    )
+    .bind(session)
+    .bind(&command)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
