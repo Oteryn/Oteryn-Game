@@ -14,6 +14,7 @@ use crate::gameplay_transport::spell_premium_coordinator::{
     PremiumActivation, RegisteredPremiumClock, SpellPremiumCoordinator, clock_registration,
 };
 use crate::premium::{PremiumConsumer, TrustedNow};
+use oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind;
 use oteryn_protocol_oteryn::{decode_snapshot_chunk, decode_wire_envelope};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -158,7 +159,9 @@ fn premchan_scenario() -> TestResult {
         owner.premium_only = true;
         assert!(matches!(
             owner.begin_premium_channel_entry(account, pending).await,
-            Err(AdmissionRefusal::PremiumRequired)
+            Err(AdmissionRefusal::PremiumRequired(
+                PremiumTriggerKind::PremiumOnlyChannel
+            ))
         ));
         assert_eq!(
             owner
@@ -221,20 +224,26 @@ fn premchan_scenario() -> TestResult {
         assert!(!current_check(scope, 1, "policy-1"));
         assert!(matches!(
             owner.begin_premium_channel_entry(account, pending).await,
-            Err(AdmissionRefusal::PremiumRequired)
+            Err(AdmissionRefusal::PremiumRequired(
+                PremiumTriggerKind::PremiumOnlyChannel
+            ))
         ));
         consumer.prove_for_test(evidence(now, EntitlementState::Revoked));
         assert!(!current_check(scope, 1, "policy-1"));
         assert!(matches!(
             owner.begin_premium_channel_entry(account, pending).await,
-            Err(AdmissionRefusal::PremiumRequired)
+            Err(AdmissionRefusal::PremiumRequired(
+                PremiumTriggerKind::PremiumOnlyChannel
+            ))
         ));
         consumer.prove_for_test(evidence(now, EntitlementState::Active));
         *clock.0.lock().map_err(debug)? = None;
         assert!(!current_check(scope, 1, "policy-1"));
         assert!(matches!(
             owner.begin_premium_channel_entry(account, pending).await,
-            Err(AdmissionRefusal::PremiumRequired)
+            Err(AdmissionRefusal::PremiumRequired(
+                PremiumTriggerKind::PremiumOnlyChannel
+            ))
         ));
         assert_eq!(counts(&h).await?, before);
         // Expiry/revocation does not evict an incumbent: real serve_admitted still emits its

@@ -597,9 +597,12 @@ account to access this area."). Crystal additionally checks special tiles in mov
 
 Authenticated fresh admission, including destination admission after a safe Channel switch
 (§7), requires current Premium from the existing PREM-1 owner for a premium-only Channel.
-Missing, expired, revoked, uncertain or not-yet-delivered Premium fails closed with the typed
-`PremiumRequired` refusal through the existing rejection path: no player reservation, nonce
-consumption, session/lease or Character mutation. No paid queue/switch priority is granted.
+Missing, expired, revoked, uncertain or not-yet-delivered Premium fails closed with
+`PremiumRequired(PremiumOnlyChannel)`. If the bootstrap selects `PREMIUM_REFUSAL_V1` (739),
+the server sends a single generation-zero `ProtocolError` with code 1126 and the Premium-only
+Channel trigger before closing. Legacy clients receive a silent close. A refusal leaves no
+player reservation, nonce consumption, session/lease or Character mutation. No paid queue/switch
+priority is granted.
 A bounded two-second warm-up may start the existing account puller after authentication;
 failed/cancelled attempts release their temporary registration without stopping another
 session's pulls. PREM-1 may maintain its own evidence fences; this grants no gameplay write.
