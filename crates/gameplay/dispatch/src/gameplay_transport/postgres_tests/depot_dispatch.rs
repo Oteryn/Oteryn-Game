@@ -348,6 +348,7 @@ enum Mode {
     ManualSort,
     Retrieve,
     StashActions(stash_cases::ActionCase),
+    StashFailure(stash_cases::FailureCase),
 }
 
 #[test]
@@ -383,6 +384,29 @@ fn stash_bulk_matching_and_nested_contents_commit_on_wire() -> TestResult {
 #[test]
 fn stash_chosen_quantity_preserves_the_source_remainder_on_wire() -> TestResult {
     run_stash_actions(stash_cases::ActionCase::Quantity)
+}
+
+#[test]
+fn stash_browse_failure_returns_sequenced_rejection() -> TestResult {
+    run_stash_failure(stash_cases::FailureCase::Browse)
+}
+
+#[test]
+fn stash_withdrawal_failure_returns_sequenced_rejection() -> TestResult {
+    run_stash_failure(stash_cases::FailureCase::Withdraw)
+}
+
+#[test]
+fn stash_withdrawal_returns_receipt_when_page_refresh_fails() -> TestResult {
+    run_stash_failure(stash_cases::FailureCase::Refresh)
+}
+
+fn run_stash_failure(case: stash_cases::FailureCase) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-failure",
+        256 << 20,
+        move || scenario_with_premium(true, false, false, false, false, None, Mode::StashFailure(case)),
+    )
 }
 
 fn run_stash_actions(case: stash_cases::ActionCase) -> TestResult {
@@ -1273,6 +1297,14 @@ fn scenario_with_premium(
             if stash_premium.is_some() {
                 owner.premium_coordinator = Some(&premium);
                 owner.admit_premium(id(40), session);
+            }
+            if let Mode::StashFailure(case) = mode {
+                stash_cases::read_or_write_failure(&owner, admitted, &harness.pool, handle, case)
+                    .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
             }
             assert_eq!(
                 owner.session_premium_gate(session).await.premium_current(),

@@ -6,8 +6,36 @@ use super::equipment_move::native_for_move;
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
 use crate::durability::character_stash::StashRequest;
-use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{CommandId, CommandRef, CommandStatus, ExactActorRef};
 use oteryn_protocol_oteryn::stash::*;
+use oteryn_protocol_oteryn::world_interaction::WorldInteractionWireError;
+
+pub(super) fn rejected_reply(page: u32) -> StashReply {
+    StashReply {
+        outcome: StashOutcome::Rejected,
+        stowed_quantity: 0,
+        transaction: None,
+        page,
+        has_more: false,
+        rows: Vec::new(),
+    }
+}
+
+/// Encode the same typed result for world and House connections.
+pub(crate) fn encode_command_reply(
+    reply: &StashReply,
+) -> Result<(CommandStatus, Vec<u8>), WorldInteractionWireError> {
+    let payload = encode_stash_reply(reply)?;
+    if decode_stash_reply(&payload)? != *reply {
+        return Err(WorldInteractionWireError::Malformed);
+    }
+    let status = if reply.outcome == StashOutcome::Rejected && reply.transaction.is_none() {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    Ok((status, payload))
+}
 
 pub(super) async fn execute(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
@@ -17,41 +45,42 @@ pub(super) async fn execute(
     filter: Option<StashFilter>,
     selected: Option<ItemKey>,
     row_open: bool,
-) -> Option<StashReply> {
-    let mut reply = StashReply {
-        outcome: StashOutcome::Rejected,
-        stowed_quantity: 0,
-        transaction: None,
-        page: intent.page,
-        has_more: false,
-        rows: Vec::new(),
-    };
+) -> StashReply {
+    let mut reply = rejected_reply(intent.page);
     let Some(fence) = command.item_fence else {
-        return Some(reply);
+        return reply;
     };
-    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
+    let Ok((current, _)) = super::FreshAdmissionStore::from_root(admission.root.clone())
         .current_session_at(command.game_session_id)
         .await
-        .ok()?
-        .0;
+    else {
+        return reply;
+    };
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
     {
-        return Some(reply);
+        return reply;
     }
-    let permit = admission.spell_lane_permit().await?;
+    let Some(permit) = admission.spell_lane_permit().await else {
+        return reply;
+    };
     let (native, reachable, hireling) = access(admission, actor, command).await;
     let reachable = reachable || hireling.is_some();
     let live_allowed = native.is_some();
     // Historical receipt identity is independent of current gameplay eligibility.
     // Never use it to reopen a view or reacquire current mutation authority.
-    let replay_content = admission.active_generation?.native_gameplay()?;
+    let Some(replay_content) = admission
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+    else {
+        return reply;
+    };
     let native = native.unwrap_or(replay_content);
+    let Ok(command_id) = CommandId::new(command.command_id) else {
+        return reply;
+    };
     let request = StashRequest {
-        command: CommandRef::new(
-            command.game_session_id,
-            CommandId::new(command.command_id).ok()?,
-        ),
+        command: CommandRef::new(command.game_session_id, command_id),
         intent,
         source: match selected {
             Some(ItemKey::Instance(item)) => Some(item),
@@ -61,7 +90,7 @@ pub(super) async fn execute(
         access_refusal: (!reachable).then_some(StashOutcome::NoLocker),
     };
     if intent.action != StashAction::Browse {
-        let previous = admission
+        let Ok(previous) = admission
             .root
             .stash_conversion(
                 &permit,
@@ -74,14 +103,16 @@ pub(super) async fn execute(
                 true,
             )
             .await
-            .ok()?;
+        else {
+            return reply;
+        };
         let receipt = match previous {
             Some(previous) => previous,
-            None if !live_allowed => return Some(reply),
+            None if !live_allowed => return reply,
             None => {
                 if !reachable {
                     reply.outcome = StashOutcome::NoLocker;
-                    return Some(reply);
+                    return reply;
                 }
                 if intent.action.needs_stash_actions()
                     && !admission
@@ -89,10 +120,10 @@ pub(super) async fn execute(
                         .player_trades
                         .physical_service(command.game_session_id)
                 {
-                    return Some(reply);
+                    return reply;
                 }
                 let weights = NativeItemWeights(native).for_admission(admission);
-                if let Some(id) = hireling {
+                let conversion = if let Some(id) = hireling {
                     admission
                         .root
                         .hireling_stash_conversion(
@@ -108,7 +139,6 @@ pub(super) async fn execute(
                             id,
                         )
                         .await
-                        .ok()??
                 } else {
                     admission
                         .root
@@ -123,8 +153,11 @@ pub(super) async fn execute(
                             false,
                         )
                         .await
-                        .ok()??
-                }
+                };
+                let Ok(Some(receipt)) = conversion else {
+                    return reply;
+                };
+                receipt
             }
         };
         reply.outcome = receipt.outcome;
@@ -140,7 +173,7 @@ pub(super) async fn execute(
         }
     } else {
         if !live_allowed {
-            return Some(reply);
+            return reply;
         }
         reply.outcome = if reachable {
             StashOutcome::Opened
@@ -149,7 +182,7 @@ pub(super) async fn execute(
         };
     }
     if reachable && live_allowed {
-        (reply.rows, reply.has_more) = if let Some(filter) = filter {
+        let page = if let Some(filter) = filter {
             let catalogue = browse::catalogue(native, admission.states.chat.npc_talk(), &filter);
             admission
                 .root
@@ -162,16 +195,20 @@ pub(super) async fn execute(
                     &catalogue,
                 )
                 .await
-                .ok()?
         } else {
             admission
                 .root
                 .read_stash_page(admission.character, fence.character_id, intent.page, native)
                 .await
-                .ok()?
         };
+        match page {
+            Ok(page) => (reply.rows, reply.has_more) = page,
+            // The mutation and its receipt are already durable. The page is a separate read.
+            Err(_) if reply.transaction.is_some() => {}
+            Err(_) => reply.outcome = StashOutcome::Rejected,
+        }
     }
-    Some(reply)
+    reply
 }
 
 async fn access<'g>(

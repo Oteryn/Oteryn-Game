@@ -43,7 +43,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             selected,
             row_open,
         )
-        .await?;
+        .await
+        .unwrap_or_else(|| crate::gameplay_transport::stash::rejected_reply(intent.page));
     if !admitted
         .continuity
         .selected_capabilities

@@ -194,6 +194,96 @@ async fn stash_delta(client: &mut DuplexStream) -> TestResult<StashReply> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FailureCase {
+    Browse,
+    Withdraw,
+    Refresh,
+}
+
+pub(super) async fn read_or_write_failure(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    source: ItemHandle,
+    case: FailureCase,
+) -> TestResult {
+    use super::write_text_depot_session::exchange;
+
+    runtime_role(owner.root).await?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 18, 37, 62])
+            .ok_or("stash capability")?;
+    exchange(owner, &mut admitted, async |client| {
+        let opened = conversion_result(client, 1, StashAction::Browse, CommandStatus::Accepted).await?;
+        assert_eq!(opened.outcome, StashOutcome::Opened);
+        assert_eq!(stash_delta(client).await?, opened);
+        let stowed = conversion_result(client, 2, StashAction::Stow(source), CommandStatus::Accepted).await?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        assert_eq!(stowed.rows[0].quantity, 100);
+        assert_eq!(stash_delta(client).await?, stowed);
+
+        let withdraw = StashAction::Withdraw { row: stowed.rows[0].handle, amount: 37 };
+        let (action, filter, status) = match case {
+            FailureCase::Browse => {
+                sqlx::query("REVOKE SELECT ON game_character_stash_balances FROM oteryn_game_runtime")
+                    .execute(pool).await?;
+                (StashAction::Browse, None, CommandStatus::Rejected)
+            }
+            FailureCase::Withdraw => {
+                sqlx::query("REVOKE SELECT ON game_character_stash_operations FROM oteryn_game_runtime")
+                    .execute(pool).await?;
+                (withdraw, None, CommandStatus::Rejected)
+            }
+            FailureCase::Refresh => {
+                // Only the filtered page read depends on this function in the stash path.
+                sqlx::query("REVOKE EXECUTE ON FUNCTION pg_catalog.jsonb_to_recordset(jsonb) FROM PUBLIC")
+                    .execute(pool).await?;
+                (withdraw, Some(StashFilter::default()), CommandStatus::Accepted)
+            }
+        };
+        let payload = encode_stash_query(StashIntent { page: 0, action }, filter.as_ref())
+            .map_err(debug)?;
+        send_bytes(client, 3, COMMAND_TYPE_STASH_INTENT, &payload).await?;
+        let wire_reply = raw_result(client, 3, status).await;
+        let transaction: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT uuid_send(transaction_id) FROM game_character_stash_operations WHERE command_id=3",
+        ).fetch_optional(pool).await?;
+        assert_eq!(transaction.is_some(), case == FailureCase::Refresh);
+        let reply = decode_stash_reply(&wire_reply?).map_err(debug)?;
+        assert_eq!(stash_delta(client).await?, reply);
+        assert!(reply.rows.is_empty());
+        assert!(!reply.has_more);
+
+        match case {
+            FailureCase::Browse => {
+                sqlx::query("GRANT SELECT ON game_character_stash_balances TO oteryn_game_runtime")
+                    .execute(pool).await?;
+            }
+            FailureCase::Withdraw => {
+                sqlx::query("GRANT SELECT ON game_character_stash_operations TO oteryn_game_runtime")
+                    .execute(pool).await?;
+            }
+            FailureCase::Refresh => {
+                sqlx::query("GRANT EXECUTE ON FUNCTION pg_catalog.jsonb_to_recordset(jsonb) TO PUBLIC")
+                    .execute(pool).await?;
+            }
+        }
+        if case == FailureCase::Refresh {
+            assert_eq!(reply.outcome, StashOutcome::Committed);
+            assert_eq!(reply.transaction.ok_or("wire receipt")?.as_slice(), transaction.ok_or("durable receipt")?);
+        } else {
+            assert_eq!(reply.outcome, StashOutcome::Rejected);
+            assert_eq!(reply.transaction, None);
+            assert_eq!(transaction, None);
+        }
+        let reopened = conversion_result(client, 4, StashAction::Browse, CommandStatus::Accepted).await?;
+        assert_eq!(reopened.outcome, StashOutcome::Opened);
+        assert_eq!(reopened.rows[0].quantity, if case == FailureCase::Refresh { 63 } else { 100 });
+        Ok(())
+    }).await
+}
+
 pub(super) async fn stackable_only(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
