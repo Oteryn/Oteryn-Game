@@ -39,7 +39,7 @@ use command::CommandOutcome;
 mod cooldowns;
 mod effects;
 mod native_cues;
-mod outbound;
+pub(crate) mod outbound;
 use outbound::write_frame;
 mod result;
 mod route;
@@ -189,7 +189,7 @@ impl Drop for ServeState {
     }
 }
 
-enum ServeEnd {
+pub(crate) enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
     ControlLost(&'static str),

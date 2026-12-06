@@ -397,7 +397,7 @@ fn resumed_forge_refusal(
                             },
                         )
                     };
-                    // Both retries must replay the refusal regardless of the replacement bytes.
+                    // Replacement bytes cannot change either the original refusal or the capability gate.
                     let first = if valid_request {
                         &valid[..]
                     } else {
@@ -413,10 +413,19 @@ fn resumed_forge_refusal(
                         .iter()
                         .filter_map(|frame| decode_wire_envelope(frame).ok())
                         .filter(|envelope| envelope.message_type() == MessageType::CommandResult);
-                    for expected_status in [
-                        status,
-                        CommandStatus::DuplicateReplay,
-                        CommandStatus::DuplicateReplay,
+                    let (replay_status, replay_payload) = if admitted
+                        .continuity
+                        .selected_capabilities
+                        .command_selected(COMMAND_TYPE_FORGE_WORLD_OPEN)
+                    {
+                        (CommandStatus::DuplicateReplay, expected_payload)
+                    } else {
+                        (CommandStatus::Rejected, &[][..])
+                    };
+                    for (expected_status, expected_payload) in [
+                        (status, expected_payload),
+                        (replay_status, replay_payload),
+                        (replay_status, replay_payload),
                     ] {
                         let result = decode_command_result(
                             results

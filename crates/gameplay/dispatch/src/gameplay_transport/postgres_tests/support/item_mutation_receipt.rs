@@ -55,7 +55,7 @@ pub(super) async fn recover(
         let mut stream = SessionCommandStream::open(Some(ingress), &lost).ok_or("resume stream")?;
         let id = reference.command_id().get();
         let sequence = lost.continuity.server_sequence;
-        let Ok(CommandAction::Replay(frame)) =
+        let Ok(CommandAction::Replay(frame, _)) =
             stream.begin(id, lost.continuity.connection_generation, sequence, false)
         else {
             return Err("the original command must replay before opening any live view".into());

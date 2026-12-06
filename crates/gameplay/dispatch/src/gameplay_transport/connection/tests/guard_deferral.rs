@@ -12,6 +12,7 @@ struct GuardAuthority {
     failure: Cell<Option<fn() -> DurabilityError>>,
     activity: bool,
     retry: bool,
+    training_unavailable: Cell<bool>,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
@@ -67,6 +68,10 @@ impl FreshAdmissionAuthority for GuardAuthority {
         } else {
             Ok(())
         }
+    }
+
+    async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
+        !self.training_unavailable.replace(false)
     }
 
     async fn paced_step(
@@ -158,7 +163,6 @@ impl FreshAdmissionAuthority for GuardAuthority {
 
 fn guard_case(
     failure: fn() -> DurabilityError,
-    transient: bool,
     command_type: u32,
     capabilities: &'static [u32],
     house: bool,
@@ -228,15 +232,17 @@ fn guard_case(
                     });
                 }
                 let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
-                for activity in [false, true] {
+                let selected = admitted.continuity.selected_capabilities.command_selected(command_type);
+                for (activity, training_unavailable) in [(false, false), (true, false), (false, true)] {
                     let authority = GuardAuthority {
                         movement: StepAuthority {
                             steps: RefCell::new(Vec::new()),
                             tutorial_notices: Default::default(),
                         },
-                        failure: Cell::new(Some(failure)),
+                        failure: Cell::new((!training_unavailable).then_some(failure)),
                         activity,
                         retry: false,
+                        training_unavailable: Cell::new(training_unavailable),
                         commands: Default::default(),
                     };
                     let (end, frames) = drive_session(
@@ -246,7 +252,8 @@ fn guard_case(
                             refused.clone(),
                             refused.clone(),
                             command(1, 2, step, StepDirection::North),
-                        ],
+                            command(1, 3, step, StepDirection::North),
+                        ][..if selected { 3 } else { 4 }],
                     )
                     .await?;
                     assert!(
@@ -263,63 +270,62 @@ fn guard_case(
                             oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                         })
                         .collect::<Result<Vec<_>, _>>()?;
-                    if transient {
-                        assert_eq!(
-                            results.len(),
-                            3,
-                            "busy guard must keep the command stream open"
-                        );
-                        assert_eq!(results[0].command_id, 1);
-                        assert_eq!(results[0].status, CommandStatus::Rejected);
-                        match command_type {
-                            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
-                                assert_eq!(
-                                    decode_step_result(results[0].payload),
-                                    Ok(StepDisposition::Rejected)
-                                );
-                                assert_eq!(
-                                    results[0].payload,
-                                    &[0x08, 0x03],
-                                    "STEP refusal receipt in House={house}"
-                                );
-                            }
-                            COMMAND_TYPE_CHAT_INTENT
-                                if capabilities.contains(&CAPABILITY_CHAT_V1) =>
-                            {
-                                assert_eq!(
-                                    decode_chat_intent_result(results[0].payload),
-                                    Ok(ChatIntentResult {
-                                        disposition: ChatDisposition::Rejected,
-                                        wait_seconds: 0,
-                                    })
-                                );
-                            }
-                            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
-                                assert_eq!(results[0].payload, &[0x08, 0x06]);
-                                assert_eq!(
-                                    oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
-                                    Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
-                                );
-                            }
-                            _ => assert!(results[0].payload.is_empty()),
+                    assert_eq!(
+                        results.len(),
+                        if selected { 3 } else { 4 },
+                        "unavailable guard must keep the command stream open"
+                    );
+                    assert_eq!(results[0].command_id, 1);
+                    assert_eq!(results[0].status, CommandStatus::Rejected);
+                    match command_type {
+                        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+                            assert_eq!(
+                                decode_step_result(results[0].payload),
+                                Ok(StepDisposition::Rejected)
+                            );
+                            assert_eq!(
+                                results[0].payload,
+                                &[0x08, 0x03],
+                                "STEP refusal receipt in House={house}"
+                            );
                         }
-                        assert_eq!(results[1].command_id, 1);
-                        assert_eq!(results[1].status, CommandStatus::DuplicateReplay);
-                        assert_eq!(results[1].payload, results[0].payload);
-                        assert_eq!(results[2].command_id, 2);
-                        assert_eq!(results[2].status, CommandStatus::Accepted);
-                        assert_eq!(
-                            decode_step_result(results[2].payload),
-                            Ok(StepDisposition::Blocked)
-                        );
-                        assert_eq!(*authority.movement.steps.borrow(), [StepDirection::North]);
-                    } else {
-                        assert!(
-                            results.is_empty(),
-                            "fence mismatch must disconnect before a result"
-                        );
-                        assert!(authority.movement.steps.borrow().is_empty());
+                        COMMAND_TYPE_CHAT_INTENT
+                            if capabilities.contains(&CAPABILITY_CHAT_V1) =>
+                        {
+                            assert_eq!(
+                                decode_chat_intent_result(results[0].payload),
+                                Ok(ChatIntentResult {
+                                    disposition: ChatDisposition::Rejected,
+                                    wait_seconds: 0,
+                                })
+                            );
+                        }
+                        oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+                            assert_eq!(results[0].payload, &[0x08, 0x06]);
+                            assert_eq!(
+                                oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
+                                Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+                            );
+                        }
+                        _ => assert!(results[0].payload.is_empty()),
                     }
+                    assert_eq!(results[1].command_id, 1);
+                    assert_eq!(results[1].status, if selected { CommandStatus::DuplicateReplay } else { CommandStatus::Rejected });
+                    assert_eq!(results[1].payload, results[0].payload);
+                    if !selected {
+                        assert_eq!(results[2].command_id, 2);
+                        assert_eq!(results[2].status, CommandStatus::Rejected);
+                        assert_eq!(decode_step_result(results[2].payload), Ok(StepDisposition::Rejected));
+                    }
+                    let next = &results[results.len() - 1];
+                    assert_eq!(next.command_id, if selected { 2 } else { 3 });
+                    assert_eq!(next.status, CommandStatus::Accepted);
+                    assert_eq!(
+                        decode_step_result(next.payload),
+                        Ok(StepDisposition::Blocked)
+                    );
+                    assert_eq!(*authority.movement.steps.borrow(), [StepDirection::North]);
+
                 }
                 Ok(())
             })
@@ -334,7 +340,6 @@ fn guard_case(
 fn house_transfer_guard_deadline_defers_and_replay_never_executes() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootPassDeadlineExceeded,
-        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         false,
@@ -346,7 +351,6 @@ fn house_transfer_guard_unavailable_defers_and_replay_never_executes() -> Result
 {
     guard_case(
         || DurabilityError::RootUnavailable,
-        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         false,
@@ -354,10 +358,9 @@ fn house_transfer_guard_unavailable_defers_and_replay_never_executes() -> Result
 }
 
 #[test]
-fn house_transfer_guard_fence_mismatch_disconnects() -> Result<(), Box<dyn Error>> {
+fn house_transfer_guard_fence_mismatch_sequences_a_typed_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::Unavailable,
-        false,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         false,
@@ -368,7 +371,6 @@ fn house_transfer_guard_fence_mismatch_disconnects() -> Result<(), Box<dyn Error
 fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootUnavailable,
-        true,
         COMMAND_TYPE_CHAT_INTENT,
         &[CAPABILITY_CHAT_V1],
         false,
@@ -379,14 +381,12 @@ fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn 
 fn unselected_chat_and_unknown_command_keep_empty_guard_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootUnavailable,
-        true,
         COMMAND_TYPE_CHAT_INTENT,
         &[],
         false,
     )?;
     guard_case(
         || DurabilityError::RootUnavailable,
-        true,
         999,
         &[CAPABILITY_CHAT_V1],
         false,
@@ -397,14 +397,12 @@ fn unselected_chat_and_unknown_command_keep_empty_guard_rejection() -> Result<()
 fn house_scope_step_guard_defers_and_replay_never_executes() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootPassDeadlineExceeded,
-        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         true,
     )?;
     guard_case(
         || DurabilityError::RootUnavailable,
-        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         true,
@@ -445,6 +443,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
                     failure: Cell::new(Some(|| DurabilityError::RootUnavailable)),
                     activity: false,
                     retry: false,
+                    training_unavailable: Cell::new(false),
                     commands: Default::default(),
                 };
                 let commands = [
@@ -514,7 +513,6 @@ fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(),
     use oteryn_protocol_oteryn::{attack::CAPABILITY_ATTACK_V1, pvp_expert::*};
     guard_case(
         || DurabilityError::RootUnavailable,
-        true,
         COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
         &[
             CAPABILITY_WORLD_SPATIAL_ENTITIES,
@@ -564,6 +562,7 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
                             failure: Cell::new(Some(failure)),
                             activity,
                             retry: true,
+                            training_unavailable: Cell::new(false),
                             commands: Default::default(),
                         };
                         let payload = wire::encode_charm_progression_request(
@@ -609,5 +608,108 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
         })?
         .join()
         .map_err(|_| "Charm guard scenario thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn retained_reply_rejects_capability_loss_and_changed_durable_generation()
+-> Result<(), Box<dyn Error>> {
+    use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, cyclopedia_character as cyclopedia, decode_command_result,
+        encode_client_command, world_spatial::encode_step_intent,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                for capability_loss in [true, false] {
+                    let authority = GuardAuthority {
+                        movement: StepAuthority {
+                            steps: RefCell::new(Vec::new()),
+                            tutorial_notices: Default::default(),
+                        },
+                        failure: Cell::new(None),
+                        activity: false,
+                        retry: false,
+                        training_unavailable: Cell::new(false),
+                        commands: Default::default(),
+                    };
+                    let mut admitted = positioned()?;
+                    let (command_type, payload) = if capability_loss {
+                        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                            &[cyclopedia::CAPABILITY_CYCLOPEDIA_CHARACTER_V1],
+                        )
+                        .ok_or("Cyclopedia capability")?;
+                        (
+                            cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                            vec![cyclopedia::CharacterTab::GeneralStats as u8],
+                        )
+                    } else {
+                        admitted.item_fence = Some(CurrentCharacterItemFence {
+                            character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
+                                .map_err(|error| format!("{error:?}"))?,
+                            game_session_id: admitted.game_session_id,
+                            connection_generation: ConnectionGeneration::new(1)
+                                .map_err(|error| format!("{error:?}"))?,
+                            character_lease_generation: 1,
+                            runtime_scope: RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id),
+                            scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+                                .map_err(|error| format!("{error:?}"))?,
+                        });
+                        (
+                            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                            encode_step_intent(StepDirection::East),
+                        )
+                    };
+                    assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
+                    let original = encode_client_command(
+                        1,
+                        &ClientCommandValue { command_id: 1, command_type, payload: &payload },
+                    )?;
+                    let (end, replies) = drive_session(&authority, admitted, &[original]).await?;
+                    let ConnectionEnd::AdmittedThenDisconnected(mut resumed) = end else {
+                        return Err("original connection did not finish with continuity".into());
+                    };
+                    let original = replies.iter()
+                        .find_map(|frame| decode_wire_envelope(frame).ok().filter(|envelope| envelope.message_type() == MessageType::CommandResult))
+                        .ok_or("original result envelope")?;
+                    let original_result = decode_command_result(original.payload())?;
+                    assert_eq!(original_result.status, CommandStatus::Accepted);
+                    assert!(!original_result.payload.is_empty());
+
+                    resumed.continuity.connection_generation = 2;
+                    if capability_loss {
+                        resumed.continuity.selected_capabilities = SelectedCapabilities::NONE;
+                    } else {
+                        let fence = resumed.item_fence.as_mut().ok_or("durable fence")?;
+                        fence.connection_generation = ConnectionGeneration::new(2)
+                            .map_err(|error| format!("{error:?}"))?;
+                    }
+                    // A different, ungated replacement cannot authorize the original payload.
+                    let replay = command(2, 1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT.into(), StepDirection::North);
+                    let expected_sequence = resumed.continuity.server_sequence + 1;
+                    let (end, replies) = drive_session(&authority, resumed, &[replay]).await?;
+                    let replay = decode_wire_envelope(replies.last().ok_or("replay reply")?)?;
+                    let result = decode_command_result(replay.payload())?;
+                    assert_eq!(result.command_id, 1);
+                    assert_eq!(result.status, CommandStatus::Rejected, "capability loss = {capability_loss}");
+                    if capability_loss {
+                        assert!(result.payload.is_empty());
+                    } else {
+                        assert_eq!(decode_step_result(result.payload), Ok(StepDisposition::Rejected));
+                    }
+                    assert_ne!(result.payload, original_result.payload);
+                    assert_eq!(replay.server_sequence(), expected_sequence);
+                    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(session) if session.continuity.next_command_id == 2));
+                    assert_eq!(authority.movement.steps.borrow().len(), usize::from(!capability_loss));
+                }
+                Ok(())
+            }).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "replay authorization test thread panicked")?
         .map_err(Into::into)
 }

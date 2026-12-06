@@ -13,7 +13,8 @@ Pages are zero-based. Omit target to select the admitted Character.
 The rich Character achievements recovery and session-generation fence applies.
 A foreign target requires accepted same-world VIP consent from the viewer's
 account. The read uses achievement facts with grant provenance for the
-selected Character.
+selected Character. When separate runs award the same key, each Character's
+earliest retained grant determines that Character's completion time.
 
 ## Reply
 
@@ -28,3 +29,9 @@ Rows sort by grade, name and key before paging at 64 rows per page. Fact count
 and total points describe the selected Character's earned facts for every
 filter. Unselected capability, malformed request or unreadable target receives
 a rejected command with an empty payload.
+
+Before replaying a retained page, the server verifies the original command's
+capability selection, actor, durable generation and the selected Character's
+current visibility. Revoked consent produces a sequenced rejected result with
+an empty payload. A new negotiated request that reaches a stale durable transfer
+guard also receives a sequenced rejection.

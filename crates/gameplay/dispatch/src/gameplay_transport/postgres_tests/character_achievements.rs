@@ -27,12 +27,22 @@ fn character_achievement_metadata_postgres_real_dispatch_and_privacy() -> TestRe
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(ReviewCase::Original).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Character achievements scenario panicked")??;
     Ok(())
 }
-fn scenario() -> TestResult {
+#[derive(Clone, Copy)]
+enum ReviewCase {
+    Original,
+    Replay,
+    Credit,
+}
+
+#[path = "character_achievements/character_achievement_review.rs"]
+mod review;
+
+fn scenario(case: ReviewCase) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     run(async |admin| {
         super::reset();
@@ -391,6 +401,11 @@ fn scenario() -> TestResult {
         eprintln!(
             "POSTGRES_EXECUTED character_achievement_metadata_postgres_real_dispatch_and_privacy"
         );
+        match case {
+            ReviewCase::Original => {}
+            ReviewCase::Replay => review::replay(&h, &owner, &mut admitted, command_id).await?,
+            ReviewCase::Credit => review::credit(&h, &owner, &mut admitted, command_id).await?,
+        }
         h.pool.close().await;
         Ok(())
     })

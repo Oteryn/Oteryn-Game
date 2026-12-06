@@ -17,7 +17,7 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if super::super::character_progression::assert_item_only_fence(&mut tx,&viewer_fence,&node).await?.is_err() { return Ok(Err(CharacterAuthorityError::Rejected)); }
-            let allowed:bool=sqlx::query_scalar(VISIBLE_SQL).bind(viewer_fence.character_id.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            let allowed:bool=character_visible(&mut tx, viewer_fence.character_id, target).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
             let Some(name)=sqlx::query_scalar::<_,String>("SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(target.as_bytes().as_slice()).fetch_optional(&mut *tx).await? else { return Ok(Err(CharacterAuthorityError::Rejected)); };
             let ids: Vec<i16> = sqlx::query_scalar(

@@ -28,6 +28,9 @@ mod native;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/native_tests.rs"]
 mod native_tests;
+#[path = "session_ingress/replay_visibility.rs"]
+mod replay_visibility;
+pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
 pub(super) use pending_use::{
@@ -39,6 +42,7 @@ struct SessionIngress {
     ingress: CommandIngress,
     market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
+    retained_command: Option<RetainedCommand>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
@@ -59,6 +63,8 @@ struct PendingDelivery {
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
     chat: bool,
+    binding: RetainedCommand,
+    bank_parked: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -487,12 +493,13 @@ impl SessionCommands {
 pub(super) enum CommandAction {
     Execute,
     Pending,
-    Replay(Vec<u8>),
+    RetryBank,
+    Replay(Vec<u8>, Box<RetainedCommand>),
 }
 
 /// The connection borrows its session's stream; cancellation releases the active claim
 /// while preserving reservations and terminal truth in the owning Channel.
-pub(super) struct SessionCommandStream {
+pub(crate) struct SessionCommandStream {
     state: Option<Arc<Mutex<SessionIngress>>>,
     next: u64,
     selected: SelectedCapabilities,
@@ -579,12 +586,43 @@ impl SessionCommandStream {
         Some(())
     }
 
+    pub(super) fn begin_command(
+        &mut self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        admitted: &AdmittedSession,
+        sequence: u64,
+        buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        self.reserve(
+            command.command_id,
+            admitted.continuity.connection_generation,
+            sequence,
+            buffered_original,
+            || RetainedCommand::new(command, admitted),
+        )
+    }
+
+    #[cfg(test)]
     pub(super) fn begin(
         &mut self,
         command: u64,
         generation: u64,
         sequence: u64,
         buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        let selected = self.selected;
+        self.reserve(command, generation, sequence, buffered_original, || {
+            RetainedCommand::fixture(selected)
+        })
+    }
+
+    fn reserve(
+        &mut self,
+        command: u64,
+        generation: u64,
+        sequence: u64,
+        buffered_original: bool,
+        binding: impl FnOnce() -> RetainedCommand,
     ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
         use FoundationProtocolError::{CommandOutcomeExpired, CommandSequenceGap};
         let unavailable = (CommandOutcomeExpired, 0);
@@ -605,18 +643,25 @@ impl SessionCommandStream {
         let identity = semantic(id).ok_or(unavailable)?;
         match state.ingress.classify_duplicate(id, &identity) {
             DuplicateDisposition::PendingOriginal => {
-                return Ok(if buffered_original {
-                    // Taking the original out of its pacing buffer is not terminal proof.
-                    // Before any execution await, stop treating it as never dispatched.
-                    let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
-                    if pending.command != command {
-                        return Err(unavailable);
-                    }
-                    pending.buffered_step = false;
-                    CommandAction::Execute
-                } else {
-                    CommandAction::Pending
-                });
+                return Ok(
+                    if state
+                        .pending_delivery
+                        .is_some_and(|pending| pending.bank_parked)
+                    {
+                        CommandAction::RetryBank
+                    } else if buffered_original {
+                        // Taking the original out of its pacing buffer is not terminal proof.
+                        // Before any execution await, stop treating it as never dispatched.
+                        let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
+                        if pending.command != command {
+                            return Err(unavailable);
+                        }
+                        pending.buffered_step = false;
+                        CommandAction::Execute
+                    } else {
+                        CommandAction::Pending
+                    },
+                );
             }
             DuplicateDisposition::ReplayRetainedOutcome(_) => {
                 let frame = encode_duplicate_replay(
@@ -626,7 +671,10 @@ impl SessionCommandStream {
                 )
                 .map_err(|_| unavailable)?;
                 state.result_sequence_floor = sequence + 1;
-                return Ok(CommandAction::Replay(frame));
+                return Ok(CommandAction::Replay(
+                    frame,
+                    Box::new(state.retained_command.ok_or(unavailable)?),
+                ));
             }
             DuplicateDisposition::ConflictChangedInput | DuplicateDisposition::OutcomeExpired => {
                 return Err(unavailable);
@@ -645,6 +693,8 @@ impl SessionCommandStream {
                     proven_native: None,
                     buffered_step: false,
                     chat: false,
+                    binding: binding(),
+                    bank_parked: false,
                 });
                 state.reconciled_sequence = None;
                 Ok(CommandAction::Execute)
@@ -731,7 +781,37 @@ impl SessionCommandStream {
         state.complete_reconciled(id, true, payload)
     }
 
-    #[cfg(test)]
+    /// The receipt proves that this ID belongs to the original NPC command.
+    pub(super) fn bind_reconciled_bank(&mut self, command: u64) -> Option<()> {
+        if let Some(state) = &self.state {
+            let mut state = state.lock().ok()?;
+            let pending = state
+                .pending_delivery
+                .as_mut()
+                .filter(|pending| pending.command == command)?;
+            pending.binding.command_type =
+                oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
+            pending.binding.target = None;
+        }
+        Some(())
+    }
+
+    /// An unresolved Bank operation still owns this ID. Record the reply sequence
+    /// without turning an unknown durable outcome into a terminal command result.
+    pub(super) fn park_bank(&mut self, command: u64, sequence: u64) -> Option<()> {
+        if let Some(state) = &self.state {
+            let mut state = state.lock().ok()?;
+            let pending = state
+                .pending_delivery
+                .as_mut()
+                .filter(|pending| pending.command == command)?;
+            pending.bank_parked = true;
+            pending.sequence = sequence.checked_add(1)?;
+            state.result_sequence_floor = sequence;
+        }
+        Some(())
+    }
+
     pub(super) fn terminalize(&mut self, command: u64, result: &[u8]) -> Option<()> {
         self.terminalize_with(command, result, || {})
     }
@@ -751,9 +831,14 @@ impl SessionCommandStream {
                 TerminalSemanticOutcome::new("command-result", &digest, envelope.server_sequence())
                     .ok()?;
             let mut state = state.lock().ok()?;
+            let binding = state
+                .pending_delivery
+                .filter(|pending| pending.command == command)?
+                .binding;
             let SessionIngress {
                 ingress,
                 retained,
+                retained_command,
                 result_sequence_floor,
                 ..
             } = &mut *state;
@@ -761,6 +846,7 @@ impl SessionCommandStream {
                 .terminalize(CommandId::new(command).ok()?, outcome, || {
                     effect();
                     *retained = Some(result.to_vec());
+                    *retained_command = Some(binding);
                     *result_sequence_floor = envelope.server_sequence();
                 })
                 .ok()?;

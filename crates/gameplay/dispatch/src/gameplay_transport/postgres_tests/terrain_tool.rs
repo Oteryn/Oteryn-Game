@@ -1143,7 +1143,7 @@ async fn recover_dead_archer(
         );
         let mut stream =
             SessionCommandStream::open(Some(ingress), &resumed).ok_or("resumed stream")?;
-        let Ok(CommandAction::Replay(frame)) = stream.begin(
+        let Ok(CommandAction::Replay(frame, _)) = stream.begin(
             ordinal,
             resumed.continuity.connection_generation,
             resumed.continuity.server_sequence,

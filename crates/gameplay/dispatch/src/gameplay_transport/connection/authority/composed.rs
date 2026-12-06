@@ -310,6 +310,32 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), crate::durability::DurabilityError> {
         self.note_activity_input(admitted).await
     }
+    async fn reauthorize_retained_reply(
+        &self,
+        admitted: AdmittedSession,
+        target: Option<[u8; 16]>,
+    ) -> bool {
+        let (Some(fence), Some(actor)) = (admitted.item_fence, admitted.runtime_actor) else {
+            return false;
+        };
+        let target = match target
+            .map(crate::domain::CharacterId::from_bytes)
+            .transpose()
+        {
+            Ok(target) => target,
+            Err(_) => return false,
+        };
+        admitted.controller.is_some()
+            && fence.game_session_id == admitted.game_session_id
+            && fence.connection_generation.get() == admitted.continuity.connection_generation
+            && self.observe_actor_position(actor).await.is_some()
+            && matches!(
+                self.root
+                    .authorize_retained_reply(self.character, self.holder, fence, target)
+                    .await,
+                Ok(true)
+            )
+    }
     async fn activity_scope_snapshot(
         &self,
         admitted: AdmittedSession,

@@ -239,13 +239,20 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { None }
     }
-    /// Holder unavailability/deadline refuses this command; every other error
-    /// means the admitted authority was lost and still closes the connection.
+    /// Holder contention defers input. The command loop uses lost authority to close
+    /// the connection or to refuse a negotiated read that can be safely sequenced.
     fn activity_transfer_input(
         &self,
         _admitted: AdmittedSession,
     ) -> impl Future<Output = Result<(), crate::durability::DurabilityError>> {
         async { Ok(()) }
+    }
+    fn reauthorize_retained_reply(
+        &self,
+        _admitted: AdmittedSession,
+        target: Option<[u8; 16]>,
+    ) -> impl Future<Output = bool> {
+        async move { cfg!(test) && target.is_none() }
     }
     fn activity_scope_snapshot(
         &self,
