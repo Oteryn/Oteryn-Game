@@ -304,7 +304,11 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        self.try_issue_semantic_pass()?.run_before_pool_return(&mut context,move |holder,deadline,context|Box::pin(async move {
+        let pass = self.try_issue_semantic_pass().map_err(|error| match error {
+            DurabilityError::RootTaskFailed => DurabilityError::Unavailable,
+            error => error,
+        })?;
+        pass.run_before_pool_return(&mut context,move |holder,deadline,context|Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:stash:' || encode($1,'hex') || ':' || $2,0))")

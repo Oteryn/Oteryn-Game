@@ -13,7 +13,8 @@ pub(super) fn covers(command_type: u32) -> bool {
     )
 }
 
-pub(super) fn finish(
+pub(super) async fn finish(
+    authority: &impl FreshAdmissionAuthority,
     dispatch: Option<Dispatch>,
     admitted: &AdmittedSession,
     commands: &SessionCommandStream,
@@ -22,12 +23,16 @@ pub(super) fn finish(
     if let Some(dispatch) = dispatch {
         return Ok(dispatch);
     }
-    if let Some(fence) = admitted.item_fence {
-        commands
-            .retain_owner_receipt(fence, command)
-            .ok_or(ServeEnd::Disconnected)?;
-    }
-    Err(ServeEnd::Disconnected)
+    let fence = admitted.item_fence.ok_or(ServeEnd::Disconnected)?;
+    commands
+        .retain_owner_receipt(fence, command)
+        .ok_or(ServeEnd::Disconnected)?;
+    // Use the same original identity on this socket and on a replacement.
+    // A miss, mismatch or unreadable receipt must leave the ordinal pending.
+    owner_reply(authority, *admitted, command)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?
+        .ok_or(ServeEnd::Disconnected)
 }
 
 pub(in crate::gameplay_transport) async fn reconcile(
@@ -45,33 +50,47 @@ pub(in crate::gameplay_transport) async fn reconcile(
     };
     // The original receipt fence was captured on the issuing connection. Use
     // neither the replacement's authority nor its input to reconstruct the result.
-    let receipt = authority
-        .replay_or_fence(
-            AdmittedSession {
-                item_fence: Some(pending.fence),
-                ..original
-            },
-            command,
-        )
-        .await?;
-    let (status, payload) = match (pending.command_type, receipt) {
-        (stash::COMMAND_TYPE_STASH_INTENT, Some(CommandReceipt::Stash(receipt))) => {
-            let (intent, _) = stash::decode_stash_query(command.payload)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
-            crate::gameplay_transport::stash::encode_command_reply(
-                &crate::gameplay_transport::stash::receipt_reply(intent.page, receipt),
-            )
-            .map_err(|_| DurabilityError::InvalidStoredState)?
-        }
-        (
-            stash::COMMAND_TYPE_STASH_ROW_ACTION | COMMAND_TYPE_DEPOT_SEARCH,
-            Some(CommandReceipt::Payload(payload)),
-        ) => (CommandStatus::Accepted, payload),
-        // A miss or a mismatched receipt still gives no outcome for this
-        // issued command. The reservation survives another recovery attempt.
-        _ => return Ok(false),
+    let Some(reply) = owner_reply(
+        authority,
+        AdmittedSession {
+            item_fence: Some(pending.fence),
+            ..original
+        },
+        command,
+    )
+    .await?
+    else {
+        return Ok(false);
+    };
+    let (status, payload) = match reply {
+        Dispatch::Stash(reply) => crate::gameplay_transport::stash::encode_command_reply(&reply)
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        Dispatch::Reply(status, payload) => (status, payload),
+        _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok(commands
         .complete_owner_receipt(&pending, status == CommandStatus::Rejected, &payload)
         .is_some())
+}
+
+async fn owner_reply(
+    authority: &impl FreshAdmissionAuthority,
+    original: AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> Result<Option<Dispatch>, DurabilityError> {
+    let receipt = routing::receipt::probe(authority, original, command).await?;
+    Ok(match (command.command_type, receipt) {
+        (stash::COMMAND_TYPE_STASH_INTENT, Some(CommandReceipt::Stash(receipt))) => {
+            let (intent, _) = stash::decode_stash_query(command.payload)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            Some(Dispatch::Stash(
+                crate::gameplay_transport::stash::receipt_reply(intent.page, receipt),
+            ))
+        }
+        (
+            stash::COMMAND_TYPE_STASH_ROW_ACTION | COMMAND_TYPE_DEPOT_SEARCH,
+            Some(CommandReceipt::Payload(payload)),
+        ) => Some(Dispatch::Reply(CommandStatus::Accepted, payload)),
+        _ => None,
+    })
 }

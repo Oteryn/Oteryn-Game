@@ -47,7 +47,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .await;
     let mut reply = match result {
         Ok(reply) => reply,
-        Err(DurabilityError::CommitOutcomeUnknown) if intent.action != StashAction::Browse => {
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed)
+            if intent.action != StashAction::Browse =>
+        {
+            *open_rows = None;
             return None;
         }
         Err(_) => crate::gameplay_transport::stash::rejected_reply(intent.page),

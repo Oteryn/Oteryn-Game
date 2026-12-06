@@ -370,6 +370,7 @@ enum Mode {
     StashActions(stash_cases::ActionCase),
     StashFailure(stash_cases::FailureCase),
     StashReceiptIdentity,
+    StashCommitLoss { read_fails: bool },
 }
 
 #[test]
@@ -433,6 +434,25 @@ fn stash_receipt_probe_requires_exact_wire_and_original_fence() -> TestResult {
         "stash-receipt-identity",
         256 << 20,
         || scenario_with_premium(true, false, false, false, false, None, Mode::StashReceiptIdentity),
+    )
+}
+
+#[test]
+fn channel_stash_post_commit_ack_loss_replays_once() -> TestResult {
+    run_stash_commit_loss(false)
+}
+
+#[test]
+fn channel_stash_post_commit_probe_failure_resumes_once() -> TestResult {
+    run_stash_commit_loss(true)
+}
+
+fn run_stash_commit_loss(read_fails: bool) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-commit-loss",
+        256 << 20,
+        move || scenario_with_premium(true, false, false, false, false, None,
+            Mode::StashCommitLoss { read_fails }),
     )
 }
 
@@ -520,7 +540,7 @@ fn scenario_with_premium(
         super::reset();
         let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         assert_eq!(harness.root.active_world_reset_epoch(world_id).await?, None);
-        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure)) {
+        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure) | Mode::StashCommitLoss { read_fails: true }) {
             let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
             super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
             Some(source)
@@ -1336,6 +1356,13 @@ fn scenario_with_premium(
             if let Mode::StashFailure(case) = mode {
                 stash_cases::read_or_write_failure(&owner, admitted, &harness.pool, handle, case)
                     .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            if let Mode::StashCommitLoss { read_fails } = mode {
+                stash_cases::lost_ack(&owner, admitted, &harness.pool, handle, read_fails).await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);

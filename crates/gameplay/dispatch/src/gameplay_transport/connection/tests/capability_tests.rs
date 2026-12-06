@@ -491,6 +491,7 @@ fn stash_unknown_write_keeps_original_pending() -> Result<(), Box<dyn Error>> {
         payload: Vec<u8>,
         probes: Cell<u8>,
         writes: Cell<u8>,
+        inline_probe: Cell<bool>,
     }
 
     impl FreshAdmissionAuthority for LostCommit {
@@ -520,7 +521,11 @@ fn stash_unknown_write_keeps_original_pending() -> Result<(), Box<dyn Error>> {
                 (1, self.command_type, self.payload.as_slice()),
             );
             if admitted.runtime_actor.is_some() {
-                return Ok(None);
+                if self.writes.get() == 0 {
+                    return Ok(None);
+                }
+                self.inline_probe.set(true);
+                return Err(DurabilityError::Unavailable);
             }
             let probe = self.probes.get();
             self.probes.set(probe + 1);
@@ -664,6 +669,7 @@ fn stash_unknown_write_keeps_original_pending() -> Result<(), Box<dyn Error>> {
                         payload,
                         probes: Cell::new(0),
                         writes: Cell::new(0),
+                        inline_probe: Cell::new(false),
                     };
                     let command = oteryn_protocol_oteryn::encode_client_command(
                         1,
@@ -688,6 +694,7 @@ fn stash_unknown_write_keeps_original_pending() -> Result<(), Box<dyn Error>> {
                         crate::foundation::CommandId::new(1)
                             .map_err(|error| format!("{error:?}"))?,
                     );
+                    assert!(authority.inline_probe.get());
                     assert!(authority.commands.pending_reconciliation(original));
                     assert!(frames.iter().all(|frame| {
                         decode_wire_envelope(frame).is_ok_and(|envelope| {

@@ -1,6 +1,8 @@
 //! Reachable native locker -> existing Character item fence -> stash conversion.
 use super::ComposedFreshAdmission;
 pub(super) mod browse;
+#[cfg(test)]
+pub(super) mod commit_fault;
 use super::connection::UseCommand;
 use super::equipment_move::native_for_move;
 use super::item_ref_admission::NativeItemWeights;
@@ -81,10 +83,10 @@ pub(super) async fn execute(
             .await
         {
             Ok(Some(CommandReceipt::Stash(receipt))) => Some(receipt),
-            Err(error @ (DurabilityError::RootUnavailable | DurabilityError::RootTaskFailed)) => {
-                return Err(error);
-            }
-            Ok(Some(_)) | Err(_) => return Ok(rejected),
+            Ok(Some(_)) => return Ok(rejected),
+            // This observation precedes any writer. Keep read failures separate
+            // from a stale receipt and from an issued write's uncertain result.
+            Err(_) => return Err(DurabilityError::Unavailable),
             Ok(None) => None,
         }
     };
@@ -144,38 +146,49 @@ pub(super) async fn execute(
                 access_refusal: None,
             };
             let weights = NativeItemWeights(native).for_admission(admission);
-            let conversion = if let Some(id) = hireling {
-                admission
-                    .root
-                    .hireling_stash_conversion(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        fence,
-                        request,
-                        native,
-                        &weights,
-                        admission.channel_id,
-                        id,
-                    )
-                    .await
-            } else {
-                admission
-                    .root
-                    .stash_conversion(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        fence,
-                        request,
-                        native,
-                        &weights,
-                    )
-                    .await
+            let conversion = async {
+                if let Some(id) = hireling {
+                    admission
+                        .root
+                        .hireling_stash_conversion(
+                            &permit,
+                            admission.character,
+                            admission.holder,
+                            fence,
+                            request,
+                            native,
+                            &weights,
+                            admission.channel_id,
+                            id,
+                        )
+                        .await
+                } else {
+                    admission
+                        .root
+                        .stash_conversion(
+                            &permit,
+                            admission.character,
+                            admission.holder,
+                            fence,
+                            request,
+                            native,
+                            &weights,
+                        )
+                        .await
+                }
             };
-            let receipt = conversion?;
-            reply = receipt_reply(intent.page, receipt);
-            if receipt.outcome == StashOutcome::Committed {
+            #[cfg(test)]
+            let conversion = commit_fault::observe(command.command_id, conversion).await;
+            #[cfg(not(test))]
+            let conversion = conversion.await;
+            // An uncertain conversion may already have changed custody. Forget
+            // the weapon cache before either the inline receipt or resume wins.
+            if matches!(&conversion, Ok(receipt) if receipt.outcome == StashOutcome::Committed)
+                || matches!(
+                    &conversion,
+                    Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed)
+                )
+            {
                 admission
                     .states
                     .attack
@@ -183,6 +196,7 @@ pub(super) async fn execute(
                     .await
                     .forget_weapon(actor, command.game_session_id);
             }
+            reply = receipt_reply(intent.page, conversion?);
         }
     }
     if reachable {

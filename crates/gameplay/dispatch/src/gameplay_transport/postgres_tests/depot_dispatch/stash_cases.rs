@@ -284,6 +284,38 @@ pub(super) async fn read_or_write_failure(
     }).await
 }
 
+pub(super) async fn lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    source: ItemHandle,
+    read_fails: bool,
+) -> TestResult {
+    use super::super::stash_commit_loss;
+    use super::write_text_depot_session::exchange;
+    use crate::gameplay_transport::stash::commit_fault::CommitFault;
+    let selected = &[4, 6, 18, 37, 62];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), selected).ok_or("stash capability")?;
+    let initial = admitted;
+    let fault = std::sync::Arc::new(CommitFault::default());
+    let mut observed = None;
+    let exchange = fault.scope(exchange(owner, &mut admitted, async |client| {
+        let _ = conversion_result(client, 1, StashAction::Browse, CommandStatus::Accepted).await?;
+        stash_delta(client).await?;
+        let stowed = conversion_result(client, 2, StashAction::Stow(source), CommandStatus::Accepted).await?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        stash_delta(client).await?;
+        observed = Some(stash_commit_loss::withdraw(
+            owner, pool, &fault, client, initial, (3, stowed.rows[0].handle), read_fails,
+        ).await?);
+        Ok(())
+    }));
+    tokio::time::timeout(std::time::Duration::from_secs(25), exchange).await??;
+    let (wire, transaction) = observed.ok_or("post-COMMIT observation")?;
+    stash_commit_loss::verify(owner, pool, admitted, 3, &wire, transaction, read_fails).await
+}
+
 pub(super) async fn receipt_identity(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
