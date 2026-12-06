@@ -87,7 +87,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !admitted.continuity.selected_capabilities.contains(CAPABILITY_INBOX_CONTAINER_V1) {
                     return None;
                 }
-                let _permit = self.spell_lane_permit().await?;
+                let _permit = self.optional_spell_lane_permit().await?;
                 if !super::inbox_container::at_locker(self, admitted.runtime_actor?, fence).await {
                     return None;
                 }

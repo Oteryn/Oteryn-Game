@@ -54,13 +54,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut recipients = Vec::new();
         for member in &plan.members {
-            let Some(fence) = self
-                .current_quest_fence(member.session)
-                .await
-                .map_err(|_| {
-                    CharacterProgressionError::Unavailable(DurabilityError::Unavailable)
-                })?
-            else {
+            let Some(fence) = self.current_quest_fence_durable(member.session).await? else {
                 continue;
             };
             if fence.character_id != member.character {
@@ -285,11 +279,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if entry.row.as_ref().is_some_and(|row| row.race.is_some()) {
             self.freeze_task_board_recipients(permit, entry).await?;
         }
-        if !self.prepare_boss_rewards(entry).await {
-            return Err(CharacterProgressionError::Unavailable(
-                DurabilityError::Unavailable,
-            ));
-        }
+        self.prepare_boss_rewards(entry).await?;
         let plan = self.discover_party_xp(permit, entry).await?;
         let analyser_receipts = self.analyser_receipts(entry.target).await;
         if let Ok(mut receipts) = analyser_receipts.lock() {
@@ -333,9 +323,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 fence
             } else {
-                self.current_quest_fence(session)
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?
+                self.current_quest_fence_durable(session)
+                    .await?
                     .filter(|fence| fence.character_id == character)
                     .ok_or_else(rejected)?
             };
@@ -823,11 +812,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        if !self.prepare_boss_rewards(entry).await {
-            return Err(CharacterProgressionError::Unavailable(
-                DurabilityError::Unavailable,
-            ));
-        }
+        self.prepare_boss_rewards(entry).await?;
         let mut recipients = std::collections::BTreeMap::new();
         for (character, session, lease) in
             super::quest_kill_objectives::boss_objective_recipients(entry)

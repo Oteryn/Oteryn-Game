@@ -170,7 +170,7 @@ async fn check_scope_replay(
         .summon_proposals
         .first()
         .ok_or("native summon proposal")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let mut runtime = deps.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
     let objects = deps.door.lock().await;

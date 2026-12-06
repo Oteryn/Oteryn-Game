@@ -576,7 +576,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // item commit and its effect, so no spell stages or commits a successor of this actor's
         // state meanwhile. `None` is retryable with no side effect while the lane is fenced.
         let mut permit = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(UseDisposition::Rejected)?;
         {
@@ -1281,7 +1281,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             other: Some(change(target, target_definition, to)),
         };
         // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard, as every use.
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Some(Err(UseDisposition::Rejected));
         };
         {

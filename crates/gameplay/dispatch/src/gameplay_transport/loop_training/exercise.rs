@@ -200,7 +200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ticks_left: &mut u32,
     ) -> Option<bool> {
         let context = self.training_context()?;
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let mut slot = self
             .revision_sequencer
             .acquire(run.fence.character_id)

@@ -137,7 +137,7 @@ pub(super) async fn execute(
         return Some(Vec::new());
     }
     // The item mutation lane precedes Channel and database locks.
-    let permit = owner.spell_lane_permit().await?;
+    let permit = owner.optional_spell_lane_permit().await?;
     {
         let runtime = owner.runtime.lock().await;
         let binding = runtime.binding();

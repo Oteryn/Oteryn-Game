@@ -797,7 +797,7 @@ fn holder_fifo_checkout_errors_map_only_through_checkout_outcome() {
         }
         // The Option wrapper hides the checkout error; these routes take
         // `try_spell_lane_permit` or `queued_spell_lane_permit`.
-        for (at, _) in code.match_indices(".spell_lane_permit()") {
+        for (at, _) in code.match_indices(".optional_spell_lane_permit()") {
             violations.push(format!(
                 "{name}: spell_lane_permit() at byte {at} hides its checkout error"
             ));

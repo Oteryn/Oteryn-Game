@@ -171,7 +171,7 @@ pub(in crate::gameplay_transport) async fn resolve(
 )->bool {
     if !owner.states.spell_states.lock().await.pending_hireling_lamps.iter()
         .any(|p|p.actor==actor&&p.session==session){return true}
-    let Some(_lane)=owner.spell_lane_permit().await else{return false};
+    let Some(_lane)=owner.optional_spell_lane_permit().await else{return false};
     run_parked(owner,actor,session).await.is_some()
 }
 

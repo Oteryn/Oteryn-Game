@@ -438,15 +438,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Credit every eligible recipient with the already memoized per-Character death occurrence.
     /// A failed write retains the kill-settle work for retry under the same occurrence.
+    #[cfg(test)]
     pub(super) async fn credit_task_board_kill(
         &self,
         fence: CurrentCharacterGameplayFence,
         race: &str,
         occurrence: [u8; 16],
     ) -> bool {
-        let Ok(occurrence) = ExperienceRewardOccurrence::from_bytes(occurrence) else {
-            return false;
-        };
+        self.credit_task_board_kill_durable(fence, race, occurrence).await.is_ok()
+    }
+
+    pub(super) async fn credit_task_board_kill_durable(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        race: &str,
+        occurrence: [u8; 16],
+    ) -> Result<(), crate::durability::character_progression::CharacterProgressionError> {
+        let occurrence = ExperienceRewardOccurrence::from_bytes(occurrence)?;
         let session = fence.game_session_id;
         let request = TaskBoardCommand {
             cause: QuestCause::CreatureDeath(occurrence),
@@ -456,9 +464,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload_binding: Vec::new(),
             fee_change: None,
         };
-        let Ok(commit) = self.commit_task_board(fence, request, None).await else {
-            self.schedule_quest_refresh(session);
-            return false;
+        let commit = match self.commit_task_board(fence, request, None).await {
+            Ok(commit) => commit,
+            Err(error) => {
+                self.schedule_quest_refresh(session);
+                return Err(error);
+            }
         };
         if commit.replayed || commit.transition.is_some() {
             self.refresh_quest_session(session, false).await;
@@ -467,7 +478,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Keep callbacks current without consuming the owner cadence's pending work.
             self.reload_quest_copy(session).await;
         }
-        true
+        Ok(())
     }
 }
 

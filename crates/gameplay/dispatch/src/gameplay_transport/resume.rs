@@ -271,7 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .player_trades
             .transitioning(attempt.game_session_id)
         {
-            self.spell_lane_permit().await.ok_or(Unavailable)?;
+            self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         }
         let mut loss_deadline = tokio::time::Instant::now()
             + std::time::Duration::from_secs(

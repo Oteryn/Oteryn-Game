@@ -94,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.positioned_player_for_session(session).ok().flatten().map(|(actor, _)| actor)
             };
             let Some(actor) = actor else { continue };
-            let Some(permit) = self.spell_lane_permit().await else { continue };
+            let Some(permit) = self.optional_spell_lane_permit().await else { continue };
             let Ok(Some(fence)) = self.current_quest_fence(session).await else { continue };
             if fence.character_id != projection.character
                 || fence.runtime_scope != scope
@@ -173,7 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }).take(donor::CENTERS.len()).collect::<Vec<_>>()
         };
         for (actor, at, session) in candidates {
-            let Some(_permit) = self.spell_lane_permit().await else { continue };
+            let Some(_permit) = self.optional_spell_lane_permit().await else { continue };
             let Ok(Some(fence)) = self.current_quest_fence(session).await else { continue };
             if !self.root.arena_orphan_can_leave(self.character, self.holder, fence).await.unwrap_or(false) {
                 continue;
@@ -223,7 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return;
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let Ok(Some(mut fence)) = self.current_quest_fence(session).await else {

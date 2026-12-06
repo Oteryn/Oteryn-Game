@@ -114,7 +114,7 @@ pub(super) async fn execute(
         };
     }
 
-    let permit = owner.spell_lane_permit().await?;
+    let permit = owner.optional_spell_lane_permit().await?;
     let (target, origin, generation) = {
         let (mut runtime, states) =
             super::lock_runtime_and_spell_states(&owner.runtime, &owner.states.spell_states).await;
@@ -228,7 +228,7 @@ pub(super) async fn legacy_map_use(
     target: &WorldObjectTarget,
 ) -> Option<Reply> {
     let fence = command.item_fence?;
-    let permit = owner.spell_lane_permit().await?;
+    let permit = owner.optional_spell_lane_permit().await?;
     let native = owner.active_generation?.native_gameplay()?;
     let prepared = {
         let (mut runtime, states) =
@@ -298,7 +298,7 @@ async fn rotate_house_instance(
     command: CommandRef,
     item: [u8; 16],
 ) -> Option<Reply> {
-    let _permit = owner.spell_lane_permit().await?;
+    let _permit = owner.optional_spell_lane_permit().await?;
     let context = {
         let runtime = owner.runtime.lock().await;
         match HouseActionContext::from_native_owner(

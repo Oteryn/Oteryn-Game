@@ -237,7 +237,7 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         use crate::durability::spell_item_transaction as items;
         use crate::durability::spell_items_abi::SpellGroundTarget;
 
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let target = SpellGroundTarget::for_native_tile_read(
             &room,
             &*owner.runtime.lock().await,

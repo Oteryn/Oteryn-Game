@@ -75,7 +75,7 @@ pub(super) async fn execute(
     {
         return rejected();
     }
-    let Some(_permit) = owner.spell_lane_permit().await else {
+    let Some(_permit) = owner.optional_spell_lane_permit().await else {
         return rejected();
     };
     {

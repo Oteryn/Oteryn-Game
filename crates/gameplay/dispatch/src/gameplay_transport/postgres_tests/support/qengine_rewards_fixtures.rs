@@ -945,7 +945,7 @@ pub(super) async fn into_bag(
         .await
         .map_err(|_| "fence")?
         .ok_or("fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())

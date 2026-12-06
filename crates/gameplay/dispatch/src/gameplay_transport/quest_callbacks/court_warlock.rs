@@ -478,7 +478,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.1.notified().await;
         }
 
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return UseDisposition::Rejected;
         };
         self.finish_source_boss_payment(map, admission.id, Ok(true))
@@ -690,7 +690,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|p| p.admission.clone())
         };
         pending_admission()?;
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Some(UseDisposition::Rejected);
         };
         // Reconcile a retained payment before fresh map admission sees the held lever.
@@ -794,7 +794,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if session.is_some() {
             return retry_source_boss_reconcile(self.root, async || {
-                let Some(_permit) = self.spell_lane_permit().await else {
+                let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return Ok(false);
                 };
                 let Some((admission, wire_command, active)) = admission() else {
@@ -822,7 +822,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(false);
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let Some((admission, wire_command, active)) = admission() else {

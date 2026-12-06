@@ -9,6 +9,7 @@ pub(super) struct Input {
     pub(super) arrived_while_buffered: bool,
     pub(super) buffered_original: bool,
     pub(super) received_at: tokio::time::Instant,
+    pub(super) dispatched_at: tokio::time::Instant,
     pub(super) deadline: tokio::time::Instant,
     pub(super) holder_waiter: Option<crate::durability::HolderWaiter>,
     pub(super) park: Option<ParkWake>,
@@ -112,31 +113,44 @@ where
         }
     }
     let buffered_original = matches!(&next, Next::StepDue(_));
-    let (frame, arrived_while_buffered, received_at, deadline, holder_waiter, park, write) =
+    let (frame, arrived_while_buffered, received_at, timing, holder_waiter, park, write) =
         match next {
             // SPEED-1: the buffered step is due; its frame runs now, before any frame held
             // behind it.
             Next::StepDue(wake) => match session.buffered.take() {
-                Some(step) => (
-                    step.frame,
-                    false,
-                    step.received_at,
-                    step.deadline,
-                    step.holder_waiter,
-                    Some(wake),
-                    step.write,
-                ),
+                Some(step) => {
+                    let timing = wake.command_timing(
+                        step.received_at,
+                        step.deadline,
+                        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    );
+                    (
+                        step.frame,
+                        false,
+                        step.received_at,
+                        timing,
+                        step.holder_waiter,
+                        Some(wake),
+                        step.write,
+                    )
+                }
                 None => return Ok(None),
             },
-            Next::Held(frame, behind_step, received_at) => (
-                frame,
-                behind_step,
-                received_at,
-                received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-                None,
-                None,
-                crate::gameplay_transport::WriteState::Absent,
-            ),
+            Next::Held(frame, behind_step, received_at) => {
+                let timing = (
+                    received_at,
+                    received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                );
+                (
+                    frame,
+                    behind_step,
+                    received_at,
+                    timing,
+                    None,
+                    None,
+                    crate::gameplay_transport::WriteState::Absent,
+                )
+            }
             Next::ServerMessage => {
                 return match tokio::time::timeout(
                     session.policy.interval,
@@ -227,7 +241,10 @@ where
                     frame,
                     false,
                     received_at,
-                    received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    (
+                        received_at,
+                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    ),
                     None,
                     None,
                     crate::gameplay_transport::WriteState::Absent,
@@ -298,11 +315,13 @@ where
                 };
             }
         };
+    let (dispatched_at, deadline) = timing;
     Ok(Some(Input {
         frame,
         arrived_while_buffered,
         buffered_original,
         received_at,
+        dispatched_at,
         deadline,
         holder_waiter,
         park,

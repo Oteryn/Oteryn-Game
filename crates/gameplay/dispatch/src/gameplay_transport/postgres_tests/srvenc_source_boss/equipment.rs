@@ -56,7 +56,7 @@ pub(super) async fn settle_lost_expiry(
         VALUES(encode($1,'hex')::uuid,8,encode($2,'hex')::uuid,encode($3,'hex')::uuid,game_character_uuid_v7())")
         .bind(id(41).as_slice()).bind(id(73).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
-    let permit = owner.spell_lane_permit().await.ok_or("activity spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("activity spell lane")?;
     assert!(owner.checkpoint_timed_equipment(actor, session, true).await);
     drop(permit);
     assert!(mana_spent_by_hit(owner, admitted).await? > 0, "the worn ring shields mana");
@@ -158,7 +158,7 @@ pub(super) async fn activity_equipment_clocks_charge_worn_items(
         VALUES(encode($1,'hex')::uuid,7,encode($2,'hex')::uuid,encode($3,'hex')::uuid,game_character_uuid_v7())")
         .bind(id(41).as_slice()).bind(id(72).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
-    let permit = owner.spell_lane_permit().await.ok_or("activity spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("activity spell lane")?;
     assert!(owner.checkpoint_timed_equipment(actor, admitted.game_session_id, true).await);
     drop(permit);
     owner.clock_origin -= std::time::Duration::from_secs(61);

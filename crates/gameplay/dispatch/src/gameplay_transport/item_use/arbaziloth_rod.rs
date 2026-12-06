@@ -53,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             resolve_boss(&runtime)?
         };
-        let _lane = self.spell_lane_permit().await?;
+        let _lane = self.optional_spell_lane_permit().await?;
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)

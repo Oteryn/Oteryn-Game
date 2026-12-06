@@ -814,7 +814,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(false);
         };
         let lane = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(crate::durability::DurabilityError::Unavailable)?;
         let (runtime, states) = self.runtime_with_spell_states().await;

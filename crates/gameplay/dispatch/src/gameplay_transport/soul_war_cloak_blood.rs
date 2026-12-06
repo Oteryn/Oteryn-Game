@@ -16,7 +16,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return false;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         self.drain_cloak_blood_with_permit(&permit).await

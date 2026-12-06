@@ -8,7 +8,7 @@ pub(super) async fn observe(
     target: ItemKey,
 ) -> Option<ContainerObservation> {
     let fence = fence?;
-    let _permit = admission.spell_lane_permit().await?;
+    let _permit = admission.optional_spell_lane_permit().await?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
     let current = sessions
         .current_session_at(fence.game_session_id)

@@ -4836,7 +4836,7 @@ fn scenario_case(
                     )),
                 };
                 let catalogue = owner.quest_catalogue.clone().ok_or("catalogue")?;
-                let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+                let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
                 let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
                 assert!(matches!(
                     slot.commit_world_callback(

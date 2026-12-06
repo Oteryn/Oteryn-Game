@@ -385,7 +385,7 @@ async fn stow_fragments(
     super::super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
     let active = generation.active().ok_or("stash native generation")?;
     let native = active.native_gameplay().ok_or("stash native registry")?;
-    let permit = owner.spell_lane_permit().await.ok_or("stash lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("stash lane")?;
     let receipt = owner
         .root
         .stash_conversion(

@@ -108,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.drain_bak_first_think_claims().await;
         #[cfg(test)]
         trace.set("ai_permit");
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         #[cfg(test)]
@@ -140,7 +140,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.drain_bak_first_think_claims().await;
         #[cfg(test)]
         trace.set("ai_permit");
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         #[cfg(test)]
@@ -154,23 +154,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Drive the ordered source owner turns until the queued head death task
     /// completes; its retained predecessors run first, fresh thinks never run.
     /// Returns whether that head death left the queue.
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drive_head_source_death(&self) -> bool {
+        self.drive_head_source_death_durable()
+            .await
+            .unwrap_or(false)
+    }
+
+    pub(in crate::gameplay_transport) async fn drive_head_source_death_durable(
+        &self,
+    ) -> Result<bool, crate::durability::DurabilityError> {
         const TURNS: usize = 8;
         let Ok(Some(head)) = self.runtime.lock().await.next_source_creature_death() else {
-            return false;
+            return Ok(false);
         };
         for _ in 0..TURNS {
-            let Some(permit) = self.spell_lane_permit().await else {
-                return false;
-            };
+            let permit = self.spell_lane_permit().await?;
             Box::pin(self.drain_monster_melee_with_permit(permit, self.owner_now())).await;
             match self.runtime.lock().await.next_source_creature_death() {
                 Ok(Some(current)) if current == head => {}
-                Ok(_) => return true,
-                Err(_) => return false,
+                Ok(_) => return Ok(true),
+                Err(_) => return Ok(false),
             }
         }
-        false
+        Ok(false)
     }
 
     async fn drain_monster_melee_with_permit(
@@ -280,13 +287,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .drain_selected_primal_source_work(&permit, now.get())
             .await
         {
-            Ok(true) | Err(super::LaneStepError::Unavailable) => return,
+            Ok(true) => return,
             Ok(false) => {}
-            Err(super::LaneStepError::Busy(_)) => {
+            Err(error) if error.is_holder_unavailable() => {
                 drop(permit);
                 let _ = self.queued_spell_lane().await;
                 return;
             }
+            Err(_) => return,
         }
         #[cfg(test)]
         trace.set("ai_health_names");

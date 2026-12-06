@@ -144,7 +144,7 @@ pub(super) async fn execute(
             .await
             .map(|reply| wire::Reply::Applied(reply.disposition));
     }
-    let _lane = owner.spell_lane_permit().await?;
+    let _lane = owner.optional_spell_lane_permit().await?;
     let context = {
         let runtime = owner.runtime.lock().await;
         if super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none() {

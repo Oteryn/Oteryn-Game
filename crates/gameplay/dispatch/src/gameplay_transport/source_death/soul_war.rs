@@ -184,7 +184,12 @@ impl SoulWarAction {
         let Some((entry, rates)) = &self.0.reward else {
             return Ok(());
         };
-        super::super::kill_reward::prepare_source_boss_victory(owner, entry).await?;
+        if let Err(error) =
+            super::super::kill_reward::prepare_source_boss_victory(owner, entry).await
+        {
+            super::super::flag_checkout(error);
+            return Err(());
+        }
         let mut prepared = entry.clone();
         super::super::kill_reward::prepare_experience(owner, &mut prepared, *rates)
             .await

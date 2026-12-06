@@ -199,7 +199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let Some(lane) = self.spell_lane_permit().await else {
+        let Some(lane) = self.optional_spell_lane_permit().await else {
             return refuse();
         };
         let (mut runtime, spells, attack) = self.runtime_with_combat_states().await;
@@ -452,7 +452,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return None;
                 }
-                let _lane = self.spell_lane_permit().await?;
+                let _lane = self.optional_spell_lane_permit().await?;
                 let mut runtime = self.runtime.lock().await;
                 if intent.exit {
                     runtime
@@ -486,7 +486,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let timed = &self.states.timed_items;
         let (lane, mut runtime, mut spells, mut attack, mut clocks) = loop {
-            let lane = self.spell_lane_permit().await?;
+            let lane = self.optional_spell_lane_permit().await?;
             let (runtime, spells, attack) = self.runtime_with_combat_states().await;
             if let Ok(clocks) = timed.sessions.try_lock() {
                 break (lane, runtime, spells, attack, clocks);
@@ -824,7 +824,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(RecoveryCapabilityRequired);
         }
         self.reserve_precondition().await?;
-        let lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+        let lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         let (runtime, mut states) = self.runtime_with_spell_states().await;
         let (retained_actor, loss) = if let Some((actor, _)) = runtime
             .house_player_for_session(retained_destination)
@@ -1066,7 +1066,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .transpose()?;
         // Reuse the exact live predecessor if this recovery has a retained actor.
         let predecessor = {
-            let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+            let _lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
             let (runtime, spells) = self.runtime_with_spell_states().await;
             retained_actor.map(|actor| {
                 (

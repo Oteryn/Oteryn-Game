@@ -525,6 +525,7 @@ fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
                         inbound::Input {
                             frame,
                             received_at,
+                            dispatched_at: received_at,
                             buffered_original: false,
                             arrived_while_buffered: false,
                             deadline,
@@ -632,6 +633,7 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                         inbound::Input {
                             frame,
                             received_at: tokio::time::Instant::now(),
+                            dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()
@@ -1044,6 +1046,7 @@ fn holder_parked_step(retry: bool) -> TestResult {
                         inbound::Input {
                             frame,
                             received_at: tokio::time::Instant::now(),
+                            dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()

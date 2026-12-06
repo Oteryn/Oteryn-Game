@@ -25,8 +25,8 @@ fn grizzly_callback_lookup_keeps_the_spell_lane_outside_the_holder_wait() {
         .split_once(".pending_grizzly_boss_entry_for_session(")
         .unwrap_or_default();
     let (before_retry, retry_call) = before_lookup.split_once("retry_grizzly_lookup(").unwrap_or_default();
-    assert!(!before_retry.contains(".spell_lane_permit()"));
-    assert!(retry_call.contains("async || self.spell_lane_permit().await"));
+    assert!(!before_retry.contains(".optional_spell_lane_permit()"));
+    assert!(retry_call.contains("async || self.optional_spell_lane_permit().await"));
 }
 
 #[test]

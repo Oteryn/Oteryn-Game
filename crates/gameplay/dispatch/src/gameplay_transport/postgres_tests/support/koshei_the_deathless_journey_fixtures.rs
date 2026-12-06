@@ -864,7 +864,7 @@ pub(super) async fn exercise(
         use crate::durability::DurabilityError;
         use crate::gameplay_transport::{AdmissionRetryBudget, connection::AdmissionRefusal};
 
-        let permit = owner.spell_lane_permit().await.ok_or("corpse lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("corpse lane")?;
         let fence = admitted.item_fence.ok_or("corpse fence")?;
         let retry = AdmissionRetryBudget::for_command(owner.root);
         let delayed = loop {

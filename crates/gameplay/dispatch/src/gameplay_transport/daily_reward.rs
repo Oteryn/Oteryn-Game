@@ -271,7 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let remote = matches!(
             kind,
             wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM

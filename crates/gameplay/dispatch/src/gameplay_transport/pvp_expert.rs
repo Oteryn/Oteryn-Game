@@ -135,7 +135,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<ExpertFightModes> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         states.get(&runtime, actor, session)?;

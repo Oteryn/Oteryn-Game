@@ -39,7 +39,7 @@ pub(super) async fn execute(
     {
         return Some(reply);
     }
-    let permit = admission.spell_lane_permit().await?;
+    let permit = admission.optional_spell_lane_permit().await?;
     let (native, reachable, hireling) = access(admission, actor, command).await;
     let reachable = reachable || hireling.is_some();
     let live_allowed = native.is_some();
@@ -216,7 +216,7 @@ pub(super) async fn row_action(
         return Ok(None);
     };
     let permit = admission
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or(crate::durability::DurabilityError::Unavailable)?;
     let (native, locker_reachable, hireling) = access(admission, actor, command).await;

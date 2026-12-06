@@ -873,6 +873,7 @@ fn activity_successor_rejects_already_queued_old_move_before_counter() -> TestRe
                             write: crate::gameplay_transport::WriteState::Absent,
                             buffered_original: false,
                             received_at: tokio::time::Instant::now(),
+                            dispatched_at: tokio::time::Instant::now(),
                         },
                     )
                     .await

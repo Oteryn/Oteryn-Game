@@ -1177,7 +1177,7 @@ async fn entity_target(
             "the spent item retains its original Ground custody"
         );
         let permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("corpse pickup lane")?;
         let receipt = owner
@@ -1841,7 +1841,7 @@ async fn drag_skinning_corpse(
         .await?;
     let destination = map_item_spatial_position(target_x, 0, -7);
     assert_ne!(source, destination);
-    let permit = owner.spell_lane_permit().await.ok_or("corpse drag lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("corpse drag lane")?;
     owner
         .root
         .commit_item_loop_move(

@@ -890,7 +890,7 @@ fn scenario_with_premium(
                 )
                 .await
                 .map_err(debug)?;
-            let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
             let backpack = match harness
                 .root
                 .commit_item_mint(&permit, &authority, &harness.node, &mut seed)
@@ -1127,7 +1127,7 @@ fn scenario_with_premium(
             retrieve_cases::deposit(&owner, admitted, &handles).await?;
             // Two more stacks reach the main backpack through the TRANSFER owner: one slot stays.
             for (n, item) in (200..).zip(&ground) {
-                let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+                let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
                 let mut transfer = harness
                     .root
                     .freeze_item_transfer(

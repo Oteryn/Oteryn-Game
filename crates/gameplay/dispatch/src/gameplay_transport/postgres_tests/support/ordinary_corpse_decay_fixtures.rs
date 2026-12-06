@@ -208,7 +208,7 @@ async fn assert_corpse_drag(
             content_revision,
             placement_context,
         };
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let mut tx = h.pool.begin().await?;
         let authority = item_tx::assert_spell_item_authority_in_transaction(
             &mut tx,
@@ -264,7 +264,7 @@ async fn assert_corpse_drag(
             6000,
         )
         .await?;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let mut tx = h.pool.begin().await?;
         let authority = item_tx::assert_spell_item_scope_in_transaction(
             &mut tx,
@@ -478,7 +478,7 @@ async fn assert_corpse_drag(
         drag(60008, destination(corpse.position)?).await,
         LoopMoveResult::Refused(LoopMoveRefusal::Blocked),
     );
-    let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
     let retired = h
         .root
         .commit_decay_retire(

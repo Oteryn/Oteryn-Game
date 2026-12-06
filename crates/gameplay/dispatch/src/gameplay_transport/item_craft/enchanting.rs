@@ -65,7 +65,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Option<UseOutcome>> {
         let fence = command.item_fence?;
         let native = self.active_generation?.native_gameplay()?;
-        let mut permit = self.spell_lane_permit().await?;
+        let mut permit = self.optional_spell_lane_permit().await?;
         let mut request = ItemCraftRequest {
             command: CommandRef::new(
                 command.game_session_id,

@@ -153,7 +153,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             callback.clone()
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let fence = self

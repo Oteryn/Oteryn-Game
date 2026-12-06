@@ -207,7 +207,7 @@ fn srx3_megalomania_native_corpses_player_and_creature_steps_postgres() -> TestR
                 .map(|item| item.item_instance_id)
                 .collect();
             assert!(!later_ids.contains(&original));
-            let permit = view.spell_lane_permit().await.ok_or("real replay lane")?;
+            let permit = view.optional_spell_lane_permit().await.ok_or("real replay lane")?;
             let replay = h
                 .root
                 .commit_source_ground_step(&permit, view.character, view.holder, &first_input)
@@ -402,7 +402,7 @@ fn srx3_megalomania_native_corpses_player_and_creature_steps_postgres() -> TestR
                         .await?
                         .ok_or("actual33949 prefix before the original nil barrier")?;
                 let permit = view
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("actual Creature Item lane")?;
                 view.drain_source_creature_ground_steps(&permit, view.owner_now().get())
@@ -445,7 +445,7 @@ fn srx3_megalomania_native_corpses_player_and_creature_steps_postgres() -> TestR
                     .map(|item| item.item_instance_id)
                     .collect::<Vec<_>>();
                 let permit = view
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("actual Creature replay lane")?;
                 assert!(
@@ -593,7 +593,7 @@ async fn original_tile(
         )
         .map_err(debug)?
     };
-    let permit = owner.spell_lane_permit().await.ok_or("actual tile lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("actual tile lane")?;
     owner
         .root
         .read_standing_player_tile(
@@ -616,7 +616,7 @@ async fn actual_creature_step(
     target: MovementLocalPosition,
 ) -> TestResult<Option<SourceGroundStep>> {
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("real Creature map lane")?;
     let queue = Arc::clone(&owner.states.spell_states.lock().await.spite_steps.creatures);

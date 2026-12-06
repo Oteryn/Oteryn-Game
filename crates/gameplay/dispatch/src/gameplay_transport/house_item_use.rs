@@ -98,7 +98,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(refuse(UseDisposition::NotPossible));
         };
-        let _lane = self.spell_lane_permit().await.ok_or(())?;
+        let _lane = self.optional_spell_lane_permit().await.ok_or(())?;
         let mut context = {
             let runtime = self.runtime.lock().await;
             if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
@@ -460,7 +460,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         let actor = admitted.runtime_actor?;
         let fence = admitted.item_fence?;
-        let _lane = self.spell_lane_permit().await?;
+        let _lane = self.optional_spell_lane_permit().await?;
         let (context, content_generation, index) = {
             let runtime = self.runtime.lock().await;
             (

@@ -26,7 +26,7 @@ impl super::super::RottenBloodCallbacks {
 impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(crate) async fn drain_rotten_movement_callbacks(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         // A busy holder leaves the callbacks pending for the next drain.
@@ -34,7 +34,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     }
     /// One scheduled source event; direct/foreground callers retain their full drain.
     pub(crate) async fn drain_rotten_movement_callback_unit(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         // A busy holder leaves the event pending; the source cycle schedules it again.

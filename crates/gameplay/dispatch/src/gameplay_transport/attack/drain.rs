@@ -179,7 +179,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if cloak_target && !self.ensure_source_map_initialized().await {
             return;
         }
-        let Some(mut pvp_permit) = self.spell_lane_permit().await else {
+        let Some(mut pvp_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         // A failed native health callback retains its original occurrence.

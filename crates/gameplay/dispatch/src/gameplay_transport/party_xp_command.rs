@@ -60,7 +60,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             wait_seconds: 0,
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(result(ChatDisposition::ChatUnavailable));
         };
         let fence = match self.current_quest_fence_durable(session).await {

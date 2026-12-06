@@ -423,7 +423,7 @@ async fn scenario_with_harness(
         .await
         .map_err(debug)?;
     if matches!(charm, "leech" | "cripple_refusal") {
-        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
         let effects = owner
             .read_admission_effects(session)
             .await

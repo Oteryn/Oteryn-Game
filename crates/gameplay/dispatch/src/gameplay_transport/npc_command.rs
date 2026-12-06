@@ -961,7 +961,7 @@ pub(super) async fn npc_bank_talk(
         .ok()
         .map(|id| CommandRef::new(session, id));
     let mut _trade_permit = if intent.text.to_ascii_lowercase().contains("yes") {
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Some(permit) = admission.optional_spell_lane_permit().await else {
             // The lane's retained work belongs to an earlier operation. This NPC
             // command has attempted no mutation and has no retained invocation yet.
             return rejected();
@@ -1181,7 +1181,7 @@ pub(super) async fn npc_bank_talk(
             return outcome;
         }
         if yes {
-            let Some(permit) = admission.spell_lane_permit().await else {
+            let Some(permit) = admission.optional_spell_lane_permit().await else {
                 return unknown();
             };
             _trade_permit = Some(permit);

@@ -225,7 +225,7 @@ impl<'p, 'a, 'f, 's> ActivityHandoffOwnerRuntime for NativeOwner<'p, 'a, 'f, 's>
             }
             let permit = self
                 .view
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or(SoulpitRuntimeError::AdapterUnavailable)?;
             self.scene = self

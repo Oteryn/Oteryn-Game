@@ -148,7 +148,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("real Cake wave")?;
     {
         let probe = at(32381, 31785);
-        let permit = owner.spell_lane_permit().await.ok_or("probe lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("probe lane")?;
         let runtime = deps.runtime.lock().await;
         let objects = deps.door.lock().await;
         let mut tx = h.pool.begin().await?;
@@ -241,7 +241,7 @@ async fn scenario(h: &Harness) -> TestResult {
         actor
     };
     {
-        let permit = owner.spell_lane_permit().await.ok_or("current lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("current lane")?;
         let mut runtime = deps.runtime.lock().await;
         let objects = deps.door.lock().await;
         let mut tx = h.pool.begin().await?;

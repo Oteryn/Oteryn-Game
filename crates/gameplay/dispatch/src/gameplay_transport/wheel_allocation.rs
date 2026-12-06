@@ -124,7 +124,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return WheelAllocationReply::Rejected;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return WheelAllocationReply::Rejected;
         };
         let Some(item_fence) = self.wheel_change_gate(admitted, request.action != 0).await else {

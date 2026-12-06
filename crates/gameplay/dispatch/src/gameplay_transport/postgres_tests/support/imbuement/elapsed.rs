@@ -29,7 +29,7 @@ async fn capacity_read_releases_clock(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult<InventoryCapacity> {
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let mut lock = h.pool.begin().await?;
     sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *lock)
@@ -295,7 +295,7 @@ pub(super) async fn exercise(
     use crate::content::ReferenceResistanceKind as Kind;
     match case {
         Case::WornRead => {
-            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             let mut lock = h.pool.begin().await?;
             sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
                 .execute(&mut *lock)
@@ -335,7 +335,7 @@ pub(super) async fn exercise(
             use std::sync::atomic::Ordering::Relaxed;
             let time = &owner.states.test_owner_time;
             time.store(owner.owner_now().get() + 1, Relaxed);
-            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             let mut lock = h.pool.begin().await?;
             sqlx::query("LOCK TABLE game_item_imbuement_checkpoints IN ACCESS EXCLUSIVE MODE")
                 .execute(&mut *lock)
@@ -400,7 +400,7 @@ pub(super) async fn exercise(
             use crate::gameplay_transport::timed_item_clock::FAIL_CLOCK_EFFECTS_REFRESH;
             enter_combat(owner, admitted, actor).await;
             owner.clock_origin -= Duration::from_secs(2);
-            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             let settled = FAIL_CLOCK_EFFECTS_REFRESH
                 .scope(
                     (),

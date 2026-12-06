@@ -142,7 +142,7 @@ fn scenario(scenario: Scenario) -> TestResult {
                     assert!(owner.runtime.try_lock().is_ok());
                     assert!(owner.states.spell_states.try_lock().is_ok());
                     crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                    let lane = owner.spell_lane_permit();
+                    let lane = owner.optional_spell_lane_permit();
                     tokio::pin!(lane);
                     std::future::poll_fn(|cx| {
                         assert!(matches!(lane.as_mut().poll(cx), Poll::Ready(Some(_))));

@@ -214,7 +214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Some(
             tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return outcome(UseDisposition::Rejected);
                 };
                 {

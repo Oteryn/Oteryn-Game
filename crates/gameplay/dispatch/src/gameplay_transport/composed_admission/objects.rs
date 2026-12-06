@@ -433,7 +433,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if chest.address.world_id != self.world_id {
             return UseOutcome::rejected();
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return UseOutcome::rejected();
         };
         if !self

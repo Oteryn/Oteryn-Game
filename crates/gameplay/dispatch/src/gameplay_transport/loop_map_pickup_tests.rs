@@ -556,7 +556,7 @@ fn scenario_after_mint(
                 )
                 .await
                 .map_err(debug)?;
-            let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
             let backpack = match harness
                 .root
                 .commit_item_mint(&permit, &authority, &harness.node, &mut seed)

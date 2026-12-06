@@ -1244,3 +1244,232 @@ fn expired_house_input_without_write(item_move: bool) -> Result<(), String> {
         Ok(())
     })
 }
+
+#[derive(Default)]
+struct HouseWakeAuthority {
+    gate: crate::gameplay_transport::input_gate::InputGate,
+    entered: tokio::sync::Notify,
+    first_step: tokio::sync::Notify,
+    allow_park: tokio::sync::Notify,
+    input_calls: Cell<u32>,
+    steps: Cell<u32>,
+    park: bool,
+}
+
+impl FreshAdmissionAuthority for HouseWakeAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
+        self.input_calls.set(self.input_calls.get() + 1);
+        self.entered.notify_one();
+        self.gate.enter().await
+    }
+
+    async fn paced_step(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        direction: StepDirection,
+    ) -> (StepOutcome, Option<Duration>) {
+        use crate::movement::{
+            CardinalStep,
+            speed::{EngineeringGroundSpeed, player_directional_step_duration},
+        };
+        self.steps.set(self.steps.get() + 1);
+        if self.park && self.steps.get() == 1 {
+            self.first_step.notify_one();
+            self.allow_park.notified().await;
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return (StepOutcome::rejected(), None);
+        }
+        assert_eq!(direction, StepDirection::NorthEast);
+        let duration = player_directional_step_duration(
+            &EngineeringGroundSpeed,
+            crate::content::LogicalCell {
+                x: 100,
+                y: 100,
+                z: 7,
+            },
+            110,
+            CardinalStep::NorthEast,
+        );
+        assert_eq!(duration, Some(Duration::from_millis(1650)));
+        (
+            StepOutcome {
+                disposition: StepDisposition::Moved,
+                moved_to: Some(WorldSpatialObservation {
+                    content_generation: [1; 32],
+                    actor_position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: 100 + self.steps.get() as i32,
+                        y: 100,
+                        floor: 7,
+                    },
+                }),
+            },
+            duration,
+        )
+    }
+}
+
+#[test]
+fn house_diagonal_wake_rebases_the_input_deadline() -> Result<(), String> {
+    house_wake_runs_through_input_gate(false)
+}
+
+#[test]
+fn house_park_turn_input_timeout_sequences_rejection() -> Result<(), String> {
+    house_wake_runs_through_input_gate(true)
+}
+
+fn house_wake_runs_through_input_gate(park: bool) -> Result<(), String> {
+    run_command_test(move || async move {
+        use oteryn_protocol_oteryn::world_spatial::{
+            CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
+        };
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+        };
+        use tokio::io::{AsyncRead, AsyncWriteExt};
+
+        async fn result(
+            client: &mut (impl AsyncRead + Unpin),
+        ) -> Result<(u64, CommandStatus), String> {
+            loop {
+                let frame = read_frame(client)
+                    .await
+                    .map_err(|e| format!("House closed before sequencing the command: {e}"))?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply =
+                        decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                    return Ok((reply.command_id, reply.status));
+                }
+            }
+        }
+
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[
+            CAPABILITY_PACED_MOVEMENT_V1,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ])?;
+        let authority = HouseWakeAuthority {
+            park,
+            ..HouseWakeAuthority::default()
+        };
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &authority,
+                &authority,
+                &mut None,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                if decode_wire_envelope(&frame)
+                    .map_err(|e| format!("{e:?}"))?
+                    .message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            let step = |command_id| {
+                encode_client_command(
+                    admitted.continuity.connection_generation,
+                    &ClientCommandValue {
+                        command_id,
+                        command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                        payload: &oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                            StepDirection::NorthEast,
+                        ),
+                    },
+                )
+                .map_err(|e| format!("{e:?}"))
+            };
+            write_frame(&mut client, &step(1)?)
+                .await
+                .map_err(|e| e.to_string())?;
+            authority.entered.notified().await;
+            if park {
+                authority.first_step.notified().await;
+                tokio::time::advance(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                        - PARK_RESERVE
+                        - crate::gameplay_transport::HOLDER_RETRY_FLOOR
+                        - Duration::from_millis(20),
+                )
+                .await;
+                authority.allow_park.notify_one();
+                let blocked = authority.gate.hold_test_writer().await;
+                authority.entered.notified().await;
+                assert_eq!(
+                    authority.input_calls.get(),
+                    2,
+                    "the Turn must enter the input gate"
+                );
+                tokio::time::advance(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW + Duration::from_millis(1),
+                )
+                .await;
+                let reply = result(&mut client).await?;
+                assert_eq!(reply, (1, CommandStatus::Rejected));
+                assert_eq!(authority.steps.get(), 1);
+                drop(blocked);
+                write_frame(&mut client, &step(2)?)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                assert_eq!(result(&mut client).await?, (2, CommandStatus::Accepted));
+            } else {
+                assert_eq!(result(&mut client).await?, (1, CommandStatus::Accepted));
+                write_frame(&mut client, &step(2)?)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                authority.entered.notified().await;
+                let blocked = authority.gate.hold_test_writer().await;
+                authority.entered.notified().await;
+                assert_eq!(
+                    authority.input_calls.get(),
+                    3,
+                    "the paced wake must enter the input gate"
+                );
+                tokio::time::advance(Duration::from_millis(1)).await;
+                drop(blocked);
+                assert_eq!(result(&mut client).await?, (2, CommandStatus::Accepted));
+                assert_eq!(authority.steps.get(), 2);
+            }
+            client.shutdown().await.map_err(|e| e.to_string())?;
+            Ok::<_, String>(())
+        };
+        let (_, result) = tokio::time::timeout(Duration::from_secs(4), async {
+            tokio::join!(serving, driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        result
+    })
+}

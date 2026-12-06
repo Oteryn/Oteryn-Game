@@ -68,6 +68,23 @@ enum ParkWake {
     Expired,
 }
 
+impl ParkWake {
+    /// Start the execution budget at dequeue. A holder retry keeps its queue cutoff.
+    fn command_timing(
+        self,
+        received_at: tokio::time::Instant,
+        retry_until: tokio::time::Instant,
+        budget: std::time::Duration,
+    ) -> (tokio::time::Instant, tokio::time::Instant) {
+        let now = tokio::time::Instant::now();
+        match self {
+            Self::Paced => (now, now + budget),
+            Self::Turn => (now, retry_until),
+            Self::Expired => (received_at, retry_until),
+        }
+    }
+}
+
 const PARK_RESERVE: std::time::Duration = std::time::Duration::from_millis(250);
 
 async fn wait_parked(
@@ -683,7 +700,7 @@ struct BufferedStep {
     frame: Vec<u8>,
     due: tokio::time::Instant,
     received_at: tokio::time::Instant,
-    /// Fixed at the command's first dispatch and retained through every redispatch.
+    /// The holder queue cutoff. A pacing wake starts a new holder window.
     deadline: tokio::time::Instant,
     /// The existing durability holder queue position retained while this command is parked.
     holder_waiter: Option<crate::durability::HolderWaiter>,

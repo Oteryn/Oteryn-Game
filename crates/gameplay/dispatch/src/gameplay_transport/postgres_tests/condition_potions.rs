@@ -368,7 +368,7 @@ fn scenario(
             assert!(deps.runtime.lock().await.actor_spell_reserved(deps.actor));
             assert_eq!(progress(&h, potion).await?, 99);
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("resolve definite absence")?;
             drop(permit);
@@ -402,7 +402,7 @@ fn scenario(
                 .checked_sub(Duration::from_secs(45))
                 .ok_or("clock")?;
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("resolve committed receipt")?;
             drop(permit);

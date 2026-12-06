@@ -527,7 +527,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         self.reserve_precondition().await.ok()?;
-        let _lane = self.spell_lane_permit().await?;
+        let _lane = self.optional_spell_lane_permit().await?;
         // This also proves the exact committed slot/session. It adds only the
         // authenticated source lease, never a fallback position or House grant.
         self.runtime

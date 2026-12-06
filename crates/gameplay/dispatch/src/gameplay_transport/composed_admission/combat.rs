@@ -208,7 +208,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // A winning trial may have gone stale while the writer was busy.
             // Recheck session, gear, fight status and cooldowns under the owner.
-            permit = self.spell_lane_permit().await;
+            permit = self.optional_spell_lane_permit().await;
             advance_tier_procs = permit.is_some();
         }
     }

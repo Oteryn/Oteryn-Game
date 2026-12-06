@@ -348,7 +348,7 @@ impl Queue {
                 arrived_while_buffered,
                 buffered_original,
                 received_at,
-                deadline,
+                timing,
                 holder_waiter,
                 park,
                 write,
@@ -361,12 +361,17 @@ impl Queue {
                 }
                 Ready::Due(wake) => {
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
+                    let timing = wake.command_timing(
+                        step.received_at,
+                        step.deadline,
+                        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    );
                     (
                         step.frame,
                         false,
                         true,
                         step.received_at,
-                        step.deadline,
+                        timing,
                         step.holder_waiter,
                         Some(wake),
                         step.write,
@@ -375,12 +380,16 @@ impl Queue {
                 Ready::Held => {
                     let (frame, behind, received_at) =
                         self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
+                    let timing = (
+                        received_at,
+                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    );
                     (
                         frame,
                         behind,
                         false,
                         received_at,
-                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                        timing,
                         None,
                         None,
                         crate::gameplay_transport::WriteState::Absent,
@@ -403,18 +412,23 @@ impl Queue {
                         false,
                         false,
                         received_at,
-                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                        (
+                            received_at,
+                            received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                        ),
                         None,
                         None,
                         crate::gameplay_transport::WriteState::Absent,
                     )
                 }
             };
+            let (dispatched_at, deadline) = timing;
             return Ok(Event::Input(inbound::Input {
                 frame,
                 arrived_while_buffered,
                 buffered_original,
                 received_at,
+                dispatched_at,
                 deadline,
                 holder_waiter,
                 park,

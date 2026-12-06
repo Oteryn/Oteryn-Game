@@ -348,7 +348,7 @@ pub(super) fn scenario_with_bindings(prove_bindings: bool) -> TestResult {
                 movement_revision: snapshot.revision(),
             }
         };
-        let permit = owner.spell_lane_permit().await.ok_or("query permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("query permit")?;
         for _ in 0..2 {
             assert!(
                 h.root

@@ -68,7 +68,7 @@ where
 {
     let write = input.write;
     let parked = matches!(input.park, Some(ParkWake::Turn));
-    let sql_retry_until = input.deadline;
+    let sql_retry_until = input.dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
     let budget = decode_wire_envelope(&input.frame)
         .ok()
         .and_then(|envelope| envelope.client_command(session.generation).ok())
@@ -82,7 +82,7 @@ where
             }
             _ => None,
         });
-    let deadline = budget.map(|budget| input.received_at + budget);
+    let deadline = budget.map(|budget| input.dispatched_at + budget);
     let execute = async {
         crate::gameplay_transport::with_command_write(
             write,
@@ -137,6 +137,7 @@ where
         arrived_while_buffered,
         buffered_original,
         received_at,
+        dispatched_at,
         deadline,
         holder_waiter,
         park,
@@ -222,7 +223,7 @@ where
     // Any parked command whose holder deadline passed is refused in sequence; a command
     // whose write state is not Absent may have committed, so it cannot be refused.
     let parked = park == Some(ParkWake::Turn);
-    if park == Some(ParkWake::Expired) || (parked && tokio::time::Instant::now() >= deadline) {
+    if park == Some(ParkWake::Expired) {
         if write != crate::gameplay_transport::WriteState::Absent {
             return Err(ServeEnd::Disconnected);
         }
@@ -252,14 +253,15 @@ where
             .command_selected(command.command_type);
     // A retained unknown Bank operation must reconcile its original outcome. Rejecting it
     // here could hide committed money work. A replay above always keeps its retained result.
+    let execution_deadline = dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
     let mut parked_permit = None;
     if parked && !limited {
         let entered = crate::gameplay_transport::within_operation(
-            deadline,
+            execution_deadline,
             Box::pin(authority.enter_input(session.admitted.game_session_id)),
         )
         .await;
-        if tokio::time::Instant::now() >= deadline {
+        if tokio::time::Instant::now() >= execution_deadline {
             if write != crate::gameplay_transport::WriteState::Absent {
                 return Err(ServeEnd::Disconnected);
             }
@@ -380,16 +382,17 @@ where
     } else {
         false
     };
-    let guard_deferred = if parked && replay.is_none() && tokio::time::Instant::now() >= deadline {
-        if crate::gameplay_transport::current_write()
-            != crate::gameplay_transport::WriteState::Absent
-        {
-            return Err(ServeEnd::Disconnected);
-        }
-        true
-    } else {
-        guard_deferred
-    };
+    let guard_deferred =
+        if parked && replay.is_none() && tokio::time::Instant::now() >= execution_deadline {
+            if crate::gameplay_transport::current_write()
+                != crate::gameplay_transport::WriteState::Absent
+            {
+                return Err(ServeEnd::Disconnected);
+            }
+            true
+        } else {
+            guard_deferred
+        };
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }

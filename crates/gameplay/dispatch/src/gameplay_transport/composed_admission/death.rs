@@ -145,7 +145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if equipment_changed {
                 // Drops and the AoL burn changed durable equipment. A respawn must
                 // not retain protections or a swing weapon from the pre-death slots.
-                let Some(_permit) = self.spell_lane_permit().await else {
+                let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return (SessionDeath::Retry, receipt);
                 };
                 let Ok(effects) = self.read_admission_effects(session).await else {
@@ -350,7 +350,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A returned offline actor is still Reconnectable. Read its exact
             // current Channel equipment through the lifecycle fence, without
             // broadening the active-session command or observation readers.
-            let Some(_permit) = self.spell_lane_permit().await else {
+            let Some(_permit) = self.optional_spell_lane_permit().await else {
                 return false;
             };
             let Ok(effects) = self.read_activity_death_effects(expected).await else {
@@ -492,7 +492,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         decided: Option<&last_position::AdmissionPosition>,
     ) -> bool {
         // Death settlement also holds the spell lane before its revision slot.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         // NODEBOOT-1: the reads before the placement are retried on a busy holder.

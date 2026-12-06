@@ -373,7 +373,7 @@ pub(super) async fn earned_journey(
         .map_err(|()| "fence")?
         .ok_or("fence")?
         .item_fence();
-    let permit = owner.spell_lane_permit().await.ok_or("raid lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("raid lane")?;
     let collected = h
         .root
         .collect_boss_rewards(

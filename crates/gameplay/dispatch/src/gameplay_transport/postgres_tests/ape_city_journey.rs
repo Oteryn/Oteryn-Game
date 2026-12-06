@@ -799,7 +799,7 @@ impl Journey<'_, '_, '_, '_> {
             content_revision: format!("sha256:{}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>()),
             placement_context: frame.to_vec(),
         };
-        let permit = owner.spell_lane_permit().await.ok_or("item permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item permit")?;
         owner.root.commit_item_loop_move(
             &permit, owner.character, owner.holder, &fence,
             CommandRef::new(fence.game_session_id, CommandId::new(90100).map_err(debug)?),
@@ -826,7 +826,7 @@ impl Journey<'_, '_, '_, '_> {
         };
         owner.admit_progression_session(&mut peer_admitted).await;
         super::item_look_fixtures::seed_character_backpack_id(self.h, *peer.character_id.as_bytes(), 77, &[]).await?;
-        let permit = owner.spell_lane_permit().await.ok_or("item permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item permit")?;
         owner.root.commit_item_loop_move(
             &permit, owner.character, owner.holder, &peer,
             CommandRef::new(peer.game_session_id, CommandId::new(90101).map_err(debug)?),
@@ -867,7 +867,7 @@ impl Journey<'_, '_, '_, '_> {
             assert!(original, "the peer keeps the original Whisper Moss");
         }
         let owner = &self.owner;
-        let permit = owner.spell_lane_permit().await.ok_or("item permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item permit")?;
         owner.root.commit_item_loop_move(
             &permit, owner.character, owner.holder, &peer,
             CommandRef::new(peer.game_session_id, CommandId::new(90102).map_err(debug)?),

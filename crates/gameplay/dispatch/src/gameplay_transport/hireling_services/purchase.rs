@@ -162,7 +162,7 @@ pub(super) async fn cook(
     let Some(item_fence) = command.item_fence else {
         return rejected();
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return unknown();
     };
     if !admission
@@ -276,7 +276,7 @@ pub(super) async fn package(
     let (Some(fence), Some(package)) = (command.item_fence, catalogue::PACKAGES.get(index)) else {
         return rejected();
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return unknown();
     };
     if !admission

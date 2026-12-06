@@ -138,7 +138,7 @@ pub(super) async fn execute(
             },
         )
     };
-    let permit = admission.spell_lane_permit().await?;
+    let permit = admission.optional_spell_lane_permit().await?;
     if intent.action != DepotAction::Browse
         && !admission
             .states

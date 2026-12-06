@@ -300,6 +300,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 arrived_while_buffered,
                 buffered_original,
                 received_at,
+                dispatched_at,
                 deadline,
                 holder_waiter,
                 park,
@@ -333,10 +334,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 house_hireling::step::Event::PodiumWalk(wake) => {
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
-                    let limit = walk.busy_deadline.map(|deadline| deadline - PARK_RESERVE);
-                    if wake == ParkWake::Expired
-                        || limit.is_some_and(|limit| tokio::time::Instant::now() >= limit)
-                    {
+                    if wake == ParkWake::Expired {
                         walk.finish(stream, &mut admitted, &mut commands, refused())
                             .await?;
                         continue;
@@ -425,30 +423,42 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
-            let expired = park == Some(ParkWake::Expired)
-                || (matches!(park, Some(ParkWake::Turn))
-                    && tokio::time::Instant::now() + PARK_RESERVE >= deadline);
-            if expired {
+            if park == Some(ParkWake::Expired) {
                 if write != crate::gameplay_transport::WriteState::Absent {
                     return Err(ServeEnd::Disconnected);
                 }
                 limited = true;
             }
             let retry_until = deadline;
-            let deadline = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
-                received_at + crate::durability::ROOT_RECOVERY_WINDOW
-            } else {
-                deadline
-            };
+            let deadline = dispatched_at
+                + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
+                    crate::durability::ROOT_RECOVERY_WINDOW
+                } else {
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                };
+            let can_refuse_on_timeout = write == crate::gameplay_transport::WriteState::Absent
+                && matches!(
+                    command.command_type,
+                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                        | oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+                        | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
+                );
             let mut permit = if limited {
                 None
             } else {
-                crate::gameplay_transport::within_operation(
+                match crate::gameplay_transport::within_operation(
                     deadline,
                     Box::pin(authority.enter_input(admitted.game_session_id)),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
+                {
+                    Ok(permit) if Instant::now() < deadline => permit,
+                    Ok(_) | Err(_) if can_refuse_on_timeout => {
+                        limited = true;
+                        None
+                    }
+                    Ok(_) | Err(_) => return Err(ServeEnd::Disconnected),
+                }
             };
             let replay = if !limited
                 && buffered_original
@@ -464,7 +474,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let (replayed, write) = crate::gameplay_transport::with_command_write(
                     write,
                     crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
-                        retry_until,
+                        deadline,
                         crate::gameplay_transport::detect_parked_command(Box::pin(
                             services.replay_item(authority, &mut admitted, command),
                         )),
@@ -479,7 +489,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             frame,
                             generation,
                             received_at,
-                            deadline,
+                            retry_until,
                             holder_waiter,
                             write,
                             authority.item_move_holder_root(),
@@ -499,16 +509,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     )),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
                 {
-                    Ok(result) => !result?,
-                    Err(busy) => {
+                    Ok(Ok(result)) if Instant::now() < deadline => !result?,
+                    Ok(Err(busy)) if Instant::now() < deadline => {
                         queue.park(super::command::park_retry(
                             &mut commands,
                             frame,
                             generation,
                             received_at,
-                            deadline,
+                            retry_until,
                             holder_waiter,
                             write,
                             authority.item_move_holder_root(),
@@ -516,6 +525,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         )?);
                         continue;
                     }
+                    Ok(_) | Err(_) if can_refuse_on_timeout => true,
+                    Ok(_) | Err(_) => return Err(ServeEnd::Disconnected),
                 }
             } else {
                 false
@@ -616,7 +627,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due, received_at, deadline, true);
+                            queue.buffer(frame, due, received_at, retry_until, true);
                             continue;
                         }
                         route::StepAction::HolderBusy(busy) => {
@@ -625,7 +636,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 frame,
                                 generation,
                                 received_at,
-                                deadline,
+                                retry_until,
                                 holder_waiter,
                                 write,
                                 authority.item_move_holder_root(),
@@ -682,7 +693,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     let (dispatch, write) = crate::gameplay_transport::with_command_write(
                         write,
                         crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
-                            retry_until,
+                            deadline,
                             crate::gameplay_transport::detect_parked_command(Box::pin(
                                 services.route(authority, &mut admitted, command),
                             )),
@@ -697,7 +708,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 frame,
                                 generation,
                                 received_at,
-                                deadline,
+                                retry_until,
                                 holder_waiter,
                                 write,
                                 authority.item_move_holder_root(),
@@ -887,10 +898,16 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
-        let deadline = *self
+        let now = Instant::now();
+        let budget = crate::durability::ROOT_RECOVERY_WINDOW;
+        let (wake, retry_until) = self
             .busy_deadline
-            .get_or_insert_with(|| Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
-        let limit = deadline - PARK_RESERVE;
+            .map_or((ParkWake::Paced, now), |deadline| {
+                (ParkWake::Turn, deadline)
+            });
+        let (dispatched_at, deadline) = wake.command_timing(now, retry_until, budget);
+        self.busy_deadline = Some(deadline);
+        let limit = dispatched_at + budget - PARK_RESERVE;
         let Ok(permit) = crate::gameplay_transport::within_operation(
             limit,
             Box::pin(authority.enter_input(admitted.game_session_id)),
@@ -944,7 +961,7 @@ impl PodiumWalk {
             }
             route::StepAction::HolderBusy(_) => {
                 let now = tokio::time::Instant::now();
-                if now >= limit {
+                if now >= deadline - PARK_RESERVE {
                     return Ok(PodiumTurn::Finish(refused()));
                 }
                 if self.waiter.is_none() {

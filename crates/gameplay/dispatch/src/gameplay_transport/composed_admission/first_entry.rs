@@ -359,7 +359,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Finish detached reads under one captured lane predecessor. The final
         // session read proves the exact transport/lease before local publication.
         phase.set("spell_lane");
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
         let lane = permit.read_fence();

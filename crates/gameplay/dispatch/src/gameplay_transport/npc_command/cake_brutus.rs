@@ -64,7 +64,7 @@ pub(super) async fn apply(
     let Some(expected) = command.item_fence else {
         return rejected();
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
     let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {

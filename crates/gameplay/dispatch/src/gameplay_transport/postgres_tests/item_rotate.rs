@@ -110,7 +110,7 @@ fn scenario() -> TestResult {
         .await?;
         tx.commit().await?;
 
-        let permit = owner.spell_lane_permit().await.ok_or("Channel lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("Channel lane")?;
         let rotate = async |command, item, origin, fence| -> TestResult<Reply> {
             let command = CommandRef::new(
                 deps.admitted.game_session_id,

@@ -891,7 +891,7 @@ fn converter_scenario() -> TestResult {
                 result = &mut conversion => return Err(format!("conversion ended before lane contention: {result:?}").into()),
             }
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("competing checkpoint lane")?;
             barrier.1.notify_one();

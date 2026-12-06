@@ -114,14 +114,14 @@ pub(super) fn plan_through(
 impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(crate) async fn drain_rotten_portal_callbacks(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         self.resolve_rotten_portal_callbacks(&permit).await;
     }
     /// One scheduled callback, keeping its full read/write unit together.
     pub(crate) async fn drain_rotten_portal_callback_unit(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         self.resolve_rotten_portal_callbacks_limited(&permit, 1)

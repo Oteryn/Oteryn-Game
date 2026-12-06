@@ -1039,7 +1039,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // replays when the current account gate is closed.
             let _ = self.session_premium_gate(session).await;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         for pending in pending {
@@ -1483,7 +1483,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if pending.is_empty() {
             return true;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         for pending in pending {
@@ -1970,7 +1970,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             let selection = tokio::time::timeout_at(deadline, async {
-                let permit = self.spell_lane_permit().await?;
+                let permit = self.optional_spell_lane_permit().await?;
                 let (index, generation, content, placement) = {
                     let runtime = self.runtime.lock().await;
                     permit.check_scope(runtime.binding().runtime_scope()).ok()?;
@@ -2032,7 +2032,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // selection advice here: both final participants still recheck it.
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             let permit = tokio::time::timeout_at(deadline, async {
-                let permit = self.spell_lane_permit().await?;
+                let permit = self.optional_spell_lane_permit().await?;
                 if !self
                     .retain_ground_candidates(&permit, map, &mut selected)
                     .await
@@ -2134,7 +2134,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return UseDisposition::StaleState;
                     }
                 },
-                None if source_lever => match self.spell_lane_permit().await {
+                None if source_lever => match self.optional_spell_lane_permit().await {
                     Some(permit) => (permit, None),
                     None => return UseDisposition::Rejected,
                 },

@@ -19,7 +19,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         // Lock order (§1.2): the lane before any Channel guard.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let permit = &permit;

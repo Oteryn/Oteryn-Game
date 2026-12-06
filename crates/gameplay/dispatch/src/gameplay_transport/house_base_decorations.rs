@@ -317,7 +317,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let rotate = !matches!(reply, RotationReply::WorldUse);
         let map = self.bundle_map()?;
         let fence = command.item_fence?;
-        let _lane = self.spell_lane_permit().await?;
+        let _lane = self.optional_spell_lane_permit().await?;
         let (context, generation) = {
             let runtime = self.runtime.lock().await;
             runtime

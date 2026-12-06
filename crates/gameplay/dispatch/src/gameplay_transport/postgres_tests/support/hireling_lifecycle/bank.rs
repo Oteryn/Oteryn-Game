@@ -175,7 +175,7 @@ async fn enqueue_pending(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>
     // Match the actual confirming command's serialization boundary. The live
     // connection must not race this native seam with a background gameplay
     // write, and its current NPC/Content facts stay held through acceptance.
-    let permit = owner.spell_lane_permit().await.ok_or("native Bank enqueue lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("native Bank enqueue lane")?;
     let runtime = owner.runtime.lock().await;
     let intent = oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
         npc_actor: npc, text: "balance".into(),

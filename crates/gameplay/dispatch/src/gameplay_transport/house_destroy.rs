@@ -216,7 +216,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         input: HouseDestroyCommand,
     ) -> Option<UseOutcome> {
         let fence = command.item_fence?;
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;

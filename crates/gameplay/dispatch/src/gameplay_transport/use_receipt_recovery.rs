@@ -333,7 +333,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ingress.complete_item_use(reference, disposition);
         }
 
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }

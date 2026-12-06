@@ -43,7 +43,7 @@ async fn move_third(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let (digest, frame) = {
         let r = owner.runtime.lock().await;
         (

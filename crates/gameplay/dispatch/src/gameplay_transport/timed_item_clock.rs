@@ -147,7 +147,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         if !has_timed_items && !has_imbuement_clock {
             return true;
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let settled = self.checkpoint_timed_equipment(actor, session, true).await;
@@ -216,7 +216,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         next.store(now.saturating_add(1_000), Ordering::Relaxed);
 
         // Prune against a census taken under the same lane that moves a House clock.
-        let Some(census_permit) = self.spell_lane_permit().await else {
+        let Some(census_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let mut sessions = {
@@ -274,7 +274,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         if equipment && !self.root.await_scheduled_holder_turn().await {
                             return;
                         }
-                        let Some(_permit) = self.spell_lane_permit().await else {
+                        let Some(_permit) = self.optional_spell_lane_permit().await else {
                             return;
                         };
                         if equipment {

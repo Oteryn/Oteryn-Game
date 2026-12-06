@@ -90,7 +90,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<(CommandStatus, Vec<u8>)> {
         let fence = command.item_fence?;
         let actor = admitted.runtime_actor?;
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let dead = states.is_dead(actor);

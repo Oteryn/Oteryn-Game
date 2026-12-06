@@ -584,7 +584,7 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     seed_house_transfer_imbuement(h).await?;
     let source_fence = owner.current_quest_fence(admitted.game_session_id).await
         .map_err(|()| "source gameplay fence")?.ok_or("source gameplay fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("source spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("source spell lane")?;
     assert!(owner.checkpoint_imbuement_equipment(deps.actor, admitted.game_session_id, source_fence).await);
     drop(permit);
     owner.clock_origin -= std::time::Duration::from_secs(2);
@@ -2134,7 +2134,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             result = tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, waiting) => result??,
         }
         assert!(owner.runtime.try_lock().is_ok(), "the SQL wait must leave runtime open for movement");
-        let lane = tokio::time::timeout(Duration::from_millis(150), owner.spell_lane_permit())
+        let lane = tokio::time::timeout(Duration::from_millis(150), owner.optional_spell_lane_permit())
             .await?
             .ok_or("the SQL wait must leave the spell lane open")?;
         drop(lane);
