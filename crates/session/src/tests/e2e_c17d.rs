@@ -39,6 +39,7 @@ fn fixtures() -> Result<(Vec<u8>, Vec<u8>, u32, u32), BoxError> {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     };
     let target = EntityRef {
         identity: [1; 16],
@@ -89,6 +90,7 @@ fn real_challenge_payloads_update_vitals_and_deliver_forced_target_damage() -> R
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let initial_payload =
             actor_spell::encode_actor_vitals(&initial).map_err(|error| format!("{error:?}"))?;

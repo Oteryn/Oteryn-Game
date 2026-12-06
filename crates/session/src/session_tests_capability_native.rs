@@ -721,3 +721,53 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
         Ok(())
     })?
 }
+
+#[test]
+fn lethal_vitals_delta_exposes_the_occurrence_only_after_negotiation() -> Result<(), BoxError> {
+    use actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1;
+    block_on(async {
+        let supported = &[CAPABILITY_DEATH_OCCURRENCE_V1];
+        let lethal = ActorVitals {
+            max_health: 150,
+            death_occurrence_id: Some(uuid_v7(12)),
+            ..ActorVitals::default()
+        };
+        let payload = actor_spell::encode_actor_vitals_delta(&lethal, true)
+            .map_err(|error| format!("{error:?}"))?;
+        let frame = encode_state_delta(1, 41, 3, 1, 2, 1, &payload)?;
+        for selected in [false, true] {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let initial = actor_spell::encode_actor_vitals(&ActorVitals {
+                health: 150,
+                ..lethal
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let peer = tokio::spawn(async move {
+                join_peer_with(
+                    &mut server,
+                    supported,
+                    if selected { supported } else { &[] },
+                    &[],
+                    (1, spatial(0)),
+                    &[(3, 1, 1, initial)],
+                )
+                .await
+            });
+            let mut session = Session::admit(client, admission_with(supported)?).await?;
+            peer.await??;
+            let event = session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload());
+            if selected {
+                assert!(
+                    matches!(event?, SessionEvent::ActorVitals(delta) if delta.value == lethal)
+                );
+            } else {
+                assert!(event.is_err());
+                assert_eq!(
+                    session.actor_vitals().map(|current| current.health),
+                    Some(150)
+                );
+            }
+        }
+        Ok(())
+    })?
+}

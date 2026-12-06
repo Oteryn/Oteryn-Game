@@ -115,15 +115,14 @@ impl AppearanceState {
         if entity.kind != world_spatial_entities::EntityKind::Creature {
             return None;
         }
-        let binding = self.bindings.get(&entity.entity)?;
-        match entity.detail {
+        let appearance_ref = match entity.detail {
             world_spatial_entities::EntityDetail::Actor { appearance_ref, .. }
-                if appearance_ref == binding.appearance_ref =>
-            {
-                binding.forge_stacks
+            | world_spatial_entities::EntityDetail::ActorWithIcons { appearance_ref, .. } => {
+                appearance_ref
             }
-            _ => None,
-        }
+            _ => return None,
+        };
+        self.binding(entity.entity, appearance_ref)?.forge_stacks
     }
 
     pub(crate) fn resolve(

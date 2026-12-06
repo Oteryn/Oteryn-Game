@@ -198,6 +198,7 @@ fn admitted_cast_pays_once_publishes_vitals_and_a_retry_expires() -> Result<(), 
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let paid = ActorVitals { mana: 70, ..full };
         let result = |sequence, id, status, disposition| {

@@ -86,11 +86,7 @@ pub(super) async fn path(
     }
     let at = HouseActionContext::decode_spatial_position(&row.try_get::<Vec<u8>, _>("position")?)
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let actor = context.position();
-    if at[2] != actor[2]
-        || i64::from(at[0]).abs_diff(i64::from(actor[0])) > 1
-        || i64::from(at[1]).abs_diff(i64::from(actor[1])) > 1
-    {
+    if !HouseActionContext::within_reach(context.position(), at) {
         return Ok(None);
     }
     Ok(Some(HousePath {

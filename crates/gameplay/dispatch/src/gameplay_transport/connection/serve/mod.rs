@@ -75,6 +75,13 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
     result
 }
 
+impl ServeState {
+    fn death_occurrence_selected(&self) -> bool {
+        self.selected_capabilities
+            .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1)
+    }
+}
+
 // Fields drop in the reverse order of the original connection locals. In particular,
 // release the pacing claim before dropping the session command stream (which locks ingress).
 struct ServeState {

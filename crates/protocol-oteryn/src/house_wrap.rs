@@ -1,6 +1,11 @@
 //! HOUSE-ITEM-WIRE-1: explicit furniture wrapping, separate from ordinary item use.
+use crate::item_view::ItemHandle;
+
 pub const CAPABILITY_HOUSE_FURNITURE_WRAP_V1: u32 = 207;
+pub const CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1: u32 = 737;
 pub const COMMAND_WRAP: u32 = 402;
+
+const REQUEST_BYTES: usize = 45;
 
 mod catalogue;
 pub use catalogue::{
@@ -34,8 +39,21 @@ impl Request {
         }
         bytes
     }
+    /// Capability 737 appends the clicked session handle to the UUID request.
+    pub fn encode_with_handle(self, handle: ItemHandle) -> Vec<u8> {
+        let mut bytes = self.encode();
+        bytes.extend(handle.get().to_be_bytes());
+        bytes
+    }
+
+    pub fn decode_with_handle(bytes: &[u8]) -> Option<(Self, ItemHandle)> {
+        let (request, handle) = bytes.split_at_checked(REQUEST_BYTES)?;
+        let handle = ItemHandle::new(u64::from_be_bytes(handle.try_into().ok()?))?;
+        Some((Self::decode(request)?, handle))
+    }
+
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() != 45 {
+        if bytes.len() != REQUEST_BYTES {
             return None;
         }
         Some(Self {
@@ -116,9 +134,17 @@ mod tests {
             let bytes = request.encode();
             assert_eq!(Request::decode(&bytes), Some(request));
             assert!(Request::decode(&bytes[..44]).is_none());
+            assert!(Request::decode_with_handle(&bytes).is_none());
             let mut long = bytes;
             long.push(0);
             assert!(Request::decode(&long).is_none());
+            let handle = ItemHandle::MIN;
+            let click = request.encode_with_handle(handle);
+            assert_eq!(Request::decode_with_handle(&click), Some((request, handle)));
+            assert!(Request::decode(&click).is_none());
+            assert!(Request::decode_with_handle(&click[..click.len() - 1]).is_none());
+            long.resize(REQUEST_BYTES + 8, 0);
+            assert!(Request::decode_with_handle(&long).is_none());
         }
         for reply in [Reply::Committed(2), Reply::Refused(Refusal::Stale)] {
             assert_eq!(Reply::decode(&reply.encode()), Some(reply));
