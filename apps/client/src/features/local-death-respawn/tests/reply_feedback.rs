@@ -1,4 +1,4 @@
-use super::*;
+use super::{audit_cases::{push_respawn, receipt_id}, *};
 use crate::combat_input::PlayCommand;
 use oteryn_session::{
     CommandStatus, GatedCommandResult,
@@ -6,16 +6,6 @@ use oteryn_session::{
         COMMAND_TYPE_DEATH_OCCURRENCE, DeathProtection, DeathProtectionReply,
     },
 };
-
-fn respawn(outbox: &crate::play::Outbox) {
-    for health in [0, 150] {
-        outbox.vitals(Some(ActorVitals {
-            health,
-            max_health: 150,
-            ..Default::default()
-        }));
-    }
-}
 
 fn result(status: CommandStatus, payload: Vec<u8>) -> GatedCommandResult {
     GatedCommandResult {
@@ -37,10 +27,10 @@ fn death_occurrence_failure_is_visible_after_respawn() -> Result<(), String> {
         let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
         outbox.death_protection_initialize(true);
         outbox.death_report_extensions(false, true, false);
-        respawn(&outbox);
+        push_respawn(&outbox, Some(receipt_id(1)));
         assert!(outbox.death_command(&mut commands).is_ok());
         let receipt = DeathProtectionReply(Some(DeathProtection {
-            occurrence: [1; 16],
+            occurrence: receipt_id(1),
             consumed: vec![],
         }))
         .encode()
@@ -87,7 +77,7 @@ fn death_protection_refresh_clears_refusal_and_hides_prior_receipt() -> Result<(
     outbox.death_protection_initialize(true);
     assert!(outbox.death_command(&mut commands).is_ok());
     let receipt = DeathProtectionReply(Some(DeathProtection {
-        occurrence: [1; 16],
+        occurrence: receipt_id(1),
         consumed: vec!["oteryn:blessing.twist_of_fate".into()],
     }))
     .encode()
@@ -96,7 +86,7 @@ fn death_protection_refresh_clears_refusal_and_hides_prior_receipt() -> Result<(
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(view.hud_status().contains("Twist Of Fate"));
 
-    respawn(&outbox);
+    push_respawn(&outbox, Some(receipt_id(2)));
     assert!(outbox.death_command(&mut commands).is_ok());
     outbox.death_protection_result(&result(CommandStatus::Rejected, vec![]));
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
@@ -134,13 +124,7 @@ fn death_report_empty_or_refused_keeps_acknowledgement_without_loss_lines() -> R
         let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
         outbox.death_protection_initialize(true);
         outbox.death_report_extensions(true, false, false);
-        for health in [0, 150] {
-            outbox.vitals(Some(ActorVitals {
-                health,
-                max_health: 150,
-                ..Default::default()
-            }));
-        }
+        push_respawn(&outbox, Some(receipt_id(1)));
         assert!(outbox.death_command(&mut commands).is_ok());
         outbox.death_report_result(&GatedCommandResult {
             command_id: 1,
@@ -170,7 +154,7 @@ fn refused_death_report_does_not_restore_prior_receipt_after_continue() -> Resul
     outbox.death_report_extensions(true, false, false);
     assert!(outbox.death_command(&mut commands).is_ok());
     let prior_receipt = DeathProtectionReply(Some(DeathProtection {
-        occurrence: [1; 16],
+        occurrence: receipt_id(1),
         consumed: vec!["oteryn:blessing.twist_of_fate".into()],
     }))
     .encode()
@@ -179,7 +163,7 @@ fn refused_death_report_does_not_restore_prior_receipt_after_continue() -> Resul
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(view.hud_status().contains("Twist Of Fate"));
 
-    respawn(&outbox);
+    push_respawn(&outbox, Some(receipt_id(2)));
     assert!(matches!(
         outbox.death_command(&mut commands),
         Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
@@ -213,7 +197,7 @@ fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
         let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
         outbox.death_protection_initialize(true);
         outbox.death_report_extensions(true, false, false);
-        respawn(&outbox);
+        push_respawn(&outbox, Some(receipt_id(1)));
         assert!(matches!(
             outbox.death_command(&mut commands),
             Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
@@ -247,7 +231,7 @@ fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
         view.tick(&link).map_err(|e| format!("{e:?}"))?;
         assert!(view.acknowledge_death(&link));
 
-        respawn(&outbox);
+        push_respawn(&outbox, Some(receipt_id(2)));
         assert!(matches!(
             outbox.death_command(&mut commands),
             Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
@@ -261,3 +245,6 @@ fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[path = "authoritative.rs"]
+mod authoritative;

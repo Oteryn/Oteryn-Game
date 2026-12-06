@@ -8,10 +8,9 @@ fn recovered_death_overlay_keeps_latest_occurrence_and_does_not_merge_dropped_pr
     let (link, mut commands, outbox) = play_channel();
     outbox.death_protection_initialize(true);
     outbox.death_report_extensions(true, true, false);
-    outbox.vitals(Some(ActorVitals { health: 0, max_health: 100, ..Default::default() }));
-    outbox.vitals(Some(ActorVitals { health: 100, max_health: 100, ..Default::default() }));
-    let _report_query = outbox.death_command(&mut commands).map_err(|e| format!("{e:?}"))?;
     let latest = receipt_id(2);
+    push_respawn(&outbox, Some(latest));
+    let _report_query = outbox.death_command(&mut commands).map_err(|e| format!("{e:?}"))?;
     outbox.death_report_result(&GatedCommandResult {
         command_id: 2,
         server_sequence: 2,
@@ -45,15 +44,20 @@ fn native_death_replies_reject_the_transient_drome_namespace() {
     drome[6] = 0x80;
     let protection = |id: [u8; 16]| [vec![1], id.to_vec(), vec![0]].concat();
     let blow = |id: [u8; 16]| [vec![2], id.to_vec(), vec![3]].concat();
-    let (link, _, outbox) = play_channel();
+    let (link, mut commands, outbox) = play_channel();
     let mut accepted = Vec::new();
+    outbox.death_protection_initialize(true);
+    assert!(outbox.death_command(&mut commands).is_ok());
     outbox.death_protection_result(&reply(protection(drome)));
     if lock(&link.mailbox).death.protection.is_some() {
         accepted.push("664");
     }
     for (outcome, name) in [(false, "6331"), (true, "6331/692")] {
-        let (link, _, outbox) = play_channel();
+        let (link, mut commands, outbox) = play_channel();
+        outbox.death_protection_initialize(true);
         outbox.death_report_extensions(true, true, outcome);
+        push_respawn(&outbox, Some(committed));
+        assert!(outbox.death_command(&mut commands).is_ok());
         let mut payload = protection(drome);
         payload.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0]);
         if outcome {
@@ -65,26 +69,24 @@ fn native_death_replies_reject_the_transient_drome_namespace() {
         }
     }
 
-    let (link, _, outbox) = play_channel();
-    outbox.death_protection_result(&reply(protection(committed)));
-    outbox.death_occurrence_result(&reply(blow(committed)));
-    let notice = || {
+    for (response, valid) in [(committed, true), (drome, false)] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.death_protection_initialize(true);
+        outbox.death_report_extensions(false, true, false);
+        push_respawn(&outbox, Some(committed));
+        assert!(outbox.death_command(&mut commands).is_ok());
+        outbox.death_protection_result(&reply(protection(committed)));
+        assert!(outbox.death_command(&mut commands).is_ok());
+        outbox.death_occurrence_result(&reply(blow(response)));
         let mailbox = lock(&link.mailbox);
-        mailbox
-            .death
-            .protection
-            .as_ref()
-            .map(|value| mailbox.death.receipt_notice(value))
-    };
-    let confirmed = notice();
-    assert!(
-        confirmed
-            .as_ref()
-            .is_some_and(|text| text.contains("Player"))
-    );
-    outbox.death_occurrence_result(&reply(blow(drome)));
-    if notice() != confirmed {
-        accepted.push("595");
+        let notice = mailbox.death.current_protection()
+            .map(|value| mailbox.death.receipt_notice(value));
+        let player_blow = notice.as_ref().is_some_and(|text| text.contains("Player"));
+        if valid {
+            assert!(player_blow);
+        } else if player_blow {
+            accepted.push("595");
+        }
     }
     assert!(
         accepted.is_empty(),
@@ -97,4 +99,27 @@ pub(super) fn receipt_id(marker: u8) -> [u8; 16] {
     id[6] = 0x70;
     id[8] = 0x80;
     id
+}
+
+pub(super) fn push_respawn(outbox: &crate::play::Outbox, occurrence: Option<[u8; 16]>) {
+    outbox.push(
+        [0, 150]
+            .into_iter()
+            .enumerate()
+            .map(|(index, health)| {
+                let revision = index as u64;
+                SessionEvent::ActorVitals(AppliedDelta {
+                    server_sequence: revision + 1,
+                    base_revision: revision,
+                    new_revision: revision + 1,
+                    value: ActorVitals {
+                        health,
+                        max_health: 150,
+                        death_occurrence_id: occurrence.filter(|_| health == 0),
+                        ..Default::default()
+                    },
+                })
+            })
+            .collect(),
+    );
 }

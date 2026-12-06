@@ -309,6 +309,7 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(8)),
             ..Default::default()
         }));
     }
@@ -505,7 +506,7 @@ fn coalesced_death_keeps_acknowledgement_notice_after_server_respawn() -> Result
         .death_modal_notice()
         .ok_or("death must survive respawn until acknowledgement")?;
     assert!(notice.contains("Press Enter"));
-    assert!(notice.contains("temple"));
+    assert!(notice.contains("You have respawned. Press Enter to acknowledge and continue."));
     Ok(())
 }
 
@@ -533,6 +534,7 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(2)),
             ..Default::default()
         }));
     }
@@ -588,6 +590,7 @@ fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
             outbox.vitals(Some(ActorVitals {
                 health,
                 max_health: 150,
+                death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(id)),
                 ..Default::default()
             }));
         }
@@ -840,6 +843,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
             outbox.vitals(Some(ActorVitals {
                 health,
                 max_health: 150,
+                death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(id)),
                 ..Default::default()
             }));
         }
@@ -909,6 +913,7 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(1)),
             ..Default::default()
         }));
     }

@@ -218,7 +218,7 @@ fn protection() -> DeathProtection {
     }
 }
 
-fn respawn(outbox: &Outbox) {
+fn respawn(outbox: &Outbox, occurrence: Option<[u8; 16]>) {
     for (sequence, health) in [(1, 0), (2, 100)] {
         outbox.push(vec![oteryn_session::SessionEvent::ActorVitals(
             oteryn_session::AppliedDelta {
@@ -228,6 +228,7 @@ fn respawn(outbox: &Outbox) {
                 value: oteryn_session::ActorVitals {
                     health,
                     max_health: 100,
+                    death_occurrence_id: occurrence.filter(|_| health == 0),
                     ..default()
                 },
             },
@@ -345,7 +346,13 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
     .encode()
     .ok_or("encode death report")?;
     play_reports(
-        &[199, 382, 503, 584],
+        &[
+            199,
+            382,
+            503,
+            584,
+            wire::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
+        ],
         vec![
             (664, vec![], retained_receipt),
             (6331, vec![], retained_report),
@@ -375,7 +382,7 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
                     .any(|(text, node)| node.display == Display::Flex
                         && text.0.contains("Store copies: 2"))
             );
-            respawn(outbox);
+            respawn(outbox, Some(id(7)));
             death_text(app, "Experience lost: 1234").await?;
             assert!(texts(app).iter().any(|text| text.contains("PvP")));
             Ok(())
@@ -407,7 +414,12 @@ fn cyclopedia_gap_0595_renders_occurrence_and_pages_kill_credits() -> TestResult
         ..credits[0]
     };
     play_reports(
-        &[199, 382, 595],
+        &[
+            199,
+            382,
+            595,
+            wire::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
+        ],
         vec![
             (664, vec![], vec![0]),
             general(legacy_stats()),
@@ -426,7 +438,7 @@ fn cyclopedia_gap_0595_renders_occurrence_and_pages_kill_credits() -> TestResult
         ],
         async |app, outbox| {
             rendered(app, "Level: 42").await?;
-            respawn(outbox);
+            respawn(outbox, Some(id(7)));
             death_text(app, "Final blow: Player").await?;
             app.world_mut()
                 .write_message(bevy::input::keyboard::KeyboardInput {
@@ -461,18 +473,22 @@ fn cyclopedia_gap_0584_preserves_legacy_blessings_and_death_bytes() -> TestResul
     play_reports(
         &[199, 382],
         vec![
-            (664, vec![], vec![0]),
+            (664, vec![], receipt),
             general(legacy_stats()),
             offence()?,
             (388, vec![6, 0, 0, 20], summary),
-            (664, vec![], receipt),
         ],
         async |app, outbox| {
             rendered(app, "Level: 42").await?;
             open_blessings(app).await?;
             rendered(app, "You are not protected by any blessing.").await?;
-            respawn(outbox);
-            death_text(app, "No blessings or Twist of Fate").await?;
+            respawn(outbox, None);
+            death_text(app, "Protection details are unavailable for this death.").await?;
+            assert!(
+                !texts(app)
+                    .iter()
+                    .any(|text| text.contains("No blessings or Twist of Fate"))
+            );
             assert!(texts(app).iter().any(|text| {
                 text.contains("Exact experience, skill and item losses are unavailable.")
             }));
