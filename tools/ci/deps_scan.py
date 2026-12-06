@@ -194,7 +194,9 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny, 
     def raw(heading, contents):
         return f"\n\n## {heading}\n\n```text\n{contents}\n```"
 
-    note = f"\n\n[truncated to fit the issue; full output in {run_url or 'the workflow run log'}]"
+    output_location = (f"[workflow run]({run_url})" if run_url
+                       else "the workflow run log")
+    note = f"\n\n[truncated to fit the issue; full output in {output_location}]"
     known_lines = ["", "## Known accepted advisories", ""]
     known_lines.extend(f"- `{advisory}` (`{crate}`): {reason}."
                        for advisory, crate, reason in KNOWN_ADVISORIES)
@@ -220,8 +222,9 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny, 
     if len(report) <= ISSUE_BODY_LIMIT:
         return report
     # Keep every table; cut the raw tool output, which the run log holds in full.
-    budget = max(0, ISSUE_BODY_LIMIT - len(head) - 1 - len(note) * len(outputs)
-                 - sum(len(raw(heading, "")) for heading, _ in outputs))
+    fixed_length = (len(head) + 1 + len(note) * len(outputs)
+                    + sum(len(raw(heading, "")) for heading, _ in outputs))
+    budget = max(0, ISSUE_BODY_LIMIT - fixed_length)
     sizes = [len(contents) for _, contents in outputs]
     if sizes[0] <= budget // 2:
         keep = [sizes[0], budget - sizes[0]]
@@ -229,9 +232,13 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny, 
         keep = [budget - sizes[1], sizes[1]]
     else:
         keep = [budget // 2, budget - budget // 2]
-    return head + "".join(
+    report = head + "".join(
         raw(heading, contents[:size]) + (note if size < len(contents) else "")
         for (heading, contents), size in zip(outputs, keep)) + "\n"
+    if len(report) > ISSUE_BODY_LIMIT:
+        marker = "\n\n_[report truncated to fit the issue]_"
+        report = report[:ISSUE_BODY_LIMIT - len(marker)] + marker
+    return report
 
 
 def latest_rust(timeout=REQUEST_TIMEOUT_SECONDS):

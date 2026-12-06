@@ -131,11 +131,19 @@ sqlx = {
                                "a" * 100_000, "d" * 100, "https://example.test/run/1")
         self.assertLessEqual(len(report), ISSUE_BODY_LIMIT)
         self.assertIn("| `crate49` |", report)
-        self.assertIn("full output in https://example.test/run/1", report)
+        self.assertIn("full output in [workflow run](https://example.test/run/1)", report)
         self.assertIn("d" * 100 + "\n```", report)
         notice = report.index("[truncated to fit the issue;")
         self.assertEqual(report[notice - 5:notice], "```\n\n")
         self.assertTrue(report.endswith("```\n"))
+
+    def test_huge_duplicate_table_with_both_outputs_stays_within_limit(self):
+        duplicates = {f"crate{i}": ["1.0.0", "2.0.0"] for i in range(2100)}
+        report = render_report(
+            [], duplicates, ("1.80.0", "1.80.0", "current"), [], [],
+            "a" * 100_000, "d" * 100_000, "https://example.test/run/1",
+        )
+        self.assertLessEqual(len(report), ISSUE_BODY_LIMIT)
 
     def test_long_network_error_keeps_report_within_limit(self):
         report = render_report(
