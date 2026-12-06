@@ -35,6 +35,9 @@ enum NpcIntentDisposition {
   // The catalogue revision, the offer or the expected price no longer matches.
   NPC_INTENT_DISPOSITION_STALE = 5;
   NPC_INTENT_DISPOSITION_REJECTED = 6;
+  // For command 8 with pack_in_backpacks negotiated and present.
+  NPC_INTENT_DISPOSITION_INSUFFICIENT_FUNDS = 7;
+  NPC_INTENT_DISPOSITION_INSUFFICIENT_CAPACITY = 8;
 }
 
 enum NpcConversationState {

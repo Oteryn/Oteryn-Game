@@ -210,10 +210,11 @@ impl LiveShop {
     pub fn result(&mut self, result: NpcIntentDisposition) {
         self.pending = false;
         self.pending_pack_in_backpacks = None;
-        self.feedback = if result == NpcIntentDisposition::Ok {
-            tr!("Completed").into()
-        } else {
-            lfmt!("Trade refused: {result:?}", result = result)
+        self.feedback = match result {
+            NpcIntentDisposition::Ok => tr!("Completed").into(),
+            NpcIntentDisposition::InsufficientFunds => tr!("Insufficient funds").into(),
+            NpcIntentDisposition::InsufficientCapacity => tr!("Capacity").into(),
+            _ => lfmt!("Trade refused: {result:?}", result = result),
         };
     }
     pub fn text(&self) -> String {

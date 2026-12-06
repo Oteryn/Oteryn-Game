@@ -105,7 +105,7 @@ fn the_results_round_trip_and_refuse_anything_else() {
         assert!(encoded.len() <= MAX_NPC_INTENT_RESULT_BYTES);
         assert_eq!(decode_npc_intent_result(&encoded), Ok(disposition));
     }
-    for payload in [&[][..], &[0x08, 0x00], &[0x08, 0x07], &[0x10, 0x01]] {
+    for payload in [&[][..], &[0x08, 0x00], &[0x08, 0x09], &[0x10, 0x01]] {
         assert_eq!(
             decode_npc_intent_result(payload),
             Err(NpcServiceWireError::Malformed)
@@ -864,6 +864,8 @@ fn the_intent_result_matches_the_hand_written_golden_bytes() {
         (NpcIntentDisposition::RateLimited, 4),
         (NpcIntentDisposition::Stale, 5),
         (NpcIntentDisposition::Rejected, 6),
+        (NpcIntentDisposition::InsufficientFunds, 7),
+        (NpcIntentDisposition::InsufficientCapacity, 8),
     ] {
         assert_eq!(encode_npc_intent_result(disposition), vec![0x08, value]);
         assert_eq!(decode_npc_intent_result(&[0x08, value]), Ok(disposition));

@@ -529,7 +529,19 @@ pub(super) async fn trade(
             .commit_npc_trade(admission.character, admission.holder, fence, request)
             .await
     };
-    let outcome = step_of(result);
+    let outcome = match (mode, result) {
+        (Mode::Packed, Err(NpcTradeError::InsufficientFunds)) => {
+            Err(Box::new(NpcTradeStep::Refused(NpcTradeRefusal::only(
+                NpcIntentDisposition::InsufficientFunds,
+            ))))
+        }
+        (Mode::Packed, Err(NpcTradeError::CapacityExceeded | NpcTradeError::DoesNotFit)) => {
+            Err(Box::new(NpcTradeStep::Refused(NpcTradeRefusal::only(
+                NpcIntentDisposition::InsufficientCapacity,
+            ))))
+        }
+        (_, result) => step_of(result),
+    };
     if carlos_sale && outcome.is_ok() {
         drop(permit);
         admission.refresh_quest_session(session, false).await;

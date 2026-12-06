@@ -109,16 +109,22 @@ pub enum NpcIntentDisposition {
     RateLimited = 4,
     Stale = 5,
     Rejected = 6,
+    /// The packed BUY price, including shopping bags, is not covered.
+    InsufficientFunds = 7,
+    /// The packed BUY and its shopping bags cannot fit or be carried.
+    InsufficientCapacity = 8,
 }
 
 impl NpcIntentDisposition {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Ok,
         Self::NotInRange,
         Self::NoConversation,
         Self::RateLimited,
         Self::Stale,
         Self::Rejected,
+        Self::InsufficientFunds,
+        Self::InsufficientCapacity,
     ];
 }
 
