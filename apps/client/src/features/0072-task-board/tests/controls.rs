@@ -43,10 +43,10 @@ fn full_board_bounds_pending_and_invalid_replies_preserve_server_state() -> Resu
     result.payload = vec![0];
     apply_full_result(&mut panel, &result);
     assert_eq!(panel.weekly.as_ref(), Some(&reply));
-    assert!(panel.feedback.is_some_and(|text| text.contains("invalid")));
+    assert!(panel.feedback().is_some_and(|text| text.contains("invalid")));
     result.status = CommandStatus::Rejected;
     apply_full_result(&mut panel, &result);
-    assert!(panel.feedback.is_some_and(|text| text.contains("refused")));
+    assert!(panel.feedback().is_some_and(|text| text.contains("refused")));
     Ok(())
 }
 
