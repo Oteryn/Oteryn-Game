@@ -623,6 +623,8 @@ fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
 
 #[test]
 fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
+    use oteryn_client_runtime::cui3::store::browse;
+
     let (mut app, mut commands, outbox) = fixture()?;
     outbox.bevy_store_initialize();
     command(&outbox, &mut commands)?;
@@ -632,12 +634,14 @@ fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
     let owner = app.world().non_send::<HostOwner>();
     let panel = owner.play.as_ref().ok_or("play")?.link.store_panel();
     assert!(panel.open);
-    assert_eq!(panel.browser.search, "XP Boost");
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::ServerMechanic(_)
-    ));
-    use oteryn_client_runtime::cui3::store::browse;
+    assert!(panel.browser.search.is_empty());
+    let PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
+        return Err("expected Store browse command".into());
+    };
+    assert_eq!(request.command_type, browse::COMMAND_TYPE);
+    let query = browse::Query::decode(&request.payload).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(query.search, "XP Boost");
+    app.update();
     outbox.bevy_store_reply(
         &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
             command_id: 2,
@@ -660,6 +664,7 @@ fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
     let play = owner.play.as_ref().ok_or("play")?;
     assert!(play.link.cyclopedia_character_panel().open);
     assert!(!play.link.store_panel().open);
+    assert_eq!(play.link.store_panel().browser.search, "XP Boost");
     assert!(
         texts(&mut app)
             .iter()

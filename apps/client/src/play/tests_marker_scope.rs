@@ -8,6 +8,8 @@ mod connection_handoff;
 mod guild_projection;
 #[path = "tests_marker_scope/presentation_gate.rs"]
 mod presentation_gate;
+#[path = "tests_marker_scope/store_browse.rs"]
+mod store_browse;
 #[path = "tests_marker_scope/wire_handoff.rs"]
 mod wire_handoff;
 

@@ -326,6 +326,8 @@ fn click_caption(app: &mut App, caption: &str) -> TestResult {
 
 #[test]
 fn reward_wall_store_buttons_request_filtered_catalogues() -> TestResult {
+    use oteryn_client_runtime::cui3::store::browse;
+
     for (caption, search) in [
         ("Premium offers", "Premium"),
         ("Instant reward offers", "Instant Reward"),
@@ -350,11 +352,14 @@ fn reward_wall_store_buttons_request_filtered_catalogues() -> TestResult {
             .ok_or("play")?
             .link;
         assert!(link.store_panel().open && !link.daily_reward_panel().open);
-        assert_eq!(link.store_panel().browser.search, search);
-        assert!(matches!(
-            commands.try_recv()?,
-            PlayCommand::ServerMechanic(_)
-        ));
+        assert!(link.store_panel().browser.search.is_empty());
+        let PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
+            return Err("expected Store browse command".into());
+        };
+        assert_eq!(request.command_type, browse::COMMAND_TYPE);
+        let query =
+            browse::Query::decode(&request.payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(query.search, search);
     }
     Ok(())
 }

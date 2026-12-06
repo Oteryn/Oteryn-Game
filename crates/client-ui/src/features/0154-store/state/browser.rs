@@ -13,10 +13,18 @@ pub struct Browser {
     pub sort: u8,
     pub selected: usize,
     pub cursors: Vec<String>,
-    pending_cursors: Option<Vec<String>>,
+    pending_browse: Option<PendingBrowse>,
     pub gender: usize,
     pub direction: u8,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingBrowse {
+    query: b::Query,
+    recent: bool,
+    cursors: Vec<String>,
+}
+
 impl Default for Browser {
     fn default() -> Self {
         Self {
@@ -27,12 +35,30 @@ impl Default for Browser {
             sort: 0,
             selected: 0,
             cursors: vec![String::new()],
-            pending_cursors: None,
+            pending_browse: None,
             gender: 0,
             direction: 2,
         }
     }
 }
+
+impl StorePanel {
+    /// Search text for the editor when opening a filtered product view.
+    pub fn browse_search_draft(&self) -> &str {
+        let browser = &self.browser;
+        if self.pending
+            && matches!(
+                self.pending_action,
+                b::COMMAND_TYPE | b::COMMAND_TYPE_RECENT
+            )
+            && let Some(pending) = &browser.pending_browse
+        {
+            return &pending.query.search;
+        }
+        &browser.search
+    }
+}
+
 pub(super) const BLESSINGS_CATEGORY: &str = "consumables.blessings";
 
 pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
@@ -127,8 +153,7 @@ fn browse_page(
         return None;
     }
     let browser = &panel.browser;
-    let view_changed = browser.recent != recent;
-    let changed = view_changed
+    let changed = browser.recent != recent
         || browser.category != category
         || browser.search != search
         || browser.sort != sort;
@@ -179,23 +204,12 @@ fn browse_page(
             payload,
         },
     )?;
-    let browser = &mut panel.browser;
-    if view_changed {
-        browser.page = None;
-        browser.selected = 0;
-        panel.catalogue = None;
-    }
-    browser.recent = recent;
-    browser.category = category.into();
-    browser.search = search.into();
-    browser.sort = sort;
-    if reset {
-        browser.cursors = cursors;
-        browser.pending_cursors = None;
-    } else {
-        // Keep the displayed page's history until its replacement is decoded.
-        browser.pending_cursors = Some(cursors);
-    }
+    // Keep the displayed page, query and cursor history together until the reply decodes.
+    panel.browser.pending_browse = Some(PendingBrowse {
+        query,
+        recent,
+        cursors,
+    });
     Some(command)
 }
 pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
@@ -227,7 +241,7 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 }
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
-    let cursors = panel.browser.pending_cursors.take();
+    let pending = panel.browser.pending_browse.take();
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -237,14 +251,27 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     }
     match b::Page::decode(&result.payload) {
         Ok(page) => {
-            if panel.confirmed_purchase.is_none() {
+            let view_changed = pending
+                .as_ref()
+                .is_some_and(|request| request.recent != panel.browser.recent);
+            if panel.confirmed_purchase.is_none() || view_changed {
                 panel.catalogue = None;
             }
-            if let Some(cursors) = cursors {
-                panel.browser.cursors = cursors;
+            let browser = &mut panel.browser;
+            if let Some(PendingBrowse {
+                query,
+                recent,
+                cursors,
+            }) = pending
+            {
+                browser.recent = recent;
+                browser.category = query.category;
+                browser.search = query.search;
+                browser.sort = query.sort;
+                browser.cursors = cursors;
             }
-            panel.browser.page = Some(page);
-            panel.browser.selected = 0;
+            browser.page = Some(page);
+            browser.selected = 0;
             select_product(panel, 0);
             panel.feedback = None;
         }
