@@ -260,7 +260,7 @@ impl PlayLink {
 }
 
 impl PlayView {
-    #[cfg(feature = "bevy-shell")]
+    #[cfg(bevy_shell)]
     pub(crate) fn death_sequence(&self) -> u64 {
         self.death.deaths
     }

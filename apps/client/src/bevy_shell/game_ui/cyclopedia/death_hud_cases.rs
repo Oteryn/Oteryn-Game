@@ -92,18 +92,27 @@ fn visible_under(world: &World, mut entity: Entity, root: Entity) -> bool {
     }
 }
 
-async fn visible_hud(app: &mut App, expected: &[&str]) -> TestResult {
+fn visible_hud_text(app: &mut App) -> Vec<&str> {
     let root = app.world().resource::<GameRegions>().world;
+    let mut nodes = app.world_mut().query::<(Entity, &Text, &Node)>();
+    let world = app.world();
+    nodes
+        .iter(world)
+        .filter(|(entity, _, _)| visible_under(world, *entity, root))
+        .map(|(_, text, _)| text.0.as_str())
+        .collect()
+}
+
+async fn visible_hud(app: &mut App, expected: &[&str]) -> TestResult {
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             tick(app)?;
             app.update();
-            let mut nodes = app.world_mut().query::<(Entity, &Text, &Node)>();
-            if expected.iter().all(|needle| {
-                nodes.iter(app.world()).any(|(entity, text, _)| {
-                    text.0.contains(needle) && visible_under(app.world(), entity, root)
-                })
-            }) {
+            let nodes = visible_hud_text(app);
+            if expected
+                .iter()
+                .all(|needle| nodes.iter().any(|text| text.contains(needle)))
+            {
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             tokio::time::sleep(Duration::from_millis(1)).await;
@@ -191,7 +200,14 @@ fn accepted_report_in_hud(refuse_refresh: bool) -> TestResult {
             assert!(!texts(app).iter().any(|text| text == "Continue"));
             if refuse_refresh {
                 refresh(outbox);
-                visible_hud(app, &[REPORT, PROTECTION_REFUSED]).await
+                visible_hud(app, &[REPORT, PROTECTION_REFUSED]).await?;
+                let nodes = visible_hud_text(app);
+                assert!(
+                    nodes.iter().any(|text| text.contains(REPORT) && !text.contains(PROTECTION_REFUSED))
+                        && nodes.iter().any(|text| text.contains(PROTECTION_REFUSED) && !text.contains(REPORT)),
+                    "expected separate report and refusal nodes, got {nodes:?}"
+                );
+                Ok(())
             } else {
                 visible_hud(app, &[REPORT]).await
             }
