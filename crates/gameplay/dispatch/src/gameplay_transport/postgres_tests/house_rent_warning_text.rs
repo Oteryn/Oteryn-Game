@@ -38,8 +38,8 @@ use crate::native_admission_source::{
 use oteryn_gameplay_durability::GAME_MIGRATOR;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType, container_tree as tree, decode_command_result,
-    decode_state_delta, decode_wire_envelope, encode_client_command,
-    item_inscription as inscription,
+    decode_state_delta, decode_wire_envelope, depot_search as depot, encode_client_command,
+    item_inscription as inscription, item_view as items,
 };
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
@@ -52,9 +52,15 @@ const HOUSE_NAME: &str = "Admiral's Avenue 1";
 enum Case {
     Fresh,
     DetachedInbox,
-    RestoredInbox,
+    RestoredInbox(Option<WarningMove>),
     LegacyInscription,
     ClosingCatalogue,
+}
+
+#[derive(Clone, Copy)]
+enum WarningMove {
+    InboxWithdrawal,
+    DepotRetrieve,
 }
 
 #[test]
@@ -69,7 +75,17 @@ fn rent_warning_upgrade_skips_detached_inbox_postgres() -> TestResult {
 
 #[test]
 fn owner_opens_legacy_rent_warning_after_closure_cancel_postgres() -> TestResult {
-    run_case(Case::RestoredInbox)
+    run_case(Case::RestoredInbox(None))
+}
+
+#[test]
+fn owner_withdraws_legacy_rent_warning_after_closure_cancel_postgres() -> TestResult {
+    run_case(Case::RestoredInbox(Some(WarningMove::InboxWithdrawal)))
+}
+
+#[test]
+fn owner_retrieves_legacy_rent_warning_after_closure_cancel_postgres() -> TestResult {
+    run_case(Case::RestoredInbox(Some(WarningMove::DepotRetrieve)))
 }
 
 #[test]
@@ -111,7 +127,7 @@ fn run_case(case: Case) -> TestResult {
 async fn exercise(h: &Harness, case: Case) -> TestResult {
     let offline_runtime = match case {
         Case::ClosingCatalogue => None,
-        Case::RestoredInbox => {
+        Case::RestoredInbox(_) => {
             // Rent must run while the owner is offline so the closure can
             // detach custody without any session or connection to drain.
             let now =
@@ -292,7 +308,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .map_err(debug)?;
         rewind_rent_warning_schema(h).await?;
     }
-    let overdue = matches!(case, Case::LegacyInscription | Case::RestoredInbox);
+    let overdue = matches!(case, Case::LegacyInscription | Case::RestoredInbox(_));
     if overdue {
         // Seed a third warning two days overdue. Using current property rent (changed
         // after the mint) or starting the deadline at upgrade would both read wrong.
@@ -383,6 +399,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         210
     };
 
+    let movement = if let Case::RestoredInbox(Some(movement)) = case {
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+        Some(movement)
+    } else {
+        None
+    };
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -440,7 +462,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let expected = format!(
         "Warning! \nThe monthly rent of 100 gold for your house \"{HOUSE_NAME}\" is payable. Have it within {days} days or you will lose this house."
     );
-    read_inbox_letter(&owner, admitted, &expected).await?;
+    read_inbox_letter(&owner, admitted, &expected, movement.map(|m| (m, &h.pool))).await?;
     eprintln!("house rent warning opened through the Inbox and inscription commands");
     Ok(())
 }
@@ -724,6 +746,7 @@ async fn read_inbox_letter(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     expected: &str,
+    movement: Option<(WarningMove, &sqlx::PgPool)>,
 ) -> TestResult {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -796,6 +819,127 @@ async fn read_inbox_letter(
             inscription::LegacyReply::decode(&response).ok_or("rent warning inscription")?;
         assert_eq!(letter.text, expected);
         assert!(!letter.writable);
+        if let Some((movement, pool)) = movement {
+            let (item, revision, definition, stored_text): (Vec<u8>, i64, String, Option<String>) =
+                sqlx::query_as(
+                    "SELECT uuid_send(i.item_instance_id),i.state_revision::bigint,i.definition_revision_ref,t.text
+                     FROM game_house_rent_inbox_letters r JOIN game_item_instances i ON i.item_instance_id=r.letter_id
+                     LEFT JOIN game_item_texts t USING(item_instance_id) WHERE r.house_key=$1",
+                )
+                .bind(HOUSE)
+                .fetch_one(pool)
+                .await?;
+            match movement {
+                WarningMove::InboxWithdrawal => {
+                    let payload = items::encode_item_move_intent(&items::ItemMoveIntent {
+                        source: handle,
+                        destination: items::ItemMoveDestination::MainBackpack,
+                    })
+                    .map_err(debug)?;
+                    let reply = command(
+                        &mut client,
+                        admitted,
+                        id + 2,
+                        items::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                        &payload,
+                    )
+                    .await?;
+                    assert_eq!(
+                        items::decode_item_move_result(&reply).map_err(debug)?,
+                        items::ItemMoveOutcome::Moved
+                    );
+                }
+                WarningMove::DepotRetrieve => {
+                    let payload = depot::encode_request(depot::Request::Retrieve {
+                        client_id: 3506,
+                        all: true,
+                    })
+                    .map_err(debug)?;
+                    let reply = command(
+                        &mut client,
+                        admitted,
+                        id + 2,
+                        depot::COMMAND_TYPE_DEPOT_SEARCH,
+                        &payload,
+                    )
+                    .await?;
+                    let reply = depot::decode_reply(&reply).map_err(debug)?;
+                    assert_eq!(
+                        (reply.outcome, reply.retrieved),
+                        (depot::Outcome::Retrieved, 1)
+                    );
+                }
+            }
+            assert_eq!(
+                definition, "definition-r1",
+                "reattach persisted the definition before the move"
+            );
+            assert_eq!(
+                stored_text.as_deref(),
+                Some(expected),
+                "reattach persisted the inscription before the move"
+            );
+            let moved_revision: i64 = sqlx::query_scalar(
+                "SELECT i.state_revision::bigint FROM game_item_instances i
+                 JOIN game_item_container_entries e USING(item_instance_id,world_id)
+                 JOIN game_item_container_slots b ON b.item_instance_id=e.parent_item_instance_id
+                   AND b.character_id=e.character_id AND b.world_id=e.world_id
+                 WHERE i.item_instance_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid",
+            )
+            .bind(&item)
+            .bind(super::fixture::id(41).as_slice())
+            .fetch_one(pool)
+            .await?;
+            assert!(
+                moved_revision > revision,
+                "backpack custody advances the item revision"
+            );
+            sqlx::query("UPDATE game_house_properties SET display_name='Renamed House',revision=revision+1 WHERE house_key=$1")
+                .bind(HOUSE)
+                .execute(pool)
+                .await?;
+            // Wait for the refreshed inventory and use its new carried handle.
+            let carried_handle = loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id == items::STATE_DOMAIN_CHARACTER_INVENTORY {
+                    let inventory = items::decode_character_inventory_with_appearances(
+                        delta.payload,
+                        true,
+                        true,
+                    )
+                    .map_err(debug)?;
+                    if let Some(entry) = inventory
+                        .entries
+                        .iter()
+                        .find(|entry| entry.appearance_id == 3506)
+                    {
+                        break entry.handle;
+                    }
+                }
+            };
+            let read = inscription::Request {
+                item_handle: carried_handle.get(),
+            }
+            .encode()
+            .ok_or("read carried letter request")?;
+            let response = command(
+                &mut client,
+                admitted,
+                id + 3,
+                inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ,
+                &read,
+            )
+            .await?;
+            let carried =
+                inscription::LegacyReply::decode(&response).ok_or("carried warning text")?;
+            assert_eq!(carried.text, letter.text);
+            assert!(!carried.writable);
+        }
         client.shutdown().await?;
         Ok(())
     };

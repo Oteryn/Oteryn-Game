@@ -73,8 +73,8 @@ $$;
 REVOKE ALL ON FUNCTION game_house_rent_warning_copy(TEXT,INTERVAL,BIGINT,TEXT,TIMESTAMPTZ,SMALLINT,TIMESTAMPTZ) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_house_rent_warning_copy(TEXT,INTERVAL,BIGINT,TEXT,TIMESTAMPTZ,SMALLINT,TIMESTAMPTZ) TO oteryn_game_runtime;
 
--- A cancelled closure can restore a letter the eager backfill had to skip.
--- Inbox reads can format that historical mint without changing its custody.
+-- Use the same historical mint and current rent schedule for both backfills.
+-- The Inbox can still derive the copy when a legacy row reaches the reader.
 CREATE OR REPLACE FUNCTION game_house_rent_legacy_warning_text(
  world UUID, letter UUID, mint_transaction UUID, inbox_owner UUID
 ) RETURNS TEXT LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
@@ -196,60 +196,111 @@ DO $$ BEGIN EXECUTE format('ALTER FUNCTION game_house_rent_tick(UUID,UUID,NUMERI
 REVOKE ALL ON FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA) FROM PUBLIC,oteryn_game_control;
 GRANT EXECUTE ON FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA) TO oteryn_game_runtime;
 
--- A legacy warning can block projection of its Inbox siblings. Repair only
--- proven live rent mints and restore the two transition guards before commit.
--- The custody guard stays enabled for both the item and its inscription.
-DO $$
-DECLARE legacy RECORD; period INTERVAL; period_label TEXT; text_rev NUMERIC;
+-- The repair is a one-way revision change for a proven legacy rent mint.
+-- The privileged repair explicitly advances state_revision. The mutation and
+-- deferred proof permit this exact update under the ordinary custody guards.
+DO $migration$
+DECLARE guard_name TEXT; body TEXT; begin_at INTEGER; arm TEXT;
 BEGIN
- IF NOT EXISTS (
-  SELECT 1 FROM game_house_rent_letter_mints m JOIN game_item_instances i
-   ON i.item_instance_id=m.letter_id AND i.world_id=m.world_id
-    AND i.minted_transaction_id=m.transaction_id
-  WHERE i.lifecycle=1 AND i.definition_family='Item'
-   AND i.definition_production_key='oteryn:item.tibia.i3506' AND i.definition_revision_ref='house-rent-warning'
- ) THEN RETURN; END IF;
+ FOREACH guard_name IN ARRAY ARRAY['game_item_instance_guard','game_item_instance_change_proven'] LOOP
+  body:=pg_get_functiondef((guard_name||'()')::regprocedure);
+  IF strpos(body,'3611 legacy rent warning repair')>0 THEN CONTINUE; END IF;
+  begin_at:=regexp_instr(body,'\mBEGIN\M',1,1,0,'i');
+  IF begin_at=0 THEN RAISE EXCEPTION 'missing item mutation guard: %',guard_name; END IF;
+  arm:=$arm$
+    -- 3611 legacy rent warning repair.
+    IF TG_OP='UPDATE' AND OLD.lifecycle=1 AND OLD.definition_family='Item'
+      AND OLD.definition_production_key='oteryn:item.tibia.i3506'
+      AND OLD.definition_revision_ref='house-rent-warning' AND NEW.definition_revision_ref='definition-r1'
+      AND NEW.state_revision=OLD.state_revision+1
+      AND (to_jsonb(NEW)-'definition_revision_ref'-'state_revision')
+          =(to_jsonb(OLD)-'definition_revision_ref'-'state_revision')
+      AND EXISTS(SELECT 1 FROM public.game_house_rent_letter_mints m
+        JOIN public.game_house_rent_inbox_letters r
+          ON r.letter_id=m.letter_id AND r.world_id=m.world_id AND r.owner_character_id=m.owner_character_id
+        JOIN public.game_item_texts t ON t.item_instance_id=m.letter_id
+        WHERE m.letter_id=OLD.item_instance_id AND m.world_id=OLD.world_id
+          AND m.transaction_id=OLD.minted_transaction_id)
+    THEN RETURN $arm$||CASE WHEN guard_name='game_item_instance_guard' THEN 'NEW' ELSE 'NULL' END||'; END IF;';
+  EXECUTE overlay(body placing E'BEGIN\n'||arm from begin_at for 5);
+ END LOOP;
+END $migration$;
 
- -- The old warning record has no schedule snapshot. Use the installed
- -- schedule and omit the deadline if collection is currently disabled.
- SELECT CASE rent_period WHEN 'daily' THEN interval '1 day' WHEN 'weekly' THEN interval '7 days'
-  WHEN 'monthly' THEN interval '30 days' WHEN 'yearly' THEN interval '365 days' END,
-  CASE rent_period WHEN 'yearly' THEN 'annual' WHEN 'never' THEN NULL ELSE rent_period END
-  INTO period,period_label FROM game_house_rent_config;
+CREATE OR REPLACE FUNCTION game_house_rent_repair_legacy_warning(letter UUID) RETURNS VOID
+LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE warning_text TEXT; text_rev NUMERIC;
+BEGIN
+ SELECT game_house_rent_legacy_warning_text(i.world_id,i.item_instance_id,i.minted_transaction_id,m.owner_character_id)
+ INTO warning_text
+ FROM game_item_instances i JOIN game_house_rent_letter_mints m
+  ON m.letter_id=i.item_instance_id AND m.world_id=i.world_id AND m.transaction_id=i.minted_transaction_id
+ WHERE i.item_instance_id=letter AND i.lifecycle=1 AND i.definition_family='Item'
+  AND i.definition_production_key='oteryn:item.tibia.i3506' AND i.definition_revision_ref='house-rent-warning'
+ FOR UPDATE OF i;
+ IF warning_text IS NULL THEN RETURN; END IF;
 
- ALTER TABLE game_item_instances DISABLE TRIGGER game_item_instance_guard,
-  DISABLE TRIGGER game_item_instance_change_proven;
- FOR legacy IN
-  SELECT r.letter_id,r.rent_gold,r.rent_due_at,r.warning,coalesce(p.display_name,c.name) AS house_name
-  FROM game_house_rent_letter_mints m
+ IF NOT EXISTS (SELECT 1 FROM game_item_texts WHERE item_instance_id=letter) THEN
+  INSERT INTO game_item_text_revisions(item_instance_id,last_revision) VALUES(letter,1)
+   ON CONFLICT (item_instance_id) DO UPDATE SET last_revision=game_item_text_revisions.last_revision+1
+   RETURNING last_revision INTO text_rev;
+  INSERT INTO game_item_texts(item_instance_id,text,written_at,text_revision)
+   VALUES(letter,warning_text,statement_timestamp(),text_rev);
+ END IF;
+ UPDATE game_item_instances SET definition_revision_ref='definition-r1',state_revision=state_revision+1
+ WHERE item_instance_id=letter;
+END $$;
+REVOKE ALL ON FUNCTION game_house_rent_repair_legacy_warning(UUID) FROM PUBLIC;
+
+-- Reattach only when the closure is CANCELLED. Preparing a cancellation or
+-- revalidating its member proofs after recovery keeps step 2 custody frozen.
+-- Match the direct custody locations checked by game_account_closure_custody_guard.
+CREATE OR REPLACE FUNCTION game_house_rent_repair_reattached_warnings() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE letter UUID;
+BEGIN
+ FOR letter IN
+  SELECT i.item_instance_id FROM game_account_closure_members m
+  CROSS JOIN LATERAL (
+   SELECT item_instance_id FROM game_item_character_inbox_locations WHERE character_id=m.character_id
+   UNION ALL SELECT item_instance_id FROM game_item_character_depot_locations WHERE character_id=m.character_id
+   UNION ALL SELECT item_instance_id FROM game_item_container_slots WHERE character_id=m.character_id
+   UNION ALL SELECT item_instance_id FROM game_item_container_entries WHERE character_id=m.character_id
+   UNION ALL SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=m.character_id
+  ) custody
+  JOIN game_item_instances i USING(item_instance_id)
+  WHERE m.account_id=NEW.account_id AND m.close_operation_id=NEW.close_operation_id AND m.step=2
+   AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i3506'
+   AND i.definition_revision_ref='house-rent-warning'
+  ORDER BY i.item_instance_id
+ LOOP
+  PERFORM game_house_rent_repair_legacy_warning(letter);
+ END LOOP;
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION game_house_rent_repair_reattached_warnings() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER account_closure_repair_rent_warning AFTER UPDATE OF state ON game_account_closures
+ FOR EACH ROW WHEN (OLD.state<>'CANCELLED' AND NEW.state='CANCELLED')
+ EXECUTE FUNCTION game_house_rent_repair_reattached_warnings();
+
+-- Repair existing warnings now. Frozen custody will be handled by the same
+-- repair when its closure is cancelled.
+DO $$
+DECLARE letter UUID;
+BEGIN
+ FOR letter IN
+  SELECT i.item_instance_id FROM game_house_rent_letter_mints m
   JOIN game_item_instances i ON i.item_instance_id=m.letter_id AND i.world_id=m.world_id
    AND i.minted_transaction_id=m.transaction_id
-  JOIN game_house_rent_inbox_letters r
-   ON r.letter_id=m.letter_id AND r.world_id=m.world_id AND r.owner_character_id=m.owner_character_id
-  JOIN game_house_properties p ON p.world_id=r.world_id AND p.house_key=r.house_key
-  LEFT JOIN game_public_house_catalogue c ON c.world_id=p.world_id AND c.house_key=p.house_key AND c.kind=p.kind
   WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i3506'
    AND i.definition_revision_ref='house-rent-warning'
   ORDER BY i.item_instance_id
  LOOP
   BEGIN
-   UPDATE game_item_instances SET definition_revision_ref='definition-r1'
-   WHERE item_instance_id=legacy.letter_id;
-   IF NOT EXISTS (SELECT 1 FROM game_item_texts WHERE item_instance_id=legacy.letter_id) THEN
-    INSERT INTO game_item_text_revisions(item_instance_id,last_revision) VALUES(legacy.letter_id,1)
-     ON CONFLICT (item_instance_id) DO UPDATE SET last_revision=game_item_text_revisions.last_revision+1
-     RETURNING last_revision INTO text_rev;
-    INSERT INTO game_item_texts(item_instance_id,text,written_at,text_revision)
-     VALUES(legacy.letter_id,game_house_rent_warning_copy(period_label,period,legacy.rent_gold,legacy.house_name,
-      legacy.rent_due_at,legacy.warning,statement_timestamp()),statement_timestamp(),text_rev);
-   END IF;
+   PERFORM game_house_rent_repair_legacy_warning(letter);
   EXCEPTION WHEN SQLSTATE '55000' THEN
    IF SQLERRM NOT IN ('quarantined item custody','quarantined character custody') THEN
     RAISE;
    END IF;
   END;
  END LOOP;
- SET CONSTRAINTS ALL IMMEDIATE;
- ALTER TABLE game_item_instances ENABLE TRIGGER game_item_instance_guard,
-  ENABLE TRIGGER game_item_instance_change_proven;
 END $$;
