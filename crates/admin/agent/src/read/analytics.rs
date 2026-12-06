@@ -8,6 +8,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub(crate) const WEALTH_METRIC_REVISION: &str =
     "adm-c1-current-equipment-backpack-depot-inbox-trees-bank-min-character-hmac-day-v2";
+const WEALTH_EPOCH_SECONDS: i64 = 86_400;
 
 pub(crate) struct Query {
     id: String,
@@ -84,11 +85,29 @@ pub(crate) fn wealth_actor_id(
     let mut epoch_key =
         SimpleHmac::<Sha256>::new_from_slice(signing_key.as_bytes()).map_err(|_| E::AdmInternal)?;
     epoch_key.update(b"oteryn/admin/analytics/top-wealth/epoch/v2\0");
-    epoch_key.update(&observed_at.div_euclid(86_400).to_be_bytes());
+    epoch_key.update(&observed_at.div_euclid(WEALTH_EPOCH_SECONDS).to_be_bytes());
     let mut mac = SimpleHmac::<Sha256>::new_from_slice(&epoch_key.finalize().into_bytes())
         .map_err(|_| E::AdmInternal)?;
     mac.update(world.as_bytes());
     mac.update(character.as_bytes());
+    Ok(mac
+        .finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+fn wealth_order_key(
+    signing_key: &ed25519_dalek::SigningKey,
+    world: Uuid,
+    observed_at: i64,
+) -> Result<String, E> {
+    let mut mac =
+        SimpleHmac::<Sha256>::new_from_slice(signing_key.as_bytes()).map_err(|_| E::AdmInternal)?;
+    mac.update(b"oteryn/admin/analytics/top-wealth/order/v1\0");
+    mac.update(&observed_at.div_euclid(WEALTH_EPOCH_SECONDS).to_be_bytes());
+    mac.update(world.as_bytes());
     Ok(mac
         .finalize()
         .into_bytes()
@@ -149,8 +168,10 @@ pub(super) async fn execute(
             rows
         }
         "top_wealth" => {
-            let records: Vec<(Uuid,String)> = sqlx::query_as("SELECT character_id,gold::text FROM admin_read.analytics_wealth w WHERE world_id=$1 ORDER BY w.gold DESC,character_id LIMIT $2")
-                .bind(world_id).bind(q.limit).fetch_all(&mut *conn).await.map_err(db_error)?;
+            let order_key = wealth_order_key(signing_key, world_id, now)?;
+            // The UUID is only a fallback if two keyed hashes collide.
+            let records: Vec<(Uuid,String)> = sqlx::query_as("SELECT character_id,gold::text FROM admin_read.analytics_wealth w WHERE world_id=$1 ORDER BY w.gold DESC, md5($3 || character_id::text), character_id LIMIT $2")
+                .bind(world_id).bind(q.limit).bind(order_key).fetch_all(&mut *conn).await.map_err(db_error)?;
             records
                 .into_iter()
                 .enumerate()
