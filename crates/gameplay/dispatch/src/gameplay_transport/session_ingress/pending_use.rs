@@ -14,6 +14,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Harvest,
     House,
     MountTaming,
+    PackedNpcTrade,
     Terrain,
     Coin,
     PromotionScroll(PromotionScrollReceiptKey),

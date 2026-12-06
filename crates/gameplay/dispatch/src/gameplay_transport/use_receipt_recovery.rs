@@ -398,7 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_) => return None,
+            UseReceipt::ItemMutation(_) | UseReceipt::PackedNpcTrade => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?

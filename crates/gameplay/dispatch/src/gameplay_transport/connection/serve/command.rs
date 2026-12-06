@@ -535,8 +535,9 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else if routing::npc_trade::packed_command(&session.selected_capabilities, command) {
-        // Packed purchases own their holder retry and receipt reconciliation. Keep
-        // that result even when a read had to wait for availability.
+        routing::npc_trade::retain_packed_trade(authority, &session.admitted, command)
+            .ok_or(ServeEnd::Disconnected)?;
+        // Keep the owner's result across holder waits and receipt reconciliation.
         start_route(stream, authority, session, command, &mut outcome).await?
     } else {
         match crate::gameplay_transport::detect_parked_command(start_route(

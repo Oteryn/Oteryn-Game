@@ -1233,15 +1233,27 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
 
 #[test]
 fn house_packed_purchase_keeps_the_owner_result_after_a_holder_park() -> Result<(), String> {
-    house_packed_purchase(false)
+    house_packed_purchase(PackedPurchase::Committed)
 }
 
 #[test]
 fn house_packed_purchase_guard_read_failure_is_a_typed_refusal() -> Result<(), String> {
-    house_packed_purchase(true)
+    house_packed_purchase(PackedPurchase::GuardReadFailed)
 }
 
-fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
+#[test]
+fn house_packed_purchase_leaves_the_issued_unknown_ordinal_pending() -> Result<(), String> {
+    house_packed_purchase(PackedPurchase::IssuedUnknown)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PackedPurchase {
+    Committed,
+    GuardReadFailed,
+    IssuedUnknown,
+}
+
+fn house_packed_purchase(outcome: PackedPurchase) -> Result<(), String> {
     use oteryn_protocol_oteryn::{
         ClientCommandValue, decode_command_result, encode_client_command,
     };
@@ -1249,11 +1261,18 @@ fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
 
     struct PackedTrade {
-        read_failed: bool,
+        outcome: PackedPurchase,
         writes: Cell<usize>,
+        ledger: crate::gameplay_transport::session_ingress::SessionCommands,
     }
 
     impl FreshAdmissionAuthority for PackedTrade {
+        fn session_commands(
+            &self,
+        ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+            Some(&self.ledger)
+        }
+
         async fn admit(
             &self,
             _: FreshAdmissionAttempt<'_>,
@@ -1280,7 +1299,7 @@ fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
             &self,
             _: AdmittedSession,
         ) -> Result<(), crate::durability::DurabilityError> {
-            if self.read_failed {
+            if self.outcome == PackedPurchase::GuardReadFailed {
                 return Err(sqlx::Error::PoolClosed.into());
             }
             Ok(())
@@ -1296,7 +1315,11 @@ fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
             assert!(packed);
             self.writes.set(self.writes.get() + 1);
             crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
-            crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
+            if self.outcome == PackedPurchase::IssuedUnknown {
+                crate::gameplay_transport::npc_trade_command::NpcTradeStep::Unknown
+            } else {
+                crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
+            }
         }
     }
 
@@ -1308,8 +1331,9 @@ fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
             oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
         ])?;
         let owner = PackedTrade {
-            read_failed,
+            outcome,
             writes: Cell::new(0),
+            ledger: Default::default(),
         };
         let payload = wire::encode_npc_trade_intent_for(
             &wire::NpcTradeIntent {
@@ -1368,12 +1392,17 @@ fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string())?;
             loop {
-                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                let frame = match read_frame(&mut client).await {
+                    Ok(frame) => frame,
+                    Err(_) if outcome == PackedPurchase::IssuedUnknown => return Ok(()),
+                    Err(error) => return Err(error.to_string()),
+                };
                 let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
                 if envelope.message_type() == MessageType::CommandResult {
+                    assert!(outcome != PackedPurchase::IssuedUnknown);
                     let reply =
                         decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
-                    let (status, disposition) = if read_failed {
+                    let (status, disposition) = if outcome == PackedPurchase::GuardReadFailed {
                         (
                             CommandStatus::Rejected,
                             wire::NpcIntentDisposition::RateLimited,
@@ -1393,7 +1422,7 @@ fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
             Ok::<_, String>(())
         };
 
-        let (_, reply) = tokio::time::timeout(Duration::from_secs(3), async {
+        let (ended, reply) = tokio::time::timeout(Duration::from_secs(3), async {
             tokio::join!(serving, driving)
         })
         .await
@@ -1403,9 +1432,21 @@ fn house_packed_purchase(read_failed: bool) -> Result<(), String> {
         reply?;
         assert_eq!(
             owner.writes.get(),
-            usize::from(!read_failed),
+            usize::from(outcome != PackedPurchase::GuardReadFailed),
             "unexpected packed purchase issuance"
         );
+        if outcome == PackedPurchase::IssuedUnknown {
+            assert!(
+                matches!(ended, Err(end) if matches!(*end, ConnectionEnd::AdmittedThenDisconnected(_)))
+            );
+            let (reference, wire, _) = owner
+                .ledger
+                .pending_use_receipt(admitted.game_session_id)
+                .flatten()
+                .ok_or("House must retain the original receipt key")?;
+            assert_eq!(reference.command_id().get(), 1);
+            assert_eq!(wire, payload);
+        }
         Ok(())
     })
 }

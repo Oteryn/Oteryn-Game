@@ -603,6 +603,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // Resolve the original purchase under verified replacement authority before
+        // consulting placement or live actor state. The receipt read never reissues it.
+        if !matches!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                Box::pin(super::npc_trade_command::recover_packed_trade(self, &lost)),
+            )
+            .await,
+            Ok(Some(()))
+        ) {
+            return Err(Unavailable);
+        }
         #[cfg(test)]
         if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone) {
             if barrier.delay {

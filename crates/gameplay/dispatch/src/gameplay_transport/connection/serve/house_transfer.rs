@@ -644,6 +644,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
+                    if packed_trade {
+                        routing::npc_trade::retain_packed_trade(authority, &admitted, command)
+                            .ok_or(ServeEnd::Disconnected)?;
+                    }
                     let route = routing::receipt::after_probe(
                         admitted.game_session_id,
                         command,
