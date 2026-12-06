@@ -1,4 +1,5 @@
 //! A committed scope replaces source projections and discards unsent source actions.
+use super::feature_0199_cyclopedia_character::input::drain_cyclopedia_intents;
 use super::{
     Outbox, PlayLink, PlayView, Stepper,
     mailbox::{self, lock},
@@ -37,19 +38,26 @@ impl Outbox {
             return Ok(PlayCommand::Feature(refresh));
         }
         let retiring = mailbox.activity_reset_commands;
+        drain_cyclopedia_intents(&mut mailbox);
         let command = super::feature_local_death_respawn::protocol::receive_command(
             &mut mailbox,
             &mut receiver,
         );
         if retiring {
-            super::feature_0199_cyclopedia_character::input::after_reply(&mut mailbox);
+            drain_cyclopedia_intents(&mut mailbox);
         }
         command
     }
     pub(super) fn scope_needs_initialize(&self) -> bool {
-        let mut mailbox = lock(&self.0);
-        std::mem::take(&mut mailbox.scope_initialize)
+        lock(&self.0).scope_initialize
     }
+
+    pub(super) fn scope_initialized(&self) {
+        let mut mailbox = lock(&self.0);
+        mailbox.scope_initialize = false;
+        drain_cyclopedia_intents(&mut mailbox);
+    }
+
     pub(super) fn scope_waiting(&self) -> bool {
         let mailbox = lock(&self.0);
         mailbox.scope_pending || mailbox.scope_initialize

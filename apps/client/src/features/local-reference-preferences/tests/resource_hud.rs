@@ -249,9 +249,14 @@ fn server_resources_reach_hud(
         ready: oneshot::Sender<()>,
         resume: mpsc::Receiver<()>,
     }
+    struct ReplyGate {
+        dispatched: oneshot::Sender<()>,
+        reply: oneshot::Receiver<()>,
+    }
     struct Resources {
         vocation: bool,
         admission_hud: Mutex<Option<AdmissionGate>>,
+        stamina_reply: Option<ReplyGate>,
     }
     impl Stepper for Resources {
         fn feature_selected(&self, capability: u32) -> bool {
@@ -272,17 +277,23 @@ fn server_resources_reach_hud(
             command: &oteryn_client_runtime::raw_feature::FeatureCommand,
         ) -> Result<GatedCommandResult, SessionError> {
             let payload = match command.capability {
-                199 => oteryn_session::cyclopedia_character::TabView::GeneralStats(
-                    oteryn_session::cyclopedia_character::GeneralStats {
-                        stamina_minutes: 2460,
-                        ..Default::default()
-                    },
-                )
-                .encode_extended(&oteryn_session::cyclopedia_character::TabExtension {
-                    vocation_id: self.vocation.then_some(3),
-                    deaths: None,
-                })
-                .map_err(|_| SessionError::SessionUnusable)?,
+                199 => {
+                    if let Some(gate) = self.stamina_reply.take() {
+                        let _ = gate.dispatched.send(());
+                        gate.reply.await.map_err(|_| SessionError::SessionUnusable)?;
+                    }
+                    oteryn_session::cyclopedia_character::TabView::GeneralStats(
+                        oteryn_session::cyclopedia_character::GeneralStats {
+                            stamina_minutes: 2460,
+                            ..Default::default()
+                        },
+                    )
+                    .encode_extended(&oteryn_session::cyclopedia_character::TabExtension {
+                        vocation_id: self.vocation.then_some(3),
+                        deaths: None,
+                    })
+                    .map_err(|_| SessionError::SessionUnusable)?
+                }
                 276 => oteryn_session::condition_status::ConditionStatus {
                     conditions: vec![oteryn_session::condition_status::ActiveCondition {
                         icon: 1,
@@ -346,10 +357,14 @@ fn server_resources_reach_hud(
                     ready,
                     resume: admission_resume,
                 });
+                let (dispatched, stamina_dispatched) = oneshot::channel();
+                let (send_reply, reply) = oneshot::channel();
                 let task = tokio::spawn(run_session(
                     Resources {
                         vocation,
                         admission_hud: Mutex::new(admission_hud),
+                        stamina_reply: queue_during_admission
+                            .then_some(ReplyGate { dispatched, reply }),
                     },
                     commands,
                     outbox,
@@ -364,6 +379,12 @@ fn server_resources_reach_hud(
                         play.tick(&link)
                             .map_err(|_| "session ended during admission")?;
                         resume.send(())?;
+                        stamina_dispatched.await?;
+                        assert_eq!(
+                            link.cyclopedia_character_panel().extensions.vocation,
+                            vocation
+                        );
+                        send_reply.send(()).map_err(|_| "stamina exchange ended")?;
                     }
                     loop {
                         play.tick(&link).map_err(|_| "session ended")?;
@@ -382,7 +403,10 @@ fn server_resources_reach_hud(
                 assert!(status.contains("Food: 60s"), "{status}");
                 assert!(!link.condition_status_panel().open);
                 assert!(!link.rest_status_panel().open);
-                assert!(!link.cyclopedia_character_panel().open);
+                let character = link.cyclopedia_character_panel();
+                assert!(!character.open);
+                assert_eq!(character.extensions.vocation, vocation);
+                assert_eq!(character.own_vocation_id, vocation.then_some(3));
                 let mut preferences = play.preferences().clone();
                 preferences.resource_hud.stamina = false;
                 play.set_preferences(preferences.clone())?;

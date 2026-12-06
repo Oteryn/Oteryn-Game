@@ -100,6 +100,18 @@ pub(in crate::play) struct PendingRequest {
     prepared: PreparedRequest,
 }
 
+impl PendingRequest {
+    fn uses_window_queue(&self) -> bool {
+        self.opening.is_some_and(|opening| {
+            matches!(opening.window, Window::Character | Window::Inbox)
+        })
+    }
+
+    fn same_key(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.target == other.target && self.opening == other.opening
+    }
+}
+
 #[derive(Debug)]
 pub(in crate::play) struct ActiveRequest {
     id: u64,
@@ -133,10 +145,23 @@ pub(in crate::play) fn start_exchange(
     mailbox: &mut Mailbox,
     command: &oteryn_client_runtime::raw_feature::FeatureCommand,
 ) -> Option<ReplyFor> {
-    let active = mailbox.cyclopedia_active.as_mut()?;
+    let active = mailbox.cyclopedia_active.as_ref()?;
     if active.started || active.holdings_started {
         return None;
     }
+    let entry = &active.entry;
+    if entry.uses_window_queue()
+        && entry.prepared.command() == command
+        && (entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
+            || mailbox.cyclopedia_requests.iter().any(|queued| queued.same_key(entry)))
+    {
+        let active = mailbox.cyclopedia_active.take()?;
+        active.entry.prepared.retire(&mut mailbox.cyclopedia_character, active.statistics);
+        drain_cyclopedia_intents(mailbox);
+        return None;
+    }
+    let active = mailbox.cyclopedia_active.as_mut()?;
+
     if active.entry.prepared.command() == command {
         active
             .entry
@@ -195,19 +220,29 @@ pub(in crate::play) fn resolve_reply(
                     .prepared
                     .retire(&mut mailbox.cyclopedia_character, active.statistics);
             }
-            after_reply(mailbox);
+            drain_cyclopedia_intents(mailbox);
         }
         _ => {}
     }
 }
 
 pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
-    // The channel is about to be drained. A dispatched intent belongs to the
-    // queue until the session starts its primary wire exchange.
-    if let Some(active) = mailbox.cyclopedia_active.take()
-        && !active.started
-    {
-        mailbox.cyclopedia_requests.push_front(active.entry);
+    let Some(active) = mailbox.cyclopedia_active.take() else {
+        return;
+    };
+    let entry = active.entry;
+    if entry.uses_window_queue() {
+        if entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
+            || mailbox.cyclopedia_requests.iter().any(|queued| queued.same_key(&entry))
+        {
+            return;
+        }
+        // A handoff interrupts the read. Retain its captured input while the opening lives.
+        if !active.started || !matches!(entry.kind, Kind::BadgeVisibility(_)) {
+            mailbox.cyclopedia_requests.push_front(entry);
+        }
+    } else if !active.started {
+        mailbox.cyclopedia_requests.push_front(entry);
     }
 }
 
@@ -303,16 +338,13 @@ fn submit_request(
         opening,
         prepared,
     };
-    if mailbox.cyclopedia_active.is_some()
+    if entry.uses_window_queue()
+        || mailbox.cyclopedia_active.is_some()
         || mailbox.scope_pending
         || mailbox.scope_initialize
         || mailbox.activity_reset_commands
     {
-        mailbox.cyclopedia_requests.retain(|previous| {
-            previous.kind != entry.kind
-                || previous.target != entry.target
-                || previous.opening != entry.opening
-        });
+        mailbox.cyclopedia_requests.retain(|previous| !previous.same_key(&entry));
         mailbox.cyclopedia_requests.push_back(entry);
         true
     } else {
@@ -369,7 +401,7 @@ fn dispatch(
     true
 }
 
-pub(in crate::play) fn after_reply(mailbox: &mut Mailbox) {
+pub(in crate::play) fn drain_cyclopedia_intents(mailbox: &mut Mailbox) {
     if mailbox.scope_pending || mailbox.scope_initialize || mailbox.activity_reset_commands {
         return;
     }
@@ -380,34 +412,42 @@ pub(in crate::play) fn after_reply(mailbox: &mut Mailbox) {
     else {
         return;
     };
+    let mut follow_up_checked = false;
     while mailbox.cyclopedia_active.is_none() {
-        let Some(entry) = mailbox.cyclopedia_requests.pop_front() else {
+        if let Some(entry) = mailbox.cyclopedia_requests.pop_front() {
+            dispatch(mailbox, &commands, entry);
+            continue;
+        }
+        if std::mem::replace(&mut follow_up_checked, true) {
+            break;
+        }
+        let Some(intent) = reply_follow_up(mailbox) else {
             break;
         };
-        dispatch(mailbox, &commands, entry);
+        submit(mailbox, &commands, intent);
     }
+}
 
+fn reply_follow_up(mailbox: &Mailbox) -> Option<Intent> {
     let panel = &mailbox.cyclopedia_character;
-    if panel.open && mailbox.cyclopedia_active.is_none() {
-        let tab = panel.tab;
-        #[cfg(bevy_shell)]
-        if mailbox.shared_frontend && mailbox.cyclopedia_visible_tab != Some(tab) {
-            return;
+    let tab = panel.tab;
+    if !panel.open {
+        return None;
+    }
+    #[cfg(bevy_shell)]
+    if mailbox.shared_frontend && mailbox.cyclopedia_visible_tab != Some(tab) {
+        return None;
+    }
+    match tab {
+        CharacterTab::Misc if panel.misc_resources_due => Some(Intent::MiscResources),
+        CharacterTab::Achievements
+            if panel.achievements.catalog.collecting
+                && panel.achievements.has_next()
+                && panel.achievements.error.is_none() =>
+        {
+            Some(Intent::Next)
         }
-        let follow_up = match tab {
-            CharacterTab::Misc if panel.misc_resources_due => Some(Intent::MiscResources),
-            CharacterTab::Achievements
-                if panel.achievements.catalog.collecting
-                    && panel.achievements.has_next()
-                    && panel.achievements.error.is_none() =>
-            {
-                Some(Intent::Next)
-            }
-            _ => None,
-        };
-        if let Some(intent) = follow_up {
-            submit(mailbox, &commands, intent);
-        }
+        _ => None,
     }
 }
 
@@ -651,4 +691,17 @@ fn holdings_input(mailbox: &Mailbox) -> (String, Option<Location>) {
     });
     let (search, location) = input.unwrap_or((&items.search, items.location));
     (search.to_owned(), location)
+}
+
+#[cfg(test)]
+pub(in crate::play) fn queued_model_tabs(mailbox: &Mailbox) -> Vec<u8> {
+    let Some(opening) = Window::Character.opening(mailbox) else {
+        return Vec::new();
+    };
+    mailbox
+        .cyclopedia_requests
+        .iter()
+        .filter(|entry| entry.opening == Some(opening))
+        .filter_map(|entry| entry.prepared.command().payload.first().copied())
+        .collect()
 }

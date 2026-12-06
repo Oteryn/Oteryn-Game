@@ -587,7 +587,7 @@ fn spell_list_reopened_after_newer_general_stats_success_has_no_stale_refusal() 
     };
     assert!(journal_play_link(&app)?.window_toggle("0199-cyclopedia-character-open", &[event]));
     app.update();
-    let PlayCommand::Feature(request) = commands.try_recv()? else {
+    let PlayCommand::Feature(request) = outbox.poll_cyclopedia_command(&mut commands)? else {
         return Err("expected Cyclopedia General stats request".into());
     };
     assert_eq!((request.capability, request.kind), (199, 388));

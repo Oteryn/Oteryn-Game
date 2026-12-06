@@ -39,8 +39,8 @@ fn fixture(selected: bool) -> Result<(App, Receiver, Outbox), Box<dyn std::error
     app.update();
     Ok((app, rx, outbox))
 }
-fn request(rx: &mut Receiver) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let PlayCommand::Feature(c) = rx.try_recv()? else {
+fn request(outbox: &Outbox, rx: &mut Receiver) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let PlayCommand::Feature(c) = outbox.poll_cyclopedia_command(rx)? else {
         return Err("expected summary".into());
     };
     assert_eq!((c.capability, c.kind), (199, 388));
@@ -78,7 +78,8 @@ fn click(app: &mut App, kind: Kind) -> TestResult {
 #[test]
 fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestResult {
     let (mut app, mut rx, outbox) = fixture(true)?;
-    assert_eq!(request(&mut rx)?, [130, 0, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
+    app.update();
     assert!(
         texts(&mut app)
             .iter()
@@ -103,7 +104,7 @@ fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestR
     assert!(text.iter().any(|t| t == "oteryn:item/test-01 × 7"));
     assert!(!text.iter().any(|t| t.contains("test-00")));
     click(&mut app, Kind::Next)?;
-    assert_eq!(request(&mut rx)?, [130, 24, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 24, 0]);
     click(&mut app, Kind::Next)?;
     assert!(rx.try_recv().is_err());
     reply(
@@ -126,7 +127,7 @@ fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestR
     let next = button(&mut app, Kind::Next)?;
     assert!(app.world().get::<InteractionDisabled>(next).is_some());
     click(&mut app, Kind::Previous)?;
-    assert_eq!(request(&mut rx)?, [130, 0, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
     // A refusal keeps confirmed rows and exposes the actual owner error.
     outbox.bevy_cyclopedia_result(&GatedCommandResult {
         command_id: 2,
@@ -137,7 +138,7 @@ fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestR
     app.update();
     assert!(texts(&mut app).iter().any(|t| t.contains("server refused")));
     click(&mut app, Kind::Refresh)?;
-    assert_eq!(request(&mut rx)?, [130, 0, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
     click(&mut app, Kind::Close)?;
     assert!(app.world().resource::<State>().root.is_none());
     assert!(rx.try_recv().is_err());
@@ -342,7 +343,7 @@ fn store_inbox_next_claim_page_selects_the_item_after_twenty_deliveries() -> Tes
 fn store_inbox_separates_claim_pages_and_places_lamps_with_native_use() -> TestResult {
     use oteryn_client_runtime::world_interaction::world_object as use_wire;
     let (mut app, mut rx, outbox) = fixture(true)?;
-    let _ = request(&mut rx)?;
+    let _ = request(&outbox, &mut rx)?;
     outbox.bevy_store_initialize();
     app.update();
     click(&mut app, Kind::Refresh)?;
@@ -411,7 +412,7 @@ fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult 
     use oteryn_client_runtime::cyclopedia_character::items::{Location, filtered};
 
     let (mut app, mut commands, outbox) = fixture(true)?;
-    request(&mut commands)?;
+    request(&outbox, &mut commands)?;
     reply(
         &outbox,
         Page {
@@ -440,7 +441,7 @@ fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult 
     .encode()
     .map_err(|_| "holdings page")?;
     assert_eq!(
-        filtered::Query::decode(&request(&mut commands)?)
+        filtered::Query::decode(&request(&outbox, &mut commands)?)
             .map_err(|_| "stash request")?
             .search,
         "sword"
@@ -452,7 +453,7 @@ fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult 
         payload: filtered_reply,
     });
     play.link.blessings_request();
-    assert_eq!(request(&mut commands)?, [6, 0, 0, 20]);
+    assert_eq!(request(&outbox, &mut commands)?, [6, 0, 0, 20]);
     play.link.store_inbox_set_open(true);
     app.update();
     click(&mut app, Kind::Refresh)?;
@@ -463,8 +464,8 @@ fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult 
         status: CommandStatus::Rejected,
         payload: vec![],
     });
-    let summary =
-        filtered::Query::decode(&request(&mut commands)?).map_err(|_| "store summary query")?;
+    let summary = filtered::Query::decode(&request(&outbox, &mut commands)?)
+        .map_err(|_| "store summary query")?;
     assert_eq!(
         summary,
         filtered::Query {
@@ -480,7 +481,7 @@ fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult 
 fn reply_bound_store_inbox_never_labels_stash_sword_results_all_locations() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::items::{Location, filtered};
     let (mut app, mut commands, outbox) = fixture(true)?;
-    request(&mut commands)?;
+    request(&outbox, &mut commands)?;
     reply(
         &outbox,
         Page {
@@ -498,7 +499,7 @@ fn reply_bound_store_inbox_never_labels_stash_sword_results_all_locations() -> T
         .as_ref()
         .ok_or("play")?;
     play.link.blessings_request();
-    assert_eq!(request(&mut commands)?, [6, 0, 0, 20]);
+    assert_eq!(request(&outbox, &mut commands)?, [6, 0, 0, 20]);
     assert!(
         play.link
             .cyclopedia_holdings_filter("sword", Some(Location::Stash))
@@ -513,7 +514,8 @@ fn reply_bound_store_inbox_never_labels_stash_sword_results_all_locations() -> T
         })
     };
     refuse(2);
-    let stash = filtered::Query::decode(&request(&mut commands)?).map_err(|_| "stash query")?;
+    let stash =
+        filtered::Query::decode(&request(&outbox, &mut commands)?).map_err(|_| "stash query")?;
     assert_eq!(
         (stash.location, stash.search.as_str()),
         (Some(Location::Stash), "sword")
@@ -536,7 +538,8 @@ fn reply_bound_store_inbox_never_labels_stash_sword_results_all_locations() -> T
         .encode()
         .map_err(|_| "stash page")?,
     });
-    let inbox = filtered::Query::decode(&request(&mut commands)?).map_err(|_| "inbox query")?;
+    let inbox =
+        filtered::Query::decode(&request(&outbox, &mut commands)?).map_err(|_| "inbox query")?;
     assert_eq!((inbox.location, inbox.search.as_str()), (None, ""));
     app.update();
     let while_pending = texts(&mut app);

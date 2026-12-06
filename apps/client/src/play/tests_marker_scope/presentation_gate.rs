@@ -417,3 +417,6 @@ fn reply_bound_lookup_survives_handoff_before_wire_dispatch() -> Result<(), Erro
     assert!(outbox.scope_command(&receiver).is_err());
     Ok(())
 }
+
+#[path = "cyclopedia_lifecycle.rs"]
+mod cyclopedia_lifecycle;

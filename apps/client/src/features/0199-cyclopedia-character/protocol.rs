@@ -70,6 +70,16 @@ impl Outbox {
         input::resolve_reply(&mut lock(&self.0), reply, result);
     }
 
+    // Fixtures that feed replies directly still advance the production dispatch phase.
+    #[cfg(test)]
+    pub(crate) fn poll_cyclopedia_command(
+        &self,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    ) -> Result<crate::combat_input::PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
+        input::drain_cyclopedia_intents(&mut lock(&self.0));
+        commands.try_recv()
+    }
+
     #[cfg(test)]
     pub(in crate::play) fn cyclopedia_character_result(&self, result: &GatedCommandResult) {
         input::test_reply(&mut lock(&self.0), None, false, result);

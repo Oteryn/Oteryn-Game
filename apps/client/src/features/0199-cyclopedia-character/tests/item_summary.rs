@@ -125,7 +125,7 @@ fn store_inbox_opens_with_an_unfiltered_holdings_query() -> Result<(), Box<dyn s
     });
 
     link.store_inbox_set_open(true);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let PlayCommand::Feature(command) = outbox.poll_cyclopedia_command(&mut commands)? else {
         return Err("missing Store Inbox query".into());
     };
     assert_eq!(

@@ -193,7 +193,7 @@ fn check_blocked_holdings(replace: bool) -> Result {
     assert!(journal_play_link(&app)?.window_toggle("0199-cyclopedia-character-open", &[event]));
     app.update();
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.payload == [1, 0, 0, 20])
+        matches!(outbox.poll_cyclopedia_command(&mut commands)?, PlayCommand::Feature(command) if command.payload == [1, 0, 0, 20])
     );
     outbox.bevy_cyclopedia_result(&result(
         TabView::GeneralStats(GeneralStats::default())
@@ -213,7 +213,7 @@ fn check_blocked_holdings(replace: bool) -> Result {
     };
     click(&mut app, CharacterControl::Tab(CharacterTab::Items))?;
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if filtered::Query::decode(&command.payload).is_ok())
+        matches!(outbox.poll_cyclopedia_command(&mut commands)?, PlayCommand::Feature(command) if filtered::Query::decode(&command.payload).is_ok())
     );
     let empty_page = || -> std::result::Result<Vec<u8>, &'static str> {
         filtered::Page {
@@ -630,22 +630,19 @@ fn reply_bound_joined_my_vocation_survives_newer_general_stats_refusal() -> Resu
                         .window_toggle("0199-cyclopedia-character-open", &[event])
                 );
                 app.update();
-                assert!(
-                    journal_play_link(&app)?
-                        .cyclopedia_character_panel()
-                        .pending
-                );
                 send.send(GatedCommandResult {
                     status: CommandStatus::Rejected,
                     ..result(vec![])
                 })
                 .map_err(|_| "HUD query ended before the reply")?;
                 tokio::time::timeout(Duration::from_secs(5), async {
-                    while journal_play_link(&app)?.own_hud_vocation().1
-                        || journal_play_link(&app)?
-                            .cyclopedia_character_panel()
-                            .pending
-                    {
+                    let link = journal_play_link(&app)?;
+                    loop {
+                        let panel = link.cyclopedia_character_panel();
+                        if !link.own_hud_vocation().1 && !panel.pending && panel.feedback.is_some()
+                        {
+                            break;
+                        }
                         tokio::task::yield_now().await;
                     }
                     Ok::<(), &'static str>(())

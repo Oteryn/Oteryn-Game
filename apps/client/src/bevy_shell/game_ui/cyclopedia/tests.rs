@@ -56,9 +56,10 @@ fn open_cyclopedia(app: &mut App) -> TestResult {
     Ok(())
 }
 fn command(
+    outbox: &Outbox,
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
 ) -> Result<oteryn_client_runtime::raw_feature::FeatureCommand, Box<dyn std::error::Error>> {
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let PlayCommand::Feature(command) = outbox.poll_cyclopedia_command(commands)? else {
         return Err("expected feature command".into());
     };
     assert_eq!(command.capability, 199);
@@ -93,7 +94,7 @@ fn texts(app: &mut App) -> Vec<String> {
 #[test]
 fn cyclopedia_tab_requests_data() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    assert_eq!(command(&mut commands)?.payload, [1, 0, 0, 20]);
+    assert_eq!(command(&outbox, &mut commands)?.payload, [1, 0, 0, 20]);
     let expected_tabs: [(Tab, &[u8]); 13] = [
         (Tab::General, &[1, 0, 0, 20]),
         (Tab::Character(CharacterTab::Offence), &[8, 0, 0, 20]),
@@ -113,7 +114,7 @@ fn cyclopedia_tab_requests_data() -> TestResult {
         response(&outbox, vec![]); // Refusal/invalid response releases the existing pending owner.
         app.update();
         click(&mut app, Kind::Tab(tab))?;
-        let actual = command(&mut commands)?;
+        let actual = command(&outbox, &mut commands)?;
         assert_eq!(actual.kind, if tab == Tab::Badges { 387 } else { 388 });
         assert_eq!(actual.payload, expected);
         assert!(commands.try_recv().is_err());
@@ -143,7 +144,7 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
     };
     let (mut app, mut commands, outbox) = fixture_with(super::feature_forms::install)?;
     outbox.bevy_character_info_selected();
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
 
@@ -206,7 +207,7 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
         entity: use_selected,
     });
     app.update();
-    let PlayCommand::Feature(select) = commands.try_recv()? else {
+    let PlayCommand::Feature(select) = outbox.poll_cyclopedia_command(&mut commands)? else {
         return Err("title selection missing".into());
     };
     assert_eq!((select.capability, select.kind), (97, 113));
@@ -220,7 +221,7 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
 #[test]
 fn cyclopedia_renders_general_stats() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     assert!(!texts(&mut app).iter().any(|t| t == "Level: 42"));
     let payload = TabView::GeneralStats(GeneralStats {
         level: 42,
@@ -257,14 +258,14 @@ fn cyclopedia_renders_general_stats() -> TestResult {
 #[test]
 fn cyclopedia_death_rows() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::RecentDeaths)),
     )?;
-    assert_eq!(command(&mut commands)?.payload, [2, 0, 0, 20]);
+    assert_eq!(command(&outbox, &mut commands)?.payload, [2, 0, 0, 20]);
     response(
         &outbox,
         TabView::RecentDeaths(vec![(1700000000123, "Died by a dragon".into())])
@@ -294,14 +295,14 @@ fn cyclopedia_death_rows() -> TestResult {
 #[test]
 fn cyclopedia_sends_queued_tab_on_reply_and_removes_closed_controls() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     click(
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::RecentDeaths)),
     )?;
     assert!(commands.try_recv().is_err());
     response(&outbox, vec![]);
-    let request = command(&mut commands)?;
+    let request = command(&outbox, &mut commands)?;
     let query = oteryn_client_runtime::cyclopedia_character::decode_tab_request(&request.payload)
         .map_err(|_| "queued character tab request")?;
     assert_eq!(query.tab, CharacterTab::RecentDeaths);
@@ -322,11 +323,11 @@ fn cyclopedia_sends_queued_tab_on_reply_and_removes_closed_controls() -> TestRes
 fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::{gallery, items};
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Tab(Tab::Items))?;
-    assert_eq!(command(&mut commands)?.payload, items::request(0));
+    assert_eq!(command(&outbox, &mut commands)?.payload, items::request(0));
     response(
         &outbox,
         items::Page {
@@ -367,7 +368,10 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::Appearances)),
     )?;
-    assert_eq!(command(&mut commands)?.payload, gallery::request(0));
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
     response(
         &outbox,
         gallery::Page {
@@ -398,7 +402,7 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
         cyclopedia_character::achievements::{AchievementPage, AchievementRequest},
     };
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(
@@ -406,7 +410,7 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
         Kind::Tab(Tab::Character(CharacterTab::Achievements)),
     )?;
     assert_eq!(
-        command(&mut commands)?.payload,
+        command(&outbox, &mut commands)?.payload,
         AchievementRequest {
             page: 0,
             target: None
@@ -443,7 +447,7 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
         app.update();
         if page == 0 {
             assert_eq!(
-                command(&mut commands)?.payload,
+                command(&outbox, &mut commands)?.payload,
                 AchievementRequest {
                     page: 1,
                     target: None
@@ -463,7 +467,7 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
 #[test]
 fn cyclopedia_shortcut_route_does_not_open_the_unported_blessings_window() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     let event = oteryn_input_actions::NormalizedInputEvent::Key {
@@ -494,7 +498,7 @@ fn cyclopedia_shortcut_route_does_not_open_the_unported_blessings_window() -> Te
 #[test]
 fn cyclopedia_reopened_while_pending_sends_its_tab_once_the_builder_accepts() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    assert_eq!(command(&mut commands)?.payload, [1, 0, 0, 20]);
+    assert_eq!(command(&outbox, &mut commands)?.payload, [1, 0, 0, 20]);
     // Close and reopen before the reply: the retained builder refuses the first request.
     {
         let owner = app.world().non_send::<HostOwner>();
@@ -522,7 +526,7 @@ fn cyclopedia_reopened_while_pending_sends_its_tab_once_the_builder_accepts() ->
     );
     response(&outbox, vec![]);
     app.update();
-    assert_eq!(command(&mut commands)?.payload, [1, 0, 0, 20]);
+    assert_eq!(command(&outbox, &mut commands)?.payload, [1, 0, 0, 20]);
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -531,7 +535,7 @@ fn cyclopedia_reopened_while_pending_sends_its_tab_once_the_builder_accepts() ->
 fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlocks() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::gallery;
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     let caption = app
@@ -547,7 +551,10 @@ fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlock
         .parent();
     app.world_mut().trigger(Activate { entity: button });
     app.update();
-    assert_eq!(command(&mut commands)?.payload, gallery::request(0));
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
     response(
         &outbox,
         gallery::Page {
@@ -578,7 +585,10 @@ fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlock
     assert!(!rows.iter().any(|row| row.contains("oteryn:mount/bear")));
     assert!(rows.iter().any(|row| row.contains("not account unlocks")));
     click(&mut app, Kind::Refresh)?;
-    assert_eq!(command(&mut commands)?.payload, gallery::request(0));
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
     Ok(())
 }
 
@@ -587,7 +597,7 @@ include!("holdings_cases.rs");
 #[test]
 fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Wheel)?;
@@ -595,11 +605,11 @@ fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
     assert!(owner.play.as_ref().ok_or("play")?.link.wheel_panel().open);
     let (mut app, mut commands, outbox) = fixture()?;
     app.init_resource::<super::hud::EquipmentWidget>();
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Tab(Tab::Character(CharacterTab::Defence)))?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Blessings)?;
@@ -615,7 +625,7 @@ fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
 fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     outbox.bevy_store_initialize();
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::XpBoost)?;
@@ -663,7 +673,7 @@ fn subject_navigation_opens_items_and_returns_to_character() -> TestResult {
     use super::cyclopedia_navigation::{Destination, Subject, SubjectButton};
     let (mut app, mut commands, outbox) = fixture()?;
     super::cyclopedia_items::install(&mut app);
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     for (from, to) in [
@@ -717,7 +727,7 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
         app.add_message::<bevy::input::keyboard::KeyboardInput>();
         super::journal::install(app);
     })?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     outbox.bevy_journal_spellbook_select();
     app.update();
@@ -772,11 +782,11 @@ fn offence_spell_modifiers_requests_and_displays_spell_sources() -> TestResult {
     };
 
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Tab(Tab::Character(CharacterTab::Offence)))?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
 
@@ -784,7 +794,7 @@ fn offence_spell_modifiers_requests_and_displays_spell_sources() -> TestResult {
         parent_of_caption(&mut app, "Spell modifiers").ok_or("spell modifiers control absent")?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
-    let request = command(&mut commands)?;
+    let request = command(&outbox, &mut commands)?;
     assert_eq!(request.kind, 388);
     let query = Query::decode(&request.payload).map_err(|_| "spell augment selector absent")?;
     assert_eq!(query, Query::default());
@@ -821,7 +831,7 @@ fn offence_spell_modifiers_requests_and_displays_spell_sources() -> TestResult {
     assert!(rendered.contains("Current Wheel"), "{rendered}");
 
     click(&mut app, Kind::Next)?;
-    let next = command(&mut commands)?;
+    let next = command(&outbox, &mut commands)?;
     let next_query = Query::decode(&next.payload).map_err(|_| "expected augment next page")?;
     assert_eq!(next_query, Query { page: 1, ..query });
     response(&outbox, reply(next_query)?);
@@ -843,14 +853,14 @@ fn character_reentry_generation_fences_delayed_old_achievement_tab_reply() -> Te
         cyclopedia_character::achievements::AchievementPage,
     };
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::Achievements)),
     )?;
-    let _old_request = command(&mut commands)?;
+    let _old_request = command(&outbox, &mut commands)?;
     outbox.bevy_cyclopedia_initialize(true, true, true);
     response(
         &outbox,
