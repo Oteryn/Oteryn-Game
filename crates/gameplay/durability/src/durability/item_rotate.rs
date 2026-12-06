@@ -1,6 +1,8 @@
 //! One content-declared rotation under the existing Character and Channel item owner.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_equipment::assert_current_equipment_in_transaction;
+use super::character_equipment::{
+    assert_current_equipment_in_transaction, observe_equipment_replay,
+};
 use super::db::{begin_semantic_transaction, begin_type2_transaction, commit_semantic_read};
 use super::item_loop_move::lock_loop_command;
 use super::item_mint::TypedDefinitionRef;
@@ -107,6 +109,24 @@ impl DurabilityRoot {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &record).await?;
                     lock_loop_command(&mut tx, command).await?;
+                    if let Some(replay) =
+                        channel_rotation_receipt(&mut tx, fence, command, &intent).await?
+                    {
+                        if observe_equipment_replay(
+                            &mut tx,
+                            &node,
+                            &fence,
+                            command,
+                            scope.content_generation,
+                        )
+                        .await
+                        .is_err()
+                        {
+                            return Ok(Reply::StaleState);
+                        }
+                        tx.commit(deadline).await?;
+                        return Ok(replay);
+                    }
                     if assert_current_equipment_in_transaction(
                         &mut tx,
                         &record,
@@ -120,41 +140,35 @@ impl DurabilityRoot {
                     {
                         return Ok(Reply::StaleState);
                     }
-                    let result = if let Some(replay) =
-                        channel_rotation_receipt(&mut tx, fence, command, &intent).await?
-                    {
-                        replay
-                    } else {
-                        match target {
-                            ChannelRotateTarget::Map(mutation) => {
-                                if !map_pair(native, &mutation) {
-                                    Reply::NothingToUse
-                                } else if apply_map_in_transaction(
-                                    &mut tx, fence, command, &intent, &scope, &mutation,
-                                )
-                                .await?
-                                {
-                                    Reply::Committed
-                                } else {
-                                    Reply::StaleState
-                                }
+                    let result = match target {
+                        ChannelRotateTarget::Map(mutation) => {
+                            if !map_pair(native, &mutation) {
+                                Reply::NothingToUse
+                            } else if apply_map_in_transaction(
+                                &mut tx, fence, command, &intent, &scope, &mutation,
+                            )
+                            .await?
+                            {
+                                Reply::Committed
+                            } else {
+                                Reply::StaleState
                             }
-                            ChannelRotateTarget::Instance { item, origin } => {
-                                rotate_instance(
-                                    &mut tx,
-                                    fence,
-                                    command,
-                                    &scope,
-                                    &intent,
-                                    item,
-                                    origin,
-                                    (world.as_bytes(), channel.as_bytes()),
-                                    native,
-                                )
-                                .await?
-                            }
-                            ChannelRotateTarget::Refused(reason) => reason,
                         }
+                        ChannelRotateTarget::Instance { item, origin } => {
+                            rotate_instance(
+                                &mut tx,
+                                fence,
+                                command,
+                                &scope,
+                                &intent,
+                                item,
+                                origin,
+                                (world.as_bytes(), channel.as_bytes()),
+                                native,
+                            )
+                            .await?
+                        }
+                        ChannelRotateTarget::Refused(reason) => reason,
                     };
                     tx.commit(deadline).await?;
                     Ok(result)

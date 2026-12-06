@@ -1,6 +1,6 @@
 //! W19: fenced, receipt-keyed consume/transform and donor-table event rewards.
 use super::character_authority::ReconciledCharacterAuthority;
-use super::character_equipment::assert_current_equipment_in_transaction;
+use super::character_equipment::{assert_current_equipment_in_transaction, observe_equipment_replay};
 use super::db::begin_type2_transaction;
 use super::item_loop_move::{ItemLoopContent, carried_weight};
 use super::item_mint::TypedDefinitionRef;
@@ -343,17 +343,18 @@ impl DurabilityRoot {
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .execute(&mut **tx).await?;
-            if matches!(context.3, ActionContext::CakeBaker(_)) &&
-                assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(request.command),context.1.loop_content_digest()).await.is_err() {
-                return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected)));
-            }
             let previous: Option<(Vec<u8>, Vec<u8>, Value, String)> = sqlx::query_as("SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut **tx).await?;
+            let cake_baker = matches!(context.3, ActionContext::CakeBaker(_));
+            if cake_baker && (probe || previous.is_some()) &&
+                observe_equipment_replay(&mut tx,&node,&fence,request.command,context.1.loop_content_digest()).await.is_err() {
+                return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected)));
+            }
             if let Some((intent, character, effects, recipe)) = previous {
-                if recipe == UNPACK_CRYSTAL {
+                if recipe == UNPACK_CRYSTAL && !cake_baker {
                     use super::character_equipment::EquipmentError;
-                    match assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await {
+                    match observe_equipment_replay(&mut tx, &node, &fence, request.command, context.1.loop_content_digest()).await {
                         Ok(_) => {}
                         Err(EquipmentError::Rejected(_)) => return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected))),
                         Err(EquipmentError::Database(error)) => return Err(error.into()),
