@@ -7,9 +7,19 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         Case::HandleReplay => "drome_cube_handle",
         Case::ExistingStack => "drome_cube_stack",
         Case::ConcurrentLastUnit => "drome_cube_concurrent",
-        Case::KooldownAid => "kooldown_aid",
+        Case::KooldownAid { query_cooldown: true } => "kooldown_query",
+        Case::KooldownAid { query_cooldown: false } => "kooldown_aid",
     };
-    let harness = Harness::create(admin, label, true).await?;
+    let query_cooldown = matches!(case, Case::KooldownAid { query_cooldown: true });
+    let harness = Harness::create_with_admission_seed(admin, label, true, !query_cooldown).await?;
+    if query_cooldown {
+        super::super::house_transfer_fixtures::prepare_owned_session_on(
+            &harness.root,
+            &harness.node,
+            &harness.pool,
+        )
+        .await?;
+    }
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -38,7 +48,7 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
     let source_key = match case {
-        Case::KooldownAid => {
+        Case::KooldownAid { .. } => {
             crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY
         }
         _ => DROME_CUBE_KEY,
@@ -153,7 +163,10 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     }
     super::runtime_role(&harness.root).await?;
     let result = match case {
-        Case::KooldownAid => {
+        Case::KooldownAid { query_cooldown: true } => {
+            super::concoction_action_bar_cooldown::verify(&owner, &harness, actor, session).await
+        }
+        Case::KooldownAid { query_cooldown: false } => {
             super::kooldown_aid::run(&owner, &harness, actor, session, index).await
         }
         Case::FullRetry => super::run(&owner, &harness, actor, session, index).await,

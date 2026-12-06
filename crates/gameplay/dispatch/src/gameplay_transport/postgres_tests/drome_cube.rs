@@ -21,6 +21,8 @@ use tokio::sync::Mutex;
 
 #[path = "drome_cube/cases.rs"]
 mod cases;
+#[path = "drome_cube/concoction_action_bar_cooldown.rs"]
+mod concoction_action_bar_cooldown;
 #[path = "drome_cube/fixture.rs"]
 mod fixture;
 #[path = "drome_cube/kooldown_aid.rs"]
@@ -34,11 +36,7 @@ enum Case {
     HandleReplay,
     ExistingStack,
     ConcurrentLastUnit,
-    KooldownAid,
-}
-
-pub(super) fn action_bar_cooldown_scenario() -> TestResult {
-    scenario(Case::KooldownAid)
+    KooldownAid { query_cooldown: bool },
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -80,7 +78,7 @@ fn drome_cube_two_commands_compete_for_the_last_unit_without_a_second_reward() -
 
 #[test]
 fn kooldown_aid_lost_ack_replays_once_and_keeps_its_durable_cooldown() -> TestResult {
-    scenario(Case::KooldownAid)
+    scenario(Case::KooldownAid { query_cooldown: false })
 }
 
 struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
