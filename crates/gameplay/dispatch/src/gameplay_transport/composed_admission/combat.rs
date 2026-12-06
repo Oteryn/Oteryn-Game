@@ -237,7 +237,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_attack_weapon(actor, game_session_id).await;
         self.drain_auto_attacks().await;
-        let _ = self.drain_kill_rewards(game_session_id).await;
+        let _ = crate::gameplay_transport::without_command_parking(
+            self.drain_kill_rewards(game_session_id),
+        )
+        .await;
     }
 
     /// A fixture that drives swings and reward settlement explicitly still sends

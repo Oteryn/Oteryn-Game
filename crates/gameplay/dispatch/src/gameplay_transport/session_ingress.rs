@@ -58,6 +58,8 @@ struct PendingDelivery {
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
+    buffered_guard: Option<u32>,
+    entered_dispatch: bool,
     chat: bool,
 }
 
@@ -642,6 +644,7 @@ impl SessionCommandStream {
                         return Err(unavailable);
                     }
                     pending.buffered_step = false;
+                    pending.buffered_guard = None;
                     CommandAction::Execute
                 } else {
                     CommandAction::Pending
@@ -673,6 +676,8 @@ impl SessionCommandStream {
                     selected: self.selected,
                     proven_native: None,
                     buffered_step: false,
+                    buffered_guard: None,
+                    entered_dispatch: false,
                     chat: false,
                 });
                 state.reconciled_sequence = None;
@@ -687,6 +692,60 @@ impl SessionCommandStream {
                 Err(unavailable)
             }
         }
+    }
+
+    pub(super) fn mark_dispatch_entered(&mut self, command_id: u64) {
+        if let Some(entry) = &self.state
+            && let Ok(mut state) = entry.lock()
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command_id
+        {
+            pending.entered_dispatch = true;
+        }
+    }
+
+    /// Only the common guard can prove the original is still awaiting its first dispatch.
+    pub(super) fn buffer_guard(&mut self, command_id: u64, command_type: u32) -> bool {
+        let Some(entry) = &self.state else {
+            return false;
+        };
+        let Ok(mut state) = entry.lock() else {
+            return false;
+        };
+        let Some(pending) = state.pending_delivery.as_mut() else {
+            return false;
+        };
+        if pending.command != command_id
+            || pending.entered_dispatch
+            || pending.proven_native.is_some()
+        {
+            return false;
+        }
+        pending.buffered_guard = Some(command_type);
+        true
+    }
+
+    pub(super) fn cancel_buffered_guard(
+        &mut self,
+        frame: &[u8],
+        generation: u64,
+        sequence: u64,
+    ) -> Option<()> {
+        let command = oteryn_protocol_oteryn::decode_wire_envelope(frame)
+            .and_then(|envelope| envelope.client_command(generation))
+            .ok()?;
+        let pending = self.state.as_ref()?.lock().ok()?.pending_delivery?;
+        if pending.command != command.command_id
+            || pending.buffered_guard != Some(command.command_type)
+        {
+            return None;
+        }
+        self.cancel_undispatched(
+            command.command_id,
+            generation,
+            sequence,
+            &super::connection::discarded_guard_refusal(self.selected, command.command_type)?,
+        )
     }
 
     /// Teardown owns a STEP still in its transport buffer, so it proves that this

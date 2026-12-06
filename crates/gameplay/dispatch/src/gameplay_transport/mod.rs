@@ -1593,6 +1593,19 @@ fn park_step(busy: HolderBusy) -> (StepOutcome, Option<Duration>) {
     (StepOutcome::rejected(), None)
 }
 
+/// Follow-up work owns its own busy verdict once the command's result is known.
+async fn without_command_parking<F: std::future::Future>(follow_up: F) -> F::Output {
+    PARK_COMMAND
+        .scope(
+            HolderAttempt {
+                guarded: holder_wait_guarded(),
+                busy: std::cell::Cell::new(None),
+            },
+            follow_up,
+        )
+        .await
+}
+
 async fn detect_parked_command<T>(
     attempt: impl std::future::Future<Output = T>,
 ) -> Result<T, HolderBusy> {

@@ -48,6 +48,9 @@ struct Authority {
     commands: SessionCommands,
     unavailable_calls: std::cell::Cell<u32>,
     podium_approach_ready: bool,
+    busy_guard: Option<tokio::sync::Notify>,
+    busy_guard_once: std::cell::Cell<bool>,
+    lost_vip_ack: bool,
 }
 
 impl FreshAdmissionAuthority for Authority {
@@ -60,6 +63,28 @@ impl FreshAdmissionAuthority for Authority {
 
     fn session_commands(&self) -> Option<&SessionCommands> {
         Some(&self.commands)
+    }
+
+    async fn activity_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        let busy_once = self.busy_guard_once.replace(false);
+        if busy_once || self.busy_guard.is_some() {
+            if let Some(entered) = &self.busy_guard {
+                entered.notify_one();
+            }
+            return Err(crate::durability::DurabilityError::HolderBusy(
+                crate::durability::HolderBusy::for_test(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn vip_command(&self, _: AdmittedSession, _: u64, _: u32, _: &[u8]) -> Option<Vec<u8>> {
+        assert!(self.lost_vip_ack);
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        None
     }
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -878,4 +903,188 @@ fn house_stash_loot_list_lost_ack_withholds_result_until_receipt() -> TestResult
         true,
         OpaqueExit::PendingThenReplay,
     )
+}
+
+#[test]
+fn guard_park_eof_settles_the_original_in_both_serve_loops() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                use crate::gameplay_transport::{
+                    capabilities::OfferedCapability,
+                    session_ingress::{CommandAction, SessionCommandStream},
+                };
+                use oteryn_protocol_oteryn::{
+                    house, house_podium, house_transfer, house_wrap, npc_service,
+                };
+                for (house_loop, capability, command_type) in [
+                    (
+                        false,
+                        npc_service::CAPABILITY_NPC_SERVICE_V1,
+                        npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
+                    ),
+                    (
+                        true,
+                        house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+                        house_transfer::COMMAND_TYPE_HOUSE_TRANSFER,
+                    ),
+                    (
+                        true,
+                        house_wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+                        house_wrap::COMMAND_WRAP,
+                    ),
+                    (
+                        true,
+                        house_podium::CAPABILITY_HOUSE_PODIUM_V1,
+                        house_podium::COMMAND_SET,
+                    ),
+                ] {
+                    let offers = [
+                        OfferedCapability {
+                            id: house::CAPABILITY_HOUSE_V1,
+                            requires: &[],
+                        },
+                        OfferedCapability {
+                            id: capability,
+                            requires: &[],
+                        },
+                    ];
+                    let selected = SelectedCapabilities::select(
+                        &offers,
+                        &[house::CAPABILITY_HOUSE_V1, capability],
+                    )
+                    .ok_or("select guard case")?;
+                    assert!(selected.command_selected(command_type));
+                    let admitted = admitted_for_matrix(selected)?;
+                    let entered = tokio::sync::Notify::new();
+                    let authority = Authority {
+                        busy_guard: Some(entered),
+                        ..Authority::default()
+                    };
+                    authority.commands.admit(admitted.game_session_id);
+                    let (server, mut peer) = tokio::io::duplex(1 << 17);
+                    let frame = encode_client_command(
+                        1,
+                        &ClientCommandValue {
+                            command_id: 1,
+                            command_type,
+                            payload: &[],
+                        },
+                    )?;
+                    write_frame(&mut peer, &frame).await?;
+                    let close_peer = async {
+                        authority
+                            .busy_guard
+                            .as_ref()
+                            .ok_or("missing guard")?
+                            .notified()
+                            .await;
+                        tokio::io::AsyncWriteExt::shutdown(&mut peer).await?;
+                        assert_eq!(read_result(&mut peer).await?, None);
+                        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                    };
+                    let (end, closed) =
+                        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+                            tokio::join!(
+                                serve_case(server, &authority, admitted, house_loop),
+                                close_peer
+                            )
+                        })
+                        .await?;
+                    closed?;
+                    let ConnectionEnd::AdmittedThenDisconnected(mut lost) = end? else {
+                        return Err("guard EOF did not disconnect the admitted stream".into());
+                    };
+                    assert_eq!(authority.unavailable_calls.get(), 0);
+                    authority
+                        .commands
+                        .recover_trade_continuity(&mut lost)
+                        .ok_or("settle guard reservation")?;
+                    assert!(
+                        authority.commands.resumable(&lost),
+                        "command={command_type}"
+                    );
+                    assert_eq!(lost.continuity.next_command_id, 2);
+                    lost.continuity.connection_generation = 2;
+                    let mut successor =
+                        SessionCommandStream::open(Some(&authority.commands), &lost)
+                            .ok_or("open replacement stream")?;
+                    let Ok(CommandAction::Replay(frame)) =
+                        successor.begin(1, 2, lost.continuity.server_sequence, false)
+                    else {
+                        return Err("the abandoned command did not replay its refusal".into());
+                    };
+                    let envelope = decode_wire_envelope(&frame)?;
+                    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                    assert_eq!(result.command_id, 1);
+                    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+                }
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "guard EOF serve test panicked")?
+}
+
+#[test]
+fn channel_mutation_with_lost_ack_after_guard_wake_withholds_result() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                use crate::gameplay_transport::capabilities::OfferedCapability;
+                use oteryn_protocol_oteryn::vip::{CAPABILITY_VIP_V1, COMMAND_TYPE_VIP_CONSENT};
+                let selected = SelectedCapabilities::select(
+                    &[OfferedCapability {
+                        id: CAPABILITY_VIP_V1,
+                        requires: &[],
+                    }],
+                    &[CAPABILITY_VIP_V1],
+                )
+                .ok_or("select VIP")?;
+                assert!(selected.command_selected(COMMAND_TYPE_VIP_CONSENT));
+                let admitted = admitted_for_matrix(selected)?;
+                let authority = Authority {
+                    busy_guard_once: std::cell::Cell::new(true),
+                    lost_vip_ack: true,
+                    ..Authority::default()
+                };
+                authority.commands.admit(admitted.game_session_id);
+                let (server, mut peer) = tokio::io::duplex(1 << 17);
+                let frame = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: COMMAND_TYPE_VIP_CONSENT,
+                        payload: &[1],
+                    },
+                )?;
+                write_frame(&mut peer, &frame).await?;
+                let receive = async {
+                    let result = read_result(&mut peer).await?;
+                    tokio::io::AsyncWriteExt::shutdown(&mut peer).await?;
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(result)
+                };
+                let (end, reply) = tokio::time::timeout(std::time::Duration::from_secs(4), async {
+                    tokio::join!(serve_case(server, &authority, admitted, false), receive)
+                })
+                .await?;
+                assert_eq!(authority.unavailable_calls.get(), 1);
+                assert_eq!(reply?, None);
+                let ConnectionEnd::AdmittedThenDisconnected(lost) = end? else {
+                    return Err("opaque VIP result did not reconnect".into());
+                };
+                assert_eq!(lost.continuity.next_command_id, 1);
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "opaque VIP serve test panicked")?
 }

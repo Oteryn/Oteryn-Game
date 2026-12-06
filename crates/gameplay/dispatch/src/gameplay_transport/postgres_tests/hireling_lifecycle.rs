@@ -65,6 +65,14 @@ fn hireling_postgres_cook_bank_only_payment_without_backpack() -> TestResult {
     run_case(Case::CookBank)
 }
 #[test]
+fn house_hireling_food_lost_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::PurchaseAckLost { package: false })
+}
+#[test]
+fn house_hireling_package_lost_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::PurchaseAckLost { package: true })
+}
+#[test]
 fn hireling_postgres_steward_native_stash_replay_and_revoked_acl() -> TestResult {
     run_case(Case::Steward)
 }

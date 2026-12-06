@@ -141,7 +141,7 @@ pub(super) async fn move_map_item(
             receipt
         }
         super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
-        super::super::CheckoutOutcome::Failed(error) => return precommit_mint_error(error),
+        super::super::CheckoutOutcome::Failed(error) => return first_mint_probe_error(error),
     };
     let ground = match loop_ground_in_lane(admission, permit, base, index).await {
         Ok(ground) => ground,
@@ -911,6 +911,31 @@ fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>
         state.epoch = state.epoch.wrapping_add(1);
         state.current = None;
     }
+}
+
+fn first_mint_probe_error(error: MapItemMintError) -> LoopMoveResult {
+    // This read issued nothing. Any previously issued MINT still has its
+    // original command write state carried across redispatch.
+    match error {
+        MapItemMintError::Unavailable(_) => LoopMoveResult::Retry,
+        MapItemMintError::CapacityExceeded => LoopMoveResult::Refused(LoopMoveRefusal::NoRoom),
+        definitive => mint_error(definitive),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn first_mint_probe_failure_is_retryable_without_an_issued_write() {
+    assert!(matches!(
+        first_mint_probe_error(MapItemMintError::Unavailable(
+            crate::durability::DurabilityError::Unavailable
+        )),
+        LoopMoveResult::Retry,
+    ));
+    assert!(matches!(
+        first_mint_probe_error(MapItemMintError::CapacityExceeded),
+        LoopMoveResult::Refused(LoopMoveRefusal::NoRoom),
+    ));
 }
 
 /// A MINT error at an exit that has committed nothing: a refused holder checkout

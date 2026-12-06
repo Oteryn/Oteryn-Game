@@ -1098,7 +1098,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(tickets);
         // A busy or active drain leaves the publication pending for the next STEP's
         // FIFO-queued drain; this committed STEP's outcome stands.
-        if let Ok(Some(at)) = self.drain_step_publication(actor, session).await {
+        if let Ok(Some(at)) =
+            super::without_command_parking(self.drain_step_publication(actor, session)).await
+        {
             let runtime = self.runtime.lock().await;
             if runtime.read_actor_position(actor) == Ok(at)
                 && let Some((outcome, _)) = moved.as_mut()

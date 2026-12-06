@@ -22,6 +22,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 #[cfg(test)]
 use tokio::sync::Mutex as AsyncMutex;
 
+#[cfg(test)]
+tokio::task_local! {
+    static CAST_REWARD_CHECKOUT: std::cell::RefCell<Option<Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+}
+
 use crate::combat::{
     CapturedRewardPrincipal, CombatBestiaryOutcome, CombatDeathRewardBestiaryError,
     CombatDeathRewardLootError, CombatDeathRewardXpError, CommittedCorpseLoot,
@@ -3446,6 +3451,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 DrainOutcome::Deferred
             }
         }
+    }
+
+    pub(super) async fn drain_committed_cast_rewards(&self, session: GameSessionId) {
+        super::without_command_parking(async {
+            #[cfg(test)]
+            if let Ok(Some(barrier)) =
+                CAST_REWARD_CHECKOUT.try_with(|barrier| barrier.borrow_mut().take())
+            {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+                let crate::durability::CheckoutOutcome::Busy(busy) =
+                    self.root.checkout_semantic_pass().checkout_outcome()
+                else {
+                    panic!("the post-cast reward checkout must see the held pass");
+                };
+                super::flag_busy(busy);
+                return;
+            }
+            let _ = self.drain_kill_rewards(session).await;
+        })
+        .await;
+    }
+
+    #[cfg(test)]
+    pub(super) async fn with_cast_reward_holder_busy_for_test<F: std::future::Future>(
+        &self,
+        operation: F,
+    ) -> Result<F::Output, crate::durability::DurabilityError> {
+        use crate::durability::DurabilityError;
+        let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let operation = CAST_REWARD_CHECKOUT.scope(
+            std::cell::RefCell::new(Some(Arc::clone(&barrier))),
+            operation,
+        );
+        let contention = async {
+            barrier.0.notified().await;
+            let held = self.root.issue_ready_semantic_pass().await?;
+            barrier.1.notify_one();
+            tokio::time::sleep(super::COMMAND_HOLDER_WINDOW).await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await
+        };
+        let (result, returned) = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+            tokio::join!(operation, contention)
+        })
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
+        returned?;
+        Ok(result)
     }
 
     pub(super) async fn drain_kill_rewards_typed(

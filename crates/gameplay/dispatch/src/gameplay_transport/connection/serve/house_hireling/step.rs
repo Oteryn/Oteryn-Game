@@ -307,6 +307,22 @@ impl Queue {
         self.buffered = Some(step);
     }
 
+    pub(in crate::gameplay_transport::connection::serve) fn cancel_buffered_guard(
+        &self,
+        commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+        admitted: AdmittedSession,
+    ) {
+        if let Some(buffered) = &self.buffered
+            && buffered.eof_recovery
+        {
+            let _ = commands.cancel_buffered_guard(
+                &buffered.frame,
+                admitted.continuity.connection_generation,
+                admitted.continuity.server_sequence,
+            );
+        }
+    }
+
     pub(in crate::gameplay_transport::connection::serve) async fn next<S: AsyncRead + Unpin>(
         &mut self,
         stream: &mut S,

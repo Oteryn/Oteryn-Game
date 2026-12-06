@@ -371,6 +371,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             held.source_pending.as_deref().cloned()
         };
+        if pending.as_ref().is_some_and(|pending| {
+            pending.actor == actor && pending.command == command && pending.wire == wire
+        }) {
+            super::super::record_unresolved();
+        }
         let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let pending = if let Some(pending) = pending {
             if pending.actor != actor || pending.command != command || pending.wire != wire {
@@ -491,6 +496,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .source_pending = Some(Box::new(pending.clone()));
             pending
         };
+        // The autonomous owner can finish this retained action after the
+        // socket's retry window has expired. Expiry must keep its ordinal.
+        super::super::record_unresolved();
         self.settle_soul_war_source_use(&permit, pending)
             .await
             .map(Some)
@@ -886,6 +894,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(outcome) = self.start_soul_war_source_write(&mut pending).await? {
             return Ok(outcome);
         }
+        #[cfg(test)]
+        test_pause::wait_with_issued_source_for_test(command).await;
         let result = slot
             .commit_soul_war_source_action(
                 self.root,
@@ -1105,6 +1115,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(outcome) = self.start_soul_war_source_write(&mut pending).await? {
             return Ok(outcome);
         }
+        #[cfg(test)]
+        test_pause::wait_with_issued_source_for_test(command).await;
         let result = self
             .root
             .commit_soul_war_sorrow_use(

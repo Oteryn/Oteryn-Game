@@ -199,7 +199,7 @@ pub(super) async fn trade(
     {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
             if include_equipped {
-                refresh_sold_equipment(admission, actor, session, fence).await?;
+                refresh_sold_equipment(admission, actor, session, fence).await;
             }
             if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
                 drop(permit);
@@ -548,7 +548,7 @@ pub(super) async fn trade(
     let outcome = step_of(result);
     if carlos_sale && outcome.is_ok() {
         drop(permit);
-        admission.refresh_quest_session(session, false).await;
+        super::without_command_parking(admission.refresh_quest_session(session, false)).await;
     }
     if include_equipped && outcome.is_ok() {
         admission
@@ -557,9 +557,15 @@ pub(super) async fn trade(
             .lock()
             .await
             .forget_weapon(actor, session);
-        refresh_sold_equipment(admission, actor, session, fence).await?;
+        refresh_sold_equipment(admission, actor, session, fence).await;
     }
     outcome
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static EQUIPMENT_SALE_RECEIPT:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 async fn refresh_sold_equipment(
@@ -567,23 +573,36 @@ async fn refresh_sold_equipment(
     actor: ExactActorRef,
     session: GameSessionId,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Result<(), Box<NpcTradeStep>> {
-    match super::timed_item_clock::ClockCheckpointError::classify(
-        admission
-            .refresh_clock_equipment_effects(actor, session, fence, false)
-            .await,
-    ) {
-        super::CheckoutOutcome::Acquired(true) => Ok(()),
-        super::CheckoutOutcome::Acquired(false) => Err(Box::new(NpcTradeStep::Unknown)),
-        super::CheckoutOutcome::Busy(busy) => {
-            super::park_command(busy);
-            Err(Box::new(NpcTradeStep::Unknown))
-        }
-        super::CheckoutOutcome::Failed(error) => {
-            error.report();
-            Err(Box::new(NpcTradeStep::Unknown))
-        }
+) {
+    #[cfg(test)]
+    if let Ok(barrier) = EQUIPMENT_SALE_RECEIPT.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
     }
+    let house = admission
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, session)
+        .is_ok();
+    let refresh = super::without_command_parking(
+        admission.refresh_clock_equipment_effects(actor, session, fence, house),
+    )
+    .await;
+    match super::timed_item_clock::ClockCheckpointError::classify(refresh) {
+        super::CheckoutOutcome::Acquired(true) => return,
+        super::CheckoutOutcome::Acquired(false) | super::CheckoutOutcome::Busy(_) => {}
+        super::CheckoutOutcome::Failed(error) => error.report(),
+    }
+    admission
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .entry(session)
+        .or_default()
+        .equipment_move_refresh_pending = true;
 }
 
 /// The step of a commit result: any committed outcome is `OK`; a storage failure is unknown; every

@@ -228,6 +228,23 @@ pub(super) async fn execute(
             receipt.command,
             Some(super::session_ingress::UseReceipt::HousePodiumSet(fence)),
         );
+        // Historical SET results take precedence over the live item/content
+        // checks. The receipted writer still serializes its final check and insert.
+        match owner
+            .root
+            .read_house_podium_set_receipt(owner.character, receipt, fence)
+            .await
+        {
+            Ok(Some(revision)) => {
+                super::record_committed();
+                return Some(wire::SetResult::Accepted { revision }.encode());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                super::flag_checkout(error);
+                return None;
+            }
+        }
     }
     let actor = admitted.runtime_actor?;
     if let Request::Preview(query) = &request {
@@ -338,7 +355,10 @@ pub(super) async fn execute(
     };
     Some(
         match result {
-            Ok(revision) => wire::SetResult::Accepted { revision },
+            Ok(revision) => {
+                super::record_committed();
+                wire::SetResult::Accepted { revision }
+            }
             Err(error) => wire::SetResult::Refused(refusal(error)),
         }
         .encode(),

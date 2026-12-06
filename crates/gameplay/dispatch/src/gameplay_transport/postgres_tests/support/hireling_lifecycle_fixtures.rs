@@ -101,6 +101,7 @@ pub(super) enum Case {
     Gourmet,
     Cook,
     CookBank,
+    PurchaseAckLost { package: bool },
     Steward,
     StewardSuspendedCapacity,
     Furniture,
@@ -933,6 +934,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if matches!(case, Case::CookBank) {
         return cook::bank_only_scenario(h, &owner, admitted, deps.actor, hireling).await;
+    }
+    if let Case::PurchaseAckLost { package } = case {
+        return cook::lost_purchase_ack(h, &owner, admitted, deps.actor, hireling, package).await;
     }
     if matches!(case, Case::Steward | Case::StewardSuspendedCapacity) {
         return steward::scenario(h, &owner, admitted, deps.actor, hireling, matches!(case, Case::StewardSuspendedCapacity)).await;

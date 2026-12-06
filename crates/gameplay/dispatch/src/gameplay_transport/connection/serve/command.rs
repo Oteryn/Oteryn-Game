@@ -37,7 +37,8 @@ pub(super) fn park_retry(
     let command = decode_wire_envelope(&frame)
         .and_then(|envelope| envelope.client_command(generation))
         .map_err(|_| ServeEnd::Disconnected)?;
-    let eof_recovery = command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
+    let eof_recovery =
+        write.is_not_issued() && command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
     if eof_recovery {
         commands
             .buffer_step(command)
@@ -527,7 +528,12 @@ where
             Ok(Ok(result)) if tokio::time::Instant::now() < execution_deadline => !result?,
             Err(_) | Ok(Ok(_)) => true,
             Ok(Err(busy)) => {
-                session.buffered = Some(park_retry(
+                let guarded = crate::gameplay_transport::current_write().is_not_issued()
+                    && command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                    && session
+                        .commands
+                        .buffer_guard(command.command_id, command.command_type);
+                let mut buffered = park_retry(
                     &mut session.commands,
                     frame,
                     session.generation,
@@ -537,7 +543,9 @@ where
                     crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
                     busy,
-                )?);
+                )?;
+                buffered.eof_recovery |= guarded;
+                session.buffered = Some(buffered);
                 return Ok(());
             }
         }
@@ -676,6 +684,9 @@ where
             || walk_target.is_some())
     {
         session.target_walk = None;
+    }
+    if replay.is_none() && input_permit.is_some() {
+        session.commands.mark_dispatch_entered(command.command_id);
     }
     let mut dispatch = if let Some(dispatch) = replay {
         dispatch
@@ -960,24 +971,10 @@ where
     }
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
-    if woken
-        && matches!(
-            dispatch,
-            Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None)
-        )
-    {
-        dispatch = wake_exit::resolve(
-            &session.admitted,
-            command,
-            crate::gameplay_transport::current_write(),
-            false,
-            session.item_view.as_mut(),
-        )?;
-    }
-    if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
-        return Err(ServeEnd::Disconnected);
-    }
-    if matches!(dispatch, Dispatch::Vip(None)) {
+    if matches!(
+        dispatch,
+        Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None)
+    ) {
         return Err(ServeEnd::Disconnected);
     }
     let cast_revision = match &dispatch {

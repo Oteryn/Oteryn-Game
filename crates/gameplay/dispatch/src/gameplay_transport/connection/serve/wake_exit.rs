@@ -28,7 +28,6 @@ pub(crate) fn reject_parked_command(
     state: WriteState,
     channel_step_expiry: bool,
 ) -> Result<ParkedCommandExit, &'static str> {
-    use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY};
     let selected = admitted.continuity.selected_capabilities;
     let command_type = command.command_type;
     match state {
@@ -54,12 +53,26 @@ pub(crate) fn reject_parked_command(
         }
         WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}
     }
-    if !selected.command_selected(command_type)
-        && !matches!(
-            command_type,
-            COMMAND_TYPE_HOUSE_TRANSFER | COMMAND_TYPE_FORGE_WORLD_OPEN
-        )
-    {
+    if command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
+        return Ok(
+            match routing::forge_world_open::refusal_status(*admitted, command.payload) {
+                Some(status) => {
+                    ParkedCommandExit::Reply(CommandStatus::Accepted, status.encode().to_vec())
+                }
+                None => ParkedCommandExit::Unregistered,
+            },
+        );
+    }
+    unissued_refusal(selected, command_type, channel_step_expiry)
+}
+
+fn unissued_refusal(
+    selected: SelectedCapabilities,
+    command_type: u32,
+    channel_step_expiry: bool,
+) -> Result<ParkedCommandExit, &'static str> {
+    use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY};
+    if !selected.command_selected(command_type) && command_type != COMMAND_TYPE_HOUSE_TRANSFER {
         return Ok(ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             Vec::new(),
@@ -105,14 +118,6 @@ pub(crate) fn reject_parked_command(
             CommandStatus::Rejected,
             encode_logout_result(LogoutResult::Busy).map_err(|_| "logout_refusal_encoding")?,
         ),
-        COMMAND_TYPE_FORGE_WORLD_OPEN => {
-            let Some(status) =
-                routing::forge_world_open::refusal_status(*admitted, command.payload)
-            else {
-                return Ok(ParkedCommandExit::Unregistered);
-            };
-            ParkedCommandExit::Reply(CommandStatus::Accepted, status.encode().to_vec())
-        }
         COMMAND_TYPE_CHAT_INTENT => ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             oteryn_protocol_oteryn::chat::encode_chat_intent_result(&ChatIntentResult {
@@ -136,6 +141,17 @@ pub(crate) fn reject_parked_command(
         }
         _ => ParkedCommandExit::Unregistered,
     })
+}
+
+pub(crate) fn discarded_guard_refusal(
+    selected: SelectedCapabilities,
+    command_type: u32,
+) -> Option<Vec<u8>> {
+    match unissued_refusal(selected, command_type, false) {
+        Ok(ParkedCommandExit::Reply(CommandStatus::Rejected, payload)) => Some(payload),
+        Ok(ParkedCommandExit::Unregistered) => Some(Vec::new()),
+        Ok(_) | Err(_) => None,
+    }
 }
 
 pub(super) fn resolve(

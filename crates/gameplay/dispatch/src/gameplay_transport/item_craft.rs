@@ -63,7 +63,9 @@ impl CraftAttempt {
 
 mod dispenser;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use dispenser::DISPENSER_ACK_BARRIER;
+pub(in crate::gameplay_transport) use dispenser::{
+    DISPENSER_ACK_BARRIER, DISPENSER_COLLISION_BARRIER,
+};
 pub(super) mod enchanting;
 mod harvest;
 mod planting;

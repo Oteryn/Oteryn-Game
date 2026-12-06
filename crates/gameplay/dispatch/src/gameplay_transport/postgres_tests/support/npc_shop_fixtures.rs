@@ -339,6 +339,7 @@ pub(super) enum ShopScenario {
     MissingProfile,
     PackedBuy,
     EquippedSale,
+    EquippedSaleBusy,
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
@@ -348,7 +349,8 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
 pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<bool>) -> TestResult {
     let wandering_rashid = matches!(case, ShopScenario::Rashid);
     let packed = matches!(case, ShopScenario::PackedBuy);
-    let equipped = matches!(case, ShopScenario::EquippedSale);
+    let equipped = matches!(case, ShopScenario::EquippedSale | ShopScenario::EquippedSaleBusy);
+    let busy_after_sale = matches!(case, ShopScenario::EquippedSaleBusy);
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
     let suspended = matches!(case, ShopScenario::SuspendedCapacity);
     let weight_limit = suspended || matches!(case, ShopScenario::WeightLimit);
@@ -1134,9 +1136,29 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS,
             ))
             .await;
-            let (status, included) = exchange_with_scope(
+            let sale = exchange_with_scope(
                 &owner, &mut admitted, Some((7, 8)), 9, &sell_all, true,
-            ).await?;
+            );
+            let (status, included) = if busy_after_sale {
+                use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, npc_trade_command::EQUIPMENT_SALE_RECEIPT};
+                use tokio::sync::Notify;
+                let barrier = Arc::new((Notify::new(), Notify::new()));
+                let sale = EQUIPMENT_SALE_RECEIPT.scope(Arc::clone(&barrier), sale);
+                let contention = async {
+                    barrier.0.notified().await;
+                    let held = h.root.issue_ready_semantic_pass().await?;
+                    barrier.1.notify_one();
+                    tokio::time::sleep(COMMAND_HOLDER_WINDOW).await;
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await
+                };
+                let (sale, contention) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    tokio::join!(sale, contention)
+                }).await?;
+                contention?;
+                sale?
+            } else {
+                sale.await?
+            };
             assert_eq!(status, CommandStatus::Accepted);
             assert_eq!((included.disposition, included.sold_units, included.total_gold_units),
                 (NpcIntentDisposition::Ok, 3, 12));

@@ -96,6 +96,7 @@ impl State {
             oteryn_protocol_oteryn::house_sale::COMMAND
                 | oteryn_protocol_oteryn::hireling::COMMAND_TYPE_HIRELING
                 | oteryn_protocol_oteryn::hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT
+                | oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT
                 | oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TRADE_INTENT
                 | oteryn_protocol_oteryn::npc_shop::COMMAND_TYPE_NPC_SHOP
                 | oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT

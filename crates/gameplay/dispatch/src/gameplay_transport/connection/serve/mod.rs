@@ -39,7 +39,7 @@ mod wake_exit;
 #[cfg(test)]
 mod wake_exit_matrix;
 use command::CommandOutcome;
-pub(crate) use wake_exit::reject_parked_command;
+pub(crate) use wake_exit::{discarded_guard_refusal, reject_parked_command};
 mod cooldowns;
 mod effects;
 mod native_cues;
@@ -191,11 +191,18 @@ impl Drop for ServeState {
         if let Some(buffered) = &self.buffered
             && buffered.eof_recovery
         {
-            // Only a frame still waiting here is proven not to have entered its
-            // movement owner. An in-flight STEP has already taken this buffer.
-            let _ =
-                self.commands
-                    .cancel_buffered_step(&buffered.frame, self.generation, self.sequence);
+            // A guard or STEP still in its buffer can hold a cancellation proof.
+            if self
+                .commands
+                .cancel_buffered_guard(&buffered.frame, self.generation, self.sequence)
+                .is_none()
+            {
+                let _ = self.commands.cancel_buffered_step(
+                    &buffered.frame,
+                    self.generation,
+                    self.sequence,
+                );
+            }
         }
     }
 }

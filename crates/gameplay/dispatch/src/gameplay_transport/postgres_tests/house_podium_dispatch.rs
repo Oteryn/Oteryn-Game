@@ -55,11 +55,17 @@ enum Case {
     GuardBusyResume,
     NoPath,
     SetAckLost,
+    ReplayWithoutActor,
 }
 
 #[test]
 fn house_podium_dispatch_query_set_projection_roundtrip_postgres() -> TestResult {
     postgres_case("house_podium_roundtrip", Case::Roundtrip { boss: false })
+}
+
+#[test]
+fn house_podium_set_replays_before_live_actor_validation_postgres() -> TestResult {
+    postgres_case("house_podium_replay_without_actor", Case::ReplayWithoutActor)
 }
 
 #[test]
@@ -674,6 +680,53 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let command = admitted.continuity.next_command_id;
     if matches!(case, Case::SetAckLost) {
         return resume_lost_podium_set(h, &owner, admitted, &set).await;
+    }
+    if matches!(case, Case::ReplayWithoutActor) {
+        use crate::durability::command_replay::ReceiptKey;
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::{
+            house_podium::Request,
+            session_ingress::{CommandAction, SessionCommandStream},
+        };
+        let mut stream = SessionCommandStream::open(Some(&owner.states.command_ingress), &admitted)
+            .ok_or("original podium stream")?;
+        assert!(matches!(
+            stream.begin(
+                command,
+                admitted.continuity.connection_generation,
+                admitted.continuity.server_sequence,
+                false,
+            ),
+            Ok(CommandAction::Execute)
+        ));
+        let receipt = ReceiptKey {
+            command: CommandRef::new(admitted.game_session_id, CommandId::new(command).map_err(debug)?),
+            command_type: wire::COMMAND_SET,
+            payload: &set,
+        };
+        let request = || {
+            wire::SetRequest::decode(&set)
+                .map(Request::Set)
+                .ok_or("original SET payload")
+        };
+        let original = owner.house_podium(admitted, request()?, receipt).await
+            .ok_or("original podium SET")?;
+        assert_eq!(
+            wire::SetResult::decode(&original),
+            Some(wire::SetResult::Accepted { revision: 1 })
+        );
+        admitted.runtime_actor = None;
+        assert_eq!(
+            owner.house_podium(admitted, request()?, receipt).await,
+            Some(original)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_house_podium_set_receipts")
+                .fetch_one(&h.pool)
+                .await?,
+            1
+        );
+        return Ok(());
     }
     let (status, payload) = exchange(&owner, &mut admitted, command, wire::COMMAND_SET, &set)
         .await?

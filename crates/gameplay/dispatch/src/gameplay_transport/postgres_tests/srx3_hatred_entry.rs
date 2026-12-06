@@ -18,7 +18,7 @@ fn srx3_hatred_real_source_pad_resets_torment_before_native_handoff_postgres() -
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    run_hatred_entry(false)
+    run_hatred_entry(false, false)
 }
 
 #[test]
@@ -26,10 +26,18 @@ fn srx3_hatred_instance_sorrow_survives_later_source_channel_activation_postgres
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    run_hatred_entry(true)
+    run_hatred_entry(true, false)
 }
 
-fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
+#[test]
+fn srx3_sorrow_issued_source_remains_pending_when_holder_expires_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    run_hatred_entry(false, true)
+}
+
+fn run_hatred_entry(advance_source_activation: bool, source_holder_expiry: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-hatred-entry", move || {
         run(async move |admin| {
             super::reset();
@@ -340,10 +348,12 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 }),
                 ..intent.clone()
             };
+            let session = admitted.game_session_id;
+            let item_fence = admitted.item_fence;
             let command = |command_id| crate::gameplay_transport::connection::UseCommand {
-                game_session_id: admitted.game_session_id,
+                game_session_id: session,
                 command_id,
-                item_fence: admitted.item_fence,
+                item_fence,
             };
             let rejected = view
                 .dispatch_soul_war_source_use(actor, command(1), &wrong, None, None)
@@ -358,17 +368,32 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
                     .fetch_one(&h.pool)
                     .await?;
-            let accepted = view
-                .dispatch_soul_war_source_use(actor, command(2), &intent, None, None)
-                .await
-                .map_err(|_| "actual Sorrow Item owner")?
-                .ok_or("actual accepted Sorrow")?;
+            let original = admitted.continuity.next_command_id;
+            let accepted = if source_holder_expiry {
+                use super::srx3_soul_war_source_use_fixtures::{RecoveryPoint, recover_source_use};
+                use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+                let result = recover_source_use(
+                    &view, &mut admitted, original, &intent,
+                    RecoveryPoint::BusyUntilExpiry, UseDisposition::Committed,
+                )
+                .await?;
+                decode_use_result(&result).map_err(debug)?
+            } else {
+                view.dispatch_soul_war_source_use(actor, command(2), &intent, None, None)
+                    .await
+                    .map_err(|_| "actual Sorrow Item owner")?
+                    .ok_or("actual accepted Sorrow")?
+                    .disposition
+            };
             assert_eq!(
-                accepted.disposition,
+                accepted,
                 oteryn_protocol_oteryn::world_object::UseDisposition::Committed
             );
             let replay = view
-                .dispatch_soul_war_source_use(actor, command(2), &intent, None, None)
+                .dispatch_soul_war_source_use(
+                    actor, command(if source_holder_expiry { original } else { 2 }),
+                    &intent, None, None,
+                )
                 .await
                 .map_err(|_| "original Sorrow replay")?
                 .ok_or("retained Sorrow replay")?;

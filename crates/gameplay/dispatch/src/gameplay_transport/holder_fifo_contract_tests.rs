@@ -855,3 +855,31 @@ fn lane_step_error_classifies_typed_and_root_busy() {
         super::LaneStepError::Busy(_)
     ));
 }
+
+#[tokio::test]
+async fn post_commit_followup_busy_cannot_replace_a_known_result() {
+    use super::{HolderBusy, detect_parked_command, park_command, without_command_parking};
+    use std::{cell::Cell, time::Duration};
+
+    let applied = Cell::new(0);
+    let budget = Duration::from_millis(1);
+    let result = detect_parked_command(async {
+        applied.set(applied.get() + 1);
+        without_command_parking(async {
+            park_command(HolderBusy::for_test());
+            tokio::time::sleep(budget).await;
+        })
+        .await;
+        "committed"
+    })
+    .await;
+    assert_eq!(result, Ok("committed"));
+    assert_eq!(applied.get(), 1);
+
+    // An actual preflight busy verdict must still reach the socket's parking owner.
+    let preflight = detect_parked_command(async {
+        park_command(HolderBusy::for_test());
+    })
+    .await;
+    assert!(preflight.is_err());
+}

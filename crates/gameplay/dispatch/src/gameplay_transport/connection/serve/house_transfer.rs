@@ -299,6 +299,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let event = match event {
                 Ok(event) => event,
                 Err(end) => {
+                    queue.cancel_buffered_guard(&mut commands, admitted);
                     if let Some(walk) = podium.take() {
                         // The pending query never reached its owner, so its reservation
                         // can retain a cancellation even if the client socket is gone.
@@ -583,7 +584,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 {
                     Ok(Ok(result)) if Instant::now() < deadline => !result?,
                     Ok(Err(busy)) if Instant::now() < deadline => {
-                        queue.park(super::command::park_retry(
+                        let guarded = write.is_not_issued()
+                            && command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                            && commands.buffer_guard(command.command_id, command.command_type);
+                        let mut buffered = super::command::park_retry(
                             &mut commands,
                             frame,
                             generation,
@@ -593,7 +597,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             write,
                             authority.item_move_holder_root(),
                             busy,
-                        )?);
+                        )?;
+                        buffered.eof_recovery |= guarded;
+                        queue.park(buffered);
                         continue;
                     }
                     Ok(_) | Err(_) => true,
@@ -630,6 +636,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut effects = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
+            if replayed.is_none() && permit.is_some() {
+                commands.mark_dispatch_entered(command.command_id);
+            }
             let (next, payload, status) = if let Some(dispatch) = replayed {
                 let dispatch = super::wake_exit::finish(
                     &admitted,

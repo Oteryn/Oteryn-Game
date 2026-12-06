@@ -139,6 +139,7 @@ pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
 mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
+pub(super) use serve::discarded_guard_refusal;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 

@@ -16,6 +16,7 @@ enum CaskCase {
     Fill,
     Capacity,
     Step,
+    BusyAfterCommit,
 }
 
 #[test]
@@ -31,6 +32,11 @@ fn retired_map_cask_allows_the_next_step_after_a_lost_acknowledgement() -> TestR
 #[test]
 fn flask_on_map_base_cask_spends_only_available_charges_and_replays() -> TestResult {
     run_case(CaskCase::Fill, "flask_on_map_base_cask_spends_only_available_charges_and_replays")
+}
+
+#[test]
+fn map_cask_last_charge_stays_committed_while_collision_holder_expires_postgres() -> TestResult {
+    run_case(CaskCase::BusyAfterCommit, "map_cask_last_charge_stays_committed_while_collision_holder_expires_postgres")
 }
 
 fn run_case(case: CaskCase, test: &'static str) -> TestResult {
@@ -326,21 +332,52 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         use_with_map_item: Some(MapUseTarget::Item(3_u64.try_into()?)),
         ..map_intent.clone()
     };
-    let acknowledged = std::sync::Arc::new(tokio::sync::Notify::new());
-    {
-        let fill = owner.use_craft(
-            deps.actor,
-            command(2),
-            last_intent.clone(),
-            Some(ItemKey::Instance(id(72))),
-            Some(ItemKey::Instance(cask_id)),
+    if case == CaskCase::BusyAfterCommit {
+        use crate::gameplay_transport::{
+            COMMAND_HOLDER_WINDOW, detect_parked_command, item_craft::DISPENSER_COLLISION_BARRIER,
+        };
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let barrier = Arc::new((Notify::new(), Notify::new()));
+        let fill = DISPENSER_COLLISION_BARRIER.scope(Arc::clone(&barrier), detect_parked_command(
+            owner.use_craft(
+                deps.actor, command(2), last_intent.clone(),
+                Some(ItemKey::Instance(id(72))), Some(ItemKey::Instance(cask_id)),
+            ),
+        ));
+        let contend = async {
+            barrier.0.notified().await;
+            let holder = owner.root.issue_ready_semantic_pass().await?;
+            barrier.1.notify_one();
+            tokio::time::sleep(COMMAND_HOLDER_WINDOW).await;
+            holder.run(|_, _| Box::pin(async { Ok(()) })).await
+        };
+        let (result, returned) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(fill, contend)
+        }).await?;
+        returned?;
+        assert_eq!(
+            result.map_err(debug)?.ok_or("last cask charge result")?.disposition,
+            UseDisposition::Committed,
         );
-        let fill = crate::gameplay_transport::item_craft::DISPENSER_ACK_BARRIER
-            .scope(std::sync::Arc::clone(&acknowledged), fill);
-        tokio::pin!(fill);
-        tokio::select! {
-            result = &mut fill => return Err(format!("last charge returned before cancellation: {result:?}").into()),
-            ready = tokio::time::timeout(std::time::Duration::from_secs(5), acknowledged.notified()) => ready?,
+    } else {
+        let acknowledged = std::sync::Arc::new(tokio::sync::Notify::new());
+        {
+            let fill = owner.use_craft(
+                deps.actor,
+                command(2),
+                last_intent.clone(),
+                Some(ItemKey::Instance(id(72))),
+                Some(ItemKey::Instance(cask_id)),
+            );
+            let fill = crate::gameplay_transport::item_craft::DISPENSER_ACK_BARRIER
+                .scope(std::sync::Arc::clone(&acknowledged), fill);
+            tokio::pin!(fill);
+            tokio::select! {
+                result = &mut fill => return Err(format!("last charge returned before cancellation: {result:?}").into()),
+                ready = tokio::time::timeout(std::time::Duration::from_secs(5), acknowledged.notified()) => ready?,
+            }
         }
     }
     if case == CaskCase::Step {

@@ -21,6 +21,8 @@ pub(in crate::gameplay_transport) enum HouseCommandReceipt {
     Management(management::Request),
     Hireling(hireling::Request),
     Mail(FrozenItemTextWriteBinding),
+    HirelingFood([u8; 32]),
+    HirelingPackage([u8; 32]),
     NpcTrade(NpcTradeIntent, super::super::npc_trade_command::Mode),
     Stash(oteryn_protocol_oteryn::stash::StashIntent),
     StashRow(Vec<u8>),
@@ -157,6 +159,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None
                 }
             },
+            Kind::HirelingFood(binding) => {
+                use crate::durability::house_hireling::HirelingFoodError;
+                match self
+                    .root
+                    .read_hireling_food_receipt(
+                        self.character,
+                        fence.character_id,
+                        reference,
+                        *binding,
+                    )
+                    .await
+                {
+                    Ok(committed) => Some(npc_purchase_reply(committed)),
+                    Err(HirelingFoodError::Unavailable(error)) => failed(&error),
+                    Err(error) => {
+                        super::super::operator_event(&format!(
+                            "event=hireling_food_receipt_failed error={error:?}"
+                        ));
+                        None
+                    }
+                }
+            }
+            Kind::HirelingPackage(binding) => {
+                match self
+                    .root
+                    .read_hireling_package_receipt(
+                        self.character,
+                        fence.character_id,
+                        reference,
+                        *binding,
+                    )
+                    .await
+                {
+                    Ok(committed) => Some(npc_purchase_reply(committed)),
+                    Err(NpcTradeError::Unavailable(error)) => failed(&error),
+                    Err(error) => {
+                        super::super::operator_event(&format!(
+                            "event=hireling_package_receipt_failed error={error:?}"
+                        ));
+                        None
+                    }
+                }
+            }
             Kind::NpcTrade(intent, mode) => {
                 use super::super::npc_trade_command::{Mode, answers, occurrence};
                 let occurrence = occurrence(reference.game_session_id(), command, intent.npc_actor);
@@ -232,6 +277,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
         }
     }
+}
+
+fn npc_purchase_reply(committed: bool) -> (bool, Vec<u8>) {
+    let disposition = if committed {
+        NpcIntentDisposition::Ok
+    } else {
+        NpcIntentDisposition::Rejected
+    };
+    (!committed, encode_npc_intent_result(disposition))
 }
 
 fn failed<T>(error: &crate::durability::DurabilityError) -> Option<T> {
