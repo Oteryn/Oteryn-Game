@@ -93,6 +93,18 @@ pub(super) async fn read_command(
     if check_uuid_v7(&request.occurrence).is_err() {
         return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
     }
+    // A retry can carry the same occurrence under a new ordinal. Check
+    // immutable occurrence receipts before consulting any live authority.
+    match read_reply(tx, fence, request.occurrence, wire).await {
+        Ok(Some(reply)) => return Ok(Some(CommandReceipt::Forge(Ok(reply)))),
+        Ok(None) => {}
+        Err(ForgeDustLimitError::AuthorityRejected) => return Ok(Some(CommandReceipt::Stale)),
+        Err(ForgeDustLimitError::ConflictingOccurrence) => {
+            return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
+        }
+        Err(ForgeDustLimitError::Unavailable(error)) => return Err(error),
+        Err(_) => return Err(DurabilityError::InvalidStoredState),
+    }
     // The old DustLimit owner never stored a command fence. Its terminal rows
     // block another writer; a pending reservation still owns its old budget.
     let legacy_only: bool = sqlx::query_scalar(

@@ -17,6 +17,11 @@ fn client_e2e_item_forge_replays_after_unknown_commit() -> TestResult {
 }
 
 #[test]
+fn client_e2e_item_forge_recovers_original_ordinal_after_failed_receipt_read() -> TestResult {
+    support::scenario(Case::ItemForgeUnknownCommitReadFailed)
+}
+
+#[test]
 fn client_e2e_item_forge_live_refusal_is_typed() -> TestResult {
     support::scenario(Case::ItemForgeTypedRefusal)
 }
@@ -123,6 +128,19 @@ pub(super) async fn exercise_refusal(
                 wire::RefusalReason::InvalidItemHandle.encode().to_vec()
             )
         );
+        super::super::item_forge_fixtures::support::cooldown_elapsed(h).await?;
+        let same_handle = wire::Request {
+            occurrence: id(114),
+            second_item: expired_handles.first_item,
+            ..expired_handles
+        };
+        assert_eq!(
+            sequenced_reply(owner, admitted, 4, same_handle).await?,
+            (
+                CommandStatus::Rejected,
+                wire::RefusalReason::ItemsNotMatching.encode().to_vec()
+            )
+        );
     } else {
         assert_eq!(
             count(h, "SELECT count(*) FROM game_forge_reservations").await?,
@@ -160,6 +178,7 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     lose_commit_ack: bool,
+    lose_receipt_read: bool,
 ) -> TestResult {
     // Seed only the resource precondition, using the native Forge fixture's chain shape.
     let mut tx = h.pool.begin().await?;
@@ -207,16 +226,45 @@ pub(super) async fn exercise(
         wire::COMMAND_TYPE_ITEM_FORGE,
         &payload,
     );
-    let first = if lose_commit_ack {
-        let (result, lost) =
-            crate::durability::DurabilityRoot::with_lost_forge_commit_ack(command).await;
+    let command_result = if lose_commit_ack {
+        let (result, lost, read_failed) =
+            crate::durability::DurabilityRoot::with_forge_receipt_faults(command, lose_receipt_read)
+                .await;
+        assert_eq!(read_failed, lose_receipt_read);
         assert!(
             lost,
             "the live forge charge committed before its acknowledgement was lost"
         );
-        result?
+        result
     } else {
-        command.await?
+        command.await
+    };
+    let first = if lose_receipt_read {
+        use crate::gameplay_transport::{connection::FreshAdmissionAuthority, item_forge};
+
+        assert!(command_result.is_err(), "uncertain COMMIT returned a terminal result");
+        let ledger = owner.session_commands().ok_or("session ingress")?;
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(1)?,
+        );
+        assert!(ledger.pending_reconciliation(reference));
+
+        // Exercise the resume receipt step without a live actor or placement.
+        let mut lost = *admitted;
+        lost.runtime_actor = None;
+        item_forge::recover_pending(owner, &lost)
+            .await
+            .ok_or("original Forge receipt")?;
+        ledger.recover_trade_continuity(admitted).ok_or("recovered continuity")?;
+        assert!(ledger.resumable(admitted));
+        let (status, bytes) = super::super::cyclopedia_fixtures::support::exchange(
+            owner, admitted, 1, wire::COMMAND_TYPE_ITEM_FORGE, &payload,
+        ).await?;
+        assert_eq!(status, CommandStatus::DuplicateReplay);
+        (CommandStatus::Accepted, bytes)
+    } else {
+        command_result?
     };
     assert_eq!(
         super::super::item_forge_fixtures::support::balances(h).await?,
@@ -290,8 +338,41 @@ pub(super) async fn exercise(
             ),
             "original receipt survives a newer live generation"
         );
+        // A fresh ordinal carrying the original occurrence also gets its receipt
+        // before any live generation, placement, or cooldown check.
+        let retry_key = crate::durability::command_replay::ReceiptKey {
+            command: crate::foundation::CommandRef::new(
+                admitted.game_session_id,
+                crate::foundation::CommandId::new(4).map_err(debug)?,
+            ),
+            ..key
+        };
+        assert!(matches!(
+            root.replay_or_fence(retry_key, fence).await?,
+            Some(crate::durability::command_replay::CommandReceipt::Forge(Ok(result)))
+                if result.payload == receipt
+        ));
+        let mut conflicting_occurrence = payload;
+        conflicting_occurrence[0] = wire::Operation::DustToSlivers as u8;
+        assert!(matches!(
+            root.replay_or_fence(
+                crate::durability::command_replay::ReceiptKey {
+                    payload: &conflicting_occurrence,
+                    ..retry_key
+                },
+                fence
+            )
+            .await?,
+            Some(crate::durability::command_replay::CommandReceipt::Forge(
+                Err(wire::RefusalReason::InvalidRequest)
+            ))
+        ));
         let mut changed = fence;
         changed.character_lease_generation += 1;
+        assert!(matches!(
+            root.replay_or_fence(retry_key, changed).await?,
+            Some(crate::durability::command_replay::CommandReceipt::Stale)
+        ));
         assert!(matches!(
             root.replay_or_fence(key, changed).await?,
             Some(crate::durability::command_replay::CommandReceipt::Stale)

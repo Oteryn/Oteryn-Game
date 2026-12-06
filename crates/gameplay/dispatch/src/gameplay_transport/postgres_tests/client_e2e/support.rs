@@ -20,6 +20,7 @@ pub(super) enum Case {
     HotkeyEquipOpenPvp,
     ItemForge,
     ItemForgeUnknownCommit,
+    ItemForgeUnknownCommitReadFailed,
     ItemForgeTypedRefusal,
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
@@ -114,7 +115,7 @@ fn body(case: Case, admin: String) -> TestResult {
         const FORGE_KEY: &str = "oteryn:item.tibia.i37122";
         if matches!(
             case,
-            Case::ItemForgeUnknownCommit | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
+            Case::ItemForgeUnknownCommit | Case::ItemForgeUnknownCommitReadFailed | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
         ) {
             use oteryn_world_bundle::{
                 sector::{Attrs, Item},
@@ -278,6 +279,7 @@ fn body(case: Case, admin: String) -> TestResult {
             }
             Case::ItemForge
             | Case::ItemForgeUnknownCommit
+            | Case::ItemForgeUnknownCommitReadFailed
             | Case::ItemForgeTypedRefusal
             | Case::ItemForgeReceiptReadFailed
             | Case::ItemForgeOutOfReach
@@ -289,6 +291,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(
             case,
             Case::ItemForgeUnknownCommit
+                | Case::ItemForgeUnknownCommitReadFailed
                 | Case::ItemForgeTypedRefusal
                 | Case::ItemForgeReceiptReadFailed
                 | Case::ItemForgeOutOfReach
@@ -330,12 +333,13 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
-            Case::ItemForge | Case::ItemForgeUnknownCommit => {
+            Case::ItemForge | Case::ItemForgeUnknownCommit | Case::ItemForgeUnknownCommitReadFailed => {
                 super::item_forge::exercise(
                     &h,
                     &owner,
                     &mut admitted,
-                    matches!(case, Case::ItemForgeUnknownCommit),
+                    matches!(case, Case::ItemForgeUnknownCommit | Case::ItemForgeUnknownCommitReadFailed),
+                    matches!(case, Case::ItemForgeUnknownCommitReadFailed),
                 )
                 .await?;
             }

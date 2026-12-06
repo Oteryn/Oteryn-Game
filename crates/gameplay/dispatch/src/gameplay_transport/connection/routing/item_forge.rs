@@ -1,6 +1,6 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority, SessionItemView};
 use super::Dispatch;
-use crate::gameplay_transport::item_forge::refusal_detail;
+use crate::gameplay_transport::item_forge::{is_refused, refusal_detail};
 use oteryn_protocol_oteryn::{
     ClientCommandView, CommandStatus,
     item_forge::{RefusalReason, Request},
@@ -12,6 +12,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     item_view: Option<&SessionItemView>,
 ) -> Option<Dispatch> {
     let invalid = || refusal(admitted, RefusalReason::InvalidRequest);
+    // An unproven write returns None, so the serve loop leaves the original
+    // reservation pending for receipt recovery.
     let bytes = if command.command_type
         == oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
     {
@@ -38,7 +40,7 @@ pub(super) fn refusal(admitted: &AdmittedSession, reason: RefusalReason) -> Disp
 
 pub(super) fn reply(bytes: Vec<u8>) -> Dispatch {
     Dispatch::Reply(
-        if bytes.is_empty() || RefusalReason::decode(&bytes).is_some() {
+        if is_refused(&bytes) {
             CommandStatus::Rejected
         } else {
             CommandStatus::Accepted

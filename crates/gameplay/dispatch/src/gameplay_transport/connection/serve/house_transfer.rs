@@ -480,13 +480,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Err(_) => return Err(ServeEnd::Disconnected),
                 }
             };
-            let guard_deferred = permit.is_some()
-                && !crate::gameplay_transport::within_operation(
-                    deadline,
-                    Box::pin(super::command::guards(authority, &mut admitted, command)),
-                )
-                .await
-                .map_err(|_| ServeEnd::Disconnected)??;
+            let guard_deferred = if permit.is_some() {
+                let guards = Box::pin(super::command::guards(authority, &mut admitted, command));
+                if crate::gameplay_transport::item_forge::is_command(command.command_type) {
+                    // Bound the holder wait but let issued SQL classify its own COMMIT.
+                    !crate::durability::with_holder_deadline(deadline, guards).await?
+                } else {
+                    !crate::gameplay_transport::within_operation(deadline, guards)
+                        .await
+                        .map_err(|_| ServeEnd::Disconnected)??
+                }
+            } else {
+                false
+            };
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION

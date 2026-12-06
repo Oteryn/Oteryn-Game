@@ -603,6 +603,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // The Forge receipt belongs to the original fence and needs no live
+        // placement, item handles or replacement control.
+        Box::pin(super::item_forge::recover_pending(self, &lost))
+            .await
+            .ok_or(Unavailable)?;
         #[cfg(test)]
         if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone) {
             if barrier.delay {

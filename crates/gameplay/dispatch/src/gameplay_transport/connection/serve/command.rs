@@ -850,7 +850,6 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
         crate::durability::DurabilityError::Unavailable
         | crate::durability::DurabilityError::Database(_)
-        | crate::durability::DurabilityError::InvalidStoredState
         | crate::durability::DurabilityError::CommitRejected
         | crate::durability::DurabilityError::CommitTransactionTimeout
             if crate::gameplay_transport::item_forge::is_command(command.command_type) =>

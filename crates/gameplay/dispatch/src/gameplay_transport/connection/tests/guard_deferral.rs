@@ -187,7 +187,7 @@ fn guard_case(
         .stack_size(64 << 20)
         .spawn(move || {
             run(async {
-                let forge = command_type == oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY;
+                let forge = crate::gameplay_transport::item_forge::is_command(command_type);
                 let refused = if command_type == COMMAND_TYPE_CHAT_INTENT {
                     let payload = encode_chat_intent(&ChatIntent::Say {
                         mode: ChatSpeechMode::Say,
@@ -213,9 +213,24 @@ fn guard_case(
                         &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
                 } else if forge {
+                    use oteryn_protocol_oteryn::item_forge::{self as wire, Operation, Request};
+
+                    let payload = if command_type == wire::COMMAND_TYPE_ITEM_FORGE {
+                        Request {
+                            operation: Operation::DustLimit,
+                            occurrence: uuid_v7(0x66),
+                            first_item: None,
+                            second_item: None,
+                            boost: false,
+                            protect: false,
+                            history_limit: 0,
+                        }.encode().ok_or("valid Forge mutation")?.to_vec()
+                    } else {
+                        Vec::new()
+                    };
                     oteryn_protocol_oteryn::encode_client_command(
                         1,
-                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &[] },
+                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
                 } else {
                     command(1, 1, u64::from(command_type), StepDirection::East)
@@ -334,7 +349,9 @@ fn guard_case(
                                     Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
                                 );
                             }
-                            oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY => {
+                            oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
+                            | oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE
+                                if capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1) => {
                                 assert_eq!(
                                     results[0].payload,
                                     oteryn_protocol_oteryn::item_forge::RefusalReason::Busy.encode(),
@@ -366,6 +383,12 @@ fn guard_case(
                             "fence mismatch must disconnect before a result"
                         );
                         assert!(authority.movement.steps.borrow().is_empty());
+                        if forge {
+                            let reference = crate::foundation::CommandRef::new(
+                                admitted.game_session_id, crate::foundation::CommandId::new(1)?,
+                            );
+                            assert!(authority.commands.pending(reference));
+                        }
                     }
                 }
                 Ok(())
@@ -661,27 +684,42 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
 
 #[test]
 fn forge_guard_contention_gets_a_typed_sequenced_refusal() -> Result<(), Box<dyn Error>> {
-    for (house, failure) in [
-        (
-            false,
-            (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
-        ),
-        (
-            true,
-            (|| DurabilityError::RootPassDeadlineExceeded) as fn() -> DurabilityError,
-        ),
-        (
-            false,
-            (|| DurabilityError::Unavailable) as fn() -> DurabilityError,
-        ),
-    ] {
-        guard_case(
-            failure,
-            true,
-            oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY,
-            &[4, 6, 12, 14, 66, 152],
-            house,
-        )?;
+    use oteryn_protocol_oteryn::item_forge::{
+        COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE,
+    };
+
+    for command in [COMMAND_TYPE_ITEM_FORGE, COMMAND_TYPE_FORGE_DUST_QUERY] {
+        for capabilities in [&[4, 6, 12, 14, 66, 152][..], &[4, 6, 12, 14, 152][..]] {
+            for house in [false, true] {
+                for failure in [
+                    (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+                    || DurabilityError::RootPassDeadlineExceeded,
+                    || DurabilityError::Unavailable,
+                ] {
+                    guard_case(failure, true, command, capabilities, house)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn forge_guard_without_commit_evidence_keeps_the_ordinal_pending() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::item_forge::{
+        COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE,
+    };
+
+    for command in [COMMAND_TYPE_ITEM_FORGE, COMMAND_TYPE_FORGE_DUST_QUERY] {
+        for house in [false, true] {
+            for outcome in [
+                (|| DurabilityError::CommitOutcomeUnknown) as fn() -> DurabilityError,
+                || DurabilityError::RootTaskFailed,
+                || DurabilityError::InvalidStoredState,
+            ] {
+                guard_case(outcome, false, command, &[4, 6, 12, 14, 66, 152], house)?;
+            }
+        }
     }
     Ok(())
 }

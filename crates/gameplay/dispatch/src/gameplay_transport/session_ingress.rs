@@ -438,7 +438,7 @@ impl SessionCommands {
         state.complete_native_if_disconnected()
     }
 
-    fn complete_reconciled(
+    pub(super) fn complete_reconciled(
         &self,
         command: crate::foundation::CommandRef,
         rejected: bool,

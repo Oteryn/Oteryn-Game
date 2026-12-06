@@ -3,11 +3,13 @@ use super::{
     ComposedFreshAdmission,
     connection::AdmittedSession,
     item_view::{ItemKey, SessionItemView},
+    session_ingress::UseReceipt,
 };
 use crate::durability::{
     DurabilityError,
     character_forge_dust::{ForgeDustLimitError, ForgeReply, ForgeResolvedItems},
     command_replay::{CommandReceipt, ReceiptKey},
+    item_transfer::CurrentCharacterItemFence,
 };
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::{
@@ -245,6 +247,12 @@ pub(super) async fn execute(
     {
         return refused(RefusalReason::Busy);
     }
+    // Record the original wire and fence before the writer can issue COMMIT.
+    // A direct in-process call can have no transport reservation to remember.
+    let ingress = &owner.states.command_ingress;
+    if ingress.remember_use_wire(command, &intent).is_some() {
+        ingress.set_use_receipt(command, Some(UseReceipt::Forge(fence)));
+    }
     match owner
         .root
         .execute_item_forge(
@@ -262,26 +270,49 @@ pub(super) async fn execute(
     {
         Ok(result) => Some(result_bytes(&admitted, result)),
         Err(ForgeDustLimitError::Unavailable(
-            DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed,
+            DurabilityError::CommitOutcomeUnknown,
         )) => {
-            // Release the lane before waiting. Reconcile the exact original command
-            // with its stored fence and never dispatch another writer here.
+            // A holder return can lose evidence after COMMIT too. Drop the lane
+            // before reading the immutable receipt; never send a refusal on a miss.
             drop(permit);
-            if owner.root.await_ready().await.is_err() {
-                return refusal_detail(&admitted, RefusalReason::Uncertain);
-            }
-            match owner.root.replay_or_fence(
-                ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: &intent },
-                fence,
-            ).await {
-                Ok(Some(CommandReceipt::Forge(Ok(result)))) => Some(result_bytes(&admitted, result)),
-                Ok(Some(_) | None) | Err(_) => {
-                    refusal_detail(&admitted, RefusalReason::Uncertain)
-                }
-            }
+            owner.root.await_ready().await.ok()?;
+            let result = read_issued_receipt(owner, command, fence, &intent).await?;
+            Some(result_bytes(&admitted, result))
         }
         Err(error) => refused(domain_refusal(&error)),
     }
+}
+
+async fn read_issued_receipt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    command: CommandRef,
+    fence: CurrentCharacterItemFence,
+    wire: &[u8],
+) -> Option<ForgeReply> {
+    let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: wire };
+    match owner.root.replay_or_fence(key, fence).await {
+        Ok(Some(CommandReceipt::Forge(Ok(result)))) => Some(result),
+        _ => None,
+    }
+}
+
+pub(super) async fn recover_pending(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: &AdmittedSession,
+) -> Option<()> {
+    let ingress = &owner.states.command_ingress;
+    let Some((command, wire, UseReceipt::Forge(fence))) =
+        ingress.pending_use_receipt(lost.game_session_id)?
+    else {
+        return Some(());
+    };
+    let result = read_issued_receipt(owner, command, fence, &wire).await?;
+    let bytes = result_bytes(lost, result);
+    ingress.complete_reconciled(command, is_refused(&bytes), &bytes)
+}
+
+pub(super) fn is_refused(bytes: &[u8]) -> bool {
+    bytes.is_empty() || RefusalReason::decode(bytes).is_some()
 }
 
 fn domain_refusal(error: &ForgeDustLimitError) -> RefusalReason {
@@ -314,3 +345,7 @@ pub(super) fn offered(
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_forge_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[path = "item_forge_contract_tests.rs"]
+mod contract_tests;

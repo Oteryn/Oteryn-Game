@@ -10,6 +10,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Craft,
+    Forge(CurrentCharacterItemFence),
     RewardBag([u8; 16]),
     Harvest,
     House,
