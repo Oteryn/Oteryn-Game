@@ -2511,7 +2511,8 @@ impl DurabilityRoot {
                         async {
                             let intent = if let Some(context) = house.as_ref() {
                                 assert_recovery_fence(&mut tx,&record).await?;
-                                if context.fence()!=fence || !house::current(&mut tx,&node,context).await? {
+                                super::db::lock_admission_relations(&mut tx).await?;
+                                if context.fence()!=fence {
                                     return Ok(Err(LoopMoveRefusal::Rejected));
                                 }
                                 {
@@ -2542,6 +2543,11 @@ impl DurabilityRoot {
                                 committed_loop_move(&mut tx, command, fence.character_id, &intent)
                                     .await?
                             {
+                                if let Some(context) = house.as_ref()
+                                    && !house::observe_current(&mut tx, &node, context).await?
+                                {
+                                    return Ok(Err(LoopMoveRefusal::Rejected));
+                                }
                                 return Ok(replay);
                             }
                             let receipt = apply_loop_move_with_source_policy(
