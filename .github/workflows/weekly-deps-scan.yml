@@ -1,0 +1,58 @@
+name: Weekly dependency scan
+
+'on':
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: weekly-deps-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Weekly dependency scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install dependency audit tools
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-audit,cargo-deny
+      - name: Capture advisory checks
+        shell: bash
+        run: |
+          set -uo pipefail
+          # Both tools fetch their advisory database themselves. A failing tool
+          # does not stop the job: its exit status is recorded in the report.
+          audit_status=0
+          deny_status=0
+          cargo audit --color never >cargo-audit.txt 2>&1 || audit_status=$?
+          cargo deny check advisories >cargo-deny.txt 2>&1 || deny_status=$?
+          printf '\nexit status: %s\n' "$audit_status" >>cargo-audit.txt
+          printf '\nexit status: %s\n' "$deny_status" >>cargo-deny.txt
+      - name: Build dependency report
+        run: python3 tools/ci/deps_scan.py --out report.md
+      - name: Create or update dependency issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          issue_numbers="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Weekly dependency scan") | .number')"
+          issue="${issue_numbers%%$'\n'*}"
+          if [[ -n "$issue" ]]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/${issue}" -F body=@report.md
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/issues" \
+              -f title='Weekly dependency scan' -F body=@report.md
+          fi

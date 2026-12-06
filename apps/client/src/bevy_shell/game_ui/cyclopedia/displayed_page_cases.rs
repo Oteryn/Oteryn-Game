@@ -457,3 +457,161 @@ fn cyclopedia_receipt_paging_model_binds_controls_to_visible_page() -> TestResul
     assert!(failures.is_empty(), "{failures:#?}");
     Ok(())
 }
+
+#[test]
+fn cyclo3_repeated_character_page_clicks_share_the_in_flight_request() -> TestResult {
+    for (surface, tab) in [
+        (Surface::Holdings, Tab::Items),
+        (Surface::Gallery, Surface::Gallery.tab()),
+        (Surface::Gallery, Tab::Familiars),
+        (Surface::Deaths, Surface::Deaths.tab()),
+        (Surface::Pvp, Surface::Pvp.tab()),
+    ] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        command(&outbox, &mut commands)?;
+        response(&outbox, vec![]);
+        app.update();
+        click(&mut app, Kind::Tab(tab))?;
+        assert_eq!(command(&outbox, &mut commands)?.payload, surface.query(0));
+        response(&outbox, surface.page(0)?);
+        app.update();
+
+        click(&mut app, Kind::Next)?;
+        let request = command(&outbox, &mut commands)?;
+        assert_eq!(request.payload, surface.query(surface.step()));
+        assert!(outbox.bevy_start_cyclopedia_exchange(&request));
+        click(&mut app, Kind::Next)?;
+        response(&outbox, surface.page(surface.step())?);
+        assert!(
+            outbox.poll_cyclopedia_command(&mut commands).is_err(),
+            "{surface:?} queued a duplicate page"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn cyclo3_history_controls_stop_at_first_and_empty_terminal_pages() -> TestResult {
+    use bevy::ui::InteractionDisabled;
+
+    for surface in [Surface::Deaths, Surface::Pvp] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        command(&outbox, &mut commands)?;
+        response(&outbox, vec![]);
+        app.update();
+        click(&mut app, Kind::Tab(surface.tab()))?;
+        command(&outbox, &mut commands)?;
+        response(&outbox, surface.page(0)?);
+        app.update();
+
+        let previous = super::parent_of_caption(&mut app, "Previous").ok_or("Previous")?;
+        assert!(app.world().get::<InteractionDisabled>(previous).is_some());
+        click(&mut app, Kind::Next)?;
+        assert_eq!(
+            command(&outbox, &mut commands)?.payload,
+            surface.query(surface.step())
+        );
+        let empty = match surface {
+            Surface::Deaths => TabView::RecentDeaths(vec![]).encode_extended(&TabExtension {
+                vocation_id: None,
+                deaths: Some(vec![]),
+            }),
+            Surface::Pvp => TabView::RecentPvpKills(vec![]).encode(),
+            _ => return Err("expected history tab".into()),
+        };
+        response(&outbox, empty.map_err(|error| format!("{error:?}"))?);
+        app.update();
+        let next = super::parent_of_caption(&mut app, "Next").ok_or("Next")?;
+        assert!(app.world().get::<InteractionDisabled>(next).is_some());
+        click(&mut app, Kind::Previous)?;
+        assert_eq!(command(&outbox, &mut commands)?.payload, surface.query(0));
+    }
+    Ok(())
+}
+
+#[test]
+fn cyclo3_refusal_is_rendered_only_on_the_requesting_tab() -> TestResult {
+    for switch_tabs in [false, true] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        command(&outbox, &mut commands)?;
+        response(&outbox, vec![]);
+        app.update();
+        outbox.bevy_journal_view_other_character();
+        app.update();
+        select(&mut app, CharacterTab::Inspection)?;
+        let request = command(&outbox, &mut commands)?;
+        assert!(outbox.bevy_start_cyclopedia_exchange(&request));
+        if switch_tabs {
+            // Familiars has a normal feedback area but cannot query another character.
+            click(&mut app, Kind::Tab(Tab::Familiars))?;
+            assert!(
+                app.world_mut()
+                    .query_filtered::<&Control, With<bevy::ui::Checked>>()
+                    .iter(app.world())
+                    .any(|control| control.kind == Kind::Tab(Tab::Familiars))
+            );
+        }
+        outbox.bevy_cyclopedia_result(&GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: CommandStatus::Rejected,
+            payload: vec![],
+        });
+        app.update();
+        assert_eq!(
+            texts(&mut app)
+                .iter()
+                .any(|text| text == "The server refused the profile query"),
+            !switch_tabs
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn cyclo3_stale_holdings_page_click_cannot_restore_the_previous_filter() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::filtered;
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_holdings_initialize();
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(&mut app, Kind::Tab(Tab::Items))?;
+    let first = command(&outbox, &mut commands)?;
+    assert!(
+        filtered::Query::decode(&first.payload)
+            .map_err(|e| format!("{e:?}"))?
+            .search
+            .is_empty()
+    );
+    let holdings =
+        items::Page::decode(&Surface::Holdings.page(0)?).map_err(|e| format!("{e:?}"))?;
+    let page = filtered::Page {
+        names: vec!["New result".into(); holdings.rows.len()],
+        holdings,
+    }
+    .encode()
+    .map_err(|e| format!("{e:?}"))?;
+    response(&outbox, page.clone());
+    app.update();
+
+    super::set_holdings_search(&mut app, "new")?;
+    click(&mut app, Kind::HoldingsFilter)?;
+    let changed = command(&outbox, &mut commands)?;
+    assert_eq!(
+        filtered::Query::decode(&changed.payload)
+            .map_err(|e| format!("{e:?}"))?
+            .search,
+        "new"
+    );
+    let next = super::parent_of_caption(&mut app, "Next").ok_or("Next")?;
+    response(&outbox, page);
+    app.world_mut().trigger(Activate { entity: next });
+    let stale = outbox.poll_cyclopedia_command(&mut commands);
+    assert!(
+        stale.is_err(),
+        "old Next restored the previous query: {stale:?}"
+    );
+    Ok(())
+}

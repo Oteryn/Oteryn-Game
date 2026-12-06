@@ -137,6 +137,13 @@ struct State {
     missions: Vec<model::Row>,
     validation_error: Option<ValidationError>,
     quest_page: usize,
+    displayed_quest_page: Option<(usize, usize)>,
+    displayed_spellbook_page: Option<(
+        crate::play::feature_0287_actor_spell_catalog::view::SpellbookFilter,
+        u16,
+        u16,
+    )>,
+    displayed_catalogue: Option<oteryn_client_ui::spell_catalog::Panel>,
     hide_completed: bool,
     pending: Option<submission::Pending>,
 }
@@ -319,6 +326,16 @@ fn project(
         );
         &spells
     };
+    state.displayed_quest_page = projection.quest_page;
+    state.displayed_spellbook_page = if tab == Tab::Spells && book.selected {
+        book.confirmed_filter
+            .as_ref()
+            .zip(book.page.as_ref())
+            .map(|(filter, page)| (filter.clone(), page.page, page.total))
+    } else {
+        None
+    };
+    state.displayed_catalogue = (tab == Tab::Spells && !book.selected).then_some(catalogue.clone());
     state.displayed_quest = quests.journal_line().map(|line| line.quest_index);
     state.selected_spell = projection.selected_spell;
     if state.rows != projection.rows {

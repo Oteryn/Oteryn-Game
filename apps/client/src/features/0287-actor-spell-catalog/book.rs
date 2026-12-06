@@ -167,6 +167,40 @@ impl PlayLink {
     pub fn spellbook_request(&self, filter: SpellbookFilter, page: u16) -> bool {
         request(&self.commands, &self.mailbox, filter, page)
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn spellbook_page(
+        &self,
+        filter: &SpellbookFilter,
+        shown: u16,
+        total: u16,
+        next: bool,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands {
+            return false;
+        }
+        let state = &mut mailbox.spellbook_details;
+        let Some(current) = &state.page else { return false; };
+        if !state.open
+            || &state.filter != filter
+            || state.confirmed_filter.as_ref() != Some(filter)
+            || current.page != shown
+        {
+            return false;
+        }
+        let target = if next {
+            let pages = usize::from(total.min(current.total)).div_ceil(PAGE_SIZE);
+            let target = shown.saturating_add(1);
+            if usize::from(target) >= pages {
+                return false;
+            }
+            target
+        } else {
+            shown.saturating_sub(1)
+        };
+        target != shown && request_locked(&self.commands, state, filter.clone(), target)
+    }
+
     pub fn spellbook_open(&self) -> bool {
         let filter = {
             let mut mailbox = lock(&self.mailbox);
@@ -200,12 +234,19 @@ pub(super) fn request(
     filter: SpellbookFilter,
     page: u16,
 ) -> bool {
+    request_locked(commands, &mut lock(mailbox).spellbook_details, filter, page)
+}
+
+fn request_locked(
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    state: &mut SpellbookState,
+    filter: SpellbookFilter,
+    page: u16,
+) -> bool {
     let query = filter.query(page);
     let Some(command) = oteryn_client_ui::spellbook_details::protocol::command(&query) else {
         return false;
     };
-    let mut mailbox = lock(mailbox);
-    let state = &mut mailbox.spellbook_details;
     if !state.selected || state.pending.is_some() {
         return false;
     }

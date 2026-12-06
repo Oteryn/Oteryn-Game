@@ -756,3 +756,71 @@ fn journal_play_link(app: &App) -> std::result::Result<&crate::play::PlayLink, &
         .map(|play| &play.link)
         .ok_or("play")
 }
+
+#[test]
+fn cyclo3_journal_only_shows_pending_vocation_after_an_explicit_lookup() -> Result {
+    use oteryn_client_runtime::cyclopedia_character::CharacterTab;
+    use oteryn_client_ui::cyclopedia_character::Intent;
+
+    let mut failures = Vec::new();
+    for hud in [false, true] {
+        let (mut owner, mut commands, outbox) = host()?;
+        outbox.bevy_cyclopedia_initialize(true, true, false);
+        outbox.bevy_journal_spellbook_select();
+        outbox.hud_stamina_initialize(true);
+        open_spells(&mut owner);
+        commands.try_recv()?;
+        outbox.bevy_journal_spellbook_result(&result(
+            Page {
+                page: 0,
+                total: 0,
+                entries: vec![],
+            }
+            .encode()
+            .ok_or("page")?,
+        ));
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        if hud {
+            assert!(link.request_hud_stamina());
+            assert!(matches!(commands.try_recv()?, PlayCommand::HudStamina(_)));
+        } else {
+            assert!(
+                link.cyclopedia_character_request(Intent::SelectTab(CharacterTab::GeneralStats))
+            );
+            assert!(matches!(
+                outbox.poll_cyclopedia_command(&mut commands)?,
+                PlayCommand::Feature(_)
+            ));
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .add_message::<bevy::input::keyboard::KeyboardInput>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        app.update();
+        if journal_status_is(&mut app, WAITING_FOR_VOCATION) {
+            failures.push(hud);
+        }
+        activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
+        app.update();
+        assert!(journal_status_is(
+            &mut app,
+            if hud {
+                WAITING_FOR_VOCATION
+            } else {
+                VOCATION_QUEUED
+            }
+        ));
+    }
+    assert!(
+        failures.is_empty(),
+        "unjoined statistics projected as a Journal lookup, HUD={failures:?}"
+    );
+    Ok(())
+}

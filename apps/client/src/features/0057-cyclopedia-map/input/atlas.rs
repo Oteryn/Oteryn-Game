@@ -19,6 +19,20 @@ impl PlayLink {
     pub fn cyclopedia_atlas_action(&self, action: usize) {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_atlas_page(&self, displayed: &Panel, next: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let live = &mailbox.properties.cyclopedia_map.geometry;
+        if !mailbox.world_input_blocked() && !mailbox.scope_initialize && !mailbox.activity_reset_commands
+            && live.open
+            && live.parent == displayed.geometry.parent
+            && live.after == displayed.geometry.after
+            && (!next || live.next_areas == displayed.geometry.next_areas)
+        {
+            submit(&mut mailbox, &self.commands, if next { 12 } else { 13 });
+        }
+    }
+
     pub fn cyclopedia_atlas_pump(&self) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.properties.cyclopedia_map;

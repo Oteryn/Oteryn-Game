@@ -6,7 +6,7 @@ use oteryn_client_runtime::{
     character_info::PageRequest,
     cyclopedia_character::{
         CharacterTab,
-        gallery::owned::Query as GalleryQuery,
+        gallery::{self, owned::Query as GalleryQuery},
         items::{self as item_wire, Location},
     },
     raw_feature::{FeatureCommand, GatedCommandResult},
@@ -181,12 +181,23 @@ impl PreparedRequest {
         ) {
             return None;
         }
+        Self::prepare_inbox(panel, |staged| items::request(staged, intent))
+    }
+
+    pub fn refresh_inbox_page(panel: &CyclopediaCharacterPanel, offset: u16) -> Option<Self> {
+        Self::prepare_inbox(panel, |staged| items::request_at(staged, offset, None))
+    }
+
+    fn prepare_inbox(
+        panel: &CyclopediaCharacterPanel,
+        request: impl FnOnce(&mut CyclopediaCharacterPanel) -> Option<FeatureCommand>,
+    ) -> Option<Self> {
         let mut staged = idle(panel);
         // Prepare paging against the Inbox's own confirmed summary.
         staged.items = std::mem::take(&mut staged.inbox_items);
         staged.items.search.clear();
         staged.items.location = None;
-        let command = items::request(&mut staged, intent)?;
+        let command = request(&mut staged)?;
         Some(Self::new(
             panel,
             command,
@@ -258,6 +269,45 @@ impl PreparedRequest {
                 summary.filtered_unavailable = true;
             }
             _ => {}
+        }
+    }
+
+    /// Preserve the captured offset when an unfiltered appearance read changes wire format.
+    /// A source filter has no equivalent in the legacy format.
+    pub fn bind_gallery_format(&mut self, panel: &CyclopediaCharacterPanel) -> bool {
+        let Reply::Character(CharacterReply::Gallery { offset, owned }) = &mut self.reply else {
+            return true;
+        };
+        match (*owned, panel.gallery.owned_selected) {
+            (None, true) => {
+                let query = GalleryQuery {
+                    offset: *offset,
+                    outfit_source: None,
+                };
+                self.command.payload = query.encode().into();
+                *owned = Some(query);
+            }
+            (Some(query), false) => {
+                if query.outfit_source.is_some() {
+                    return false;
+                }
+                self.command.payload = gallery::request(*offset);
+                *owned = None;
+            }
+            _ => {}
+        }
+        true
+    }
+
+    pub fn gallery_query(&self) -> Option<GalleryQuery> {
+        match &self.reply {
+            Reply::Character(CharacterReply::Gallery { offset, owned }) => {
+                Some(owned.unwrap_or(GalleryQuery {
+                    offset: *offset,
+                    outfit_source: None,
+                }))
+            }
+            _ => None,
         }
     }
 
@@ -433,6 +483,7 @@ impl PreparedRequest {
         p.pending = true;
         p.command_kind = self.command.kind;
         p.feedback = None;
+        p.feedback_tab = None;
         p.augments.open = false;
         p.augments.requested = None;
         p.profile_pending = false;
