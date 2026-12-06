@@ -119,7 +119,7 @@ pub(super) async fn execute(
                 .enumerate()
                 .map(|(i, (id, gold))| {
                     let actor = Sha256::digest(format!("ADM-C1-wealth-v1:{world}:{id}").as_bytes());
-                    json!({"rank":i+1,"analytics_actor_id":format!("{actor:x}"),"gold":gold})
+                    json!({"rank":i+1,"analytics_actor_id":actor.iter().map(|b| format!("{b:02x}")).collect::<String>(),"gold":gold})
                 })
                 .collect()
         }
