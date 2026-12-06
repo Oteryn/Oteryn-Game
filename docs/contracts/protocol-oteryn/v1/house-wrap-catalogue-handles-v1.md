@@ -15,6 +15,12 @@ by the connection's item view. An item absent from that view can still
 appear in the existing catalogue with a zero handle.
 
 Match a clicked handle to a current catalogue entry before issuing the
-existing UUID/revision mutation. A handle absent from the page cannot select
-an entry on that page. The House owner still verifies the session, property,
-ACL, custody and item revision when committing.
+mutation. Append the nonzero handle (u64 big endian) to the capability 207
+request for a total of 53 bytes. The server requires the handle to resolve
+to the request UUID in the connection's current item view. Wrapping also
+requires that the handle belongs to the map view. A fresh conversion
+requires the player to be on the same floor and within one tile on each
+axis of the furniture's current tile for wrap or the destination tile for
+unwrap. A stale or mismatched handle returns refusal 4. An out-of-reach
+tile returns refusal 5. Session, property, ACL, custody and revision checks
+still apply.

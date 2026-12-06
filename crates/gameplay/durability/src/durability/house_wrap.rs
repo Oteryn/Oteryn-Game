@@ -1,4 +1,5 @@
 //! HOUSE-ITEM-WIRE-1: atomic fenced furniture conversion and custody.
+use super::consume_transform::HouseActionContext;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -18,6 +19,8 @@ pub struct HouseWrapCommand {
     pub house: HouseId,
     pub command: u64,
     pub request: Request,
+    /// Fenced House actor position for a capability 737 click.
+    pub reach_origin: Option<[i32; 3]>,
 }
 
 impl DurabilityRoot {
@@ -39,6 +42,7 @@ impl DurabilityRoot {
             house,
             command,
             request,
+            reach_origin,
         } = input;
         if fence.runtime_scope != house.runtime_scope()? {
             return Ok(Reply::Refused(Refusal::NotInHouse));
@@ -87,6 +91,30 @@ impl DurabilityRoot {
                 },
             };
             let revision = row.try_get::<String,_>(0)?.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+            if let Some(origin) = reach_origin {
+                // The fresh receipt captures the source tile for wrap or the
+                // destination tile for unwrap under the House writer's locks.
+                // Refusing here rolls back the conversion and its receipt.
+                let (fresh, position): (bool, Option<Vec<u8>>) = sqlx::query_as(
+                    "SELECT created_xact_id IS NOT DISTINCT FROM pg_current_xact_id_if_assigned(),
+                            (house_location->>'spatial_position')::bytea
+                     FROM game_house_furniture_wrap_receipts
+                     WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(command.to_string())
+                .fetch_one(&mut *tx)
+                .await?;
+                if fresh {
+                    let tile = position
+                        .as_deref()
+                        .and_then(HouseActionContext::decode_spatial_position)
+                        .ok_or(DurabilityError::InvalidStoredState)?;
+                    if !HouseActionContext::within_reach(origin, tile) {
+                        return Ok(Reply::Refused(Refusal::Blocked));
+                    }
+                }
+            }
             if unwraps_snowman {
                 // TibiaWiki page 90295, revision 984842 counts each time a Snowman
                 // emerges from a package or kit. Only this transaction's receipt counts.

@@ -16,14 +16,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
     }
+    let with_handles = admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     if let Some(page) = wire::decode_catalogue_query(command.payload) {
         return Some(
             match authority.house_furniture_catalogue(*admitted, page).await? {
                 Ok(catalogue) => {
-                    let with_handles = admitted
-                        .continuity
-                        .selected_capabilities
-                        .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
                     let payload = if with_handles {
                         catalogue
                             .encode_with_handles(|item| handles?.handle(&ItemKey::Instance(item)))?
@@ -39,14 +39,32 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             },
         );
     }
-    let Some(request) = decode_request(
-        admitted
-            .continuity
-            .selected_capabilities
-            .contains(wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1),
-        command.payload,
-    ) else {
-        return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+    let request = if with_handles {
+        let Some((request, handle)) = wire::Request::decode_with_handle(command.payload) else {
+            return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+        };
+        let current = handles.and_then(|table| match request.action {
+            wire::Action::Wrap => table.resolve_on_map(handle),
+            wire::Action::Unwrap => table.resolve(handle),
+        });
+        if current != Some(ItemKey::Instance(request.item)) {
+            return Some(Dispatch::Reply(
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::Stale).encode(),
+            ));
+        }
+        request
+    } else {
+        let Some(request) = decode_request(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1),
+            command.payload,
+        ) else {
+            return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+        };
+        request
     };
     let reply = authority
         .house_wrap(*admitted, command.command_id, request)

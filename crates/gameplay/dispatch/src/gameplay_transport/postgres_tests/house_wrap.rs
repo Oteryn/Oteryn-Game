@@ -105,7 +105,27 @@ fn house_store_refuses_ordinary_items_before_platform_debit() -> TestResult {
 async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
-    prepare_owned_session(h).await?;
+    if handles {
+        use crate::foundation::admission_authority_publication::{
+            AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
+        };
+
+        let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+        let mut runtime = super::fresh_fixture::fresh::Source::new(now)?;
+        runtime
+            .rows
+            .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+        h.root
+            .publish_runtime_readiness(
+                &h.node,
+                &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
+            )
+            .await.map_err(debug)?;
+    } else {
+        prepare_owned_session(h).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -124,11 +144,17 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
     let cells = world
         .movement_cells(base.room.movement_cells())
         .map_err(debug)?;
-    let (controller, _) = crate::content::native_gameplay::test_support::activated_with_loot_tables(
-        base.admitted.world_id,
-        None,
-    );
+    let (controller, native_pin) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(
+            base.admitted.world_id,
+            None,
+        );
     let active = controller.active().ok_or("active content")?;
+    if handles {
+        super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+        super::tutorial_vitals_fixture::native_asset_revisions(h, active).await?;
+    }
     let pin = ChannelContentPin::from_activation(
         base.admitted.world_id,
         1,
@@ -143,6 +169,13 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
     owner.active_generation = Some(active);
+    if handles {
+        // This fixture has a House session and no offline-training progression policy.
+        std::sync::Arc::get_mut(&mut owner.states)
+            .ok_or("isolated House fixture state")?
+            .training
+            .config = None;
+    }
     // This fixture boots the bounded command set it will carry through the real handoff.
     const OFFERS: &[crate::gameplay_transport::capabilities::OfferedCapability] = &[
         crate::gameplay_transport::capabilities::OfferedCapability {
@@ -170,19 +203,17 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
             id: 508,
             requires: &[4, 6],
         },
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: 18,
-            requires: &[4, 6],
-        },
-        crate::gameplay_transport::capabilities::OfferedCapability {
-            id: wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
-            requires: &[18, 207],
-        },
     ];
     let (required, offers): (&[u32], &[_]) = if handles {
-        (&[18], OFFERS)
+        (
+            &[11, 18, 30],
+            crate::gameplay_transport::world_required_capabilities::offered_for_scope(
+                true,
+                Some(active),
+            ),
+        )
     } else {
-        (&[], &OFFERS[..OFFERS.len() - 2])
+        (&[], OFFERS)
     };
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         required,
@@ -192,8 +223,8 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
         crate::gameplay_transport::store::with_store_offer(offers, store),
     ).map_err(debug)?;
 
-    deps.initialize(&owner).await;
-    {
+    if !handles {
+        deps.initialize(&owner).await;
         let mut runtime = owner.runtime.lock().await;
         runtime
             .initialize_pinned_test_position(
@@ -251,25 +282,28 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
         ))));
         Some(ledger)
     } else { None };
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
-    let mut admitted = deps.admitted;
-    admitted.first_entry = FirstEntryOutcome::Positioned;
-    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
-        if store {
-            &[4, 6, 49, 86, 154, 207, 508]
-        } else if handles {
-            &[4, 6, 18, 49, 86, 207, wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1]
-        } else if cask {
-            &[4, 6, 15, 49, 86, 207]
-        } else {
-            &[4, 6, 49, 86, 207, 508]
-        },
-    )
-    .ok_or("wrap offer")?;
+    let mut admitted = if handles {
+        admit_catalogue_client(&owner).await?
+    } else {
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(deps.admitted.game_session_id)
+            .await?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            if store {
+                &[4, 6, 49, 86, 154, 207, 508]
+            } else if cask {
+                &[4, 6, 15, 49, 86, 207]
+            } else {
+                &[4, 6, 49, 86, 207, 508]
+            },
+        )
+        .ok_or("wrap offer")?;
+        admitted
+    };
     let request = wire::Request {
         action: wire::Action::Wrap,
         item: id(71),
@@ -277,13 +311,22 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
         acl_revision: 1,
         position: POSITION,
     };
-    assert_eq!(
-        exchange(&owner, &mut admitted, 1, request).await?,
-        (
-            CommandStatus::Rejected,
-            wire::Reply::Refused(wire::Refusal::NotInHouse)
-        )
-    );
+    if handles {
+        let (status, refusal, _) = furniture_query(&owner, &mut admitted, 1, 0).await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(
+            wire::Reply::decode(&refusal),
+            Some(wire::Reply::Refused(wire::Refusal::NotInHouse))
+        );
+    } else {
+        assert_eq!(
+            exchange(&owner, &mut admitted, 1, request).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::NotInHouse)
+            )
+        );
+    }
     let mut body = vec![8, 1, 18, HOUSE.len() as u8];
     body.extend(HOUSE.as_bytes());
     let (inside, _) = owner
@@ -315,8 +358,10 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
 
     if cask {return house_cask(&owner,h,admitted).await;}
 
-    // Seed placed furniture and a backpack, then restore every constraint before commands.
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    // Seed placed furniture and restore every constraint before commands.
+    if !handles {
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    }
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
@@ -353,7 +398,7 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
     tx.commit().await?;
     admitted.continuity.next_command_id = 1;
     if handles {
-        return catalogue_handles(&owner, h, &mut admitted, request).await;
+        return catalogue_handles(&owner, h, admitted, request).await;
     }
     if snowman {
         return snowman_unwraps(&owner, h, &mut admitted, request).await;
@@ -470,120 +515,248 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
     Ok(())
 }
 
+async fn admit_catalogue_client(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<AdmittedSession> {
+    use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
+    use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use oteryn_protocol_oteryn::{
+        ClientBootstrapValue, decode_server_accepted, encode_client_bootstrap,
+    };
+
+    struct FreshIds;
+    impl ConnectionIdentifiers for FreshIds {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            GameSessionId::decode(&id(90)).ok()
+        }
+
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            AuthenticatedTransportRefV1::decode(&[90; 16]).ok()
+        }
+    }
+
+    let token = RecoverySource::fresh_token(90)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&id(41)).map_err(debug)?,
+        admission_material: token.as_bytes(),
+        client_build_id: "house-wrap-click",
+        supported_capabilities: &[
+            4,
+            6,
+            11,
+            15,
+            18,
+            30,
+            49,
+            86,
+            207,
+            wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
+        ],
+    })?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let admitted = admit_frame(&mut server, &frame, owner, &FreshIds)
+        .await
+        .map_err(|error| format!("catalogue client admission: {error:?}"))?;
+    assert!(
+        matches!(admitted.first_entry, FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled),
+        "catalogue client must be playable after bootstrap: {:?}",
+        admitted.first_entry
+    );
+    let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+    let envelope = decode_wire_envelope(&bytes)?;
+    assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
+    assert!(
+        decode_server_accepted(envelope.payload())?
+            .selected_capabilities
+            .contains(&wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+    );
+    Ok(admitted)
+}
+
 async fn catalogue_handles(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
-    admitted: &mut AdmittedSession,
+    admitted: AdmittedSession,
     wrap: wire::Request,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::world_map::{MapOrigin, MapTile};
+    use oteryn_protocol_oteryn::world_map::{self, MapOrigin};
 
-    fn clicked_handle(
-        tiles: &[MapTile],
-        x: i32,
-    ) -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
-        tiles
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let exercise = async move {
+        send_wrap_command(&mut client, admitted, 1, &[3, 0, 0]).await?;
+        let mut clicked = None;
+        let catalogue = loop {
+            let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                for domain in oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?.1 {
+                    if domain.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                        let map =
+                            world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                        clicked = map
+                            .tiles
+                            .iter()
+                            .find(|tile| {
+                                [
+                                    tile.position.x,
+                                    tile.position.y,
+                                    i32::from(tile.position.floor),
+                                ] == POSITION
+                            })
+                            .and_then(|tile| {
+                                tile.items.iter().find_map(|item| match item.origin {
+                                    MapOrigin::Handle(handle) => Some(handle),
+                                    _ => None,
+                                })
+                            });
+                    }
+                }
+            }
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload())?;
+                assert_eq!(result.command_id, 1);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                break wire::Catalogue::decode_with_handles(result.payload)
+                    .ok_or("negotiated catalogue")?;
+            }
+        };
+        let (catalogue, handles) = catalogue;
+        let clicked = clicked.ok_or("clickable oven in map view")?;
+        let index = handles
             .iter()
-            .find(|tile| tile.position.x == x && tile.position.y == POSITION[1])
-            .and_then(|tile| {
-                tile.items.iter().find_map(|item| match item.origin {
-                    MapOrigin::Handle(handle) => Some(handle),
-                    _ => None,
-                })
-            })
-            .ok_or_else(|| format!("no clickable furniture at x={x}").into())
-    }
+            .position(|handle| *handle == Some(clicked))
+            .ok_or("clicked oven in catalogue")?;
+        let selected = catalogue.request(index).ok_or("selected oven")?;
+        assert_eq!(
+            (selected.item, selected.expected_revision, selected.action),
+            (wrap.item, wrap.expected_revision, wrap.action)
+        );
 
-    let (status, bytes, tiles) = furniture_query(owner, admitted, 1, 0).await?;
-    assert_eq!(status, CommandStatus::Accepted);
-    assert!(
-        wire::Catalogue::decode(&bytes).is_none(),
-        "capability 737 must extend the catalogue entry"
-    );
-    let (catalogue, handles) =
-        wire::Catalogue::decode_with_handles(&bytes).ok_or("negotiated catalogue")?;
-    let stale = clicked_handle(&tiles, POSITION[0])?;
-    let foreign = clicked_handle(&tiles, POSITION[0] + 1)?;
-    let item_handle = |item| {
-        catalogue
+        // Change only the current tile, retaining the selected instance, revision,
+        // House and ACL. Keep the same connection and its projected handle.
+        let far = [32312_i32, POSITION[1], POSITION[2]];
+        assert!(far[0].abs_diff(catalogue.position[0]) > 1);
+        relocate_furniture(h, wrap.item, far).await?;
+
+        let click = selected.encode_with_handle(clicked);
+        send_wrap_command(&mut client, admitted, 2, &click).await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 2).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::Blocked)
+            ),
+            "the clicked item moved outside the player's reach"
+        );
+        assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+        let receipts: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_house_furniture_wrap_receipts")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(receipts, 0);
+
+        relocate_furniture(h, wrap.item, POSITION).await?;
+        let foreign = catalogue
             .entries
             .iter()
-            .position(|entry| entry.item == item)
+            .position(|entry| entry.item == id(75))
             .and_then(|index| handles[index])
+            .ok_or("other projected item")?;
+        send_wrap_command(
+            &mut client,
+            admitted,
+            3,
+            &selected.encode_with_handle(foreign),
+        )
+        .await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 3).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::Stale)
+            )
+        );
+        send_wrap_command(&mut client, admitted, 4, &click).await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 4).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        client.shutdown().await?;
+        assert_custody(h, "oteryn:item.tibia.i6371", false).await?;
+        println!("PG_MARKER negotiated 737 refused a clicked item moved out of reach");
+        Ok::<(), Box<dyn std::error::Error>>(())
     };
-    assert_eq!(item_handle(wrap.item), Some(stale));
-    assert_eq!(item_handle(id(75)), Some(foreign));
+    let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+            exercise
+        )
+    })
+    .await?;
+    result
+}
 
-    // Move the clicked table to a different House in the fixture database.
-    // Both scopes keep their own custody and provenance rows.
-    let other_house = "oteryn:content.house.admiral_s_avenue_2";
+async fn relocate_furniture(h: &Harness, item: [u8; 16], position: [i32; 3]) -> TestResult {
+    let position: Vec<u8> = position
+        .iter()
+        .flat_map(|coordinate| coordinate.to_be_bytes())
+        .collect();
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_house_properties(world_id, house_key, kind, state, rent_gold, content_digest) SELECT world_id, $1, kind, 2, rent_gold, content_digest FROM game_house_properties WHERE house_key = $2")
-        .bind(other_house).bind(HOUSE).execute(&mut *tx).await?;
-    sqlx::query("UPDATE game_house_tiles SET house_key = $1 WHERE (world_id, spatial_position) = (SELECT world_id, spatial_position FROM game_item_house_interior_locations WHERE item_instance_id = encode($2,'hex')::uuid)")
-        .bind(other_house).bind(id(75).as_slice()).execute(&mut *tx).await?;
-    assert_eq!(sqlx::query("UPDATE game_item_house_interior_locations SET house_key = $1 WHERE item_instance_id = encode($2,'hex')::uuid")
-        .bind(other_house).bind(id(75).as_slice()).execute(&mut *tx).await?.rows_affected(), 1);
-    assert_eq!(sqlx::query("UPDATE game_item_house_reclaim_provenance SET house_key = $1 WHERE item_instance_id = encode($2,'hex')::uuid")
-        .bind(other_house).bind(id(75).as_slice()).execute(&mut *tx).await?.rows_affected(), 1);
+    sqlx::query(
+        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
+    )
+    .bind(id(42).as_slice())
+    .bind(HOUSE)
+    .bind(&position)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(
+        sqlx::query("UPDATE game_item_house_interior_locations SET spatial_position=$1 WHERE item_instance_id=encode($2,'hex')::uuid")
+            .bind(&position).bind(item.as_slice()).execute(&mut *tx).await?.rows_affected(),
+        1
+    );
     tx.commit().await?;
-
-    // The next serve path reconstructs the item view above the previous handle counter.
-    let command = admitted.continuity.next_command_id;
-    let (status, bytes, tiles) = furniture_query(owner, admitted, command, 0).await?;
-    assert_eq!(status, CommandStatus::Accepted);
-    let (catalogue, handles) =
-        wire::Catalogue::decode_with_handles(&bytes).ok_or("refreshed catalogue")?;
-    let clicked = clicked_handle(&tiles, POSITION[0])?;
-    assert_ne!(clicked, stale);
-    assert_ne!(clicked, foreign);
-    assert!(clicked_handle(&tiles, POSITION[0] + 1).is_err());
-    assert_eq!(catalogue.entries.len(), 1);
-    assert!(catalogue.entries.iter().all(|entry| entry.item != id(75)));
-    let select = |handle| {
-        handles
-            .iter()
-            .position(|current| *current == Some(handle))
-            .and_then(|index| catalogue.request(index))
-    };
-    assert_eq!(select(stale), None);
-    assert_eq!(select(foreign), None);
-    let selected = select(clicked).ok_or("clicked furniture did not match catalogue")?;
-    assert_eq!(
-        (selected.item, selected.expected_revision, selected.action),
-        (wrap.item, wrap.expected_revision, wrap.action)
-    );
-
-    let command = admitted.continuity.next_command_id;
-    assert_eq!(
-        exchange(
-            owner,
-            admitted,
-            command,
-            wire::Request {
-                item: id(75),
-                ..selected
-            }
-        )
-        .await?,
-        (
-            CommandStatus::Rejected,
-            wire::Reply::Refused(wire::Refusal::NotWrapable)
-        )
-    );
-    let command = admitted.continuity.next_command_id;
-    assert_eq!(
-        exchange(owner, admitted, command, selected).await?,
-        (CommandStatus::Accepted, wire::Reply::Committed(2))
-    );
-    assert_custody(h, "oteryn:item.tibia.i6371", false).await?;
-    println!(
-        "PG_MARKER house-wrap catalogue matched the clicked item and refused stale and foreign handles"
-    );
     Ok(())
+}
+
+async fn send_wrap_command(
+    client: &mut tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+) -> TestResult {
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: wire::COMMAND_WRAP,
+            payload,
+        },
+    )?;
+    crate::gameplay_transport::tcp_tls::write_frame(client, &frame).await?;
+    Ok(())
+}
+
+async fn read_wrap_result(
+    client: &mut tokio::io::DuplexStream,
+    command: u64,
+) -> TestResult<(CommandStatus, wire::Reply)> {
+    loop {
+        let bytes = super::item_look_fixtures::read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload())?;
+            assert_eq!(result.command_id, command);
+            return Ok((
+                result.status,
+                wire::Reply::decode(result.payload).ok_or("wrap reply")?,
+            ));
+        }
+    }
 }
 
 async fn snowman_unwraps(
