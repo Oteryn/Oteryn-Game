@@ -59,12 +59,46 @@ pub(super) async fn window_scenario(
             .await?,
         "committed"
     );
-    assert_eq!(
-        apply(401, 0, "oteryn:item.tibia.i6447", connection)
-            .fetch_one(&h.pool)
-            .await?,
-        "committed"
-    );
+    let original = fence;
+    super::set_receipt_replay_generation(
+        &h.pool,
+        original,
+        original.connection_generation.get() + 1,
+    )
+    .await?;
+    let blocker = super::lock_character_root(&h.pool).await?;
+    let mut replay = h.pool.begin().await?;
+    sqlx::query("SET LOCAL statement_timeout='1s'")
+        .execute(&mut *replay)
+        .await?;
+    let applied = apply(401, 0, "oteryn:item.tibia.i6447", connection)
+        .fetch_one(&mut *replay)
+        .await;
+    replay.rollback().await?;
+    let intent = [0];
+    let wrong_generation = apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
+        .fetch_one(&h.pool)
+        .await;
+    let recovered = owner
+        .root
+        .reconcile_house_base_decoration(
+            owner.holder,
+            fence,
+            context.house(),
+            bundle,
+            crate::foundation::CommandRef::new(
+                admitted.game_session_id,
+                crate::foundation::CommandId::new(401).map_err(debug)?,
+            ),
+            &intent,
+        )
+        .await;
+    blocker.rollback().await?;
+    super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get())
+        .await?;
+    assert_eq!(applied?, "committed");
+    assert_eq!(wrong_generation?, "stale");
+    assert_eq!(recovered?, Some(UseDisposition::Committed));
     assert_eq!(
         apply(402, 0, "oteryn:item.tibia.i6447", connection)
             .fetch_one(&h.pool)
@@ -87,6 +121,20 @@ pub(super) async fn window_scenario(
             .await?,
         "stale",
         "a replaced connection cannot write or replay the House placement"
+    );
+    let mut legacy = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *legacy).await?;
+    sqlx::query("UPDATE game_house_base_decoration_receipts SET original_fence=NULL
+        WHERE game_session_id=encode($1,'hex')::uuid AND command_id=401")
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .execute(&mut *legacy).await?;
+    legacy.commit().await?;
+    assert_eq!(
+        apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
+            .fetch_one(&h.pool).await?,
+        "stale",
+        "a legacy receipt refuses replay",
     );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;

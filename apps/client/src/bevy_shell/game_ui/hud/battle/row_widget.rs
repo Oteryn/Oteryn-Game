@@ -60,19 +60,31 @@ pub(super) fn spawn(
         ))
         .id();
     let player_status = live_status.0 && row.kind == oteryn_session::EntityKind::Player;
-    let caption = commands
+    let caption_row = commands
         .spawn((
-            RowCaption(row.entity),
-            source::text(name(row), source::font(skins.font.clone(), false)),
+            Pickable::IGNORE,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(22.),
                 right: px(if player_status { 39. } else { 0. }),
                 top: px(0.),
+                height: px(15.),
+                overflow: Overflow::clip(),
                 ..default()
             },
         ))
         .id();
+    let shield = glyphs::spawn(commands, row.entity, glyphs::Kind::Shield);
+    let skull = glyphs::spawn(commands, row.entity, glyphs::Kind::Skull);
+    let caption = commands
+        .spawn((
+            RowCaption(row.entity),
+            source::text(name(row), source::font(skins.font.clone(), false)),
+        ))
+        .id();
+    commands
+        .entity(caption_row)
+        .add_children(&[shield, skull, caption]);
     let track = commands
         .spawn((
             Node {
@@ -105,7 +117,9 @@ pub(super) fn spawn(
         ))
         .id();
     commands.entity(track).add_child(fill);
-    commands.entity(entry).add_children(&[icon, caption, track]);
+    commands
+        .entity(entry)
+        .add_children(&[icon, caption_row, track]);
     if player_status || live_status.1 {
         super::live_status::spawn(commands, skins, entry, generation, row, player_status);
     }

@@ -37,6 +37,7 @@ fn replays_temple_respawn_payloads_and_rejects_invalid_vitals() -> Result<(), Bo
                 soul: 0,
                 harmony: 0,
                 serene: false,
+                death_occurrence_id: None,
             };
             (
                 encode_world_spatial(&observation),

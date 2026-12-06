@@ -137,6 +137,7 @@ fn spell_catalog_projection_preserves_native_runes_costs_and_indices() -> TestRe
             let index = std::num::NonZeroU32::new(entry.cast_index).ok_or("index")?;
             let spell = book.indexed(index).ok_or("cast lookup")?;
             assert_eq!(entry.soul, spell.soul);
+            assert_eq!(entry.target_or_direction, Some(spell.target_or_direction));
             assert!(!entry.learned);
             match &spell.carrier {
                 crate::spell::Carrier::Instant { words, .. } => {
@@ -164,7 +165,7 @@ fn spell_catalog_projection_preserves_native_runes_costs_and_indices() -> TestRe
             }
         }
         let codec = oteryn_protocol_oteryn::actor_spell_catalog::encode_catalog_for_session(
-            &initial, true,
+            &initial, true, true,
         )
         .map_err(debug)?;
         assert_eq!(

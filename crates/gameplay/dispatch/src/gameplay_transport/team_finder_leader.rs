@@ -72,6 +72,15 @@ pub(super) async fn execute(
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, owner| {
         Box::pin(async move {
             let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+            if matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+                && let Some(receipt) = team_finder::read_leader_receipt(&mut tx, fence.character_id, command, listing).await.map_err(|_| DurabilityError::Unavailable)?
+            {
+                permit.check_scope(fence.runtime_scope).map_err(|_| DurabilityError::Unavailable)?;
+                item_tx::observe_spell_item_replay(&mut tx, owner.root, owner.character, owner.holder, &fence, command)
+                    .await.map_err(|_| DurabilityError::Unavailable)?;
+                crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+                return Ok(receipt);
+            }
             let authority = item_tx::assert_spell_item_authority_in_transaction(
                 &mut tx,
                 &permit,

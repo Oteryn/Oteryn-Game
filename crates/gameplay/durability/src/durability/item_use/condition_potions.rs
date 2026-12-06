@@ -22,6 +22,7 @@ pub struct PreparedConditionPotion {
     content_digest: [u8; 32],
     item_binding: [u8; 32],
     binding: [u8; 32],
+    wire_intent: Option<Vec<u8>>,
 }
 
 impl PreparedConditionPotion {
@@ -133,7 +134,13 @@ impl PreparedConditionPotion {
             content_digest,
             item_binding,
             binding,
+            wire_intent: None,
         })
+    }
+
+    pub fn with_wire_intent(mut self, wire: Option<Vec<u8>>) -> Self {
+        self.wire_intent = wire;
+        self
     }
 
     fn matches(&self, fence: CurrentCharacterItemFence, request: &ItemUseRequest) -> bool {
@@ -147,6 +154,61 @@ impl PreparedConditionPotion {
     }
 }
 
+async fn read_receipt(
+    tx: &mut PgConnection,
+    fence: &CurrentCharacterItemFence,
+    command: crate::foundation::CommandRef,
+    request: &ItemUseRequest,
+    application: &PreparedConditionPotion,
+) -> Result<Option<ItemUseOutcome>> {
+    let Some((matches_character, stored)) = super::super::db::read_command_receipt(
+        tx,
+        "SELECT uuid_send(r.character_id) AS character, p.application_binding,
+                p.original_lease::text AS original_lease,
+                p.wire_intent, r.expected_session_generation::text AS generation,
+                r.runtime_scope_ownership_generation::text AS scope_generation,
+                uuid_send(r.world_id) AS world, uuid_send(r.channel_id) AS channel,
+                uuid_send(r.activity_instance_id) AS instance
+         FROM game_item_use_records r
+         JOIN game_item_condition_potion_receipts p USING(transaction_id)
+         WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric",
+        command,
+        fence.character_id,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let matching_scope = match fence.runtime_scope {
+        crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
+            stored.try_get::<Option<Vec<u8>>, _>("channel")?.as_deref()
+                == Some(channel_id.as_bytes())
+        }
+        crate::foundation::RuntimeScopeRefV1::Instance { instance_id, .. } => {
+            stored.try_get::<Option<Vec<u8>>, _>("instance")?.as_deref()
+                == Some(instance_id.as_slice())
+        }
+    };
+    if !matches_character
+        || !matching_scope
+        || stored.try_get::<Vec<u8>, _>("world")? != fence.runtime_scope.world_id().as_bytes()
+        || stored.try_get::<String, _>("generation")?
+            != fence.connection_generation.get().to_string()
+        || stored.try_get::<String, _>("scope_generation")?
+            != fence.scope_ownership_generation.get().to_string()
+        || stored.try_get::<Option<String>, _>("original_lease")?
+            != Some(fence.character_lease_generation.to_string())
+        || stored.try_get::<Option<Vec<u8>>, _>("wire_intent")? != application.wire_intent
+        || stored.try_get::<Vec<u8>, _>("application_binding")? != application.binding
+    {
+        return Err(ItemUseError::ConflictingCommand);
+    }
+    replay(tx, fence, request)
+        .await?
+        .map(Some)
+        .ok_or(ItemUseError::ConflictingCommand)
+}
+
 impl DurabilityRoot {
     pub async fn commit_condition_potion(
         &self,
@@ -156,7 +218,7 @@ impl DurabilityRoot {
         request: ItemUseRequest,
         application: PreparedConditionPotion,
     ) -> Result<ItemUseOutcome> {
-        self.condition_potion_operation(authority, node, fence, request, application, true)
+        self.condition_potion_operation(authority, node, fence, request, application, None, true)
             .await?
             .ok_or(ItemUseError::StaleState)
     }
@@ -170,9 +232,18 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
         application: PreparedConditionPotion,
+        predecessor: Option<crate::foundation::ConnectionGeneration>,
     ) -> Result<bool> {
         Ok(self
-            .condition_potion_operation(authority, node, fence, request, application, false)
+            .condition_potion_operation(
+                authority,
+                node,
+                fence,
+                request,
+                application,
+                predecessor,
+                false,
+            )
             .await?
             .is_some())
     }
@@ -185,6 +256,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
         application: PreparedConditionPotion,
+        predecessor: Option<crate::foundation::ConnectionGeneration>,
         write_new: bool,
     ) -> Result<Option<ItemUseOutcome>> {
         request.validate()?;
@@ -200,6 +272,19 @@ impl DurabilityRoot {
             use crate::durability::character_equipment::{assert_current_equipment_in_transaction, EquipmentError};
             let command = crate::foundation::CommandRef::new(fence.game_session_id,
                 crate::foundation::CommandId::new(request.command_id).map_err(|_| DurabilityError::InvalidStoredState)?);
+            let mut original = fence;
+            if let Some(predecessor) = predecessor {
+                original.connection_generation = predecessor;
+            }
+            match read_receipt(&mut tx, &original, command, &request, &application).await {
+                Ok(Some(outcome)) => {
+                    super::super::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
+                    return Ok(Ok(Some(outcome)));
+                }
+                Ok(None) => {}
+                Err(ItemUseError::Unavailable(_)) => return Err(DurabilityError::Unavailable),
+                Err(error) => return Ok(Err(error)),
+            }
             match assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence,
                 Some(command), application.content_digest).await {
                 Ok(_) => {}
@@ -213,18 +298,27 @@ impl DurabilityRoot {
                 Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
                 Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
             }
-            match replay(&mut tx, &fence, &request).await {
+            if let Some(predecessor) = predecessor
+            && super::super::admission_journal::spell_reconnect::pending_spell_reconnect_transition(
+                    &mut tx, predecessor, &fence, command,
+                ).await?.is_none()
+            {
+                return Ok(Err(ItemUseError::AuthorityRejected));
+            }
+            match read_receipt(&mut tx, &original, command, &request, &application).await {
                 Ok(Some(outcome)) => {
-                    let stored: Option<Vec<u8>> = sqlx::query_scalar("SELECT application_binding FROM game_item_condition_potion_receipts WHERE transaction_id=encode($1,'hex')::uuid")
-                        .bind(request.transaction_id.as_slice()).fetch_optional(&mut **tx).await?;
-                    if stored.as_deref() != Some(application.binding.as_slice()) {
-                        return Ok(Err(ItemUseError::ConflictingCommand));
-                    }
-                    tx.commit(deadline).await?;
+                    super::super::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
                     return Ok(Ok(Some(outcome)));
                 }
                 Ok(None) => {}
+                Err(ItemUseError::Unavailable(_)) => return Err(DurabilityError::Unavailable),
+                Err(error) => return Ok(Err(error)),
+            }
+            // A generic item-use receipt with the same identity is still a conflict.
+            match replay(&mut tx, &fence, &request).await {
+                Ok(None) => {}
                 Err(ItemUseError::Unavailable(error)) => return Err(error),
+                Ok(Some(_)) => return Ok(Err(ItemUseError::ConflictingCommand)),
                 Err(error) => return Ok(Err(error)),
             }
             if !write_new {
@@ -238,11 +332,12 @@ impl DurabilityRoot {
                 Err(ItemUseError::Unavailable(error)) => return Err(error),
                 Err(error) => return Ok(Err(error)),
             };
-            sqlx::query("INSERT INTO game_item_condition_potion_receipts(transaction_id,condition_key,definition_revision,applied_owner_micros,expires_owner_micros,content_digest,application_binding) VALUES(encode($1,'hex')::uuid,$2,$3,$4::text::numeric,$5::text::numeric,$6,$7)")
+            sqlx::query("INSERT INTO game_item_condition_potion_receipts(transaction_id,condition_key,definition_revision,applied_owner_micros,expires_owner_micros,content_digest,application_binding,wire_intent,original_lease) VALUES(encode($1,'hex')::uuid,$2,$3,$4::text::numeric,$5::text::numeric,$6,$7,$8,$9::text::numeric)")
                 .bind(request.transaction_id.as_slice()).bind(application.potion.key())
                 .bind(i64::from(DEFINITION_REVISION)).bind(application.owner_micros.to_string())
                 .bind((application.owner_micros + u64::from(application.potion.duration_ms()) * 1_000).to_string())
                 .bind(application.content_digest.as_slice()).bind(application.binding.as_slice())
+                .bind(application.wire_intent.as_deref()).bind(application.lease_generation.to_string())
                 .execute(&mut **tx).await?;
             if let Some(counted) = application.potion.achievement() {
                 add_progress(&mut tx, fence.character_id, counted.key, counted.total,

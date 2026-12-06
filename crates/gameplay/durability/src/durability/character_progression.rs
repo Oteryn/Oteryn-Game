@@ -157,6 +157,8 @@ pub enum CharacterProgressionError {
     StanceStateMismatch,
     FamiliarStateMismatch,
     Calculation(ProgressionCalculationError),
+    /// The Task Board could not read claim state or a receipt before issuing a write.
+    TaskBoardReadFailed(DurabilityError),
     Unavailable(DurabilityError),
 }
 
@@ -201,6 +203,10 @@ impl std::fmt::Display for CharacterProgressionError {
             Self::Calculation(error) => {
                 write!(formatter, "progression calculation rejected: {error:?}")
             }
+            Self::TaskBoardReadFailed(error) => write!(
+                formatter,
+                "Task Board command read failed: {error}"
+            ),
             Self::Unavailable(error) => write!(
                 formatter,
                 "Character progression storage is unavailable: {error:?}"
@@ -711,6 +717,18 @@ pub(super) async fn assert_market_item_fence(
     DurabilityError,
 > {
     check_fenced_root(tx, fence, None, node, CharacterRootLock::NoKeyUpdate).await
+}
+
+/// Check the same gameplay revision and authority for a committed result.
+pub(super) async fn observe_gameplay_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterGameplayFence,
+    node: &NodeIncarnationProof,
+) -> std::result::Result<
+    std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
+    DurabilityError,
+> {
+    observe_fenced_root(tx, &fence.item_fence(), Some(fence.expected_character_revision.get()), node).await
 }
 
 /// Read the same current root and interpretation without taking writer locks.

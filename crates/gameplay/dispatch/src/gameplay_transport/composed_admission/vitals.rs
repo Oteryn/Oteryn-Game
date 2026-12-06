@@ -203,6 +203,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let death_occurrence_selected = continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1);
         if !self.prepare_actor_vitals(actor, game_session_id).await {
             return None;
         }
@@ -240,12 +243,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.apply_soul_kills(actor, game_session_id).await;
         self.drain_source_item_deadlines().await;
         self.drain_source_party_deadlines_bounded().await;
-        // DEATH-2 §4.5: give the current transport the lethal vitals before settlement
-        // can move the actor to the temple and replace them with the respawn vitals.
-        let death = {
+        // Publish lethal vitals before moving the actor or replacing them with respawn vitals.
+        let (death, lethal) = {
             let (runtime, states) = self.runtime_with_spell_states().await;
             let death = states.player_death(&runtime, actor, game_session_id);
-            if death.is_some() {
+            let lethal = if death.is_some() {
                 if !states.current_cooldown_transport(
                     actor,
                     game_session_id,
@@ -255,34 +257,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let lethal =
                     actor_spell::observe_vitals(&runtime, &states, actor, game_session_id)?;
-                if lethal.0 > continuity.vitals_revision {
-                    return Some(lethal);
-                }
-            }
-            death
+                (lethal.0 > continuity.vitals_revision).then_some(lethal)
+            } else {
+                None
+            };
+            (death, lethal)
         };
         if let Some(death) = death {
-            // #2199 Codex P1 4303261095 (FAMILIARS0 §7): the owner's death ends its live
-            // familiar (remaining 0) through the fenced lifecycle writer before the respawn; a
-            // failed write keeps the actor dead and the familiar present for the next tick.
-            if self
-                .end_familiars_at_owner_death(actor, game_session_id, death.occurrence)
-                .await
-                .is_err()
-            {
-                return None;
+            if let Some((revision, mut vitals)) = lethal {
+                if death_occurrence_selected {
+                    vitals.death_occurrence_id = self
+                        .lethal_vitals_occurrence(actor, game_session_id, death)
+                        .await
+                        .ok()?;
+                }
+                return Some((revision, vitals));
             }
-            // SUMMON-OWNER-END-1 (CREATURE-AI-0 §8.4): its other summons are removed with no
-            // death; a refused removal keeps the actor dead for the next tick, as above.
-            if self
-                .runtime
-                .lock()
-                .await
-                .remove_owned_summons_except_familiars(actor, game_session_id)
-                .is_err()
-            {
-                return None;
-            }
+            self.end_death_summons(actor, game_session_id, death)
+                .await?;
             return self
                 .respawn_after_death(actor, game_session_id, death)
                 .await;
@@ -392,6 +384,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         let _ = self.tick_familiar_defenses(actor, game_session_id).await;
         let _ = self.drain_native_ai_timers().await;
-        resting.or(fifth_taint).or(result).or(party_vitals)
+        // Periodic damage can register a new death after the settlement check above.
+        // Leave that lethal revision for the next cadence to qualify.
+        resting
+            .or(fifth_taint)
+            .or(result)
+            .or(party_vitals)
+            .filter(|(_, vitals)| {
+                super::super::connection::vitals_delta_publishable(
+                    vitals,
+                    death_occurrence_selected,
+                )
+            })
     }
 }

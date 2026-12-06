@@ -120,9 +120,13 @@ fn seam_fresh_commit_reconciliation_waits_for_busy_root_postgres() -> TestResult
             let deps = Dependencies::new()?;
             let owner = deps.owner(&h, &authority);
             let session = deps.admitted.game_session_id;
-            let transport = deps.admitted.controller.ok_or("fixture controller")?.transport;
+            let controller = deps.admitted.controller.ok_or("fixture controller")?;
+            let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
             let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
-            let mut reconcile = std::pin::pin!(owner.reconcile(&request, session, transport));
+            let mut reconcile = std::pin::pin!(owner.reconcile_fresh(
+                session, controller.transport,
+                async || store.reconcile(request.operation()).await,
+            ));
             // Keep the actual holder occupied past the old five-read/800 ms window.
             // Await the attempted read, rather than sleeping before starting it.
             let premature = tokio::time::timeout(Duration::from_millis(1100), &mut reconcile).await;

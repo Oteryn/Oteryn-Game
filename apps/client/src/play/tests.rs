@@ -348,6 +348,13 @@ mod additional;
 #[path = "tests_marker_scope.rs"]
 mod marker_scope;
 
+#[path = "audit_c02.rs"]
+mod audit_c02;
+#[path = "tests_audit.rs"]
+mod tests_audit;
+#[path = "tests_audit_resources.rs"]
+mod tests_audit_resources;
+
 #[test]
 fn owner_drop_stops_session_with_auxiliary_sender_alive() -> Result<(), String> {
     on_session_test_thread(|| {

@@ -4,10 +4,11 @@ use crate::play::{
     Outbox, PlayLink, PlayView,
     mailbox::{Mailbox, lock},
 };
+use oteryn_client_ui::{cyclopedia_character::ItemSummary, death_protection::DeathProtection};
 use oteryn_renderer::BatchError;
 use oteryn_session::{
     ActorVitals, CommandStatus, GatedCommandResult, SessionEvent,
-    death_protection::{DeathOccurrence, DeathOccurrenceReply, DeathType},
+    death_protection::{DeathOccurrence, DeathOccurrenceReply, DeathOutcome, DeathType},
 };
 use std::sync::Arc;
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
@@ -21,56 +22,122 @@ pub(in crate::play) fn event_actor_vitals(event: &SessionEvent) -> Option<&Actor
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum OccurrenceQuery {
+    Due,
+    Pending,
+    Finished,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ReplyFailure {
+    Refused,
+    Invalid,
+    Expired,
+}
+
+impl ReplyFailure {
+    fn decode<T>(
+        result: &GatedCommandResult,
+        decode: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Result<T, Self> {
+        match result.status {
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                decode(&result.payload).ok_or(Self::Invalid)
+            }
+            CommandStatus::Rejected => Err(Self::Refused),
+            CommandStatus::DuplicateOutcomeExpired => Err(Self::Expired),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) enum ObservedDeath {
+    #[default]
+    Unobserved,
+    Unidentified,
+    Committed([u8; 16]),
+    Tibiadrome,
+}
+
+impl ObservedDeath {
+    fn from_lethal_vitals(vitals: ActorVitals) -> Self {
+        // Capability 742's negotiated decoder supplies this field on lethal deltas.
+        match vitals.death_occurrence_id {
+            Some(id) if id[8] & 0xc0 == 0x80 => match id[6] >> 4 {
+                7 => Self::Committed(id),
+                8 => Self::Tibiadrome,
+                _ => Self::Unidentified,
+            },
+            _ => Self::Unidentified,
+        }
+    }
+
+    fn accepts_receipt(self, occurrence: [u8; 16]) -> bool {
+        match self {
+            // Before observing a death, the latest committed receipt is history.
+            Self::Unobserved => true,
+            Self::Committed(expected) => occurrence == expected,
+            Self::Unidentified | Self::Tibiadrome => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DeathState {
     pub(crate) dead: bool,
     deaths: u64,
     acknowledged: u64,
     respawned: bool,
-    receipt_before: Option<[u8; 16]>,
+    pub(super) observed: ObservedDeath,
     query_death: u64,
-    details_death: Option<u64>,
     selected: bool,
     report_selected: bool,
     report_finished: bool,
+    report_retried: bool,
+    pub(super) report_failure: Option<ReplyFailure>,
     retained_report_queried: bool,
     outcome_selected: bool,
-    loss_notice: Option<Arc<str>>,
+    pub(super) losses: Option<Arc<(DeathOutcome, ItemSummary)>>,
     occurrence_selected: bool,
-    occurrence_due: bool,
+    occurrence_query: Option<([u8; 16], OccurrenceQuery)>,
+    pub(super) occurrence_failure: Option<ReplyFailure>,
     report: Option<(DeathType, u64)>,
     occurrence: Option<DeathOccurrence>,
     pending: bool,
     refresh: bool,
-    pub(in crate::play) protection: Option<oteryn_client_ui::death_protection::DeathProtection>,
+    pub(super) protection_refused: bool,
+    pub(in crate::play) protection: Option<DeathProtection>,
 }
 
 impl DeathState {
-    fn accept_protection(
-        &mut self,
-        protection: Option<oteryn_client_ui::death_protection::DeathProtection>,
-        report: Option<(DeathType, u64)>,
-    ) {
-        self.occurrence = self.occurrence.filter(|receipt| {
-            protection
-                .as_ref()
-                .is_some_and(|value| value.occurrence == receipt.occurrence)
-        });
-        if self.query_death == self.deaths && !self.dead {
-            self.details_death = Some(self.deaths);
-            self.occurrence_due = self.occurrence_selected
-                && self.occurrence.is_none()
-                && protection
-                    .as_ref()
-                    .is_some_and(|value| Some(value.occurrence) != self.receipt_before);
+    fn clear_receipt(&mut self) {
+        self.protection = None;
+        self.report = None;
+        self.losses = None;
+        self.occurrence = None;
+        self.occurrence_query = None;
+        self.occurrence_failure = None;
+    }
+
+    fn accept_protection(&mut self, protection: DeathProtection) {
+        if !self.has_receipt(protection.occurrence) {
+            self.clear_receipt();
         }
-        self.protection = protection;
-        self.report = report;
+        if self.occurrence_selected && self.occurrence_query.is_none() {
+            self.occurrence_query = Some((protection.occurrence, OccurrenceQuery::Due));
+        }
+        self.protection = Some(protection);
+    }
+
+    fn has_receipt(&self, occurrence: [u8; 16]) -> bool {
+        self.current_protection()
+            .is_some_and(|receipt| receipt.occurrence == occurrence)
     }
 
     pub(in crate::play) fn receipt_notice(
         &self,
-        receipt: &oteryn_client_ui::death_protection::DeathProtection,
+        receipt: &DeathProtection,
     ) -> String {
         oteryn_client_ui::death_protection::receipt_notice(
             receipt,
@@ -86,23 +153,22 @@ impl DeathState {
     pub(in crate::play) fn respawned(&self) -> bool {
         self.respawned
     }
-    pub(super) fn waiting_for_report(&self) -> bool {
-        self.report_selected && !self.report_finished
+    pub(super) fn waiting_for_details(&self) -> bool {
+        (self.report_selected
+            && matches!(self.observed, ObservedDeath::Committed(_))
+            && !self.report_finished)
+            || matches!(
+                self.occurrence_query,
+                Some((_, OccurrenceQuery::Due | OccurrenceQuery::Pending))
+            )
     }
     pub(in crate::play) fn legacy_protection_selected(&self) -> bool {
         self.selected && !self.report_selected
     }
-    pub(super) fn loss_notice(&self) -> Option<&str> {
-        self.loss_notice.as_deref()
-    }
-
-    pub(in crate::play) fn current_protection(
-        &self,
-    ) -> Option<&oteryn_client_ui::death_protection::DeathProtection> {
-        self.protection.as_ref().filter(|receipt| {
-            self.details_death == Some(self.deaths)
-                && Some(receipt.occurrence) != self.receipt_before
-        })
+    pub(in crate::play) fn current_protection(&self) -> Option<&DeathProtection> {
+        self.protection
+            .as_ref()
+            .filter(|receipt| self.observed.accepts_receipt(receipt.occurrence))
     }
 }
 
@@ -158,11 +224,12 @@ impl Mailbox {
             if dead && !self.death.dead {
                 self.capture_player_hits.close_engagements();
                 self.death.deaths = self.death.deaths.saturating_add(1);
-                self.death.receipt_before =
-                    self.death.protection.as_ref().map(|value| value.occurrence);
-                self.death.details_death = None;
+                self.death.observed = ObservedDeath::from_lethal_vitals(vitals);
+                self.death.clear_receipt();
+                self.death.protection_refused = false;
                 self.death.report_finished = false;
-                self.death.occurrence_due = false;
+                self.death.report_retried = false;
+                self.death.report_failure = None;
                 self.death_reset_commands = true;
                 self.cancel_death_gameplay_requests();
                 self.daily_reward.pending = false;
@@ -193,18 +260,18 @@ impl PlayLink {
 }
 
 impl PlayView {
-    #[cfg(feature = "bevy-shell")]
+    #[cfg(bevy_shell)]
     pub(crate) fn death_sequence(&self) -> u64 {
         self.death.deaths
     }
 
-    /// Acknowledge only the displayed death, after respawn and the negotiated report.
+    /// Acknowledge only the displayed death, after respawn and its pending details.
     /// This is local presentation state, never a synthetic respawn request.
     pub fn acknowledge_death(&mut self, link: &PlayLink) -> bool {
         let mut mailbox = lock(&link.mailbox);
         if mailbox.death.dead
-            || mailbox.death.waiting_for_report()
-            || self.death.waiting_for_report()
+            || mailbox.death.waiting_for_details()
+            || self.death.waiting_for_details()
             || !self.death.awaiting_acknowledgement()
             || self.death.deaths != mailbox.death.deaths
         {
@@ -240,7 +307,8 @@ impl PlayView {
 impl Outbox {
     pub(in crate::play) fn death_protection_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
-        mailbox.death.protection = None;
+        mailbox.death.clear_receipt();
+        mailbox.death.protection_refused = false;
         mailbox.death.selected = selected;
         mailbox.death.refresh = selected;
         mailbox.death.pending = false;
@@ -248,11 +316,14 @@ impl Outbox {
     pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool, outcome: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.death.report_selected = report;
+        mailbox.death.report_retried = false;
+        mailbox.death.report_failure = None;
         mailbox.death.outcome_selected = report && outcome;
-        mailbox.death.loss_notice = None;
+        mailbox.death.losses = None;
         mailbox.death.retained_report_queried = false;
         mailbox.death.occurrence_selected = occurrence;
-        mailbox.death.occurrence_due = false;
+        mailbox.death.occurrence_query = None;
+        mailbox.death.occurrence_failure = None;
         mailbox.death.report = None;
         mailbox.death.occurrence = None;
     }
@@ -264,23 +335,39 @@ impl Outbox {
             return;
         }
         mailbox.death.report_finished = true;
-        if accepted(result)
-            && let Some((reply, outcome)) = oteryn_client_ui::death_outcome::decode(
-                &result.payload,
-                mailbox.death.outcome_selected,
-            )
-        {
-            mailbox.death.loss_notice = outcome.as_ref().map(|outcome| {
-                super::view::loss_notice(outcome, &mailbox.cyclopedia_character.items).into()
-            });
-            if let Some(report) = reply.0 {
-                mailbox.death.accept_protection(
-                    Some(report.protection),
-                    Some((report.death_type, report.experience_lost)),
-                );
-            } else {
-                mailbox.death.accept_protection(None, None);
+        let decoded = ReplyFailure::decode(result, |payload| {
+            oteryn_client_ui::death_outcome::decode(payload, mailbox.death.outcome_selected)
+        });
+        let (reply, outcome) = match decoded {
+            Ok(decoded) => decoded,
+            Err(failure) => {
+                mailbox.death.report_failure = Some(failure);
+                mailbox.death.refresh = false;
+                return;
             }
+        };
+        mailbox.death.report_failure = None;
+        let Some(report) = reply.0 else {
+            return;
+        };
+        let occurrence = report.protection.occurrence;
+        let matches_death = match mailbox.death.observed {
+            ObservedDeath::Unobserved => mailbox.death.has_receipt(occurrence),
+            observed => observed.accepts_receipt(occurrence),
+        };
+        if matches_death {
+            mailbox.death.accept_protection(report.protection);
+            mailbox.death.report = Some((report.death_type, report.experience_lost));
+            mailbox.death.losses = outcome.map(|outcome| {
+                let available = &mailbox.cyclopedia_character.items.names;
+                let mut items = ItemSummary::default();
+                items.names.extend(outcome.items.iter().filter_map(|item| {
+                    available
+                        .get_key_value(&item.item_type)
+                        .map(|(key, name)| (key.clone(), name.clone()))
+                }));
+                Arc::new((outcome, items))
+            });
         }
     }
 
@@ -288,12 +375,18 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let death = &mut mailbox.death;
         death.pending = false;
-        if death.query_death == death.deaths
-            && !death.dead
-            && accepted(result)
-            && let Some(DeathOccurrenceReply(reply)) = DeathOccurrenceReply::decode(&result.payload)
-        {
-            death.occurrence = reply;
+        if death.query_death != death.deaths || death.dead {
+            return;
+        }
+        let Some((id, OccurrenceQuery::Pending)) = death.occurrence_query else {
+            return;
+        };
+        death.occurrence_query = Some((id, OccurrenceQuery::Finished));
+        match ReplyFailure::decode(result, DeathOccurrenceReply::decode) {
+            Ok(DeathOccurrenceReply(reply)) => {
+                death.occurrence = reply.filter(|value| value.occurrence == id);
+            }
+            Err(failure) => death.occurrence_failure = Some(failure),
         }
     }
 
@@ -301,16 +394,22 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let death = &mut mailbox.death;
         death.pending = false;
+        if death.query_death != death.deaths || death.dead {
+            return;
+        }
         if accepted(result)
             && let Some(reply) = oteryn_client_ui::death_protection::decode(&result.payload)
         {
-            // A background protection refresh can return the same immutable receipt.
-            let same_receipt = reply.0 == death.protection;
-            let report = death.report.filter(|_| same_receipt);
-            if !same_receipt {
-                death.loss_notice = None;
+            death.protection_refused = false;
+            match reply.0 {
+                Some(receipt) if death.observed.accepts_receipt(receipt.occurrence) => {
+                    death.accept_protection(receipt);
+                }
+                None if matches!(death.observed, ObservedDeath::Unobserved) => death.clear_receipt(),
+                _ => {}
             }
-            death.accept_protection(reply.0, report);
+        } else if result.status == CommandStatus::Rejected {
+            death.protection_refused = true;
         }
     }
     /// Discard pending world actions on death, even if respawn arrived before the next poll.
@@ -339,25 +438,42 @@ pub(in crate::play) fn receive_command(
         while commands.try_recv().is_ok() {}
         mailbox.cancel_activity_requests();
         mailbox.death.pending = false;
-        mailbox.death.occurrence_due = false;
+        mailbox.death.occurrence_query = mailbox
+            .death
+            .occurrence_query
+            .filter(|(_, query)| matches!(query, OccurrenceQuery::Finished));
         mailbox.death.refresh = mailbox.death.selected;
         mailbox.activity_reset_commands = false;
     }
     let blocked = mailbox.world_input_blocked();
-    if mailbox.death.occurrence_due && !mailbox.death.dead && !mailbox.death.pending {
-        mailbox.death.occurrence_due = false;
-        mailbox.death.pending = true;
+    let death = &mut mailbox.death;
+    if !death.dead
+        && !death.pending
+        && let Some((id, OccurrenceQuery::Due)) = death.occurrence_query
+    {
+        death.occurrence_query = Some((id, OccurrenceQuery::Pending));
+        death.pending = true;
+        death.query_death = death.deaths;
         return Ok(PlayCommand::Feature(
             oteryn_client_ui::combat_occurrences::request_death_occurrence(),
         ));
     }
-    let death = &mut mailbox.death;
     if death.selected && !death.dead && !death.pending {
-        // Enrich the retained receipt before polling ordinary commands.
-        // For observed deaths, wait for authoritative respawn and query once per death.
-        let retained_report_due =
-            death.deaths == 0 && !death.retained_report_queried && death.protection.is_some();
-        if death.report_selected && (retained_report_due || death.query_death != death.deaths) {
+        let committed = matches!(death.observed, ObservedDeath::Committed(_));
+        // For observed deaths, wait for authoritative respawn. A failed report can
+        // retry once after a refresh while the player is still viewing that death.
+        let retained_report_due = matches!(death.observed, ObservedDeath::Unobserved)
+            && !death.retained_report_queried
+            && death.protection.is_some();
+        let report_retry_due = committed
+            && death.refresh
+            && death.awaiting_acknowledgement()
+            && death.report_failure.is_some()
+            && !death.report_retried;
+        if death.report_selected
+            && (retained_report_due || (committed && !death.report_finished) || report_retry_due)
+        {
+            death.report_retried |= report_retry_due;
             death.retained_report_queried |= retained_report_due;
             death.refresh = false;
             death.pending = true;
@@ -366,9 +482,11 @@ pub(in crate::play) fn receive_command(
                 oteryn_client_ui::death_and_blessings::request_death_report(),
             ));
         }
-        // Keep the admission baseline and legacy refreshes. While a report-capable
-        // death screen is open, only its own report may supply details.
-        if death.refresh && !(death.report_selected && death.awaiting_acknowledgement()) {
+        // Keep the history lookup and refreshes for a known committed death.
+        if death.refresh
+            && (matches!(death.observed, ObservedDeath::Unobserved)
+                || (committed && !(death.report_selected && death.awaiting_acknowledgement())))
+        {
             death.refresh = false;
             death.pending = true;
             death.query_death = death.deaths;

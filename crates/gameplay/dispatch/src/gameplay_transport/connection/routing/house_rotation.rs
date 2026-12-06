@@ -24,8 +24,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         );
         ledger.remember_use_wire(reference, command.payload)?;
     }
-    let reply = authority
+    let rotate = matches!(request, wire::Request::Rotate(_));
+    let reply = match authority
         .house_rotation(*admitted, command.command_id, request)
-        .await?;
+        .await
+    {
+        Some(reply) => reply,
+        None if rotate => {
+            return Some(super::super::serve::integrity::refusal(
+                &admitted.continuity.selected_capabilities,
+                command.command_type,
+            ));
+        }
+        None => return None,
+    };
     Some(Dispatch::Reply(CommandStatus::Accepted, reply.encode()?))
 }

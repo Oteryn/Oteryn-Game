@@ -30,11 +30,12 @@ pub fn decode_full_reply(
     selected_capabilities: &[u32],
 ) -> Result<task_board::full::Reply, SessionError> {
     use task_board::full;
-    if selected_capabilities.contains(&full::CAPABILITY_TASK_BOARD_MARKERS_V1) {
-        full::decode_reply_with_markers(payload).map(|(reply, _)| reply)
-    } else {
-        full::decode_reply(payload)
-    }
+    full::decode_reply_with_extensions(
+        payload,
+        selected_capabilities.contains(&full::CAPABILITY_TASK_BOARD_MARKERS_V1),
+        selected_capabilities.contains(&full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1),
+    )
+    .map(|(reply, _)| reply)
     .map_err(|_| SessionError::SessionUnusable)
 }
 

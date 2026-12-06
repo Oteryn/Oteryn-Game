@@ -33,6 +33,19 @@ pub trait FreshAdmissionAuthority {
         async { true }
     }
 
+    fn replay_or_fence(
+        &self,
+        _admitted: AdmittedSession,
+        _command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> impl Future<
+        Output = Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async { Ok(None) }
+    }
+
     fn issue_reconnect_proof(
         &self,
         _admitted: AdmittedSession,
@@ -1982,7 +1995,9 @@ pub trait FreshAdmissionAuthority {
     /// The periodic Serene evaluation of the admitted actor (SPELL-D8 §8.2), run every
     /// [`SERENE_EVALUATION`] while it has `ACTOR_VITALS`: the new revision and value when Serene
     /// changed, which the loop publishes as a delta. Continuity records the vitals revision
-    /// already sent to this transport.
+    /// already sent to this transport. With death occurrence negotiation, a lethal value here
+    /// has been qualified by the death owner. Its ID may be absent if settlement definitively
+    /// found no durable death. An undecided death can appear only in the raw observation.
     fn tick_vitals(
         &self,
         _actor: ExactActorRef,

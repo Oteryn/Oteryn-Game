@@ -1,0 +1,17 @@
+[
+  {
+    "mechanic": "0737-house-wrap-catalogue-handles",
+    "kind": "handlers",
+    "id": "0737-house-wrap-catalogue-handles-unsupported",
+    "status": "unsupported",
+    "reason": "The native furniture panel selects entries by number. Map-click selection awaits client integration.",
+    "commands": [],
+    "not_applicable": {
+      "state": "The native panel retains the base catalogue.",
+      "protocol": "The native client selects capability 207 for the base catalogue.",
+      "view": "The furniture panel continues to list numbered entries.",
+      "input": "Map selection is outside the native furniture panel.",
+      "settings": "The capability adds no client setting."
+    }
+  }
+]

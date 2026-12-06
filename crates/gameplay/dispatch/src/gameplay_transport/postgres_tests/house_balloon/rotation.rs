@@ -91,7 +91,7 @@ pub(super) async fn scenario(
     assert_eq!(item(h).await?, after);
     assert_eq!(receipts(h).await?, if unchanged { 0 } else { 1 });
     // The real durable owner independently replays history even if ingress has
-    // lost its transient reply directory, and still checks current authority.
+    // lost its transient reply directory and the session has a new controller.
     let context = {
         let runtime = owner.runtime.lock().await;
         crate::durability::consume_transform::HouseActionContext::from_native_owner(
@@ -118,15 +118,59 @@ pub(super) async fn scenario(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let replay = owner
-        .root
-        .consume_transform_in_house(owner.holder, context, command, native)
+    let replay = if unchanged {
+        owner
+            .root
+            .consume_transform_in_house(owner.holder, context, command, native)
+            .await?
+    } else {
+        let original = context.fence();
+        super::super::set_receipt_replay_generation(
+            &h.pool,
+            original,
+            original.connection_generation.get() + 1,
+        )
         .await?;
+        let blocker = super::super::lock_character_root(&h.pool).await?;
+        let probe = owner
+            .root
+            .reconcile_house_item_action(owner.holder, context.fence(), context.house(), &command)
+            .await;
+        let replay = owner
+            .root
+            .consume_transform_in_house(owner.holder, context, command, native)
+            .await;
+        blocker.rollback().await?;
+        super::super::set_receipt_replay_generation(
+            &h.pool,
+            original,
+            original.connection_generation.get(),
+        )
+        .await?;
+        assert_eq!(
+            probe?.ok_or("committed House USE receipt")?.disposition,
+            UseDisposition::Committed
+        );
+        replay?
+    };
     assert_eq!(replay.disposition, UseDisposition::Committed);
     assert!(!replay.fresh);
     assert_eq!(item(h).await?, after);
     if matches!(case, Case::Decoration(2358, _)) {
         instance_receipts(owner, admitted).await?;
+    }
+    if !unchanged {
+        let actor = admitted.runtime_actor.ok_or("House actor")?;
+        owner.runtime.lock().await.record_house_control_loss(
+            actor, admitted.game_session_id, crate::foundation::ControlLossMark {
+                epoch: 1, grace_deadline: i64::MAX,
+            },
+        ).map_err(debug)?;
+        assert_eq!(
+            crate::gameplay_transport::house_rotation::execute(owner, admitted, 2, request).await,
+            Some(rotation::Reply::Applied(UseDisposition::Committed)),
+            "the committed receipt precedes the live House control check",
+        );
     }
     eprintln!(
         "W18 POSTGRES_CASE_COMPLETED explicit730 real_catalogue_route_mutation_duplicate_and_durable_replay source={after_id}"

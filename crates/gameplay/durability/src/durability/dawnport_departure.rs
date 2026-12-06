@@ -1,8 +1,10 @@
 //! SRVGAP-C1: one fenced cleanup, immutable receipt and saved destination in one transaction.
 //! Crystal 201189f8 `data-global/scripts/actions/dawnport/vocation_door.lua:26-36` and
 //! `data-global/lib/others/dawnport.lua:145-171`. Login kits remain a separate once grant.
-use super::character_authority::ReconciledCharacterAuthority;
-use super::character_equipment::assert_current_equipment_in_transaction;
+use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_equipment::{
+    assert_current_equipment_in_transaction, observe_equipment_replay,
+};
 use super::character_last_position::{
     FinalLastPosition, LastPositionKey, LastPositionWrite, upsert_last_position,
 };
@@ -19,6 +21,32 @@ pub enum DepartureOutcome {
     Committed,
     AlreadyDeparted,
     NotEligible,
+}
+
+async fn departure_receipt(
+    tx: &mut sqlx::PgConnection,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    vocation: &str,
+) -> Result<Option<DepartureOutcome>, DurabilityError> {
+    // One immutable departure per Character, across commands and reconnects.
+    let prior: Option<(Vec<u8>, String, String)> = sqlx::query_as(
+        "SELECT uuid_send(game_session_id),command_id::text,vocation FROM game_dawnport_departures WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_optional(tx)
+    .await?;
+    Ok(prior.map(|(session, id, prior_vocation)| {
+        if prior_vocation != vocation {
+            DepartureOutcome::NotEligible
+        } else if session == command.game_session_id().as_bytes()
+            && id == command.command_id().get().to_string()
+        {
+            DepartureOutcome::Committed
+        } else {
+            DepartureOutcome::AlreadyDeparted
+        }
+    }))
 }
 
 impl DurabilityRoot {
@@ -39,14 +67,35 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-            assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence, Some(command), digest).await.map_err(grant_error)?;
-            let matched: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_dawnport_departures WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND vocation=$4)")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(vocation).fetch_one(&mut *tx).await?;
-            super::db::commit_semantic_read(tx, deadline).await?;
-            Ok(matched)
-        })).await
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let mut prior = departure_receipt(&mut tx, fence, command, vocation).await?;
+                    if prior.is_some() {
+                        observe_equipment_replay(&mut tx, &node, &fence, command, digest)
+                            .await
+                            .map_err(grant_error)?;
+                    } else {
+                        assert_current_equipment_in_transaction(
+                            &mut tx,
+                            &recovery,
+                            &node,
+                            &fence,
+                            Some(command),
+                            digest,
+                        )
+                        .await
+                        .map_err(grant_error)?;
+                        prior = departure_receipt(&mut tx, fence, command, vocation).await?;
+                    }
+                    let matched = prior == Some(DepartureOutcome::Committed);
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(matched)
+                })
+            })
+            .await
     }
 
     /// Current authority is proved even for replay; the receipt alone never grants control.
@@ -81,21 +130,20 @@ impl DurabilityRoot {
         let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            if let Some(outcome) = departure_receipt(&mut tx, fence, command, vocation).await? {
+                observe_equipment_replay(&mut tx, &node, &fence, command, digest)
+                    .await.map_err(grant_error)?;
+                super::db::commit_semantic_read(tx, deadline).await?;
+                return Ok(outcome);
+            }
             assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence, Some(command), digest)
                 .await.map_err(grant_error)?;
-            let character = fence.character_id;
-            let prior: Option<(Vec<u8>, String, String)> = sqlx::query_as(
-                "SELECT uuid_send(game_session_id),command_id::text,vocation FROM game_dawnport_departures WHERE character_id=encode($1,'hex')::uuid")
-                .bind(character.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            if let Some((session, id, prior_vocation)) = prior {
-                // oteryn-choice: the packet requires one departure per Character, across commands and reconnects.
-                let outcome = if prior_vocation != vocation { DepartureOutcome::NotEligible } else if session == command.game_session_id().as_bytes().as_slice()
-                    && id == command.command_id().get().to_string() {
-                    DepartureOutcome::Committed
-                } else { DepartureOutcome::AlreadyDeparted };
+            if let Some(outcome) = departure_receipt(&mut tx, fence, command, vocation).await? {
                 super::db::commit_semantic_transaction(tx, deadline).await?;
                 return Ok(outcome);
             }
+            let character = fence.character_id;
             // The first-choice receipt is Oteryn's durable equivalent of DoorVocation storage.
             // A trial build alone is deliberately insufficient (vocation_door.lua:28-29).
             let eligible: bool = sqlx::query_scalar(

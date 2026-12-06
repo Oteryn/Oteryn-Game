@@ -221,6 +221,7 @@ fn hotkey_use_with_crosshair_arms_mode()
         cooldown_groups: vec![1],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,

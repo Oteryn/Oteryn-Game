@@ -4,7 +4,10 @@
 //! the items found by `requestDepotSearchItem` (:10763, ContainerIterator, nested included)
 //! move until the inventory has no room, and what does not fit stays.
 use super::*;
-use crate::durability::quest_state::collect_outcome::{CollectReceipt, RecoverableCollectReceipt, decide};
+use crate::durability::character_equipment::observe_equipment_replay;
+use crate::durability::quest_state::collect_outcome::{
+    RecoverableCollectReceipt, prepare_recovered_collect,
+};
 use crate::durability::store::{StoreClaimSource, claim_source_in_transaction};
 use crate::domain::premium::PremiumGate;
 
@@ -185,12 +188,6 @@ impl DurabilityRoot {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
-            if mail && let Err(error) = assert_current_equipment_in_transaction(
-                &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
-            ).await {
-                tx.rollback().await?;
-                return loop_error(error.into()).map(Err);
-            }
             if let Some(row) = sqlx::query("SELECT character_id::text,request,found,retrieved FROM game_depot_search_retrieve_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await? {
                 if uuid_text(row.try_get("character_id")?)? != *fence.character_id.as_bytes() || row.try_get::<Vec<u8>,_>("request")? != request {
@@ -199,16 +196,33 @@ impl DurabilityRoot {
                 }
                 let retrieved = u32::try_from(row.try_get::<i64,_>("retrieved")?).map_err(|_| DurabilityError::InvalidStoredState)?;
                 let found: bool = row.try_get("found")?;
-                if found && retrieved > 0 && mail && let Some(item) = exact_item {
-                    decide(&mut tx, &fence, command,
-                        CollectReceipt::Recovered(RecoverableCollectReceipt::InboxWithdrawal(item))).await?;
+                if let Some(item) = exact_item.filter(|_| mail) {
+                    let reconstruction = if found && retrieved > 0 {
+                        prepare_recovered_collect(&mut tx, &fence, command,
+                            RecoverableCollectReceipt::InboxWithdrawal(item)).await?
+                    } else {
+                        None
+                    };
+                    let digest = content.loop_content_digest();
+                    let authority = if reconstruction.is_some() {
+                        assert_current_equipment_in_transaction(
+                            &mut tx, &record, &node, &fence, Some(command), digest,
+                        ).await.map(|_| ())
+                    } else {
+                        observe_equipment_replay(&mut tx, &node, &fence, command, digest).await
+                    };
+                    if let Err(error) = authority {
+                        tx.rollback().await?;
+                        return loop_error(error.into()).map(Err);
+                    }
+                    if let Some(reconstruction) = reconstruction {
+                        reconstruction.record(&mut tx, &fence, command).await?;
+                    }
                 }
                 return finish_retrieval(tx, deadline, found, retrieved, delivery).await.map(Ok);
             }
             let attempt: LoopResult<(bool, u32)> = async {
-                if !mail {
-                    assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(command), content.loop_content_digest()).await?;
-                }
+                assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(command), content.loop_content_digest()).await?;
                 let (world, _) = scope_of(&fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
                 // Roots in fixed order, then their nested entries; each row carries its ancestry,
                 // so an entry inside an already moved match travels with it, never twice.

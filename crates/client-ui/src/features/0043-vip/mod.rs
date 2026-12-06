@@ -65,6 +65,41 @@ mod tests {
     }
 
     #[test]
+    fn vip_unavailable_detail_is_feedback_and_preserves_the_list() -> Result<(), &'static str> {
+        let confirmed = r#"{"entries":[]}"#;
+        let mut panel = VipPanel {
+            selected: true,
+            revision: 7,
+            view: Some(confirmed.into()),
+            ..VipPanel::default()
+        };
+        for (view, feedback) in [
+            (
+                r#"{"reason":"holder_unavailable"}"#,
+                "VIP data is temporarily unavailable. Try again in a moment.",
+            ),
+            ("", "VIP service unavailable"),
+            (r#"{"reason":"unknown"}"#, "VIP service unavailable"),
+            ("{", "VIP service unavailable"),
+        ] {
+            request(&mut panel, Intent::Query(0)).ok_or("VIP query")?;
+            let bytes = vip::encode_result(9, 0, 0, 0, view).map_err(|_| "encode reply")?;
+            apply_result(
+                &mut panel,
+                &VipResponse {
+                    status: CommandStatus::Accepted,
+                    result: vip::decode_result(&bytes).map_err(|_| "decode reply")?,
+                },
+            );
+            assert_eq!(panel.feedback.as_deref(), Some(feedback));
+            assert!(!panel.pending);
+            assert_eq!(panel.revision, 7);
+            assert_eq!(panel.view.as_deref(), Some(confirmed));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn requests_every_operation_and_displays_refusals() {
         let mut panel = VipPanel {
             selected: true,

@@ -972,3 +972,6 @@ fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult
 
 #[path = "tracked_drop_tests.rs"]
 mod tracked_drops;
+
+#[path = "audit_cases.rs"]
+mod audit_cases;

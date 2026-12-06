@@ -7,6 +7,7 @@ use super::*;
 use oteryn_gameplay_items::mail::{STAMPED_LETTER_KEY, STAMPED_PARCEL_KEY};
 
 const MAIL_ROOTS_MAX: i64 = 50_000;
+const LEGACY_RENT_WARNING_REVISION: &str = "house-rent-warning";
 
 #[derive(Debug, Clone, Copy)]
 pub enum MailInboxRead {
@@ -48,7 +49,11 @@ impl DurabilityRoot {
             };
             let rows = sqlx::query(
                 "SELECT uuid_send(x.item_instance_id) AS item, i.definition_family,
-                        i.definition_production_key, i.definition_revision_ref, i.quantity
+                        i.definition_production_key, i.definition_revision_ref, i.quantity,
+                        CASE WHEN i.definition_production_key=$7 AND i.definition_revision_ref=$8
+                         THEN game_house_rent_legacy_warning_text(
+                           i.world_id,i.item_instance_id,i.minted_transaction_id,x.character_id)
+                        END AS legacy_warning_text
                  FROM game_item_character_inbox_locations x
                  JOIN game_item_instances i USING(item_instance_id,world_id)
                  WHERE x.character_id=encode($1,'hex')::uuid AND x.world_id=encode($2,'hex')::uuid
@@ -60,23 +65,37 @@ impl DurabilityRoot {
             ).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
                 .bind(item.as_ref().map(|item| item.as_slice())).bind(definition_key).bind(limit)
                 .bind(STAMPED_PARCEL_KEY).bind(STAMPED_LETTER_KEY)
+                .bind(LEGACY_RENT_WARNING_REVISION)
                 .fetch_all(&mut *tx).await?;
-            let inventory = rows.iter().map(|row| -> LoopResult<InventoryItem> {
-                let id: Vec<u8> = row.try_get("item")?;
-                Ok(InventoryItem {
-                    item_instance_id: id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-                    definition: definition_of(row)?,
-                    quantity: stored_u32(row.try_get("quantity")?)?,
-                })
-            }).collect::<LoopResult<Vec<_>>>().map_err(view_error)?;
-            let view = match requested {
-                MailInboxRead::Locker => {
-                    if i64::try_from(inventory.len()).map_err(|_| DurabilityError::InvalidStoredState)? > MAIL_ROOTS_MAX {
-                        return Err(DurabilityError::InvalidStoredState);
+            if i64::try_from(rows.len()).map_err(|_| DurabilityError::InvalidStoredState)? > MAIL_ROOTS_MAX {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            let mut inventory = Vec::with_capacity(rows.len());
+            for row in &rows {
+                let mut definition = definition_of(row).map_err(view_error)?;
+                let legacy_warning_text: Option<String> = row.try_get("legacy_warning_text")?;
+                if definition.production_key == STAMPED_LETTER_KEY
+                    && definition.revision_ref == LEGACY_RENT_WARNING_REVISION
+                {
+                    if legacy_warning_text.is_none() {
+                        // This revision has no catalogue entry. An unproven
+                        // warning cannot prevent the rest of the Inbox loading.
+                        continue;
                     }
-                    Some(MailInboxView::Locker(inventory))
+                    definition.revision_ref = "definition-r1".into();
                 }
-                MailInboxRead::Parcel(item) => if let Some(container) = inventory.into_iter().next() {
+                let id: Vec<u8> = row.try_get("item")?;
+                inventory.push((InventoryItem {
+                    item_instance_id: id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+                    definition,
+                    quantity: stored_u32(row.try_get("quantity")?).map_err(view_error)?,
+                }, legacy_warning_text));
+            }
+            let view = match requested {
+                MailInboxRead::Locker => Some(MailInboxView::Locker(
+                    inventory.into_iter().map(|(item, _)| item).collect()
+                )),
+                MailInboxRead::Parcel(item) => if let Some((container, _)) = inventory.into_iter().next() {
                     let entries = load_nested_entries(&mut tx, item).await.map_err(view_error)?;
                     let fluids = super::super::item_transfer::load_fluids(&mut tx, &entries).await?;
                     Some(MailInboxView::Parcel(LoopContainer {
@@ -85,7 +104,7 @@ impl DurabilityRoot {
                 } else {
                     None
                 },
-                MailInboxRead::Letter(item) => if let Some(letter) = inventory.into_iter().next() {
+                MailInboxRead::Letter(item) => if let Some((letter, legacy_warning_text)) = inventory.into_iter().next() {
                     let (text, writer_name, written_at_unix_ms) =
                         sqlx::query_as::<_, (String, Option<String>, Option<i64>)>(
                             "SELECT t.text, r.name, CASE WHEN isfinite(t.written_at)
@@ -93,7 +112,8 @@ impl DurabilityRoot {
                              FROM game_item_texts t LEFT JOIN game_character_roots r
                                ON r.character_id=t.writer_character_id
                              WHERE t.item_instance_id=encode($1,'hex')::uuid",
-                        ).bind(item.as_slice()).fetch_optional(&mut *tx).await?.unwrap_or_default();
+                        ).bind(item.as_slice()).fetch_optional(&mut *tx).await?
+                            .unwrap_or_else(|| (legacy_warning_text.unwrap_or_default(), None, None));
                     Some(MailInboxView::Letter(letter.definition, CarriedItemText {
                         text, writer_name, written_at_unix_ms,
                     }))

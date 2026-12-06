@@ -60,6 +60,7 @@ mod tests {
             cooldown_groups: vec![],
             rune_item,
             needs_direction: None,
+            target_or_direction: None,
         }
     }
     #[test]

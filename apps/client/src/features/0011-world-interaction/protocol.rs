@@ -169,6 +169,42 @@ macro_rules! dispatch {
 }
 pub(in crate::play) use dispatch;
 
+#[cfg(test)]
+mod audit_recovery_tests {
+    #[tokio::test]
+    async fn coin_converter_recovery_keeps_each_committed_variant_and_authoritative_charges()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L05-013
+        use crate::combat_input::{CombatCommand, CombatReport};
+        use crate::play::{Stepper, play_channel};
+        use oteryn_client_runtime::world_interaction::{Action, Command, Response, Target};
+        use oteryn_session::{ItemEntry, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
+        use std::{num::{NonZeroU32, NonZeroU64}, time::Duration};
+        struct Peer(&'static str);
+        impl Stepper for Peer {
+            async fn world_context_response(&mut self, _: &Command, _: bool) -> Result<Response, SessionError> { Ok(Response::Feedback(format!("Use: {} completed", self.0))) }
+            async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> { Err(SessionError::SessionUnusable) }
+            async fn serve(&mut self, _: Duration) -> Result<(), SessionError> { Ok(()) }
+            fn drain(&mut self) -> Vec<SessionEvent> { vec![] }
+            async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> { Err(SessionError::SessionUnusable) }
+            async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> { Ok(None) }
+        }
+        for (index, variant) in ["charged-small", "charged-large", "timed-small", "timed-large"].into_iter().enumerate() {
+            let (link, _, outbox) = play_channel();
+            outbox.world_context_initialize(true, false);
+            let handle = NonZeroU64::new(u64::try_from(index + 1)?) .ok_or("handle")?;
+            let mut peer = Peer(variant);
+            outbox.world_context_run(&mut peer, &Command { target: Target::Item(handle), action: Action::Use, selection: None }).await?;
+            let remaining = ItemEntry { handle, item_definition_ref: NonZeroU32::new(100 + u32::try_from(index)?).ok_or("definition")?, appearance_id: 1, count: NonZeroU32::new(9).ok_or("charge")?, sub_type: u32::try_from(index)? };
+            outbox.inventory_initialize(Some(oteryn_session::CharacterInventory { entries: vec![remaining], ..Default::default() }), true);
+            let panel = link.inventory_panel();
+            assert_eq!(panel.inventory.ok_or("snapshot")?.entries, vec![remaining]);
+            assert!(link.world_context_feedback().as_deref().is_some_and(|text| text.contains(variant)));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
     pub(crate) fn bevy_world_look_selected(&self) {
