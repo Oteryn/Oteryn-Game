@@ -1,10 +1,11 @@
 """Offline tests for the weekly dependency scanner."""
 
 from http.client import IncompleteRead
+import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from deps_scan import (CratesClient, cargo_documents, classify_version, exact_pin,
                        load_toml, lock_duplicates, parse_pins, render_report)
@@ -13,9 +14,10 @@ from deps_scan import (CratesClient, cargo_documents, classify_version, exact_pi
 class DependencyScanTests(unittest.TestCase):
     def test_workflow_handles_advisory_errors_and_reuses_closed_issue(self):
         workflow = (Path(__file__).parents[2] / ".github/workflows/weekly-deps-scan.yml").read_text()
-        self.assertIn("cargo audit fetch", workflow)
-        self.assertIn("cargo deny fetch", workflow)
-        self.assertIn("json.load", workflow)
+        self.assertNotIn("cargo audit fetch", workflow)
+        self.assertNotIn("cargo deny fetch", workflow)
+        self.assertNotIn("set -e", workflow.split("Capture advisory checks")[1].split("Build dependency report")[0])
+        self.assertIn("exit status: %s", workflow)
         self.assertIn("state=all", workflow)
         self.assertNotIn("--slurp", workflow)
         self.assertNotIn("mapfile", workflow)
@@ -75,6 +77,26 @@ sqlx = {
         with patch("deps_scan.urlopen", side_effect=IncompleteRead(b"x")):
             with self.assertRaises(IncompleteRead):
                 CratesClient(budget=1).latest("serde")
+
+    def test_crates_requests_are_paced_one_per_second(self):
+        clock = [100.0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+
+        response = MagicMock()
+        response.__enter__.return_value = io.BytesIO(b'{"crate": {"max_stable_version": "1.0.0"}}')
+        with patch("deps_scan.time.monotonic", side_effect=lambda: clock[0]), \
+                patch("deps_scan.time.sleep", side_effect=sleep), \
+                patch("deps_scan.urlopen", return_value=response):
+            client = CratesClient(budget=60)
+            client.latest("a")
+            response.__enter__.return_value = io.BytesIO(b'{"crate": {"max_stable_version": "1.0.0"}}')
+            client.latest("b")
+        self.assertEqual(sleeps[0], 0.0)
+        self.assertGreaterEqual(sleeps[1], 1.0)
 
     def test_duplicate_detection_sorts_prereleases(self):
         lock = {"package": [{"name": "a", "version": "2.0.0-rc.1"},

@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 USER_AGENT = "oteryn-deps-scan"
 NETWORK_BUDGET_SECONDS = 600
 REQUEST_TIMEOUT_SECONDS = 5
+# crates.io crawler policy: at most one request per second.
+REQUEST_INTERVAL_SECONDS = 1.0
 
 
 def version_tuple(version):
@@ -138,11 +140,14 @@ def cargo_documents(root):
 class CratesClient:
     def __init__(self, budget=NETWORK_BUDGET_SECONDS):
         self.deadline = time.monotonic() + budget
+        self.next_request = 0.0
 
     def latest(self, name):
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("dependency lookup time budget exhausted")
+        time.sleep(max(0.0, self.next_request - time.monotonic()))
+        self.next_request = time.monotonic() + REQUEST_INTERVAL_SECONDS
         request = Request(f"https://crates.io/api/v1/crates/{quote(name, safe='')}",
                           headers={"User-Agent": USER_AGENT})
         with urlopen(request, timeout=min(REQUEST_TIMEOUT_SECONDS, remaining)) as response:

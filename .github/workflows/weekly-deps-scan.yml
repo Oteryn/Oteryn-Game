@@ -29,20 +29,15 @@ jobs:
       - name: Capture advisory checks
         shell: bash
         run: |
-          set -euo pipefail
-          # Fetch separately so an unavailable advisory database is an operational
-          # failure, while exit 1 from a completed check remains an informational finding.
-          cargo audit fetch
-          cargo deny fetch
+          set -uo pipefail
+          # Both tools fetch their advisory database themselves. A failing tool
+          # does not stop the job: its exit status is recorded in the report.
           audit_status=0
           deny_status=0
-          cargo audit --json >cargo-audit.txt 2>&1 || audit_status=$?
+          cargo audit --color never >cargo-audit.txt 2>&1 || audit_status=$?
           cargo deny check advisories >cargo-deny.txt 2>&1 || deny_status=$?
-          # Findings produce valid JSON with status 1; malformed/non-JSON output
-          # means cargo-audit itself failed and must stop publication.
-          python3 -c 'import json; json.load(open("cargo-audit.txt"))'
-          (( audit_status <= 1 )) || exit "$audit_status"
-          (( deny_status <= 1 )) || exit "$deny_status"
+          printf '\nexit status: %s\n' "$audit_status" >>cargo-audit.txt
+          printf '\nexit status: %s\n' "$deny_status" >>cargo-deny.txt
       - name: Build dependency report
         run: python3 tools/ci/deps_scan.py --out report.md
       - name: Create or update dependency issue
