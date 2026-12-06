@@ -15,7 +15,8 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceTransformKind};
 use crate::foundation::CommandRef;
-use oteryn_protocol_oteryn::item_rotate::{MAX_REQUEST_BYTES, UseDisposition as Reply};
+use item_rotate::UseDisposition as Reply;
+use oteryn_protocol_oteryn::{item_rotate, world_object};
 use sqlx::Row;
 
 pub enum ChannelRotateTarget {
@@ -91,15 +92,15 @@ impl DurabilityRoot {
         target: ChannelRotateTarget,
         native: &NativeGameplayState,
     ) -> Result<Reply, DurabilityError> {
+        let max_intent_bytes = match command_type {
+            item_rotate::COMMAND_TYPE_ITEM_ROTATE => item_rotate::MAX_REQUEST_BYTES,
+            world_object::COMMAND_TYPE_USE_INTENT => world_object::MAX_USE_INTENT_BYTES,
+            _ => return Ok(Reply::Rejected),
+        };
         if intent.is_empty()
-            || intent.len() > MAX_REQUEST_BYTES
+            || intent.len() > max_intent_bytes
             || command.game_session_id() != fence.game_session_id
             || scope.content_generation != native.source_digest()
-            || !matches!(
-                command_type,
-                oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
-                    | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-            )
         {
             return Ok(Reply::Rejected);
         }

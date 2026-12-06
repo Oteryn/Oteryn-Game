@@ -35,15 +35,11 @@ fn receipt_selected(session: &ServeState, command_type: u32) -> bool {
         && session.selected_capabilities.command_selected(command_type)
 }
 
-pub(super) async fn probe_before_staff_refresh(
+pub(super) async fn probe_ready_frame(
     authority: &impl FreshAdmissionAuthority,
     session: &ServeState,
-    next: &poll::Next,
+    frame: &[u8],
 ) -> Option<Option<Dispatch>> {
-    let frame = match next {
-        poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => frame,
-        _ => return None,
-    };
     if session.reconcile_original_bank
         || !matches!(
             command_session_matches(frame, session.admitted, session.require_session_binding),

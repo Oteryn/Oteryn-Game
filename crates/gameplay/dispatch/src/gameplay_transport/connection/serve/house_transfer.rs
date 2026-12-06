@@ -245,8 +245,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         );
         service_cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+        let mut deferred_timer = None;
         loop {
-            let event = {
+            let timer_was_deferred = deferred_timer.is_some();
+            let event = if let Some(timer) = deferred_timer.take() {
+                Ok(timer)
+            } else {
                 let mut sequence = admitted.continuity.server_sequence;
                 zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
                     .await
@@ -282,6 +286,30 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     }
                     return Err(end);
                 }
+            };
+            let mut priority_reply = None;
+            let event = if !timer_was_deferred
+                && !matches!(event, house_hireling::step::Event::Input(_))
+                && let Some(input) = queue.ready_receipt(stream, generation).await
+            {
+                if matches!(
+                    command_session_matches(&input.frame, admitted, require_session_binding),
+                    Ok(true)
+                ) && let Ok(command) = decode_wire_envelope(&input.frame)
+                    .and_then(|envelope| envelope.client_command(generation))
+                    && command.command_id == commands.next_command_id()
+                {
+                    priority_reply = routing::receipt::replay(authority, &admitted, command).await;
+                }
+                if priority_reply.is_some() {
+                    deferred_timer = Some(event);
+                    house_hireling::step::Event::Input(input)
+                } else {
+                    queue.return_input(input);
+                    event
+                }
+            } else {
+                event
             };
             if matches!(
                 event,
@@ -385,7 +413,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 integrity.admit().await
             };
             let new_command = command.command_id == commands.next_command_id();
-            let replayed = if new_command {
+            let replayed = if priority_reply.is_some() {
+                priority_reply
+            } else if new_command {
                 routing::receipt::replay(authority, &admitted, command).await
             } else {
                 None

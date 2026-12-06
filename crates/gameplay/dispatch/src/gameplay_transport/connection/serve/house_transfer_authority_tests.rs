@@ -893,6 +893,18 @@ fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(),
 
 #[test]
 fn house_receipt_replay_precedes_due_staff_refresh() -> Result<(), String> {
+    house_receipt_replay(IDLE_LIVENESS)
+}
+
+#[test]
+fn house_ready_receipt_wins_liveness_timer_tie() -> Result<(), String> {
+    house_receipt_replay(LivenessPolicy {
+        interval: VISIBILITY_REFRESH,
+        ..IDLE_LIVENESS
+    })
+}
+
+fn house_receipt_replay(policy: LivenessPolicy) -> Result<(), String> {
     struct LostControl;
     impl FreshAdmissionAuthority for LostControl {
         async fn admit(
@@ -925,7 +937,7 @@ fn house_receipt_replay_precedes_due_staff_refresh() -> Result<(), String> {
         }
     }
 
-    run_command_test(|| async {
+    run_command_test(move || async move {
         use oteryn_protocol_oteryn::{
             ClientCommandValue, decode_command_result, encode_client_command,
             house_rotation as wire,
@@ -942,7 +954,7 @@ fn house_receipt_replay_precedes_due_staff_refresh() -> Result<(), String> {
                 &LostControl,
                 &mut None,
                 Join {
-                    policy: IDLE_LIVENESS,
+                    policy,
                     integrity: &mut integrity::Integrity::default(),
                     require_session_binding: false,
                     deadline: None,
@@ -964,7 +976,7 @@ fn house_receipt_replay_precedes_due_staff_refresh() -> Result<(), String> {
                     break;
                 }
             }
-            tokio::time::advance(VISIBILITY_REFRESH).await;
+            tokio::time::sleep(VISIBILITY_REFRESH).await;
             let frame = encode_client_command(
                 1,
                 &ClientCommandValue {
@@ -997,7 +1009,8 @@ fn house_receipt_replay_precedes_due_staff_refresh() -> Result<(), String> {
             }
         };
         let (_, result) = tokio::time::timeout(Duration::from_secs(3), async {
-            tokio::join!(serving, driving)
+            let (reply, end) = tokio::join!(biased; driving, serving);
+            (end, reply)
         })
         .await
         .map_err(|e| e.to_string())?;

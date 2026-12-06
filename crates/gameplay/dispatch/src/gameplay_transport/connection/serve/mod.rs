@@ -533,6 +533,7 @@ where
             }
         }
         let mut live_started = false;
+        let mut deferred_timer = None;
         loop {
             if !authority.remember_activity_connection(session.admitted) {
                 return ServeEnd::Disconnected.finish(session.admitted);
@@ -563,7 +564,39 @@ where
                 authority.player_trade_disconnected(session.admitted.game_session_id);
                 return end.finish(authority.current_activity_connection(session.admitted));
             }
-            let next = poll::next(stream, authority, &mut session).await;
+            let mut priority_reply = None;
+            let next = if let Some(next) = deferred_timer.take() {
+                next
+            } else {
+                let next = poll::next(stream, authority, &mut session).await;
+                let closing_timer = matches!(next, poll::Next::Probe)
+                    || tokio::time::Instant::now() >= next_staff_refresh
+                        && !matches!(
+                            next,
+                            poll::Next::Frame(_) | poll::Next::Held(..) | poll::Next::StepDue
+                        );
+                if closing_timer
+                    && session.buffered.is_none()
+                    && let Some(frame) =
+                        poll::ready_receipt_input(stream, &mut session.frames, session.generation)
+                            .await
+                {
+                    priority_reply = command::probe_ready_frame(authority, &session, &frame)
+                        .await
+                        .flatten();
+                    if priority_reply.is_some() {
+                        // Give a ready receipt one turn without skipping the
+                        // timer or opening the live mutation path early.
+                        deferred_timer = Some(next);
+                        poll::Next::Frame(Ok(frame))
+                    } else {
+                        session.frames.put_back(Ok(frame));
+                        next
+                    }
+                } else {
+                    next
+                }
+            };
             if !live_started {
                 operator_event(&format!(
                     "event=connection_live_started phase={}",
@@ -597,8 +630,15 @@ where
             // A ready command can replay after losing live control. A miss
             // still crosses the ordinary staff refresh and activity barrier.
             let staff_due = tokio::time::Instant::now() >= next_staff_refresh;
-            let replayed = if staff_due {
-                command::probe_before_staff_refresh(authority, &session, &next).await
+            let replayed = if priority_reply.is_some() {
+                Some(priority_reply)
+            } else if staff_due {
+                match &next {
+                    poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => {
+                        command::probe_ready_frame(authority, &session, frame).await
+                    }
+                    _ => None,
+                }
             } else {
                 None
             };

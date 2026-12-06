@@ -201,6 +201,42 @@ impl Queue {
         });
     }
 
+    pub(in crate::gameplay_transport::connection::serve) async fn ready_receipt(
+        &mut self,
+        stream: &mut (impl AsyncRead + Unpin),
+        generation: u64,
+    ) -> Option<inbound::Input> {
+        if self.buffered.is_some() {
+            return None;
+        }
+        let (frame, arrived_while_buffered, received_at) =
+            if let Some((frame, _, _)) = self.held.front() {
+                if !super::super::poll::is_receipt_input(frame, generation) {
+                    return None;
+                }
+                self.held.pop_front()?
+            } else {
+                let frame =
+                    super::super::poll::ready_receipt_input(stream, &mut self.frames, generation)
+                        .await?;
+                (frame, false, tokio::time::Instant::now())
+            };
+        Some(inbound::Input {
+            frame,
+            arrived_while_buffered,
+            received_at,
+            buffered_original: false,
+        })
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn return_input(
+        &mut self,
+        input: inbound::Input,
+    ) {
+        self.held
+            .push_front((input.frame, input.arrived_while_buffered, input.received_at));
+    }
+
     pub(in crate::gameplay_transport::connection::serve) async fn next<S: AsyncRead + Unpin>(
         &mut self,
         stream: &mut S,

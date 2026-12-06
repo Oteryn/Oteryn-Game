@@ -149,8 +149,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return ingress.complete_item_move(reference, outcome);
             }
             ItemMutationReceipt::ChannelRotation { intent, reply, .. } => (
-                match self
-                    .root
+                self.root
                     .read_channel_rotation_receipt(
                         self.character,
                         fence,
@@ -159,10 +158,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         intent.clone(),
                     )
                     .await
-                {
-                    Ok(result) => result.unwrap_or(UseDisposition::Rejected),
-                    Err(_) => UseDisposition::Exhausted,
-                },
+                    .ok()?
+                    .unwrap_or(UseDisposition::Rejected),
                 *reply,
             ),
             ItemMutationReceipt::HouseItemRotation {
@@ -173,9 +170,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root
                     .reconcile_house_item_action(self.holder, fence, house, request)
                     .await
-                    .map_or(UseDisposition::Exhausted, |result| {
-                        result.map_or(UseDisposition::NotPossible, |result| result.disposition)
-                    }),
+                    .ok()?
+                    .map_or(UseDisposition::NotPossible, |result| result.disposition),
                 *reply,
             ),
             ItemMutationReceipt::HouseBaseDecoration {
@@ -194,9 +190,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         intent,
                     )
                     .await
-                    .map_or(UseDisposition::Exhausted, |result| {
-                        result.unwrap_or(UseDisposition::NotPossible)
-                    }),
+                    .ok()?
+                    .unwrap_or(UseDisposition::NotPossible),
                 *reply,
             ),
             ItemMutationReceipt::InboxWithdrawal(item) => {
@@ -294,6 +289,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Recover the original command in its retained loss scope. Live admission
     /// verifies replacement authority first, since a proven Move can finish
     /// its pending quest collection. Recovery does not grant control.
+    /// A failed receipt read here is IssuedUnknown. Returning None preserves
+    /// the original reservation and receipt so a successor can retry recovery.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let Some((reference, wire, receipt)) = ingress.pending_use_receipt(lost.game_session_id)?
@@ -326,9 +323,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                 )
                 .await;
-            let disposition = match result {
-                Ok(Some(CommandReceipt::Stale)) => Some(UseDisposition::StaleState),
-                Ok(Some(CommandReceipt::HouseItem(result))) => {
+            let disposition = match result.ok()? {
+                Some(CommandReceipt::Stale) => Some(UseDisposition::StaleState),
+                Some(CommandReceipt::HouseItem(result)) => {
                     if let Some(actor) = lost.runtime_actor {
                         let request =
                             crate::durability::consume_transform::ConsumeTransformRequest {
@@ -341,9 +338,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     Some(UseDisposition::Committed)
                 }
-                Ok(Some(_)) => Some(UseDisposition::Committed),
-                Ok(None) => None,
-                Err(_) => Some(UseDisposition::Exhausted),
+                Some(_) => Some(UseDisposition::Committed),
+                None => None,
             };
             if let Some(disposition) = disposition {
                 return if let Some(reply) = rotation {
@@ -489,13 +485,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .root
                     .reconcile_house_item_action(self.holder, fence, &house, &request)
                     .await
+                    .ok()?
                 {
-                    Ok(Some(result)) => {
+                    Some(result) => {
                         let _ = self.finish_house_clue(actor, &request, &result).await;
                         result.disposition
                     }
-                    Err(_) => UseDisposition::Exhausted,
-                    Ok(None) => {
+                    None => {
                         self.states
                             .spell_states
                             .lock()
