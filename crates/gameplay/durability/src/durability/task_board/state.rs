@@ -62,6 +62,7 @@ pub(super) async fn load(
         .bind(character).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     Ok(TaskBoardView {
         daily_reroll_at: 0,
+        daily_reset_day: None,
         delivery_definition_refs: BTreeMap::new(),
         balances: balances(&tracks),
         data,
@@ -84,10 +85,7 @@ pub(super) struct DailyReset {
 
 impl DailyReset {
     pub fn claim_at(&self, data: &TaskBoardData) -> u64 {
-        if data
-            .daily_bounty_claim_day
-            .is_some_and(|day| day >= self.day)
-        {
+        if data.daily_bounty_claimed_for_committed_reset(self.day) {
             self.next_at
         } else {
             self.started_at

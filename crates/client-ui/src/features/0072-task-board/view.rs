@@ -297,6 +297,7 @@ mod tests {
                 current: 0,
                 rerolls,
                 daily_reroll_at: 0,
+                daily_bounty_claimed_for_committed_reset: false,
                 offers: vec![task_board::full::BountyOffer {
                     elite,
                     dust: 560,

@@ -43,6 +43,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
                         | wire::full::CAPABILITY_WEEKLY_RESULTS_V1
                         | wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1
                         | wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1
+                        | wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1
                 )
         })
         .collect()
@@ -202,6 +203,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .continuity
             .selected_capabilities
             .contains(wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1);
+        let include_daily_bounty_claimed = admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1);
         let markers_generation_is_current = {
             let runtime = self.runtime.lock().await;
             let binding = runtime.binding();
@@ -330,7 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 daily_capability.then_some(&catalogue.items),
             )
             .and_then(|reply| {
-                if markers_selected {
+                let markers = if markers_selected {
                     let generation = self
                         .active_generation
                         .filter(|_| markers_generation_is_current)
@@ -342,29 +347,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 active.native_gameplay()?.creature_profiles(),
                             ))
                         });
-                    wire::full::encode_reply_with_markers(
-                        &reply,
-                        projection::markers(
-                            &result,
-                            generation.map(|(digest, races, _)| (digest, races)),
-                            |key, revision| {
-                                catalogue
-                                    .creatures
-                                    .binary_search_by(|creature| creature.race.as_str().cmp(key))
-                                    .is_ok()
-                                    && generation.is_some_and(|(_, _, profiles)| {
-                                        profiles.records.iter().any(|record| {
-                                            let target = &record.profile.target;
-                                            target.key == key && target.revision == revision
-                                        })
+                    projection::markers(
+                        &result,
+                        generation.map(|(digest, races, _)| (digest, races)),
+                        |key, revision| {
+                            catalogue
+                                .creatures
+                                .binary_search_by(|creature| creature.race.as_str().cmp(key))
+                                .is_ok()
+                                && generation.is_some_and(|(_, _, profiles)| {
+                                    profiles.records.iter().any(|record| {
+                                        let target = &record.profile.target;
+                                        target.key == key && target.revision == revision
                                     })
-                            },
-                        ),
+                                })
+                        },
                     )
-                    .ok()
                 } else {
-                    wire::full::encode_reply(&reply).ok()
-                }
+                    wire::full::Markers::default()
+                };
+                wire::full::encode_reply_with_extensions(&reply, markers, include_daily_bounty_claimed)
+                    .ok()
             })
         };
         encoded.map_or(TaskBoardReply::Unavailable, TaskBoardReply::Payload)

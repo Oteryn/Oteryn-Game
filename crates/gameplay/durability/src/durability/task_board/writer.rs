@@ -131,6 +131,7 @@ impl DurabilityRoot {
             super::entitlements::synchronize(&mut tx, fence, &mut before.data, &catalogue).await?;
             let daily_reset = if credit_kill { None } else { state::daily_reset(&mut tx, fence).await? };
             if let Some(reset) = &daily_reset {
+                before.daily_reset_day = Some(reset.day);
                 before.daily_reroll_at = reset.claim_at(&before.data);
             }
             let mut view = before.clone();
@@ -142,7 +143,7 @@ impl DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice()).bind(super::super::character_build::NO_VOCATION)
                     .fetch_one(&mut **tx).await?;
                 let ctx = TaskBoardContext { level: view.level, now_unix_seconds: view.database_now,
-                    period: view.period, reset_day: daily_reset.as_ref().map(|reset| reset.day), creatures: &catalogue.creatures, available_gold: gold,
+                    period: view.period, reset_day: view.daily_reset_day, creatures: &catalogue.creatures, available_gold: gold,
                     reroll_tokens: view.reroll_tokens, has_vocation };
                 let seed: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())")
                     .fetch_one(&mut **tx).await?;
