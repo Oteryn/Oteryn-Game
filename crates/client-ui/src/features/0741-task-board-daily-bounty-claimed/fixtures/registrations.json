@@ -1,0 +1,17 @@
+[
+  {
+    "mechanic": "0741-task-board-daily-bounty-claimed",
+    "kind": "handlers",
+    "id": "0741-task-board-daily-bounty-claimed-unsupported",
+    "status": "unsupported",
+    "reason": "The native Task Board does not consume committed-reset claim status yet.",
+    "commands": [],
+    "not_applicable": {
+      "state": "The capability adds no state domain.",
+      "protocol": "The native client retains its current Task Board reply codec.",
+      "view": "The native Task Board has no committed-reset claim indicator.",
+      "input": "The capability adds no input.",
+      "settings": "The capability adds no client setting."
+    }
+  }
+]

@@ -3183,6 +3183,7 @@ mod continuation_tests {
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let after = casts::ActorVitals { mana: 84, ..before };
         let mut outcome = oteryn_dev_client::CastOutcome {
@@ -3213,6 +3214,7 @@ mod continuation_tests {
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let mut outcome = oteryn_dev_client::CastOutcome {
             command_id: 1,

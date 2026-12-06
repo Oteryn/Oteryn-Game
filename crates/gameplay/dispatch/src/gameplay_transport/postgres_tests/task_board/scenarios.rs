@@ -143,6 +143,52 @@ async fn daily_bounty_claim(
     Ok((status, payload))
 }
 
+async fn assert_daily_bounty_claim_refresh(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    expected: bool,
+) -> TestResult {
+    let legacy = admitted.continuity.selected_capabilities;
+    let first = admitted.continuity.next_command_id;
+    let request = [full_request(4, 0, "")];
+    let legacy_refresh = serve_from(owner, admitted, first, &request).await?;
+    assert_eq!(legacy_refresh[0].1, CommandStatus::Accepted);
+
+    let capability = wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1;
+    let mut supported = legacy.as_slice().to_vec();
+    supported.push(capability);
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+            .ok_or("claim status selection")?;
+    assert!(admitted.continuity.selected_capabilities.contains(capability));
+    let first = admitted.continuity.next_command_id;
+    let refresh = serve_from(owner, admitted, first, &request).await?;
+    admitted.continuity.selected_capabilities = legacy;
+    assert_eq!(refresh[0].1, CommandStatus::Accepted);
+    let bytes = &refresh[0].2;
+    assert!(
+        wire::full::decode_reply(bytes).is_err(),
+        "the negotiated refresh must carry the claim status extension"
+    );
+    let (reply, markers) = wire::full::decode_reply_with_extensions(bytes, false, true)
+        .map_err(debug)?;
+    assert_eq!(reply.refusal, 0);
+    assert_eq!(
+        reply.bounty.daily_bounty_claimed_for_committed_reset,
+        expected
+    );
+    assert_eq!(
+        wire::full::encode_reply_with_extensions(&reply, markers, true).map_err(debug)?,
+        *bytes
+    );
+    assert_eq!(
+        wire::full::encode_reply(&reply).map_err(debug)?,
+        legacy_refresh[0].2
+    );
+    println!("<TASK_BOARD> POSTGRES_CASE_COMPLETED: committed_reset_claimed={expected}");
+    Ok(())
+}
+
 pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
@@ -154,6 +200,7 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
 
     let before = full_board(owner, admitted, 4, 0, "").await?;
     assert!(before.bounty.daily_reroll_at > 0);
+    assert_daily_bounty_claim_refresh(owner, admitted, false).await?;
     let first = admitted.continuity.next_command_id;
     let (status, payload) = daily_bounty_claim(owner, admitted, first).await?;
     assert_eq!(status, CommandStatus::Accepted);
@@ -168,7 +215,10 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     let refused = wire::full::decode_reply(&payload).map_err(debug)?;
     assert_eq!((refused.refusal, refused.bounty), (5, claimed.bounty.clone()));
 
+    assert_daily_bounty_claim_refresh(owner, admitted, true).await?;
+
     fixture_next_reset(harness).await?;
+    assert_daily_bounty_claim_refresh(owner, admitted, false).await?;
     let next = admitted.continuity.next_command_id;
     let mut stale = *admitted;
     let mut fence = stale.item_fence.ok_or("item fence")?;
@@ -188,6 +238,7 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     let after_reset = wire::full::decode_reply(&payload).map_err(debug)?;
     assert_eq!((after_reset.refusal, after_reset.bounty.rerolls), (0, claimed.bounty.rerolls + 1));
     assert!(after_reset.bounty.daily_reroll_at > claimed.bounty.daily_reroll_at);
+    assert_daily_bounty_claim_refresh(owner, admitted, true).await?;
     Ok(())
 }
 

@@ -62,6 +62,7 @@ pub(super) async fn load(
         .bind(character).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     Ok(TaskBoardView {
         daily_reroll_at: 0,
+        daily_reset_day: None,
         delivery_definition_refs: BTreeMap::new(),
         balances: balances(&tracks),
         data,
@@ -84,10 +85,7 @@ pub(super) struct DailyReset {
 
 impl DailyReset {
     pub fn claim_at(&self, data: &TaskBoardData) -> u64 {
-        if data
-            .daily_bounty_claim_day
-            .is_some_and(|day| day >= self.day)
-        {
+        if data.daily_bounty_claimed_for_committed_reset(self.day) {
             self.next_at
         } else {
             self.started_at
@@ -163,26 +161,30 @@ pub(super) async fn replay(
     request: &TaskBoardCommand,
     binding: &[u8],
 ) -> Result<Option<TaskBoardCommit>, super::writer::Error> {
+    use super::writer::Error;
+
+    let read_failed = |error: sqlx::Error| Error::TaskBoardReadFailed(error.into());
+    let invalid_receipt = |_| Error::TaskBoardReadFailed(DurabilityError::InvalidStoredState);
     let (kind, cause, ordinal) = cause_key(request.cause);
     let row = sqlx::query("SELECT cause_kind,request_binding,reply,refusal FROM game_task_board_receipts WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric")
         .bind(fence.character_id.as_bytes().as_slice()).bind(cause.as_slice())
-        .bind(ordinal.to_string()).fetch_optional(&mut **tx).await.map_err(DurabilityError::from)?;
+        .bind(ordinal.to_string()).fetch_optional(&mut **tx).await.map_err(read_failed)?;
     let Some(row) = row else { return Ok(None) };
     if row
         .try_get::<String, _>("cause_kind")
-        .map_err(DurabilityError::from)?
+        .map_err(read_failed)?
         != kind
         || row
             .try_get::<Vec<u8>, _>("request_binding")
-            .map_err(DurabilityError::from)?
+            .map_err(read_failed)?
             != binding
     {
-        return Err(super::writer::Error::ConflictingOccurrence);
+        return Err(Error::ConflictingOccurrence);
     }
-    let view = serde_json::from_value(row.try_get("reply").map_err(DurabilityError::from)?)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let refusal = serde_json::from_value(row.try_get("refusal").map_err(DurabilityError::from)?)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let view = serde_json::from_value(row.try_get("reply").map_err(read_failed)?)
+        .map_err(invalid_receipt)?;
+    let refusal = serde_json::from_value(row.try_get("refusal").map_err(read_failed)?)
+        .map_err(invalid_receipt)?;
     Ok(Some(TaskBoardCommit {
         view,
         refusal,

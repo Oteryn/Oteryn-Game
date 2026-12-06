@@ -269,13 +269,21 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             super::super::character_authority::assert_recovery_fence(&mut tx, &recovery).await?;
-            if super::super::character_progression::assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Err(DurabilityError::Unavailable);
-            }
-            let row = sqlx::query("SELECT tool_definition_family,tool_definition_production_key,tool_definition_revision_ref,placement,transformed_item_id FROM game_terrain_tool_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid")
+            let receipt_query = || sqlx::query("SELECT tool_definition_family,tool_definition_production_key,tool_definition_revision_ref,placement,transformed_item_id FROM game_terrain_tool_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
-                .bind(command.command_id().get().to_string()).bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-                .fetch_optional(&mut *tx).await?;
+                .bind(command.command_id().get().to_string()).bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice());
+            use super::super::character_progression::{assert_item_only_fence, observe_item_only_fence};
+            let mut row = receipt_query().fetch_optional(&mut *tx).await?;
+            if row.is_some() {
+                if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Err(DurabilityError::Unavailable);
+                }
+            } else {
+                if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Err(DurabilityError::Unavailable);
+                }
+                row = receipt_query().fetch_optional(&mut *tx).await?;
+            }
             let observation = row.map(|row| -> StoredResult<Option<TerrainUseObservation>> {
                 let family: Option<String> = row.try_get("tool_definition_family")?;
                 let key: Option<String> = row.try_get("tool_definition_production_key")?;

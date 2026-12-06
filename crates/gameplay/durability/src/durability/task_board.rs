@@ -74,6 +74,9 @@ pub struct TaskBoardView {
     pub reroll_tokens: u64,
     #[serde(default)]
     pub daily_reroll_at: u64,
+    /// Committed reset day used by the command and frozen with its receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_reset_day: Option<i64>,
     /// Canonical Item references from the catalogue used for this receipt.
     #[serde(default)]
     pub delivery_definition_refs: BTreeMap<u16, u32>,

@@ -1,6 +1,7 @@
 //! HOUSE-ITEM-WIRE-1: atomic fenced furniture conversion and custody.
+use super::consume_transform::HouseActionContext;
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
 };
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
@@ -18,6 +19,20 @@ pub struct HouseWrapCommand {
     pub house: HouseId,
     pub command: u64,
     pub request: Request,
+    /// Fenced House actor position for a capability 737 click.
+    pub reach_origin: Option<[i32; 3]>,
+}
+
+fn wrap_refusal(error: sqlx::Error) -> Result<Reply, DurabilityError> {
+    let refusal = match error.as_database_error().map(|e| e.message()) {
+        Some("PODIUM_STALE_SESSION" | "WRAP_STALE") => Refusal::Stale,
+        Some("WRAP_NO_ACCESS") => Refusal::NoAccess,
+        Some("WRAP_NOT_WRAPABLE") => Refusal::NotWrapable,
+        Some("WRAP_BLOCKED") => Refusal::Blocked,
+        Some("WRAP_INVENTORY_FULL") => Refusal::InventoryFull,
+        _ => return Err(error.into()),
+    };
+    Ok(Reply::Refused(refusal))
 }
 
 impl DurabilityRoot {
@@ -39,9 +54,42 @@ impl DurabilityRoot {
             house,
             command,
             request,
+            reach_origin,
         } = input;
         if fence.runtime_scope != house.runtime_scope()? {
             return Ok(Reply::Refused(Refusal::NotInHouse));
+        }
+        let node_for_replay = node.clone();
+        let house_for_replay = house.clone();
+        let replay = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let fact = node_for_replay.fact();
+            let receipt: Option<String> = match sqlx::query_scalar("SELECT game_house_furniture_wrap_replay(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,$10::text::numeric,encode($11,'hex')::uuid,$12::text::numeric,$13::smallint,$14)::text")
+                .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.connection_generation.get().to_string()).bind(fence.character_lease_generation.to_string())
+                .bind(fence.scope_ownership_generation.get().to_string()).bind(fact.node_id().as_bytes().as_slice())
+                .bind(fact.registration_revision().to_string()).bind(house_for_replay.world_id().as_bytes().as_slice())
+                .bind(house_for_replay.house_key()).bind(command.to_string()).bind(request.item.as_slice())
+                .bind(request.acl_revision.to_string()).bind(request.action as i16).bind(request.encode())
+                .fetch_one(&mut *tx).await
+            {
+                Ok(receipt) => receipt,
+                Err(error) => return wrap_refusal(error).map(Some),
+            };
+            let result = if let Some(receipt) = receipt {
+                if super::runtime_scope_assignment::observe_current_incarnation(&mut tx, &node_for_replay).await? {
+                    Some(Reply::Committed(receipt.parse().map_err(|_| DurabilityError::InvalidStoredState)?))
+                } else {
+                    Some(Reply::Refused(Refusal::Stale))
+                }
+            } else {
+                None
+            };
+            commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await?;
+        if let Some(reply) = replay {
+            return Ok(reply);
         }
         // Crystal src/items/decay/decay.cpp:29-54 runs deadlines independently
         // of map observers. Resolve the current phase before choosing wrapability.
@@ -77,16 +125,33 @@ impl DurabilityRoot {
                 .bind(request.encode()).bind(after).bind(capacity).bind(backpack).fetch_one(&mut *tx).await;
             let row = match result {
                 Ok(row) => row,
-                Err(error) => return match error.as_database_error().map(|e| e.message()) {
-                    Some("PODIUM_STALE_SESSION" | "WRAP_STALE") => Ok(Reply::Refused(Refusal::Stale)),
-                    Some("WRAP_NO_ACCESS") => Ok(Reply::Refused(Refusal::NoAccess)),
-                    Some("WRAP_NOT_WRAPABLE") => Ok(Reply::Refused(Refusal::NotWrapable)),
-                    Some("WRAP_BLOCKED") => Ok(Reply::Refused(Refusal::Blocked)),
-                    Some("WRAP_INVENTORY_FULL") => Ok(Reply::Refused(Refusal::InventoryFull)),
-                    _ => Err(error.into()),
-                },
+                Err(error) => return wrap_refusal(error),
             };
             let revision = row.try_get::<String,_>(0)?.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+            if let Some(origin) = reach_origin {
+                // The fresh receipt captures the source tile for wrap or the
+                // destination tile for unwrap under the House writer's locks.
+                // Refusing here rolls back the conversion and its receipt.
+                let (fresh, position): (bool, Option<Vec<u8>>) = sqlx::query_as(
+                    "SELECT created_xact_id IS NOT DISTINCT FROM pg_current_xact_id_if_assigned(),
+                            (house_location->>'spatial_position')::bytea
+                     FROM game_house_furniture_wrap_receipts
+                     WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(command.to_string())
+                .fetch_one(&mut *tx)
+                .await?;
+                if fresh {
+                    let tile = position
+                        .as_deref()
+                        .and_then(HouseActionContext::decode_spatial_position)
+                        .ok_or(DurabilityError::InvalidStoredState)?;
+                    if !HouseActionContext::within_reach(origin, tile) {
+                        return Ok(Reply::Refused(Refusal::Blocked));
+                    }
+                }
+            }
             if unwraps_snowman {
                 // TibiaWiki page 90295, revision 984842 counts each time a Snowman
                 // emerges from a package or kit. Only this transaction's receipt counts.
