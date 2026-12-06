@@ -119,6 +119,7 @@ fn per_slot_spell_aim_survives_dropped_reply_and_reconnect_without_duplicate_cas
         cooldown_groups: vec![],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     let actions = [SpellAim::Target, SpellAim::Facing].map(|aim| BarAction::Spell {
         name: entry.name.clone(),

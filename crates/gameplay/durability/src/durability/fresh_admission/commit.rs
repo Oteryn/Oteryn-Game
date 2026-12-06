@@ -193,9 +193,40 @@ impl FreshAdmissionStore {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         replay: &[u8],
     ) -> Result<Option<FreshAdmissionCommitReceiptV1>> {
+        self.read_receipt_locked(tx, replay, None).await
+    }
+
+    /// Limit the pre-fence read to this exact socket. A conflicting receipt can
+    /// be read only after current owner validation.
+    async fn exact_retry_receipt_locked(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        operation: &FreshAdmissionOperationV1,
+    ) -> Result<Option<FreshAdmissionCommitReceiptV1>> {
+        let binding = &operation.authorization;
+        Ok(self
+            .read_receipt_locked(tx, &binding.facts.replay_key().to_bytes(), Some(binding))
+            .await?
+            .filter(|receipt| receipt.operation() == operation))
+    }
+
+    async fn read_receipt_locked(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        replay: &[u8],
+        socket: Option<&FreshAdmissionAuditBindingV1>,
+    ) -> Result<Option<FreshAdmissionCommitReceiptV1>> {
         use sqlx::Row;
-        let row = sqlx::query("SELECT CASE WHEN octet_length(operation_json) <= $2 AND octet_length(to_jsonb(r)::text) <= $3 THEN operation_json END AS payload, CASE WHEN octet_length(to_jsonb(r)::text) <= $3 THEN to_jsonb(r) - 'operation_json' END AS mirrors FROM game_durability_fresh_admission_receipts r WHERE replay_key = $1")
-            .bind(replay).bind(checked(i64::try_from(self.maximum_operation_bytes))?).bind(super::MAX_ADMISSION_ROW_BYTES).fetch_optional(&mut **tx).await?;
+        let session = socket.map(|binding| binding.candidate_session.as_bytes().as_slice());
+        let transport = socket.map(|binding| binding.transport.to_bytes());
+        let row = sqlx::query("SELECT CASE WHEN octet_length(operation_json) <= $2 AND octet_length(to_jsonb(r)::text) <= $3 THEN operation_json END AS payload, CASE WHEN octet_length(to_jsonb(r)::text) <= $3 THEN to_jsonb(r) - 'operation_json' END AS mirrors FROM game_durability_fresh_admission_receipts r WHERE replay_key = $1 AND ($4::bytea IS NULL OR (game_session_id = encode($4, 'hex')::uuid AND transport_ref = $5))")
+            .bind(replay)
+            .bind(checked(i64::try_from(self.maximum_operation_bytes))?)
+            .bind(super::MAX_ADMISSION_ROW_BYTES)
+            .bind(session)
+            .bind(transport.as_ref().map(|reference| reference.as_slice()))
+            .fetch_optional(&mut **tx)
+            .await?;
         let Some(row) = row else {
             return Ok(None);
         };
@@ -277,10 +308,9 @@ impl FreshAdmissionStore {
         let replay = b.facts.replay_key().to_bytes();
         let mut tx = super::admission_journal::begin_pass_transaction(holder, deadline).await?;
         lock_admission_portfolio(&mut tx, &b.account_id).await?;
-        if let Some(receipt) = store.receipt_locked(&mut tx, &replay).await? {
-            let outcome = receipt.classify_retry(operation);
+        if let Some(receipt) = store.exact_retry_receipt_locked(&mut tx, operation).await? {
             super::admission_journal::commit_pass_transaction(tx, deadline).await?;
-            return Ok(outcome);
+            return Ok(FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt));
         }
         let service_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle IN(3,4))")
             .bind(checked(b.initial_commit())?.character_id().as_bytes().as_slice()).fetch_one(&mut *tx).await?;
@@ -289,6 +319,9 @@ impl FreshAdmissionStore {
             && !revalidate(&mut tx).await?
         {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
+        }
+        if store.receipt_locked(&mut tx, &replay).await?.is_some() {
+            return Ok(FreshAdmissionDurableOutcomeV1::RejectedReplayConflict);
         }
         let initial = checked(b.initial_commit())?;
         let use_state = session_use_state(&mut tx, initial.character_id()).await?;

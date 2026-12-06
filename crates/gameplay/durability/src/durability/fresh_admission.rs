@@ -63,6 +63,7 @@ include!("fresh_admission/envelope.rs");
 pub enum FreshReconciliation {
     Absent,
     Conflict,
+    RejectedStaleAuthority,
     Committed(Box<FreshAdmissionDurableReconciliationSnapshotV1>),
 }
 

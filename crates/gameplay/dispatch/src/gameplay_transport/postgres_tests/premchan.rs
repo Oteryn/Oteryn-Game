@@ -269,3 +269,240 @@ fn premchan_scenario() -> TestResult {
         h.cleanup().await
     })
 }
+
+#[test]
+fn premchan_same_grant_second_socket_checks_expired_premium_before_replay() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "premchan-replay",
+        256 << 20,
+        || {
+            run(async |admin| {
+                let h = Harness::create_with_admission_seed(admin, "premchan_replay", true, false)
+                    .await?;
+                let result = premchan_wire_replay(&h).await;
+                let cleanup = h.cleanup().await;
+                result.and(cleanup)
+            })
+        },
+    )
+}
+
+async fn premchan_wire_replay(h: &Harness) -> TestResult {
+    use super::house_transfer_fixtures::RecoverySource;
+    use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, FoundationProtocolError};
+    use crate::durability::fresh_admission::FreshReconciliation;
+    use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
+    use crate::gameplay_transport::composed_admission::{
+        FRESH_COMMIT_START_BARRIER, FreshCommitStartBarrier,
+    };
+    use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use oteryn_protocol_oteryn::premium_refusal::{
+        CAPABILITY_PREMIUM_REFUSAL_V1, decode_premium_refusal,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientBootstrapValue, decode_protocol_error, encode_client_bootstrap,
+    };
+    struct Identifiers(u8);
+
+    impl ConnectionIdentifiers for Identifiers {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            GameSessionId::decode(&id(self.0)).ok()
+        }
+
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            AuthenticatedTransportRefV1::decode(&[self.0; 16]).ok()
+        }
+    }
+
+    async fn assert_premium_wire_reply(mut client: tokio::io::DuplexStream) -> TestResult {
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await?;
+        let prefix = bytes.get(..4).ok_or("missing refusal frame")?;
+        let length = usize::try_from(u32::from_be_bytes(prefix.try_into()?))?;
+        assert_eq!(bytes.len(), 4 + length, "exactly one refusal frame");
+        let envelope = decode_wire_envelope(&bytes[4..])?;
+        assert_eq!(envelope.message_type(), MessageType::ProtocolError);
+        let error = decode_protocol_error(envelope.payload())?;
+        assert_eq!(
+            error.error_code,
+            FoundationProtocolError::AdmissionPremiumRequired.code()
+        );
+        assert_eq!(
+            decode_premium_refusal(envelope.payload())?,
+            Some(PremiumTriggerKind::PremiumOnlyChannel)
+        );
+        Ok(())
+    }
+
+    let source = RecoverySource::start(h).await?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let mut runtime = super::fresh_fixture::fresh::Source::new(i64::try_from(now.as_secs())?)?;
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
+    };
+    runtime
+        .rows
+        .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+    let publication =
+        AdmissionAuthorityPublicationV1::prepare(&runtime, i64::try_from(now.as_secs())?)
+            .map_err(debug)?;
+    h.root
+        .publish_runtime_readiness(&h.node, &publication)
+        .await
+        .map_err(debug)?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let character = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world = super::fixture::fence(1)?.runtime_scope.world_id();
+    let deps = Dependencies::with_content_and_capacity(
+        super::ChannelContentPin::test(world),
+        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        4,
+    )?;
+    let mut owner = deps.owner(h, &character);
+    owner.evidence = &source.evidence;
+    owner.premium_only = true;
+    let now_us = i64::try_from(now.as_micros())?;
+    let clock = Arc::new(Clock(Mutex::new(TrustedNow::new(now_us, 1_000_000))));
+    let consumer = Arc::new(PremiumConsumer::default());
+    let coordinator = SpellPremiumCoordinator::new(
+        consumer.clone(),
+        Some(clock.clone()),
+        Some(PremiumActivation {
+            activation_id: "premchan-replay".to_owned(),
+            switch_over_us: now_us - 60_000_000,
+        }),
+        Some(h.root.clone()),
+    );
+    owner.premium_coordinator = Some(&coordinator);
+    owner.premium =
+        crate::premium::refresh::PremiumRefresher::new(consumer.clone(), h.root.clone(), None);
+
+    let character_id = CharacterId::decode(&id(41))?;
+    let bootstrap = |grant: &str| {
+        encode_client_bootstrap(&ClientBootstrapValue {
+            schema_revision: 1,
+            character_id,
+            admission_material: grant.as_bytes(),
+            client_build_id: "premchan-replay",
+            supported_capabilities: &[CAPABILITY_PREMIUM_REFUSAL_V1],
+        })
+    };
+
+    // Missing Premium on the real composed owner must reach the client even on the first use.
+    let before = counts(h).await?;
+    let denied_frame = bootstrap(&RecoverySource::fresh_token(90)?)?;
+    let (mut server, client) = tokio::io::duplex(1 << 16);
+    let denied = admit_frame(&mut server, &denied_frame, &owner, &Identifiers(90)).await;
+    drop(server);
+    assert_premium_wire_reply(client).await?;
+    assert!(matches!(
+        denied,
+        Err(ConnectionEnd::AdmissionRefused(
+            AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel)
+        ))
+    ));
+    assert_eq!(counts(h).await?, before);
+
+    let mut active = evidence(now_us, EntitlementState::Active);
+    active.effective_until_us = now_us + 5_000_000;
+    consumer.prove_for_test(active);
+    let grant = RecoverySource::fresh_token(91)?;
+    let frame = bootstrap(&grant)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+    let (mut second_server, second_client) = tokio::io::duplex(1 << 16);
+    let first_scope = Arc::new(FreshCommitStartBarrier::default());
+    first_scope.proceed.notify_one();
+    let barrier = Arc::new(FreshCommitStartBarrier::default());
+    let second_ids = Identifiers(92);
+    let second = FRESH_COMMIT_START_BARRIER.scope(
+        barrier.clone(),
+        admit_frame(&mut second_server, &frame, &owner, &second_ids),
+    );
+    let (admitted, denied) = tokio::time::timeout(Duration::from_secs(15), async {
+        let mut second = std::pin::pin!(second);
+        tokio::select! {
+            result = &mut second => Err(format!("second socket closed before its commit check: {result:?}")),
+            () = barrier.ready.notified() => {
+                // Both sockets began admission with Premium. Commit the first while the
+                // second waits after its early checks, then expire Premium before it commits.
+                let admitted = FRESH_COMMIT_START_BARRIER
+                    .scope(
+                        first_scope.clone(),
+                        admit_frame(&mut server, &frame, &owner, &Identifiers(91)),
+                    )
+                    .await
+                    .map_err(|end| format!("first socket was refused: {end:?}"))?;
+                *clock.0.lock().map_err(|_| "premium clock lock")? =
+                    TrustedNow::new(now_us + 10_000_000, 1_000_000);
+                barrier.proceed.notify_one();
+                Ok((admitted, second.await))
+            }
+        }
+    }).await??;
+    let accepted = oteryn_session::read_frame(&mut client).await?;
+    assert_eq!(
+        decode_wire_envelope(&accepted)?.message_type(),
+        MessageType::ServerAccepted
+    );
+    drop(second_server);
+    assert_premium_wire_reply(second_client).await?;
+    assert!(matches!(
+        denied,
+        Err(ConnectionEnd::AdmissionRefused(
+            AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel)
+        ))
+    ));
+    let committed = counts(h).await?;
+    assert_eq!(committed.0, before.0 + 1);
+
+    let check = owner.channel_entry_check(id(40), Arc::new(|_, _, _| true));
+    let (conflicting_composition, conflicting_request) =
+        barrier
+            .prepared
+            .lock()
+            .map_err(|_| "conflicting operation lock")?
+            .clone()
+            .ok_or("conflicting operation")?;
+    assert_eq!(
+        h.root
+            .reconcile_composed_fresh_admission(
+                &character,
+                &h.node,
+                &conflicting_composition,
+                &conflicting_request,
+                check.clone(),
+            )
+            .await?,
+        FreshReconciliation::RejectedStaleAuthority
+    );
+
+    // Expiry can reject a new socket without invalidating the first socket's receipt.
+    let (composition, request) = first_scope
+        .prepared
+        .lock()
+        .map_err(|_| "committed operation lock")?
+        .clone()
+        .ok_or("committed operation")?;
+    let replay = h.root
+        .commit_composed_fresh_admission(&character, &h.node, &composition, &request, check.clone())
+        .await?;
+    let FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt) = replay else {
+        return Err(format!("exact commit retry returned {replay:?}").into());
+    };
+    assert_eq!(receipt.operation(), request.operation());
+    let reconciled = h.root
+        .reconcile_composed_fresh_admission(&character, &h.node, &composition, &request, check)
+        .await?;
+    let FreshReconciliation::Committed(snapshot) = reconciled else {
+        return Err(format!("exact reconciliation returned {reconciled:?}").into());
+    };
+    assert_eq!(snapshot.receipt, receipt);
+    assert_eq!(counts(h).await?, committed);
+    owner.release_premium(id(40), admitted.game_session_id);
+    Ok(())
+}

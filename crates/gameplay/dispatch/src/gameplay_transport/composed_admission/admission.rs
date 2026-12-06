@@ -319,6 +319,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     channel_entry_started: false,
                 },
             );
+            #[cfg(test)]
+            if let Ok(barrier) = FRESH_COMMIT_START_BARRIER.try_with(std::sync::Arc::clone) {
+                let first = barrier
+                    .prepared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .replace((composition.clone(), request.clone()))
+                    .is_none();
+                if first {
+                    barrier.ready.notify_one();
+                    barrier.proceed.notified().await;
+                }
+            }
+            let account = *record.account_id.as_bytes();
+            let check = self.channel_entry_check(account, capabilities.current_check());
             let outcome = self
                 .root
                 .commit_composed_fresh_admission(
@@ -326,10 +341,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     &composition,
                     &request,
-                    self.channel_entry_check(
-                        *record.account_id.as_bytes(),
-                        capabilities.current_check(),
-                    ),
+                    check.clone(),
                 )
                 .await;
             #[cfg(test)]
@@ -345,18 +357,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if matches!(
                 outcome,
                 Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority)
-            ) && self.premium_only
-                && self
-                    .premium_gate(*record.account_id.as_bytes())
-                    .await
-                    .require()
-                    .is_err()
+            ) && let Some(refusal) = self.current_premium_refusal(account).await
             {
                 self.rollback_runtime_player(reservation).await?;
                 connection::join_recovery::clear_join();
-                return Err(AdmissionRefusal::PremiumRequired(
-                    oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
-                ));
+                return Err(refusal);
             }
             match outcome {
                 Ok(
@@ -401,7 +406,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // the exact operation and reconcile it until the outcome is proven.
                 Ok(FreshAdmissionDurableOutcomeV1::AmbiguousOrUnavailable) | Err(_) => {
                     match self
-                        .reconcile(&request, attempt.game_session_id, attempt.transport)
+                        .reconcile_fresh(
+                            attempt.game_session_id,
+                            attempt.transport,
+                            account,
+                            async || {
+                                self.root
+                                    .reconcile_composed_fresh_admission(
+                                        self.character,
+                                        self.holder,
+                                        &composition,
+                                        &request,
+                                        check.clone(),
+                                    )
+                                    .await
+                            },
+                        )
                         .await
                     {
                         ReconciliationDisposition::Committed => {}
@@ -825,21 +845,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| AdmissionRefusal::Unavailable)
     }
 
+    async fn current_premium_refusal(&self, account: [u8; 16]) -> Option<AdmissionRefusal> {
+        (self.premium_only && self.premium_gate(account).await.require().is_err()).then_some(
+            AdmissionRefusal::PremiumRequired(
+                oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
+            ),
+        )
+    }
+
     /// Committed proves the exact current session belongs to this socket.
-    /// Only absent/conflict prove noncommit and allow reservation rollback. A
+    /// Absent, conflict and rejected owner checks prove noncommit. A
     /// committed receipt whose session this socket no longer owns is durable,
     /// so its reservation is kept. Repeated read failures remain unknown.
-    pub(in crate::gameplay_transport) async fn reconcile(
+    pub(in crate::gameplay_transport) async fn reconcile_fresh(
         &self,
-        request: &FreshAdmissionCommitRequestV1,
         game_session_id: GameSessionId,
         transport: AuthenticatedTransportRefV1,
+        account: [u8; 16],
+        read: impl AsyncFn() -> Result<FreshReconciliation, crate::durability::DurabilityError>,
     ) -> ReconciliationDisposition {
-        let store = FreshAdmissionStore::from_root(self.root.clone());
         let budget = AdmissionRetryBudget::for_root(&game_session_id, self.root);
         let mut storage_failures = 0;
         loop {
-            match store.reconcile(request.operation()).await {
+            match read().await {
                 Ok(FreshReconciliation::Committed(snapshot)) => {
                     return if owns_fresh_session(
                         snapshot.current_session,
@@ -858,7 +886,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(FreshReconciliation::Conflict) => {
                     return ReconciliationDisposition::DefinitelyNotCurrent(
-                        AdmissionRefusal::Rejected,
+                        AdmissionRefusal::Classified(
+                            FoundationProtocolError::AdmissionGrantReplayed,
+                        ),
+                    );
+                }
+                Ok(FreshReconciliation::RejectedStaleAuthority) => {
+                    return ReconciliationDisposition::DefinitelyNotCurrent(
+                        self.current_premium_refusal(account)
+                            .await
+                            .unwrap_or(AdmissionRefusal::Unavailable),
                     );
                 }
                 // A busy holder has not read the receipt. In particular, a pass that

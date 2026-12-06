@@ -29,7 +29,9 @@ use super::character_authority::{
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
-use super::fresh_admission::{CurrentCapabilityCheck, FreshAdmissionStore, OwnerRevalidation};
+use super::fresh_admission::{
+    CurrentCapabilityCheck, FreshAdmissionStore, FreshReconciliation, OwnerRevalidation,
+};
 use super::native_admission_source::fence_custody;
 use super::runtime_scope_assignment::{
     AssignmentState, NodeIncarnationProof, channel_scope, load_assignment,
@@ -766,6 +768,38 @@ impl DurabilityRoot {
         request: &FreshAdmissionCommitRequestV1,
         capabilities: CurrentCapabilityCheck,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
+        let revalidate =
+            self.fresh_admission_revalidation(character, holder, composition, request, capabilities)?;
+        FreshAdmissionStore::from_root(self.clone())
+            .commit_revalidated(request, Some(revalidate))
+            .await
+    }
+
+    /// Resolve an ambiguous fresh admission using the same owner checks as the commit.
+    /// An exact receipt remains historical evidence even when the current owners changed.
+    pub async fn reconcile_composed_fresh_admission(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        composition: &FreshAdmissionComposition,
+        request: &FreshAdmissionCommitRequestV1,
+        capabilities: CurrentCapabilityCheck,
+    ) -> Result<FreshReconciliation> {
+        let revalidate =
+            self.fresh_admission_revalidation(character, holder, composition, request, capabilities)?;
+        FreshAdmissionStore::from_root(self.clone())
+            .reconcile_revalidated(request.operation(), Some(revalidate))
+            .await
+    }
+
+    fn fresh_admission_revalidation(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        composition: &FreshAdmissionComposition,
+        request: &FreshAdmissionCommitRequestV1,
+        capabilities: CurrentCapabilityCheck,
+    ) -> Result<OwnerRevalidation> {
         let recovery = character
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -776,7 +810,7 @@ impl DurabilityRoot {
         let bound = expected.binds(request);
         let store = AdmissionGuardStore::from_root(self.clone());
         let capability_store = FreshAdmissionStore::from_root(self.clone());
-        let revalidate: OwnerRevalidation = Box::new(move |tx| {
+        Ok(Box::new(move |tx| {
             Box::pin(async move {
                 if !bound {
                     return Ok(false);
@@ -804,10 +838,7 @@ impl DurabilityRoot {
                     Err(error) => Err(error),
                 }
             })
-        });
-        FreshAdmissionStore::from_root(self.clone())
-            .commit_revalidated(request, Some(revalidate))
-            .await
+        }))
     }
 }
 
