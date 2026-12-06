@@ -71,6 +71,28 @@ CREATE OR REPLACE FUNCTION game_house_rent_warning_copy(
    greatest(0,ceil(extract(epoch FROM (due_at+period*(8-warning)-as_of))/86400))) END)
 $$;
 REVOKE ALL ON FUNCTION game_house_rent_warning_copy(TEXT,INTERVAL,BIGINT,TEXT,TIMESTAMPTZ,SMALLINT,TIMESTAMPTZ) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_house_rent_warning_copy(TEXT,INTERVAL,BIGINT,TEXT,TIMESTAMPTZ,SMALLINT,TIMESTAMPTZ) TO oteryn_game_runtime;
+
+-- A cancelled closure can restore a letter the eager backfill had to skip.
+-- Inbox reads can format that historical mint without changing its custody.
+CREATE OR REPLACE FUNCTION game_house_rent_legacy_warning_text(
+ world UUID, letter UUID, mint_transaction UUID, inbox_owner UUID
+) RETURNS TEXT LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+ SELECT game_house_rent_warning_copy(
+  CASE cfg.rent_period WHEN 'yearly' THEN 'annual' WHEN 'never' THEN NULL ELSE cfg.rent_period END,
+  CASE cfg.rent_period WHEN 'daily' THEN interval '1 day' WHEN 'weekly' THEN interval '7 days'
+   WHEN 'monthly' THEN interval '30 days' WHEN 'yearly' THEN interval '365 days' END,
+  r.rent_gold,coalesce(p.display_name,c.name),r.rent_due_at,r.warning,statement_timestamp())
+ FROM game_house_rent_letter_mints m
+ JOIN game_house_rent_inbox_letters r
+  ON r.letter_id=m.letter_id AND r.world_id=m.world_id AND r.owner_character_id=m.owner_character_id
+ JOIN game_house_rent_config cfg ON cfg.singleton
+ JOIN game_house_properties p ON p.world_id=r.world_id AND p.house_key=r.house_key
+ LEFT JOIN game_public_house_catalogue c ON c.world_id=p.world_id AND c.house_key=p.house_key AND c.kind=p.kind
+ WHERE m.world_id=world AND m.letter_id=letter AND m.transaction_id=mint_transaction AND m.owner_character_id=inbox_owner
+$$;
+REVOKE ALL ON FUNCTION game_house_rent_legacy_warning_text(UUID,UUID,UUID,UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_house_rent_legacy_warning_text(UUID,UUID,UUID,UUID) TO oteryn_game_runtime;
 
 CREATE OR REPLACE FUNCTION game_house_rent_tick(w UUID,n UUID,nr NUMERIC,secret BYTEA,OUT changed BOOLEAN,OUT operation TEXT) RETURNS RECORD
 LANGUAGE plpgsql SECURITY DEFINER AS $$

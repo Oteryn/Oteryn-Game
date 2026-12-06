@@ -2,10 +2,22 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
+use crate::durability::admission_authority_guards::AdmissionGuardStore;
+use crate::durability::character_authority::ReconciledCharacterAuthority;
+use crate::durability::character_command::account_deletion::{Config, Intent};
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::native_admission_source::{
+    DescriptorRegistration, FreshStoreProvenance, NativeSourceOperation, NativeSourceSubject,
+    SourceObservation,
+};
 use crate::durability::public_projections::house_catalogue::{
     PublicHouseCatalogue, PublicHouseMetadata,
 };
+use crate::foundation::admission_authority_publication::{
+    AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationChangeV1,
+    AdmissionAuthorityPublicationV1,
+};
+use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
 use crate::foundation::{MovementLocalPosition, RuntimeScopeRefV1};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
@@ -18,6 +30,10 @@ use crate::gameplay_transport::{
 use crate::map::{
     boot::{BootPins, boot, tests::bundle_with_item_ids},
     facts::ItemDefinition,
+};
+use crate::native_admission_source::{
+    account_closure::{LifecycleObservation, LifecycleRequest},
+    character_commands::{Decision, Input},
 };
 use oteryn_gameplay_durability::GAME_MIGRATOR;
 use oteryn_protocol_oteryn::{
@@ -36,6 +52,7 @@ const HOUSE_NAME: &str = "Admiral's Avenue 1";
 enum Case {
     Fresh,
     DetachedInbox,
+    RestoredInbox,
     LegacyInscription,
     ClosingCatalogue,
 }
@@ -48,6 +65,11 @@ fn owner_opens_monthly_rent_warning_in_inbox_postgres() -> TestResult {
 #[test]
 fn rent_warning_upgrade_skips_detached_inbox_postgres() -> TestResult {
     run_case(Case::DetachedInbox)
+}
+
+#[test]
+fn owner_opens_legacy_rent_warning_after_closure_cancel_postgres() -> TestResult {
+    run_case(Case::RestoredInbox)
 }
 
 #[test]
@@ -87,9 +109,38 @@ fn run_case(case: Case) -> TestResult {
 }
 
 async fn exercise(h: &Harness, case: Case) -> TestResult {
-    if !matches!(case, Case::ClosingCatalogue) {
-        prepare_current_session(h).await?;
-    }
+    let offline_runtime = match case {
+        Case::ClosingCatalogue => None,
+        Case::RestoredInbox => {
+            // Rent must run while the owner is offline so the closure can
+            // detach custody without any session or connection to drain.
+            let now =
+                sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                    .fetch_one(&h.pool)
+                    .await?;
+            let mut source = super::fresh_fixture::fresh::Source::new(now)?;
+            source
+                .rows
+                .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+            let publication =
+                AdmissionAuthorityPublicationV1::prepare(&source, now).map_err(debug)?;
+            h.root
+                .publish_runtime_readiness(&h.node, &publication)
+                .await
+                .map_err(debug)?;
+            Some(
+                publication
+                    .changes()
+                    .first()
+                    .ok_or("runtime publication")?
+                    .clone(),
+            )
+        }
+        _ => {
+            prepare_current_session(h).await?;
+            None
+        }
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -241,7 +292,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .map_err(debug)?;
         rewind_rent_warning_schema(h).await?;
     }
-    if matches!(case, Case::LegacyInscription) {
+    let overdue = matches!(case, Case::LegacyInscription | Case::RestoredInbox);
+    if overdue {
         // Seed a third warning two days overdue. Using current property rent (changed
         // after the mint) or starting the deadline at upgrade would both read wrong.
         sqlx::query("UPDATE game_house_rent_state SET warnings=2, next_rent_at=statement_timestamp()-interval '2 days 1 second' WHERE house_key=$1")
@@ -253,11 +305,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .advance_house_rent(&authority, &h.node, scope, 1)
             .await?
     );
-    let warning = if matches!(case, Case::LegacyInscription) {
-        3_i16
-    } else {
-        1
-    };
+    let warning = if overdue { 3_i16 } else { 1 };
     let delivered: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_house_rent_inbox_letters r \
          JOIN game_item_character_inbox_locations i ON i.item_instance_id=r.letter_id \
@@ -301,7 +349,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         return Ok(());
     }
 
-    let days = if matches!(case, Case::LegacyInscription) {
+    let days = if overdue {
         assert_eq!(legacy_custody(h).await?.2, "house-rent-warning");
         let texts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_texts")
             .fetch_one(&h.pool)
@@ -316,7 +364,20 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .bind(HOUSE)
         .execute(&h.pool)
         .await?;
-        apply_warning_migration(h).await?;
+        if let Some(runtime) = offline_runtime {
+            seed_closure(h, true).await?;
+            let before = legacy_custody(h).await?;
+            apply_warning_migration(h).await?;
+            assert_eq!(legacy_custody(h).await?, before);
+            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_texts")
+                .fetch_one(&h.pool)
+                .await?;
+            assert_eq!(count, 0, "the warning was frozen during migration 3611");
+            cancel_seeded_closure(h, &authority).await?;
+            admit_restored_owner(h, runtime).await?;
+        } else {
+            apply_warning_migration(h).await?;
+        }
         148
     } else {
         210
@@ -421,14 +482,18 @@ async fn seed_closure(h: &Harness, detached: bool) -> TestResult {
     sqlx::query(
         "WITH closed AS (
              INSERT INTO game_account_closures(account_id,termination_id,close_operation_id,lifecycle_generation,
-                 close_generation,state,recovery_generation,closed_at)
+                 close_generation,state,recovery_generation,closed_at,manifest,manifest_count)
              SELECT account_id,game_character_uuid_v7(),game_character_uuid_v7(),1,1,
-                 CASE WHEN $2 THEN 'CLOSED_DETACHED' ELSE 'CLOSING' END,1,game_account_closure_now()
+                 CASE WHEN $2 THEN 'CLOSED_DETACHED' ELSE 'CLOSING' END,1,game_account_closure_now(),
+                 convert_to(jsonb_build_array(jsonb_build_object('character_id',character_id,
+                     'disposition','PRESERVED_PRIVATE'))::text,'UTF8'),1
              FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
              RETURNING account_id,close_operation_id
          )
-         INSERT INTO game_account_closure_members(close_operation_id,character_id,account_id,root_revision,step)
-         SELECT c.close_operation_id,r.character_id,c.account_id,r.character_revision,CASE WHEN $2 THEN 1 ELSE 0 END
+         INSERT INTO game_account_closure_members(close_operation_id,character_id,account_id,root_revision,step,
+             custody_sha256,verified_recovery_generation)
+         SELECT c.close_operation_id,r.character_id,c.account_id,r.character_revision,CASE WHEN $2 THEN 1 ELSE 0 END,
+             CASE WHEN $2 THEN game_account_closure_custody_hash(r.character_id) END,CASE WHEN $2 THEN 1 END
          FROM closed c JOIN game_character_roots r USING(account_id)
          WHERE r.character_id=encode($1,'hex')::uuid",
     ).bind(id(41).as_slice()).bind(detached).execute(&h.pool).await?;
@@ -440,6 +505,177 @@ async fn seed_closure(h: &Harness, detached: bool) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(state, (true, detached));
+    Ok(())
+}
+
+async fn cancel_seeded_closure(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+) -> TestResult {
+    // The Resolution command also validates the retained original Close job.
+    let (account, termination, close_operation, scheduled_for): (String, String, String, i64) =
+        sqlx::query_as(
+            "WITH closed AS (SELECT * FROM game_account_closures), job AS (
+                 INSERT INTO game_account_closure_jobs(operation_id,command,command_binding,intent,account_id,
+                     termination_id,lifecycle_generation,source_revision,recovery_generation,scheduled_for_source,created_at)
+                 SELECT close_operation_id,'CloseAccount',decode(repeat('00',33),'hex'),convert_to('{}','UTF8'),
+                     account_id,termination_id,close_generation,1,recovery_generation,closed_at,closed_at FROM closed
+             )
+             SELECT account_id::text,termination_id::text,close_operation_id::text,closed_at FROM closed",
+        ).fetch_one(&h.pool).await?;
+    let provenance = FreshStoreProvenance {
+        namespace: "closure-rent-warning".into(),
+        authorization: "test-owner".into(),
+        source_authority: "platform".into(),
+        initialized_at: 10,
+    };
+    let descriptor = DescriptorRegistration {
+        revision: 1,
+        facts: vec![1],
+        installed_at: 10,
+    };
+    assert!(
+        h.root
+            .record_native_source_descriptor_issuance(
+                "platform",
+                descriptor.clone(),
+                Some(provenance.clone()),
+            )
+            .await
+            .map_err(debug)?
+    );
+    h.root
+        .initialize_native_admission_source(&h.node, provenance, descriptor)
+        .await
+        .map_err(debug)?;
+    let now: i64 = sqlx::query_scalar("SELECT game_account_closure_now()")
+        .fetch_one(&h.pool)
+        .await?;
+    let facts = format!(
+        r#"{{"version":1,"operation":"ReadAccountSecurityV1","result":"observed","source_authority":"platform","source_revision":"1","decision_identity":"1","source_observed_at":"{now}","clock_uncertainty_seconds":"0","account_id":"{account}","purpose":"platform_security","scope":"fresh_admission","allowed":true,"minimum_valid_generation":"1"}}"#
+    );
+    h.root
+        .accept_native_source_observation(
+            &h.node,
+            SourceObservation {
+                source_authority: "platform".into(),
+                operation: NativeSourceOperation::ReadAccountSecurityV1,
+                subject: NativeSourceSubject::account_security(&account).map_err(debug)?,
+                source_revision: 1,
+                decision_identity: "1".into(),
+                observed_at: now,
+                semantic_facts: facts.into_bytes(),
+            },
+        )
+        .await
+        .map_err(debug)?;
+    let cancel = Intent {
+        contract_version: 2,
+        command: "ResolveAccountClosure".into(),
+        variant: "PLATFORM_ACCOUNT_CLOSE_RESOLUTION".into(),
+        issuer_authority: "OTERYN_PLATFORM_CHARACTER_AUTHORITY".into(),
+        issuer_decision_id: crate::gameplay_transport::canonical_uuid(&id(182)),
+        source_revision: "2".into(),
+        operation_id: crate::gameplay_transport::canonical_uuid(&id(183)),
+        account_id: account,
+        termination_id: termination,
+        lifecycle_generation: "2".into(),
+        expected_recovery_generation: "1".into(),
+        close_operation_id: Some(close_operation),
+        decision: Some("CANCEL".into()),
+        scheduled_for: scheduled_for.to_string(),
+        issued_at_source: (now - 1).to_string(),
+        expires_at_source: (now + 120).to_string(),
+        audience: "OTERYN_GAME_CHARACTER_AUTHORITY".into(),
+    };
+    let raw = serde_json::to_vec(&cancel)?;
+    let source = "oteryn:character-authority:primary";
+    let request = LifecycleRequest::from_intent(source, &raw, 1)?;
+    let observation = LifecycleObservation {
+        contract_version: 2,
+        operation: "ReadAccountClosureLifecycleV1".into(),
+        source_authority: cancel.issuer_authority.clone(),
+        account_id: cancel.account_id.clone(),
+        termination_id: cancel.termination_id.clone(),
+        lifecycle_generation: cancel.lifecycle_generation.clone(),
+        source_revision: cancel.source_revision.clone(),
+        phase: "CANCEL".into(),
+        financial_obligations_clear: true,
+        recovery_generation: "1".into(),
+        observed_at: now.to_string(),
+        valid_until: (now + 5).to_string(),
+    };
+    h.root
+        .observe_account_closure_lifecycle(
+            authority,
+            &h.node,
+            &request,
+            &serde_json::to_vec(&observation)?,
+        )
+        .await
+        .map_err(debug)?;
+    let config = Config::default();
+    let decide = async || {
+        h.root
+            .decide_character_command_configured(
+                authority,
+                &h.node,
+                source,
+                (&cancel.command, &cancel.operation_id),
+                Input::Intent(&raw),
+                &config,
+            )
+            .await
+    };
+    assert_eq!(decide().await, Decision::Transient);
+    let restored = decide().await;
+    assert!(
+        matches!(restored, Decision::Publish {ref result_code, ..} if result_code == "CHAR_CMD_OK"),
+        "{restored:?}"
+    );
+    let detached: bool =
+        sqlx::query_scalar("SELECT game_account_closure_detached(encode($1,'hex')::uuid)")
+            .bind(id(41).as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(!detached, "the cancellation reattached character custody");
+    Ok(())
+}
+
+async fn admit_restored_owner(
+    h: &Harness,
+    published_runtime: AdmissionAuthorityPublicationChangeV1,
+) -> TestResult {
+    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(&h.pool)
+        .await?;
+    let mut source = super::fresh_fixture::fresh::Source::appearance_observer(
+        now,
+        crate::gameplay_transport::canonical_uuid(&id(40)),
+        crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
+    )?;
+    let runtime = source
+        .rows
+        .iter_mut()
+        .find(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)))
+        .ok_or("runtime observation")?;
+    // Keep the original runtime proof while refreshing the Platform evidence.
+    *runtime = published_runtime;
+    let request = source.request()?;
+    source
+        .rows
+        .retain(|row| !matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+    let publication = AdmissionAuthorityPublicationV1::prepare(&source, now).map_err(debug)?;
+    AdmissionGuardStore::from_root(h.root.clone())
+        .publish(&publication)
+        .await?;
+    let outcome = FreshAdmissionStore::from_root(h.root.clone())
+        .commit(&request)
+        .await?;
+    assert!(
+        matches!(outcome, FreshAdmissionDurableOutcomeV1::Committed(_)),
+        "{outcome:?}"
+    );
     Ok(())
 }
 
