@@ -27,20 +27,27 @@ macro_rules! text {
         }
     };
 }
-text!(HostId, 128, "^[A-Za-z0-9_-]+$", |s: &str| s
+text!(HostId, 128, r"^[A-Za-z0-9_-]+(?![\s\S])", |s: &str| s
     .bytes()
     .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)));
-text!(HostHash, 64, "^[0-9a-f]{64}$", |s: &str| s.len() == 64
+text!(HostHash, 64, r"^[0-9a-f]{64}(?![\s\S])", |s: &str| s.len()
+    == 64
     && s.bytes()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-text!(HostGitSha, 40, "^[0-9a-f]{40}$", |s: &str| s.len() == 40
+text!(HostGitSha, 40, r"^[0-9a-f]{40}(?![\s\S])", |s: &str| s
+    .len()
+    == 40
     && s.bytes()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-text!(HostSignature, 86, "^[A-Za-z0-9_-]{86}$", |s: &str| s.len()
-    == 86
-    && s.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)));
-text!(HostReason, 512, "^[ -~]+$", |s: &str| s
+text!(
+    HostSignature,
+    86,
+    r"^[A-Za-z0-9_-]{86}(?![\s\S])",
+    |s: &str| s.len() == 86
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+);
+text!(HostReason, 512, r"^[ -~]+(?![\s\S])", |s: &str| s
     .bytes()
     .all(|b| (32..=126).contains(&b)));
 

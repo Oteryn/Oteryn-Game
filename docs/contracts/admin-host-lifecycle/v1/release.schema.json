@@ -44,19 +44,19 @@
       "type": "string",
       "maxLength": 40,
       "minLength": 1,
-      "pattern": "^[0-9a-f]{40}$"
+      "pattern": "^[0-9a-f]{40}(?![\\s\\S])"
     },
     "HostHash": {
       "type": "string",
       "maxLength": 64,
       "minLength": 1,
-      "pattern": "^[0-9a-f]{64}$"
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
     },
     "HostId": {
       "type": "string",
       "maxLength": 128,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]+$"
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
     },
     "HostMigrationScope": {
       "type": "string",
@@ -70,7 +70,7 @@
       "type": "string",
       "maxLength": 86,
       "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]{86}$"
+      "pattern": "^[A-Za-z0-9_-]{86}(?![\\s\\S])"
     }
   }
 }

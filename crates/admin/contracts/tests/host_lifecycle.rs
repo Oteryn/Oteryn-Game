@@ -125,6 +125,12 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
             "control-missing",
         ),
         (
+            "requester-as-approver",
+            "/controls/approvals/0/admin_id",
+            json!("admin-a"),
+            "control-missing",
+        ),
+        (
             "admission-signature",
             "/signature",
             json!(""),
@@ -177,6 +183,23 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
             }))?,
         );
     }
+    let mut omitted = fixture("start", json!({}))?;
+    omitted
+        .as_object_mut()
+        .ok_or("missing envelope")?
+        .remove("delegation");
+    out.insert(
+        "vectors/omitted-null-delegation-invalid.json".into(),
+        pretty(&json!({
+            "expected":"bad-signature","now":1700000000,"last_seq":7,"envelope":omitted
+        }))?,
+    );
+    out.insert(
+        "vectors/signed-omitted-null-delegation-invalid.json".into(),
+        pretty(&json!({
+            "expected":"invalid-params","now":1700000000,"last_seq":7,"envelope":signed(omitted,31)?
+        }))?,
+    );
     out.extend(delegation_vectors()?);
     let public = json!({"warning":"TEST ONLY; seeds are repeated bytes, not production keys",
         "ops_seed_byte":31,"release_seed_byte":32,"admission_seed_byte":33,
@@ -290,8 +313,19 @@ fn delegated_transitions_require_live_approval_and_world_ownership() -> Result<(
     Ok(())
 }
 fn verify(v: &Value) -> Result<(), HostError> {
+    // Authenticate the original parsed wire object before any typed normalization.
+    let raw = &v["envelope"];
+    if raw["signer_key_id"] != "test-ops" {
+        return Err(HostError::SignerUntrusted);
+    }
+    let signature = raw["signature"].as_str().ok_or(HostError::BadSignature)?;
+    verify_signature(raw, signature, &key(31).verifying_key())
+        .map_err(|_| HostError::BadSignature)?;
     let e: HostEnvelope =
-        serde_json::from_value(v["envelope"].clone()).map_err(|_| HostError::InvalidParams)?;
+        serde_json::from_value(raw.clone()).map_err(|_| HostError::InvalidParams)?;
+    if serde_json::to_value(&e).map_err(|_| HostError::InvalidParams)? != *raw {
+        return Err(HostError::InvalidParams);
+    }
     let id = |s: &str| HostId::try_from(s.to_owned());
     let host = id("host-test").map_err(|_| HostError::InvalidParams)?;
     let node = id("node-test").map_err(|_| HostError::InvalidParams)?;
@@ -525,5 +559,107 @@ fn every_verb_enforces_its_policy_floor() -> Result<(), WireError> {
             "{verb}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn original_envelope_signature_and_typed_roundtrip_are_required() -> Result<(), WireError> {
+    for field in [
+        "delegation",
+        "step_up_at",
+        "preview_digest",
+        "target_confirmation",
+    ] {
+        let mut e = fixture("start", json!({}))?;
+        let pointer = if field == "delegation" {
+            String::new()
+        } else {
+            "/controls".to_owned()
+        };
+        e.pointer_mut(&pointer).ok_or("missing object")?[field] = Value::Null;
+        e = signed(e, 31)?;
+        e.pointer_mut(&pointer)
+            .and_then(Value::as_object_mut)
+            .ok_or("missing object")?
+            .remove(field);
+        let mut v = json!({"envelope":e,"now":1700000000,"last_seq":7});
+        assert_eq!(
+            verify(&v),
+            Err(HostError::BadSignature),
+            "unsigned removal: {field}"
+        );
+        v["envelope"] = signed(v["envelope"].clone(), 31)?;
+        assert_eq!(
+            verify(&v),
+            Err(HostError::InvalidParams),
+            "signed non-roundtrip: {field}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn one_approval_from_requester_is_rejected_independently_of_count() -> Result<(), WireError> {
+    let all = vectors()?;
+    let bytes = all
+        .get("vectors/requester-as-approver-invalid.json")
+        .ok_or("missing one-approval identity vector")?;
+    let v: Value = serde_json::from_str(bytes)?;
+    assert_eq!(
+        v["envelope"]["controls"]["approvals"]
+            .as_array()
+            .ok_or("missing approvals")?
+            .len(),
+        1
+    );
+    assert_eq!(verify(&v), Err(HostError::ControlMissing));
+    let mut distinct = v.clone();
+    distinct["envelope"]["controls"]["approvals"][0]["admin_id"] = json!("admin-b");
+    distinct["envelope"] = signed(distinct["envelope"].clone(), 31)?;
+    assert_eq!(verify(&distinct), Ok(()));
+    Ok(())
+}
+
+#[test]
+fn schema_and_rust_text_bounds_reject_trailing_newlines() -> Result<(), WireError> {
+    // Python's standard-library re.search exercises the emitted pattern keyword,
+    // including the final-newline behavior shared with JSON Schema regex semantics.
+    // No third-party validator dependency is needed for these ASCII patterns.
+    let schemas = host_lifecycle_schemas()?;
+    let mut child = std::process::Command::new("python3")
+        .args(["-c", r#"
+import json, re, sys
+schemas = json.load(sys.stdin)
+valid = {'HostId':'admin-a', 'HostReason':'reason', 'HostHash':'a'*64,
+         'HostGitSha':'b'*40, 'HostSignature':'c'*86}
+failures = []
+seen = set()
+for name, text in schemas.items():
+    for ty, schema in json.loads(text).get('$defs', {}).items():
+        if ty not in valid:
+            continue
+        seen.add(ty)
+        def accepts(value):
+            return (schema.get('minLength', 0) <= len(value) <= schema.get('maxLength', len(value))
+                    and re.search(schema['pattern'], value) is not None)
+        assert accepts(valid[ty]), (name, ty, 'valid rejected')
+        for ending in ['\n', '\r', '\r\n', '\u2028', '\u2029']:
+            if accepts(valid[ty] + ending) or re.search(schema['pattern'], valid[ty] + ending) is not None:
+                failures.append((name, ty, repr(ending)))
+assert seen == set(valid), seen
+assert not failures, failures
+"#])
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .ok_or("missing stdin")?
+        .write_all(&serde_json::to_vec(&schemas)?)?;
+    let status = child.wait()?;
+    assert!(status.success(), "schema text validation failed: {status}");
+    assert!(serde_json::from_value::<HostId>(json!("admin-a\n")).is_err());
+    assert!(serde_json::from_value::<HostReason>(json!("reason\n")).is_err());
     Ok(())
 }
