@@ -167,6 +167,8 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
     // Guild war escrow adds 723 (CAPABILITY_GUILD_WAR_ESCROW_V1).
     // Self-origin spell intent adds 724 (CAPABILITY_SPELL_SELF_ORIGIN_V1).
     // The directional actor spell catalog extends capability 287 with capability 731.
+    // The Task Board daily claim status extends capability 72 with capability 741.
+    // Death occurrence correlation extends lethal actor vitals with capability 742.
     assert_eq!(
         CLIENT_SUPPORTED_CAPABILITIES,
         &[
@@ -174,6 +176,9 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
             oteryn_protocol_oteryn::vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
             673, 675, 692, 693, 694, 722, 723, 724, 731, 732, 733, 734, 735,
+            crate::premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+            741,
+            742,
         ]
     );
 }

@@ -61,6 +61,16 @@ pub(super) async fn execute(
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
         return Some(Reply::Rejected);
     };
+    let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
+    {
+        match owner.probe_owner_receipt(command, oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE, intent, fence).await {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Committed)) => return Some(Reply::Committed),
+            Ok(Some(crate::durability::command_replay::CommandReceipt::HouseItem(_))) => return Some(Reply::Committed),
+            Ok(Some(_)) => return Some(Reply::StaleState),
+            Ok(None) => {}
+            Err(_) => return Some(Reply::Exhausted),
+        }
+    }
     if fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
@@ -82,7 +92,6 @@ pub(super) async fn execute(
             expected_revision: map.facts.object_revision(placement_key),
         });
     }
-    let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
     let house = {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -102,12 +111,13 @@ pub(super) async fn execute(
                         },
                         &target,
                         RotationReply::Generic,
+                        Some(intent),
                     )
                     .await
                     .map_or(Reply::Locked, |result| result.disposition),
             ),
             Target::Item(ItemKey::Instance(item)) => {
-                rotate_house_instance(owner, admitted, command, item).await
+                rotate_house_instance(owner, admitted, command, item, intent).await
             }
             Target::Item(_) => Some(Reply::NothingToUse),
             Target::Stale => Some(Reply::StaleState),
@@ -193,13 +203,18 @@ pub(super) async fn execute(
             fence,
             command,
             scope,
+            oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE,
             intent.to_vec(),
             prepared,
             native,
         )
-        .await
-        .ok()?;
+        .await;
     drop(permit);
+    let result = match result {
+        Ok(result) => result,
+        Err(DurabilityError::Unavailable | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => Reply::Exhausted,
+        Err(_) => return None,
+    };
     if is_map && result == Reply::Committed {
         owner.refresh_terrain_tools().await;
     }
@@ -260,11 +275,13 @@ pub(super) async fn legacy_map_use(
             Err(refused) => ChannelRotateTarget::Refused(refused),
         }
     };
-    let intent = oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?;
     let command = CommandRef::new(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
+    let command_type = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+    let intent = super::connection::original_wire(command, command_type)
+        .or_else(|| oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok())?;
     let scope = owner.terrain_scope()?;
     owner.mark_item_mutation(command, ItemMutationReceipt::ChannelRotation {
         map: true,
@@ -274,7 +291,7 @@ pub(super) async fn legacy_map_use(
     let result = owner
         .root
         .rotate_channel_item(
-            &permit, owner.character, owner.holder, fence, command, scope, intent, prepared, native,
+            &permit, owner.character, owner.holder, fence, command, scope, command_type, intent, prepared, native,
         )
         .await;
     drop(permit);
@@ -284,6 +301,7 @@ pub(super) async fn legacy_map_use(
             owner.states.command_ingress.wait_for_use_receipt(command);
             return None;
         }
+        Err(DurabilityError::Unavailable | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => Reply::Exhausted,
         Err(_) => return None,
     };
     if result == Reply::Committed {
@@ -297,6 +315,7 @@ async fn rotate_house_instance(
     admitted: AdmittedSession,
     command: CommandRef,
     item: [u8; 16],
+    wire: &[u8],
 ) -> Option<Reply> {
     let _permit = owner.spell_lane_permit().await?;
     let context = {
@@ -311,13 +330,14 @@ async fn rotate_house_instance(
             Err(_) => return Some(Reply::Locked),
         }
     };
-    let Some(snapshot) = owner
+    let snapshot = match owner
         .root
         .read_house_action_items(owner.holder, context.clone())
         .await
-        .ok()?
-    else {
-        return Some(Reply::Locked);
+    {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => return Some(Reply::Locked),
+        Err(_) => return None,
     };
     let Some(found) = snapshot
         .items
@@ -327,27 +347,23 @@ async fn rotate_house_instance(
         return Some(Reply::StaleState);
     };
     let expected_revision = found.state_revision;
-    use oteryn_protocol_oteryn::house_rotation as house;
-    let mut intent = house::COMMAND.to_be_bytes().to_vec();
-    intent.extend(
-        house::Request::Rotate(house::Target::Item {
-            item,
-            expected_revision,
-        })
-        .encode()?,
-    );
+    let command_type = oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE;
+    let intent = [command_type.to_be_bytes().as_slice(), wire].concat();
     let request = ConsumeTransformRequest {
         command,
         source: item,
         target: None,
         intent,
     };
-    owner.mark_item_mutation(command, ItemMutationReceipt::HouseItemRotation {
-        house: context.house().clone(),
-        request: request.clone(),
-        reply: RotationReply::Generic,
-    });
-    owner
+    owner.mark_item_mutation(
+        command,
+        ItemMutationReceipt::HouseItemRotation {
+            house: context.house().clone(),
+            request: request.clone(),
+            reply: RotationReply::Generic,
+        },
+    );
+    match owner
         .root
         .consume_transform_in_house(
             owner.holder,
@@ -356,6 +372,12 @@ async fn rotate_house_instance(
             owner.active_generation?.native_gameplay()?,
         )
         .await
-        .ok()
-        .map(|result| result.disposition)
+    {
+        Ok(result) => Some(result.disposition),
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
+            owner.states.command_ingress.wait_for_use_receipt(command);
+            Some(Reply::Rejected)
+        }
+        Err(_) => None,
+    }
 }

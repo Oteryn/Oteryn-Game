@@ -7,7 +7,7 @@
     "path": "docs/contracts/protocol-oteryn/v1/foundation.proto",
     "source_syntax": "proto3",
     "schema_revision": 1,
-    "sha256": "61d6fabe6f0733eed983fcd2e753e816036844c7f05ca1f9514ba090f144ed38",
+    "sha256": "5f030c7d4e372694c19aea53ffbea10646158a4eadb7af2e27d8ced7ff824fcf",
     "compatibility_role": "evidence_and_codegen_input_not_runtime_handshake_lock"
   },
   "transport_profiles": [
@@ -95,7 +95,8 @@
     {"code": 1122, "name": "RECONNECT_NOT_ELIGIBLE", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
     {"code": 1123, "name": "RECONNECT_PREPARED_STALE", "category": "STALE_GENERATION", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
     {"code": 1124, "name": "RECONNECT_RECONCILIATION_UNAVAILABLE", "category": "INTERNAL_UNAVAILABLE", "default_disposition": "TRANSPORT_FATAL", "progression": "RETRYABLE", "public_class": "TEMPORARILY_UNAVAILABLE"},
-    {"code": 1125, "name": "RECONNECT_GRACE_EXPIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"}
+    {"code": 1125, "name": "RECONNECT_GRACE_EXPIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
+    {"code": 1126, "name": "ADMISSION_PREMIUM_REQUIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "PREMIUM_REQUIRED"}
   ],
   "allocation_ranges": {
     "message_type": {"invalid": 0, "foundation_reserved": [1, 255], "future_extension": [256, 2147483647]},

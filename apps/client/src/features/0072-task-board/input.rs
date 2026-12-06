@@ -2,7 +2,7 @@
 pub(in crate::play) mod soulseals;
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
-use oteryn_client_ui::task_board::{Intent, request};
+use oteryn_client_ui::task_board::{Intent, TaskBoardStatus, request};
 impl PlayLink {
     pub fn task_board_input(&self, events: &[oteryn_input_actions::NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::task_board::soulseals_key(events) {
@@ -22,7 +22,7 @@ impl PlayLink {
             && self.commands.send(PlayCommand::TaskBoard(command)).is_err()
         {
             mailbox.task_board.pending = false;
-            mailbox.task_board.feedback = Some(tr!("The session has ended"));
+            mailbox.task_board.status = TaskBoardStatus::SessionEnded;
         }
     }
 }
@@ -43,7 +43,7 @@ impl PlayLink {
             && self.commands.send(PlayCommand::Feature(command)).is_err()
         {
             mailbox.task_board.pending = false;
-            mailbox.task_board.feedback = Some(tr!("The session has ended"));
+            mailbox.task_board.status = TaskBoardStatus::SessionEnded;
         }
     }
 }
@@ -64,11 +64,11 @@ pub(in crate::play) fn enqueue_talisman(
             .as_ref()
             .and_then(|r| r.talisman.get(usize::from(path)))
         else {
-            mailbox.task_board.feedback = Some("Refresh the board and select a talisman path");
+            mailbox.task_board.status = TaskBoardStatus::TalismanSelectionRequired;
             return false;
         };
         if level.level >= 355 {
-            mailbox.task_board.feedback = Some("Maximum talisman level reached");
+            mailbox.task_board.status = TaskBoardStatus::TalismanAtMaximum;
             return false;
         }
     }
@@ -77,7 +77,7 @@ pub(in crate::play) fn enqueue_talisman(
     };
     if commands.send(PlayCommand::Feature(command)).is_err() {
         mailbox.task_board.pending = false;
-        mailbox.task_board.feedback = Some("The session has ended");
+        mailbox.task_board.status = TaskBoardStatus::SessionEnded;
         return false;
     }
     true
@@ -106,7 +106,7 @@ impl PlayLink {
                 && self.commands.send(PlayCommand::Feature(command)).is_err()
             {
                 panel.pending = false;
-                panel.feedback = Some(tr!("The session has ended"));
+                panel.status = TaskBoardStatus::SessionEnded;
             }
         }
         let period = panel
@@ -152,7 +152,7 @@ impl PlayLink {
         };
         if self.commands.send(PlayCommand::Feature(command)).is_err() {
             m.task_board.pending = false;
-            m.task_board.feedback = Some("The session has ended");
+            m.task_board.status = TaskBoardStatus::SessionEnded;
             return false;
         }
         true
@@ -200,7 +200,7 @@ impl PlayLink {
                 mailbox.close_task_board();
             } else {
                 mailbox.store.pending = false;
-                mailbox.task_board.feedback = Some("The session has ended");
+                mailbox.task_board.status = TaskBoardStatus::SessionEnded;
             }
         }
     }

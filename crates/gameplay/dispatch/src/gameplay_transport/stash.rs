@@ -5,7 +5,11 @@ use super::connection::UseCommand;
 use super::equipment_move::native_for_move;
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
-use crate::durability::{DurabilityError, character_stash::StashRequest};
+use crate::durability::{
+    DurabilityError,
+    character_stash::{StashReceipt, StashRequest},
+    command_replay::CommandReceipt,
+};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, ExactActorRef};
 use oteryn_protocol_oteryn::stash::*;
 use oteryn_protocol_oteryn::world_interaction::WorldInteractionWireError;
@@ -18,6 +22,15 @@ pub(super) fn rejected_reply(page: u32) -> StashReply {
         page,
         has_more: false,
         rows: Vec::new(),
+    }
+}
+
+pub(super) fn receipt_reply(page: u32, receipt: StashReceipt) -> StashReply {
+    StashReply {
+        outcome: receipt.outcome,
+        stowed_quantity: receipt.stowed_quantity,
+        transaction: Some(receipt.transaction),
+        ..rejected_reply(page)
     }
 }
 
@@ -46,131 +59,133 @@ pub(super) async fn execute(
     selected: Option<ItemKey>,
     row_open: bool,
 ) -> Result<StashReply, DurabilityError> {
-    let mut reply = rejected_reply(intent.page);
+    let rejected = rejected_reply(intent.page);
     let Some(fence) = command.item_fence else {
-        return Ok(reply);
+        return Ok(rejected);
     };
-    let (current, _) = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(command.game_session_id)
-        .await?;
-    if current.session_state() != super::GameSessionState::Active
-        || super::item_fence_of(current) != Some(fence)
-    {
-        return Ok(reply);
-    }
-    let permit = admission
-        .spell_lane_permit()
-        .await
-        .ok_or(DurabilityError::Unavailable)?;
-    let (native, reachable, hireling) = access(admission, actor, command).await;
-    let reachable = reachable || hireling.is_some();
-    let live_allowed = native.is_some();
-    // Historical receipt identity is independent of current gameplay eligibility.
-    // Never use it to reopen a view or reacquire current mutation authority.
-    let replay_content = admission
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-        .ok_or(DurabilityError::Unavailable)?;
-    let native = native.unwrap_or(replay_content);
     let command_id =
         CommandId::new(command.command_id).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let request = StashRequest {
-        command: CommandRef::new(command.game_session_id, command_id),
-        intent,
-        source: match selected {
-            Some(ItemKey::Instance(item)) => Some(item),
-            _ => None,
+    let reference = CommandRef::new(command.game_session_id, command_id);
+    let wire = super::connection::original_wire(reference, COMMAND_TYPE_STASH_INTENT).map_or_else(
+        || {
+            encode_stash_query(intent, filter.as_ref())
+                .map_err(|_| DurabilityError::InvalidStoredState)
         },
-        row_open,
-        access_refusal: (!reachable).then_some(StashOutcome::NoLocker),
-    };
-    if intent.action != StashAction::Browse {
-        let previous = admission
-            .root
-            .stash_conversion(
-                &permit,
-                admission.character,
-                admission.holder,
-                fence,
-                request.clone(),
-                native,
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                true,
-            )
-            .await?;
-        let receipt = match previous {
-            Some(previous) => previous,
-            None if !live_allowed => return Ok(reply),
-            None => {
-                if !reachable {
-                    reply.outcome = StashOutcome::NoLocker;
-                    return Ok(reply);
-                }
-                if intent.action.needs_stash_actions()
-                    && !admission
-                        .states
-                        .player_trades
-                        .physical_service(command.game_session_id)
-                {
-                    return Ok(reply);
-                }
-                let weights = NativeItemWeights(native).for_admission(admission);
-                let conversion = if let Some(id) = hireling {
-                    admission
-                        .root
-                        .hireling_stash_conversion(
-                            &permit,
-                            admission.character,
-                            admission.holder,
-                            fence,
-                            request,
-                            native,
-                            &weights,
-                            false,
-                            admission.channel_id,
-                            id,
-                        )
-                        .await
-                } else {
-                    admission
-                        .root
-                        .stash_conversion(
-                            &permit,
-                            admission.character,
-                            admission.holder,
-                            fence,
-                            request,
-                            native,
-                            &weights,
-                            false,
-                        )
-                        .await
-                };
-                conversion?.ok_or(DurabilityError::Unavailable)?
-            }
-        };
-        reply.outcome = receipt.outcome;
-        reply.stowed_quantity = receipt.stowed_quantity;
-        reply.transaction = Some(receipt.transaction);
-        if receipt.outcome == StashOutcome::Committed {
-            admission
-                .states
-                .attack
-                .lock()
-                .await
-                .forget_weapon(actor, command.game_session_id);
-        }
+        Ok,
+    )?;
+    let replay = if intent.action == StashAction::Browse {
+        None
     } else {
-        if !live_allowed {
+        match admission
+            .probe_owner_receipt(reference, COMMAND_TYPE_STASH_INTENT, &wire, fence)
+            .await
+        {
+            Ok(Some(CommandReceipt::Stash(receipt))) => Some(receipt),
+            Err(error @ (DurabilityError::RootUnavailable | DurabilityError::RootTaskFailed)) => {
+                return Err(error);
+            }
+            Ok(Some(_)) | Err(_) => return Ok(rejected),
+            Ok(None) => None,
+        }
+    };
+    let mut reply = replay.map_or(rejected, |receipt| receipt_reply(intent.page, receipt));
+    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
+        .current_session_at(command.game_session_id)
+        .await;
+    match current {
+        Ok((current, _))
+            if current.session_state() == super::GameSessionState::Active
+                && super::item_fence_of(current) == Some(fence) => {}
+        Ok(_) => return Ok(reply),
+        Err(_) if replay.is_some() => return Ok(reply),
+        Err(error) => return Err(error),
+    }
+    let Some(permit) = admission.spell_lane_permit().await else {
+        return if replay.is_some() {
+            Ok(reply)
+        } else {
+            Err(DurabilityError::Unavailable)
+        };
+    };
+    let (native, reachable, hireling) = match access(admission, actor, command).await {
+        Ok(access) => access,
+        Err(_) if replay.is_some() => return Ok(reply),
+        Err(error) => return Err(error),
+    };
+    let Some(native) = native else {
+        return Ok(reply);
+    };
+    let reachable = reachable || hireling.is_some();
+    if replay.is_none() {
+        if !reachable {
+            reply.outcome = StashOutcome::NoLocker;
             return Ok(reply);
         }
-        reply.outcome = if reachable {
-            StashOutcome::Opened
+        if intent.action == StashAction::Browse {
+            reply.outcome = StashOutcome::Opened;
         } else {
-            StashOutcome::NoLocker
-        };
+            if intent.action.needs_stash_actions()
+                && !admission
+                    .states
+                    .player_trades
+                    .physical_service(command.game_session_id)
+            {
+                return Ok(reply);
+            }
+            let request = StashRequest {
+                command: reference,
+                intent,
+                wire: Some(wire),
+                source: match selected {
+                    Some(ItemKey::Instance(item)) => Some(item),
+                    _ => None,
+                },
+                row_open,
+                access_refusal: None,
+            };
+            let weights = NativeItemWeights(native).for_admission(admission);
+            let conversion = if let Some(id) = hireling {
+                admission
+                    .root
+                    .hireling_stash_conversion(
+                        &permit,
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        request,
+                        native,
+                        &weights,
+                        admission.channel_id,
+                        id,
+                    )
+                    .await
+            } else {
+                admission
+                    .root
+                    .stash_conversion(
+                        &permit,
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        request,
+                        native,
+                        &weights,
+                    )
+                    .await
+            };
+            let receipt = conversion?;
+            reply = receipt_reply(intent.page, receipt);
+            if receipt.outcome == StashOutcome::Committed {
+                admission
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .forget_weapon(actor, command.game_session_id);
+            }
+        }
     }
-    if reachable && live_allowed {
+    if reachable {
         let page = if let Some(filter) = filter {
             let catalogue = browse::catalogue(native, admission.states.chat.npc_talk(), &filter);
             admission
@@ -204,11 +219,14 @@ async fn access<'g>(
     admission: &ComposedFreshAdmission<'g, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
-) -> (
-    Option<&'g crate::content::native_gameplay::NativeGameplayState>,
-    bool,
-    Option<[u8; 16]>,
-) {
+) -> Result<
+    (
+        Option<&'g crate::content::native_gameplay::NativeGameplayState>,
+        bool,
+        Option<[u8; 16]>,
+    ),
+    DurabilityError,
+> {
     let (native, reachable) = {
         let mut runtime = admission.runtime.lock().await;
         let states = admission.states.spell_states.lock().await;
@@ -226,8 +244,8 @@ async fn access<'g>(
         )
     };
     let hireling =
-        super::npc_command::hireling_services::stash_access(admission, actor, command).await;
-    (native, reachable, hireling)
+        super::npc_command::hireling_services::stash_access(admission, actor, command).await?;
+    Ok((native, reachable, hireling))
 }
 
 pub(super) async fn row_action(
@@ -241,17 +259,19 @@ pub(super) async fn row_action(
     else {
         return Ok(None);
     };
+    let reference = CommandRef::new(command.game_session_id, command_id);
     let permit = admission
         .spell_lane_permit()
         .await
         .ok_or(crate::durability::DurabilityError::Unavailable)?;
-    let (native, locker_reachable, hireling) = access(admission, actor, command).await;
+    let (native, locker_reachable, hireling) = access(admission, actor, command).await?;
     let Some(native) = native else {
         return Ok(None);
     };
     let request = crate::durability::character_stash::StashRowRequest {
-        command: CommandRef::new(command.game_session_id, command_id),
+        command: reference,
         intent,
+        wire: super::connection::original_wire(reference, COMMAND_TYPE_STASH_ROW_ACTION),
         row_open,
         locker_reachable,
         steward: hireling.map(|id| (admission.channel_id, id)),

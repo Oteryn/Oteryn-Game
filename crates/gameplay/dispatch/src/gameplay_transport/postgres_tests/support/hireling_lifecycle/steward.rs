@@ -82,16 +82,32 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
         send(&mut client.stream, generation, first + 2, withdraw).await?;
         assert_eq!(result(&mut client.stream, first + 2, CommandStatus::DuplicateReplay, &mut item).await?, withdrawn);
 
+        let browse = StashIntent { page: 0, action: StashAction::Browse };
+        let mut blocked = h.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_house_hirelings IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *blocked).await?;
+        send(&mut client.stream, generation, first + 3, browse).await?;
+        let refused = result(&mut client.stream, first + 3, CommandStatus::Rejected, &mut item).await?;
+        assert_eq!((refused.outcome, refused.transaction), (StashOutcome::Rejected, None));
+        assert!(refused.rows.is_empty());
+        blocked.rollback().await?;
+        // The timed-out read retires this fixture's holder. Reestablish it before more input.
+        owner.root.await_ready().await?;
+        send(&mut client.stream, generation, first + 4, browse).await?;
+        let reopened = result(&mut client.stream, first + 4, CommandStatus::Accepted, &mut item).await?;
+        assert_eq!(reopened.outcome, StashOutcome::Opened);
+        assert_eq!(reopened.rows, withdrawn.rows);
+
         // Revoke only the durable ACL: the player, NPC and remembered open-stash UI do not move.
         revoke_guest(h).await?;
-        send(&mut client.stream, generation, first + 3, StashIntent { page: 0, action: StashAction::Browse }).await?;
-        let denied = result(&mut client.stream, first + 3, CommandStatus::Accepted, &mut item).await?;
+        send(&mut client.stream, generation, first + 5, browse).await?;
+        let denied = result(&mut client.stream, first + 5, CommandStatus::Accepted, &mut item).await?;
         assert_eq!(denied.outcome, StashOutcome::NoLocker);
         assert!(denied.rows.is_empty());
-        send(&mut client.stream, generation, first + 4, StashIntent { page: 0, action: StashAction::Withdraw {
+        send(&mut client.stream, generation, first + 6, StashIntent { page: 0, action: StashAction::Withdraw {
             row: withdrawn.rows[0].handle, amount: 1,
         } }).await?;
-        assert_eq!(result(&mut client.stream, first + 4, CommandStatus::Accepted, &mut item).await?.outcome,
+        assert_eq!(result(&mut client.stream, first + 6, CommandStatus::Accepted, &mut item).await?.outcome,
             StashOutcome::NoLocker, "an old UI row cannot bypass the current House ACL");
         client.close().await?;
         Ok::<_, Box<dyn std::error::Error>>((first, stow, stowed, withdraw, withdrawn))
@@ -199,7 +215,7 @@ async fn result(client: &mut DuplexStream, command: u64, expected: CommandStatus
         } else if envelope.message_type() == MessageType::CommandResult {
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.command_id, command);
-            assert_eq!(reply.status, expected);
+            assert_eq!(reply.status, expected, "Steward command {command}");
             return decode_stash_reply(reply.payload).map_err(debug);
         }
     }

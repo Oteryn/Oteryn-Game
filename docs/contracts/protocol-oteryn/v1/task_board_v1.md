@@ -244,6 +244,15 @@ It gives the start of the current committed reset day when the daily claim
 is unused, or the scheduled start of the next reset day after a claim. Only
 a committed reset renews eligibility. The token cap applies independently.
 
+Capability **741** requires 72 and is offered in bundle worlds with the Task
+Board available. Every full reply to a session selecting 741 includes Bounty
+field 11, `daily_bounty_claimed_for_committed_reset`, as a canonical boolean
+varint (0 or 1, including an explicit 0). It is true when the recorded claim day
+is on or after the committed World reset day, using the same comparison as
+command 6319. An absent claim or a claim before that reset yields false. The
+reply uses its receipt's snapshot, and the token cap is independent of this
+flag. Sessions without 741 omit field 11 and retain the existing reply bytes.
+
 Every full reply to a client selecting 578 sends the active canonical Item
 `definition_ref` (uint32) in each delivery row's field 1. Without 578 the same
 field carries the donor identifier (uint16) in its original wire format.

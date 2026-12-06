@@ -43,6 +43,8 @@ mod elite_case;
 mod outfit_catalogues;
 #[path = "task_board/progression_case.rs"]
 mod progression_case;
+#[path = "task_board/read_failures.rs"]
+mod read_failures;
 #[path = "task_board/rollback_cases.rs"]
 mod rollback_cases;
 #[path = "task_board/scenarios.rs"]
@@ -247,6 +249,7 @@ fn task_board_production_mount_offers_purchase_and_unlock() -> TestResult {
 enum BoardUpdateCase {
     CanonicalDelivery,
     DailyBounty,
+    ReadFailure(read_failures::Fault),
 }
 
 #[test]
@@ -306,6 +309,7 @@ fn scenario_with_bootstrap(
         let tag = match update_case {
             Some(BoardUpdateCase::CanonicalDelivery) => "task_board_canonical_delivery",
             Some(BoardUpdateCase::DailyBounty) => "task_board_daily_bounty",
+            Some(BoardUpdateCase::ReadFailure(fault)) => fault.tag(),
             None => fault.map_or("task_board_e2e", RollbackFault::tag),
         };
         let harness = Harness::create_with_admission_seed(admin, tag, false, false).await?;
@@ -656,6 +660,14 @@ fn scenario_with_bootstrap(
                 }
                 BoardUpdateCase::DailyBounty => {
                     daily_bounty_token_dispatch_claims_once_per_reset(&owner, &harness, &mut admitted).await?;
+                }
+                BoardUpdateCase::ReadFailure(fault) => {
+                    let result = read_failures::check(&owner, &harness, &mut admitted, fault).await;
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    harness.cleanup().await?;
+                    return result;
                 }
             }
             drop(owner);

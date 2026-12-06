@@ -7,49 +7,49 @@
  },
  {
   "id": "L13-296",
-  "test": "apps/client/src/features/0062-stash/tests/play.rs::special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296",
+  "test": "oteryn_client::play::tests::feature_0062_stash::special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Observed assertion retained for the build gate: stale enable is accepted because availability carries no sequence fence."
  },
  {
   "id": "L13-297",
-  "test": "apps/client/src/features/0010-analyser/tests/play.rs::kill_tracker_and_analyser_refresh_attribute_one_kill_after_reordering",
+  "test": "oteryn_client::play::tests::feature_0010_analyser::kill_tracker_and_analyser_refresh_attribute_one_kill_after_reordering",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Encoded analyser facts traverse the production mailbox reducer."
  },
  {
   "id": "L13-298",
-  "test": "apps/client/src/features/0010-analyser/tests/play.rs::supply_refresh_preserves_owner_and_item_after_reordered_occurrences_and_disconnect",
+  "test": "oteryn_client::play::tests::feature_0010_analyser::supply_refresh_preserves_owner_and_item_after_reordered_occurrences_and_disconnect",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Encoded supply occurrences and encoded party refresh traverse the production reducers."
  },
  {
   "id": "L13-299",
-  "test": "apps/client/src/features/0010-analyser/tests/play.rs::impact_refresh_preserves_source_target_and_counts_each_reordered_impact_once",
+  "test": "oteryn_client::play::tests::feature_0010_analyser::impact_refresh_preserves_source_target_and_counts_each_reordered_impact_once",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Encoded damage and healing impacts are reduced in reversed delivery order."
  },
  {
   "id": "L13-300",
-  "test": "apps/client/src/features/0010-analyser/tests/play.rs::input_refresh_is_order_independent_for_healing_damage_kind_and_actor",
+  "test": "oteryn_client::play::tests::feature_0010_analyser::input_refresh_is_order_independent_for_healing_damage_kind_and_actor",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Encoded input facts retain element and source through reversed delivery."
  },
  {
   "id": "L13-301",
-  "test": "apps/client/src/features/0010-analyser/tests/play.rs::newest_items_price_catalogue_survives_delayed_old_frame",
+  "test": "oteryn_client::play::tests::feature_0010_analyser::newest_items_price_catalogue_survives_delayed_old_frame",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. The real catalogue pending-request fence accepts the newest encoded reply and ignores the delayed old reply (100 remains instead of 1)."
  },
  {
   "id": "L13-302",
-  "test": "apps/client/src/features/0153-depot-search/tests/play.rs::depot_search_observed_remains_actionable_after_dropped_close_and_reconnect_observed_defect_l13_302",
+  "test": "oteryn_client::play::tests::feature_0153_depot_search::depot_search_observed_remains_actionable_after_dropped_close_and_reconnect_observed_defect_l13_302",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Observed assertion retained for the build gate: logout recovery leaves depot search selected and open."
  },
  {
   "id": "L13-303",
-  "test": "apps/client/src/features/0197-cyclopedia-tracker/tests/play.rs::bosstiary_refresh_converges_after_dropped_immediate_update_without_double_counting",
+  "test": "oteryn_client::play::tests::feature_0197_cyclopedia_tracker::bosstiary_refresh_converges_after_dropped_immediate_update_without_double_counting",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Encoded refresh and duplicate pushed snapshot traverse both tracker reducers."
  },

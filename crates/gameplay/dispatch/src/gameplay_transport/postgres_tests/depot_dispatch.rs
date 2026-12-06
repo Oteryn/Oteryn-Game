@@ -165,8 +165,28 @@ fn channel_rotation_recovers_instance_map_and_legacy_use_without_live_targets() 
             false,
             false,
             None,
-            Mode::RotationReceipts,
+            Mode::RotationReceipts(rotation_receipts::Case::Replays),
         )
+    })
+}
+
+#[test]
+fn channel_rotation_resume_receipt_read_failure_preserves_original_command() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("channel-rotation-read-failure", || {
+        scenario_with_premium(false, false, false, false, false, None, Mode::RotationReceipts(rotation_receipts::Case::ReadFailure))
+    })
+}
+
+#[test]
+fn channel_rotation_receipt_does_not_alias_same_wire_as_use_intent() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("channel-rotation-command-type", || {
+        scenario_with_premium(false, false, false, false, false, None, Mode::RotationReceipts(rotation_receipts::Case::Alias))
     })
 }
 
@@ -341,7 +361,7 @@ enum Mode {
     InboxLetter,
     InboxWithdraw,
     InboxReceipt,
-    RotationReceipts,
+    RotationReceipts(rotation_receipts::Case),
     Mail,
     MailCapacity,
     MailPostCapacity,
@@ -349,6 +369,7 @@ enum Mode {
     Retrieve,
     StashActions(stash_cases::ActionCase),
     StashFailure(stash_cases::FailureCase),
+    StashReceiptIdentity,
 }
 
 #[test]
@@ -399,6 +420,20 @@ fn stash_withdrawal_failure_returns_sequenced_rejection() -> TestResult {
 #[test]
 fn stash_withdrawal_returns_receipt_when_page_refresh_fails() -> TestResult {
     run_stash_failure(stash_cases::FailureCase::Refresh)
+}
+
+#[test]
+fn stash_market_row_read_failure_keeps_the_connection() -> TestResult {
+    run_stash_actions(stash_cases::ActionCase::MarketReadFailure)
+}
+
+#[test]
+fn stash_receipt_probe_requires_exact_wire_and_original_fence() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-receipt-identity",
+        256 << 20,
+        || scenario_with_premium(true, false, false, false, false, None, Mode::StashReceiptIdentity),
+    )
 }
 
 fn run_stash_failure(case: stash_cases::FailureCase) -> TestResult {
@@ -485,7 +520,7 @@ fn scenario_with_premium(
         super::reset();
         let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         assert_eq!(harness.root.active_world_reset_epoch(world_id).await?, None);
-        let recovery = if mode == Mode::Mail {
+        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure)) {
             let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
             super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
             Some(source)
@@ -613,7 +648,7 @@ fn scenario_with_premium(
                 sector.tiles.push(locker);
             }
         }
-        if mode == Mode::RotationReceipts {
+        if matches!(mode, Mode::RotationReceipts(_)) {
             let mut chair = bundle
                 .manifest
                 .palette
@@ -1061,8 +1096,8 @@ fn scenario_with_premium(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
-        if mode == Mode::RotationReceipts {
-            rotation_receipts::channel(&owner, admitted, &harness.pool).await?;
+        if let Mode::RotationReceipts(case) = mode {
+            rotation_receipts::channel(&owner, admitted, &harness.pool, case).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1301,6 +1336,15 @@ fn scenario_with_premium(
             if let Mode::StashFailure(case) = mode {
                 stash_cases::read_or_write_failure(&owner, admitted, &harness.pool, handle, case)
                     .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            if mode == Mode::StashReceiptIdentity {
+                stash_cases::receipt_identity(
+                    &owner, admitted, &harness.pool, handle, carried.ok_or("stash receipt source")?,
+                ).await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);

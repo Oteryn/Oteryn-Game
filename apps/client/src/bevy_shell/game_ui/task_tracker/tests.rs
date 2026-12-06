@@ -44,6 +44,7 @@ fn board(current: u32) -> TaskBoardPanel {
                 current,
                 rerolls: 0,
                 daily_reroll_at: 0,
+                daily_bounty_claimed_for_committed_reset: false,
                 offers: vec![],
                 active: Some(BountyOffer {
                     elite: false,

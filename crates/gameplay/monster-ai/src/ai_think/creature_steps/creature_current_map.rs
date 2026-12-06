@@ -1,8 +1,13 @@
 //! Current transaction reads feed the existing goal, search and DEADLINE_STATE owners.
+use super::creature_step_timer::CurrentStepMap;
 use super::*;
-use crate::movement::monster_map::CurrentMonsterMap;
+use crate::ai_think::{ThinkOccurrence, profile_schedule::decision_occurrence};
+use crate::durability::spell_item_transaction::SpellItemError;
+use crate::movement::monster_map::{CurrentMonsterMap, MonsterPushPreparation};
 use crate::movement::path_search::PathOccupancy;
 use crate::movement::path_search::current_path::{PathTileReader, measured_current_route};
+use oteryn_simulation_determinism::deterministic_decision_u64;
+use std::collections::BTreeSet;
 
 struct PathRead<'a, 'tx, 'db> {
     map: &'a mut CurrentMonsterMap<'tx, 'db>,
@@ -11,12 +16,16 @@ struct PathRead<'a, 'tx, 'db> {
     start: MovementLocalPosition,
     target: MovementLocalPosition,
     exact: bool,
+    push_items: bool,
     walks_on_fields: [bool; 3],
 }
 impl PathTileReader for PathRead<'_, '_, '_> {
     async fn cost(&mut self, at: MovementLocalPosition) -> Option<u32> {
-        if (!self.exact && at == self.target) || self.map.read(self.runtime, at).await != Some(true)
-        {
+        if !self.exact && at == self.target {
+            return None;
+        }
+        self.map.read(self.runtime, at).await;
+        if !self.map.view().admits_monster_items(at, self.push_items) {
             return None;
         }
         self.occupancy
@@ -38,7 +47,7 @@ impl CreatureAiTable {
         budget: &mut ChannelPathBudget,
         player_waiting: bool,
         map: &mut CurrentMonsterMap<'_, '_>,
-    ) -> Option<u64> {
+    ) -> Result<Option<u64>, SpellItemError> {
         self.drive_current_movement_through(
             runtime,
             cells,
@@ -72,23 +81,23 @@ impl CreatureAiTable {
         budget: &mut ChannelPathBudget,
         player_waiting: bool,
         map: &mut CurrentMonsterMap<'_, '_>,
-    ) -> Option<u64> {
+    ) -> Result<Option<u64>, SpellItemError> {
         let now = execution_now;
         if !map.view().matches(runtime)
             || through_us > execution_now
             || cells.scope().world_id != runtime.binding().world_id()
             || cells.scope().generation_digest != runtime.content_pin().server_artifact_digest()
         {
-            return None;
+            return Ok(None);
         }
         if map.view().source_ground_step_pending() {
             // A prior real translation is awaiting its original physical Item
             // outcome. Do not refresh goals, paths or consume later deadlines.
-            return self
+            return Ok(self
                 .entries
                 .values()
                 .filter_map(|entry| entry.motion.due)
-                .min();
+                .min());
         }
         self.forget_dead(runtime);
         // All awaited reads precede goal/timer publication. Dropping this future retains inputs,
@@ -102,7 +111,7 @@ impl CreatureAiTable {
                 continue;
             };
             if snapshot.context() != runtime.pinned_movement_context() {
-                return None;
+                return Ok(None);
             }
             let at = snapshot.position();
             positions.push(at);
@@ -119,14 +128,14 @@ impl CreatureAiTable {
             positions.extend(entry.state.spawn);
         }
         if map.prefetch_empty_tiles(runtime, &positions).await.is_err() {
-            return None;
+            return Ok(None);
         }
         for entry in self.entries.values() {
             let Ok(snapshot) = runtime.read_actor_position(entry.state.actor) else {
                 continue;
             };
             if snapshot.context() != runtime.pinned_movement_context() {
-                return None;
+                return Ok(None);
             }
             let at = snapshot.position();
             map.read(runtime, at).await;
@@ -167,7 +176,7 @@ impl CreatureAiTable {
             }
         }
         if !map.validate_transaction(runtime).await {
-            return None;
+            return Ok(None);
         }
         let navigation = runtime.content_pin().map_revision_digest();
         self.refresh_goals(
@@ -207,7 +216,10 @@ impl CreatureAiTable {
                 MovementGoal::WalkBack { spawn } => (spawn, true),
                 _ => continue,
             };
-            let start = runtime.read_actor_position(actor).ok()?.position();
+            let Ok(position) = runtime.read_actor_position(actor) else {
+                return Ok(None);
+            };
+            let start = position.position();
             let movement = &entry.state.profile.behavior().movement;
             let mut reader = PathRead {
                 map,
@@ -216,6 +228,7 @@ impl CreatureAiTable {
                 start,
                 target,
                 exact,
+                push_items: movement.push_items,
                 walks_on_fields: [
                     movement.walks_on_fire,
                     movement.walks_on_energy,
@@ -230,36 +243,103 @@ impl CreatureAiTable {
             }
         }
         if !map.validate_transaction(runtime).await {
-            return None;
+            return Ok(None);
         }
-        self.fire_steps_through(
+        let mut resolved = None;
+        let mut deferred = BTreeSet::new();
+        while let Some(step) = self.fire_steps_through(
             runtime,
             cells,
             blocking,
-            Some(map.view()),
+            Some(CurrentStepMap {
+                view: map.view(),
+                content: map.push_content(),
+                resolved,
+                deferred: &deferred,
+            }),
             source,
             map.view(),
             root,
             players,
             through_us,
             now,
-        );
+        ) {
+            let Some(entry) = self.entry(step.actor) else {
+                return Ok(None);
+            };
+            let motion = &entry.motion;
+            let occurrence = decision_occurrence(ThinkOccurrence {
+                actor: step.actor,
+                sequence: motion.seen_think,
+            });
+            let sequence = motion.step_sequence;
+            let preparation = map
+                .prepare_monster_push(
+                    runtime,
+                    step,
+                    |blocker| {
+                        let mut directions = [
+                            crate::movement::CardinalStep::North,
+                            crate::movement::CardinalStep::West,
+                            crate::movement::CardinalStep::East,
+                            crate::movement::CardinalStep::South,
+                        ];
+                        let draw = deterministic_decision_u64(
+                            root,
+                            occurrence,
+                            "AI_PUSH_CREATURE",
+                            sequence ^ u64::from(blocker.actor_local_id()).rotate_left(32),
+                        )
+                        .ok()?;
+                        for (index, upper) in (1..directions.len()).rev().enumerate() {
+                            let roll = usize::from(draw.to_le_bytes()[index]);
+                            directions.swap(upper, roll % (upper + 1));
+                        }
+                        Some(directions)
+                    },
+                    now,
+                )
+                .await?;
+            if map.ground_push_written() {
+                // The original timer is still queued. The profile owner must
+                // commit Ground before another pass can publish this position.
+                return Ok(Some(step.due_us));
+            }
+            if !map.view().matches(runtime) {
+                return Ok(None);
+            }
+            let ready = match preparation {
+                MonsterPushPreparation::Ready => true,
+                MonsterPushPreparation::Blocked => false,
+                MonsterPushPreparation::DeferredLanding(_) => {
+                    // Keep the original timer queued and select the next actor
+                    // in deadline order. A later pass can reread this landing.
+                    deferred.insert(step.actor.actor_local_id());
+                    continue;
+                }
+            };
+            resolved = Some((step.actor, ready));
+        }
         let next = self
             .entries
             .values()
+            .filter(|entry| !deferred.contains(&entry.state.actor.actor_local_id()))
             .filter_map(|entry| entry.motion.due)
             .min();
-        if self
-            .entries
-            .values()
-            .any(|entry| entry.motion.pending.is_some())
+        if !deferred.is_empty()
+            || self
+                .entries
+                .values()
+                .any(|entry| entry.motion.pending.is_some())
         {
             let window = (now / crate::movement::path_budget::PATH_WINDOW_US)
-                .checked_add(1)?
-                .checked_mul(crate::movement::path_budget::PATH_WINDOW_US)?;
-            Some(next.map_or(window, |next| next.min(window)))
+                .checked_add(1)
+                .and_then(|window| {
+                    window.checked_mul(crate::movement::path_budget::PATH_WINDOW_US)
+                });
+            Ok(window.map(|window| next.map_or(window, |next| next.min(window))))
         } else {
-            next
+            Ok(next)
         }
     }
 }

@@ -49,15 +49,17 @@ where
         None
     };
     cooldowns::refresh(stream, authority, session).await?;
-    if let Some((to, value)) =
-        current.filter(|(revision, _)| *revision > session.admitted.continuity.vitals_revision)
-    {
+    if let Some((to, value)) = current.filter(|(revision, vitals)| {
+        *revision > session.admitted.continuity.vitals_revision
+            && vitals_delta_publishable(vitals, session.death_occurrence_selected())
+    }) {
         let Some((delta_sequence, delta)) = vitals_delta(
             session.generation,
             session.sequence,
             session.admitted.continuity.vitals_revision,
             to,
             &value,
+            session.death_occurrence_selected(),
         ) else {
             return Err(ServeEnd::Disconnected);
         };

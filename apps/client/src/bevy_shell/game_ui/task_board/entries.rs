@@ -27,11 +27,27 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
     let mut rows = Vec::new();
     let daily_claim_entry = |rows: &mut Vec<Entry>| {
-        if panel.daily_bounty_selected {
-            entry(rows, "Claim daily reroll token", Some(Kind::ClaimDailyBountyToken));
-        } else {
-            entry(rows, "Daily token claim unavailable in this session", None);
-        }
+        use model::DailyBountyClaim;
+        let (text, action) = match panel.daily_bounty_claim() {
+            DailyBountyClaim::Unavailable => ("Daily token claim unavailable in this session", None),
+            DailyBountyClaim::Unknown => (
+                "Daily token claim status is unknown; refresh the Task Board",
+                None,
+            ),
+            DailyBountyClaim::AtTokenCap => (
+                "Daily token claim unavailable: reroll token limit reached",
+                None,
+            ),
+            DailyBountyClaim::AlreadyClaimed => (
+                "The daily reroll token is unavailable until the World resets",
+                None,
+            ),
+            DailyBountyClaim::Available => (
+                "Claim daily reroll token",
+                Some(Kind::ClaimDailyBountyToken),
+            ),
+        };
+        entry(rows, text, action);
     };
     let Some(r) = &panel.weekly else {
         entry(&mut rows, "Refresh to load the Task Board", None);

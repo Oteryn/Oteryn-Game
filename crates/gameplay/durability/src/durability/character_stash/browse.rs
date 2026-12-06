@@ -58,7 +58,7 @@ impl DurabilityRoot {
             "#).bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).bind(metadata).bind(restrictive).bind(stock).bind(key_fallback).bind(search).bind(excluded_keys).fetch_all(&mut *tx).await?;
             let more = rows.len() > 32;
             let rows = rows.into_iter().take(32).map(|row| stash_row(native, row)).collect::<Result<Vec<_>, DurabilityError>>()?;
-            super::super::db::commit_semantic_read(tx, deadline).await?;
+            super::super::command_replay::finish_receipt_read(tx, deadline).await?;
             Ok((rows, more))
         })).await
     }
