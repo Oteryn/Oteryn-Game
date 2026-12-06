@@ -89,8 +89,15 @@ retain replay receipts but do not add history, matching the donor's early-error 
 A decoded, terminally evaluated command has command status `Accepted`; the durable
 result distinguishes a refused attempt from an applied fusion failure. Malformed
 requests, conflicting occurrences and rejected authority have command status
-`Rejected`. Unavailable or unknown commit state disconnects rather than inventing an
-outcome.
+`Rejected`. With capability 0066 (`REFUSAL_DETAIL_V1`) selected, Forge rejections can
+carry two bytes, the marker `0xf6` followed by the `RefusalReason` code. Legacy
+rejections keep their empty payload.
+
+If a mutation's commit outcome is unknown, the negotiated route checks for its
+retained receipt using the same occurrence and returns it when available. The
+`Uncertain` refusal leaves the attempt unresolved, and clients must retry using the
+original occurrence. The legacy route still disconnects on unavailable or unknown
+commit state.
 
 ## Authority, replay and state consumers
 

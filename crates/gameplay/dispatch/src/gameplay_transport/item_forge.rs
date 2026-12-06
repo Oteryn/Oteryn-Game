@@ -6,7 +6,18 @@ use super::{
 };
 use crate::durability::character_forge_dust::{ForgeDustLimitError, ForgeResolvedItems};
 use crate::foundation::{CommandId, CommandRef};
-use oteryn_protocol_oteryn::item_forge::{CAPABILITY_ITEM_FORGE_V1, Operation, Request};
+use oteryn_protocol_oteryn::{
+    item_forge::{CAPABILITY_ITEM_FORGE_V1, Operation, RefusalReason, Request},
+    refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+};
+
+pub(super) fn refusal_detail(admitted: &AdmittedSession, reason: RefusalReason) -> Option<Vec<u8>> {
+    admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_REFUSAL_DETAIL_V1)
+        .then(|| reason.encode().to_vec())
+}
 
 macro_rules! authority_methods {
     () => {
@@ -65,12 +76,13 @@ pub(super) async fn balance(
     admitted: AdmittedSession,
     command_id: u64,
 ) -> Option<Vec<u8>> {
+    let refused = |reason| Some(refusal_detail(&admitted, reason).unwrap_or_default());
     let (Some(fence), Some(actor), Ok(id)) = (
         admitted.item_fence,
         admitted.runtime_actor,
         CommandId::new(command_id),
     ) else {
-        return Some(Vec::new());
+        return refused(RefusalReason::SessionStale);
     };
     if !admitted
         .continuity
@@ -79,7 +91,7 @@ pub(super) async fn balance(
         || fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::InvalidRequest);
     }
     {
         let runtime = owner.runtime.lock().await;
@@ -93,7 +105,7 @@ pub(super) async fn balance(
                 .player_control_facts(actor, admitted.game_session_id)
                 .is_err()
         {
-            return Some(Vec::new());
+            return refused(RefusalReason::SessionStale);
         }
     }
     match owner
@@ -107,8 +119,10 @@ pub(super) async fn balance(
         .await
     {
         Ok(value) => serde_json::to_vec(&value).ok(),
-        Err(ForgeDustLimitError::Unavailable(_)) => None,
-        Err(_) => Some(Vec::new()),
+        Err(ForgeDustLimitError::Unavailable(_)) => {
+            refusal_detail(&admitted, RefusalReason::Uncertain)
+        }
+        Err(_) => refused(RefusalReason::SessionStale),
     }
 }
 
@@ -119,12 +133,13 @@ pub(super) async fn execute(
     request: Request,
     item_view: Option<&SessionItemView>,
 ) -> Option<Vec<u8>> {
+    let refused = |reason| Some(refusal_detail(&admitted, reason).unwrap_or_default());
     let (Some(fence), Some(actor), Ok(id)) = (
         admitted.item_fence,
         admitted.runtime_actor,
         CommandId::new(command_id),
     ) else {
-        return Some(Vec::new());
+        return refused(RefusalReason::SessionStale);
     };
     if !request.is_canonical()
         || !admitted
@@ -134,10 +149,12 @@ pub(super) async fn execute(
         || fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::InvalidRequest);
     }
     // The item mutation lane precedes Channel and database locks.
-    let permit = owner.spell_lane_permit().await?;
+    let Some(permit) = owner.spell_lane_permit().await else {
+        return refusal_detail(&admitted, RefusalReason::Busy);
+    };
     {
         let runtime = owner.runtime.lock().await;
         let binding = runtime.binding();
@@ -147,7 +164,7 @@ pub(super) async fn execute(
             || fence.scope_ownership_generation != binding.scope_generation()
             || runtime.owner_fence().is_err()
         {
-            return Some(Vec::new());
+            return refused(RefusalReason::SessionStale);
         }
     }
     let command = CommandRef::new(admitted.game_session_id, id);
@@ -160,8 +177,10 @@ pub(super) async fn execute(
     {
         Ok(Some(result)) => return serde_json::to_vec(&result).ok(),
         Ok(None) => {}
-        Err(ForgeDustLimitError::Unavailable(_)) => return None,
-        Err(_) => return Some(Vec::new()),
+        Err(ForgeDustLimitError::Unavailable(_)) => {
+            return refusal_detail(&admitted, RefusalReason::Uncertain);
+        }
+        Err(_) => return refused(RefusalReason::SessionStale),
     }
     // Resolve only after receipt lookup. A reconnect has new handles, and a
     // consumed source no longer has a live handle, but both must still replay.
@@ -180,7 +199,7 @@ pub(super) async fn execute(
     if request.operation != Operation::QueryHistory
         && owner.states.spell_states.lock().await.is_dead(actor)
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::CharacterDead);
     }
     let native = {
         let runtime = owner.runtime.lock().await;
@@ -189,9 +208,15 @@ pub(super) async fn execute(
             .is_ok_and(|facts| facts.control_loss.is_none())
             || super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none()
         {
-            return Some(Vec::new());
+            return refused(RefusalReason::ControlUnavailable);
         }
-        owner.active_generation?.native_gameplay()?
+        let Some(native) = owner
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+        else {
+            return refusal_detail(&admitted, RefusalReason::CapabilityUnavailable);
+        };
+        native
     };
     // The service resolves coins and cores internally, so it cannot consume an offered trade item.
     if request.operation.changes_inventory()
@@ -200,7 +225,7 @@ pub(super) async fn execute(
             .player_trades
             .physical_service(admitted.game_session_id)
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::Busy);
     }
     match owner
         .root
@@ -213,14 +238,38 @@ pub(super) async fn execute(
             request,
             resolved_items,
             native,
-            &super::item_ref_admission::NativeItemWeights(native)
-                .for_admission(owner),
+            &super::item_ref_admission::NativeItemWeights(native).for_admission(owner),
         )
         .await
     {
         Ok(result) => serde_json::to_vec(&result).ok(),
-        Err(ForgeDustLimitError::Unavailable(_)) => None,
-        Err(_) => Some(Vec::new()),
+        Err(ForgeDustLimitError::Unavailable(_)) => {
+            let uncertain = refusal_detail(&admitted, RefusalReason::Uncertain)?;
+            // Release the mutation lane before waiting for the replacement holder.
+            // The receipt read re-proves authority for the original occurrence.
+            drop(permit);
+            if owner.root.await_ready().await.is_err() {
+                return Some(uncertain);
+            }
+            match owner
+                .root
+                .read_item_forge_reply(owner.character, owner.holder, fence, command, request)
+                .await
+            {
+                Ok(Some(result)) => serde_json::to_vec(&result).ok(),
+                _ => Some(uncertain),
+            }
+        }
+        Err(ForgeDustLimitError::InsufficientDust) => refused(RefusalReason::InsufficientDust),
+        Err(ForgeDustLimitError::MaximumLimitReached) => refused(RefusalReason::MaximumDustLimit),
+        Err(ForgeDustLimitError::StageChanged) => refused(RefusalReason::DustLimitChanged),
+        Err(ForgeDustLimitError::CapacityExceeded) => refused(RefusalReason::Busy),
+        Err(ForgeDustLimitError::InvalidInput | ForgeDustLimitError::ConflictingOccurrence) => {
+            refused(RefusalReason::InvalidRequest)
+        }
+        Err(ForgeDustLimitError::AuthorityRejected | ForgeDustLimitError::MissingActiveContent) => {
+            refused(RefusalReason::SessionStale)
+        }
     }
 }
 

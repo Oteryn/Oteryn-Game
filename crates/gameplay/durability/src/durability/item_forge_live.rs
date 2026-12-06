@@ -63,7 +63,25 @@ async fn retained_reply(
     Ok(None)
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static LOSE_FORGE_COMMIT_ACK: std::cell::Cell<bool>;
+}
+
 impl DurabilityRoot {
+    /// Report an unknown outcome once, after the real Forge mutation commits.
+    #[cfg(feature = "test-support")]
+    pub async fn with_lost_forge_commit_ack<F: std::future::Future>(
+        action: F,
+    ) -> (F::Output, bool) {
+        LOSE_FORGE_COMMIT_ACK
+            .scope(std::cell::Cell::new(false), async {
+                let result = action.await;
+                (result, LOSE_FORGE_COMMIT_ACK.with(std::cell::Cell::get))
+            })
+            .await
+    }
+
     /// Current dust is read from its balance owner, independently of historical receipts.
     pub async fn read_current_forge_dust(
         &self,
@@ -411,6 +429,11 @@ impl DurabilityRoot {
                         }
                     };
                     tx.commit(deadline).await?;
+                    #[cfg(feature = "test-support")]
+                    if LOSE_FORGE_COMMIT_ACK.try_with(|reached| !reached.replace(true)) == Ok(true)
+                    {
+                        return Err(super::super::DurabilityError::CommitOutcomeUnknown);
+                    }
                     Ok(Ok(result))
                 })
             })

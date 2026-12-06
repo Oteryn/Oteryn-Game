@@ -19,6 +19,7 @@ pub(super) enum Case {
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
     ItemForge,
+    ItemForgeUnknownCommit,
     Store,
 }
 
@@ -232,11 +233,16 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
             }
-            Case::ItemForge => 152,
+            Case::ItemForge | Case::ItemForgeUnknownCommit => {
+                wire::item_forge::CAPABILITY_ITEM_FORGE_V1
+            }
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
+        if matches!(case, Case::ItemForgeUnknownCommit) {
+            supported.push(wire::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
+        }
         let mut at = 0;
         while at < supported.len() {
             if let Some(offer) = offers.iter().find(|offer| offer.id == supported[at]) {
@@ -271,7 +277,15 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
-            Case::ItemForge => super::item_forge::exercise(&h, &owner, &mut admitted).await?,
+            Case::ItemForge | Case::ItemForgeUnknownCommit => {
+                super::item_forge::exercise(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    matches!(case, Case::ItemForgeUnknownCommit),
+                )
+                .await?;
+            }
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }
         drop(owner);
