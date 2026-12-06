@@ -20,6 +20,10 @@ pub(super) enum Case {
     HotkeyEquipOpenPvp,
     ItemForge,
     ItemForgeUnknownCommit,
+    ItemForgeTypedRefusal,
+    ItemForgeReceiptReadFailed,
+    ItemForgeOutOfReach,
+    ItemForgeCapabilityUnavailable,
     Store,
 }
 
@@ -107,6 +111,42 @@ fn body(case: Case, admin: String) -> TestResult {
         bundle.sectors.first_mut().ok_or("bundle sector")?
             .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
             .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+        const FORGE_KEY: &str = "oteryn:item.tibia.i37122";
+        if matches!(
+            case,
+            Case::ItemForgeUnknownCommit | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
+        ) {
+            use oteryn_world_bundle::{
+                sector::{Attrs, Item},
+                writer::{Family, PaletteEntry},
+            };
+            let palette = u32::try_from(bundle.manifest.palette.len())?;
+            bundle.manifest.palette.push(PaletteEntry {
+                key: FORGE_KEY.into(),
+                family: Family::Item,
+                id: reference(FORGE_KEY).ok_or("Forge definition")?.get() - 1,
+                terrain: None,
+            });
+            let forge_x = if matches!(case, Case::ItemForgeOutOfReach) {
+                2
+            } else {
+                6
+            };
+            bundle
+                .sectors
+                .first_mut()
+                .ok_or("bundle sector")?
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == forge_x)
+                .ok_or("Forge tile")?
+                .items
+                .push(Item {
+                    palette,
+                    depth: 0,
+                    attrs: Attrs::default(),
+                });
+        }
         let bytes = oteryn_world_bundle::writer::write(
             &bundle.manifest, &bundle.sectors, &bundle.spawns,
         ).map_err(debug)?;
@@ -126,6 +166,9 @@ fn body(case: Case, admin: String) -> TestResult {
             deps.admitted.world_id,
             deps.admitted.channel_id,
             |key| {
+                if key == FORGE_KEY {
+                    return crate::map::boot::native_item_definition(Some(native), key);
+                }
                 let policy = native.item_policy(key, "definition-r1")?.record();
                 let crate::content::ReferenceItemField::Known(physical) =
                     &policy.semantics.physical
@@ -233,14 +276,24 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
             }
-            Case::ItemForge | Case::ItemForgeUnknownCommit => {
-                wire::item_forge::CAPABILITY_ITEM_FORGE_V1
-            }
+            Case::ItemForge
+            | Case::ItemForgeUnknownCommit
+            | Case::ItemForgeTypedRefusal
+            | Case::ItemForgeReceiptReadFailed
+            | Case::ItemForgeOutOfReach
+            | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
-        if matches!(case, Case::ItemForgeUnknownCommit) {
+        if matches!(
+            case,
+            Case::ItemForgeUnknownCommit
+                | Case::ItemForgeTypedRefusal
+                | Case::ItemForgeReceiptReadFailed
+                | Case::ItemForgeOutOfReach
+                | Case::ItemForgeCapabilityUnavailable
+        ) {
             supported.push(wire::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
         }
         let mut at = 0;
@@ -285,6 +338,15 @@ fn body(case: Case, admin: String) -> TestResult {
                     matches!(case, Case::ItemForgeUnknownCommit),
                 )
                 .await?;
+            }
+            Case::ItemForgeTypedRefusal
+            | Case::ItemForgeReceiptReadFailed
+            | Case::ItemForgeOutOfReach => {
+                super::item_forge::exercise_refusal(&h, &owner, &mut admitted, case).await?;
+            }
+            Case::ItemForgeCapabilityUnavailable => {
+                owner.active_generation = None;
+                super::item_forge::exercise_capability_unavailable(&h, &owner, admitted).await?;
             }
             Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
         }

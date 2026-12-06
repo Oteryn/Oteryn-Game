@@ -1,10 +1,14 @@
 //! NBREL3: a refused guard consumes only its reserved command, never the session.
 use super::*;
 use crate::durability::DurabilityError;
+use crate::gameplay_transport::item_view::{InventoryItems, ViewItem};
 use crate::gameplay_transport::world_spatial::decode_step_result;
 use oteryn_protocol_oteryn::chat::{
     CAPABILITY_CHAT_V1, COMMAND_TYPE_CHAT_INTENT, ChatDisposition, ChatSpeechMode,
     decode_chat_intent_result, encode_chat_intent,
+};
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
 };
 
 struct GuardAuthority {
@@ -44,6 +48,22 @@ impl FreshAdmissionAuthority for GuardAuthority {
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
         Some(at(0))
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<InventoryItems> {
+        Some(InventoryItems::default())
+    }
+
+    async fn observe_character_equipment(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<Vec<(oteryn_protocol_oteryn::item_view::EquipmentSlot, ViewItem)>> {
+        Some(Vec::new())
     }
 
     async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
@@ -167,6 +187,7 @@ fn guard_case(
         .stack_size(64 << 20)
         .spawn(move || {
             run(async {
+                let forge = command_type == oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY;
                 let refused = if command_type == COMMAND_TYPE_CHAT_INTENT {
                     let payload = encode_chat_intent(&ChatIntent::Say {
                         mode: ChatSpeechMode::Say,
@@ -191,20 +212,25 @@ fn guard_case(
                         1,
                         &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
+                } else if forge {
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &[] },
+                    )?
                 } else {
                     command(1, 1, u64::from(command_type), StepDirection::East)
                 };
                 let mut admitted = positioned()?;
                 let expert = command_type
                     == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
-                let offered = if expert {
+                let offered = if expert || forge {
                     crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
                 } else {
                     crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES
                 };
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(offered, capabilities).ok_or("capability selection")?;
-                if expert {
+                if expert || forge {
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                 }
                 if house {
@@ -259,6 +285,13 @@ fn guard_case(
                         .collect::<Result<Vec<_>, _>>()?
                         .into_iter()
                         .filter(|envelope| envelope.message_type() == MessageType::CommandResult)
+                        .collect();
+                    if forge && transient {
+                        let sequences: Vec<_> = results.iter().map(|envelope| envelope.server_sequence()).collect();
+                        assert!(sequences.windows(2).all(|pair| pair[1] == pair[0] + 1));
+                    }
+                    let results: Vec<_> = results
+                        .into_iter()
                         .map(|envelope| {
                             oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                         })
@@ -301,6 +334,12 @@ fn guard_case(
                                     Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
                                 );
                             }
+                            oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY => {
+                                assert_eq!(
+                                    results[0].payload,
+                                    oteryn_protocol_oteryn::item_forge::RefusalReason::Busy.encode(),
+                                );
+                            }
                             _ => assert!(results[0].payload.is_empty()),
                         }
                         assert_eq!(results[1].command_id, 1);
@@ -308,8 +347,16 @@ fn guard_case(
                         assert_eq!(results[1].payload, results[0].payload);
                         assert_eq!(results[2].command_id, 2);
                         assert_eq!(results[2].status, CommandStatus::Accepted);
+                        let (step_payload, detail) = split_refusal_detail(results[2].payload)
+                            .map_err(|error| format!("{error:?}"))?;
                         assert_eq!(
-                            decode_step_result(results[2].payload),
+                            detail,
+                            capabilities
+                                .contains(&CAPABILITY_REFUSAL_DETAIL_V1)
+                                .then_some(RefusalDetail::NotPossible)
+                        );
+                        assert_eq!(
+                            decode_step_result(step_payload),
                             Ok(StepDisposition::Blocked)
                         );
                         assert_eq!(*authority.movement.steps.borrow(), [StepDirection::North]);
@@ -610,4 +657,31 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
         .join()
         .map_err(|_| "Charm guard scenario thread panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn forge_guard_contention_gets_a_typed_sequenced_refusal() -> Result<(), Box<dyn Error>> {
+    for (house, failure) in [
+        (
+            false,
+            (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+        ),
+        (
+            true,
+            (|| DurabilityError::RootPassDeadlineExceeded) as fn() -> DurabilityError,
+        ),
+        (
+            false,
+            (|| DurabilityError::Unavailable) as fn() -> DurabilityError,
+        ),
+    ] {
+        guard_case(
+            failure,
+            true,
+            oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY,
+            &[4, 6, 12, 14, 66, 152],
+            house,
+        )?;
+    }
+    Ok(())
 }

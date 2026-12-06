@@ -4,10 +4,14 @@ use super::{
     connection::AdmittedSession,
     item_view::{ItemKey, SessionItemView},
 };
-use crate::durability::character_forge_dust::{ForgeDustLimitError, ForgeResolvedItems};
+use crate::durability::{
+    DurabilityError,
+    character_forge_dust::{ForgeDustLimitError, ForgeReply, ForgeResolvedItems},
+    command_replay::{CommandReceipt, ReceiptKey},
+};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::{
-    item_forge::{CAPABILITY_ITEM_FORGE_V1, Operation, RefusalReason, Request},
+    item_forge::{CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE, Operation, RefusalReason, Request},
     refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
 };
 
@@ -17,6 +21,17 @@ pub(super) fn refusal_detail(admitted: &AdmittedSession, reason: RefusalReason) 
         .selected_capabilities
         .contains(CAPABILITY_REFUSAL_DETAIL_V1)
         .then(|| reason.encode().to_vec())
+}
+
+pub(super) fn is_command(command_type: u32) -> bool {
+    matches!(command_type, COMMAND_TYPE_ITEM_FORGE | COMMAND_TYPE_FORGE_DUST_QUERY)
+}
+
+pub(super) fn result_bytes(admitted: &AdmittedSession, result: ForgeReply) -> Vec<u8> {
+    if let Some(detail) = result.refusal.and_then(|reason| refusal_detail(admitted, reason)) {
+        return detail;
+    }
+    result.payload.to_string().into_bytes()
 }
 
 macro_rules! authority_methods {
@@ -118,11 +133,9 @@ pub(super) async fn balance(
         )
         .await
     {
-        Ok(value) => serde_json::to_vec(&value).ok(),
-        Err(ForgeDustLimitError::Unavailable(_)) => {
-            refusal_detail(&admitted, RefusalReason::Uncertain)
-        }
-        Err(_) => refused(RefusalReason::SessionStale),
+        Ok(value) => Some(value.to_string().into_bytes()),
+        Err(ForgeDustLimitError::Unavailable(_)) => refused(RefusalReason::Busy),
+        Err(error) => refused(domain_refusal(&error)),
     }
 }
 
@@ -134,26 +147,41 @@ pub(super) async fn execute(
     item_view: Option<&SessionItemView>,
 ) -> Option<Vec<u8>> {
     let refused = |reason| Some(refusal_detail(&admitted, reason).unwrap_or_default());
-    let (Some(fence), Some(actor), Ok(id)) = (
-        admitted.item_fence,
-        admitted.runtime_actor,
-        CommandId::new(command_id),
-    ) else {
+    let (Some(fence), Ok(id)) = (admitted.item_fence, CommandId::new(command_id)) else {
         return refused(RefusalReason::SessionStale);
     };
-    if !request.is_canonical()
-        || !admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_ITEM_FORGE_V1)
+    let Some(intent) = request.encode() else {
+        return refused(RefusalReason::InvalidRequest);
+    };
+    if !admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_FORGE_V1)
         || fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
         return refused(RefusalReason::InvalidRequest);
     }
+    let command = CommandRef::new(admitted.game_session_id, id);
+    // A direct owner caller may share the holder with another command. Retry
+    // only the read under the existing command budget, before acquiring the lane.
+    let receipt = super::AdmissionRetryBudget::for_command(owner.root)
+        .retry_command_guard(async || {
+            owner
+                .probe_owner_receipt(command, COMMAND_TYPE_ITEM_FORGE, &intent, fence)
+                .await
+        })
+        .await;
+    match receipt {
+        Ok(Some(CommandReceipt::Forge(Ok(result)))) => return Some(result_bytes(&admitted, result)),
+        Ok(Some(CommandReceipt::Forge(Err(reason)))) => return refused(reason),
+        Ok(Some(CommandReceipt::Stale)) => return refused(RefusalReason::SessionStale),
+        Ok(None) => {}
+        Ok(Some(_)) | Err(_) => return refused(RefusalReason::Busy),
+    }
+    let Some(actor) = admitted.runtime_actor else {
+        return refused(RefusalReason::SessionStale);
+    };
     // The item mutation lane precedes Channel and database locks.
     let Some(permit) = owner.spell_lane_permit().await else {
-        return refusal_detail(&admitted, RefusalReason::Busy);
+        return refused(RefusalReason::Busy);
     };
     {
         let runtime = owner.runtime.lock().await;
@@ -167,23 +195,7 @@ pub(super) async fn execute(
             return refused(RefusalReason::SessionStale);
         }
     }
-    let command = CommandRef::new(admitted.game_session_id, id);
-    // A consumed item, changed content, new trade or cooldown must not change a retained reply.
-    // The read independently proves current session, lease, scope and node authority.
-    match owner
-        .root
-        .read_item_forge_reply(owner.character, owner.holder, fence, command, request)
-        .await
-    {
-        Ok(Some(result)) => return serde_json::to_vec(&result).ok(),
-        Ok(None) => {}
-        Err(ForgeDustLimitError::Unavailable(_)) => {
-            return refusal_detail(&admitted, RefusalReason::Uncertain);
-        }
-        Err(_) => return refused(RefusalReason::SessionStale),
-    }
-    // Resolve only after receipt lookup. A reconnect has new handles, and a
-    // consumed source no longer has a live handle, but both must still replay.
+    // Resolve transient handles only after the durable historical probe.
     let resolved_items = request
         .first_item
         .zip(request.second_item)
@@ -201,23 +213,29 @@ pub(super) async fn execute(
     {
         return refused(RefusalReason::CharacterDead);
     }
-    let native = {
+    let Some(native) = owner.active_generation.and_then(|generation| generation.native_gameplay()) else {
+        return refused(RefusalReason::CapabilityUnavailable);
+    };
+    let index = {
         let runtime = owner.runtime.lock().await;
         if !runtime
             .player_control_facts(actor, admitted.game_session_id)
             .is_ok_and(|facts| facts.control_loss.is_none())
-            || super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none()
         {
             return refused(RefusalReason::ControlUnavailable);
         }
-        let Some(native) = owner
-            .active_generation
-            .and_then(|generation| generation.native_gameplay())
+        let Some(index) = super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
         else {
-            return refusal_detail(&admitted, RefusalReason::CapabilityUnavailable);
+            return refused(RefusalReason::ControlUnavailable);
         };
-        native
+        index
     };
+    if request.operation != Operation::QueryHistory
+        && admitted.continuity.selected_capabilities.contains(CAPABILITY_REFUSAL_DETAIL_V1)
+        && let Err(reason) = super::forge_world_open::within_reach(owner, &permit, actor, index).await
+    {
+        return refused(reason);
+    }
     // The service resolves coins and cores internally, so it cannot consume an offered trade item.
     if request.operation.changes_inventory()
         && !owner
@@ -242,33 +260,41 @@ pub(super) async fn execute(
         )
         .await
     {
-        Ok(result) => serde_json::to_vec(&result).ok(),
-        Err(ForgeDustLimitError::Unavailable(_)) => {
-            let uncertain = refusal_detail(&admitted, RefusalReason::Uncertain)?;
-            // Release the mutation lane before waiting for the replacement holder.
-            // The receipt read re-proves authority for the original occurrence.
+        Ok(result) => Some(result_bytes(&admitted, result)),
+        Err(ForgeDustLimitError::Unavailable(
+            DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed,
+        )) => {
+            // Release the lane before waiting. Reconcile the exact original command
+            // with its stored fence and never dispatch another writer here.
             drop(permit);
             if owner.root.await_ready().await.is_err() {
-                return Some(uncertain);
+                return refusal_detail(&admitted, RefusalReason::Uncertain);
             }
-            match owner
-                .root
-                .read_item_forge_reply(owner.character, owner.holder, fence, command, request)
-                .await
-            {
-                Ok(Some(result)) => serde_json::to_vec(&result).ok(),
-                _ => Some(uncertain),
+            match owner.root.replay_or_fence(
+                ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: &intent },
+                fence,
+            ).await {
+                Ok(Some(CommandReceipt::Forge(Ok(result)))) => Some(result_bytes(&admitted, result)),
+                Ok(Some(_) | None) | Err(_) => {
+                    refusal_detail(&admitted, RefusalReason::Uncertain)
+                }
             }
         }
-        Err(ForgeDustLimitError::InsufficientDust) => refused(RefusalReason::InsufficientDust),
-        Err(ForgeDustLimitError::MaximumLimitReached) => refused(RefusalReason::MaximumDustLimit),
-        Err(ForgeDustLimitError::StageChanged) => refused(RefusalReason::DustLimitChanged),
-        Err(ForgeDustLimitError::CapacityExceeded) => refused(RefusalReason::Busy),
-        Err(ForgeDustLimitError::InvalidInput | ForgeDustLimitError::ConflictingOccurrence) => {
-            refused(RefusalReason::InvalidRequest)
+        Err(error) => refused(domain_refusal(&error)),
+    }
+}
+
+fn domain_refusal(error: &ForgeDustLimitError) -> RefusalReason {
+    match error {
+        ForgeDustLimitError::InsufficientDust => RefusalReason::InsufficientDust,
+        ForgeDustLimitError::MaximumLimitReached => RefusalReason::MaximumDustLimit,
+        ForgeDustLimitError::StageChanged => RefusalReason::DustLimitChanged,
+        ForgeDustLimitError::CapacityExceeded | ForgeDustLimitError::Unavailable(_) => RefusalReason::Busy,
+        ForgeDustLimitError::InvalidInput | ForgeDustLimitError::ConflictingOccurrence => {
+            RefusalReason::InvalidRequest
         }
-        Err(ForgeDustLimitError::AuthorityRejected | ForgeDustLimitError::MissingActiveContent) => {
-            refused(RefusalReason::SessionStale)
+        ForgeDustLimitError::AuthorityRejected | ForgeDustLimitError::MissingActiveContent => {
+            RefusalReason::SessionStale
         }
     }
 }
