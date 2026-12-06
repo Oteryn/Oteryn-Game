@@ -57,6 +57,7 @@ impl Mailbox {
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
         self.cyclopedia_character.own_statistics.cancel_pending();
+        self.hud_resource.cancel_statistics_request();
         self.cyclopedia_character.kill_credits.clear_page();
         self.cyclopedia_character.movement_speed = None;
         self.cyclopedia_character.own_vocation_id = None;
@@ -317,7 +318,9 @@ fn handoff_releases_hud_stamina_query_without_deselecting_it()
     let mut view = crate::play::tests::view()?;
     view.enable_resource_hud(true);
     view.sync_resource_hud(&link);
-    assert_eq!(commands.try_recv()?, PlayCommand::HudStamina);
+    let PlayCommand::HudStamina(source_request) = commands.try_recv()? else {
+        return Err("expected source HUD stamina request".into());
+    };
     let mut id = [1; 16];
     id[6] = 0x70;
     id[8] = 0x80;
@@ -355,7 +358,10 @@ fn handoff_releases_hud_stamina_query_without_deselecting_it()
     let mut destination = crate::play::tests::view()?;
     destination.enable_resource_hud(true);
     destination.sync_resource_hud(&link);
-    assert_eq!(commands.try_recv()?, PlayCommand::HudStamina);
+    let PlayCommand::HudStamina(destination_request) = commands.try_recv()? else {
+        return Err("expected destination HUD stamina request".into());
+    };
+    assert_ne!(source_request, destination_request);
     Ok(())
 }
 

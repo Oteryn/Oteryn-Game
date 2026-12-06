@@ -70,7 +70,13 @@ enum Field {
     Maximum,
 }
 type JournalControls = Or<(With<Field>, With<Action>)>;
-type JournalText = (&'static mut Text, Has<Detail>, Has<Status>, Has<Tracker>);
+type JournalText = (
+    &'static mut Text,
+    Has<Detail>,
+    Has<Status>,
+    Has<Tracker>,
+    Has<Validation>,
+);
 
 #[derive(Component)]
 struct Overlay;
@@ -78,6 +84,8 @@ struct Overlay;
 struct Detail;
 #[derive(Component)]
 struct Status;
+#[derive(Component)]
+struct Validation;
 #[derive(Component)]
 struct Tracker;
 #[derive(Component)]
@@ -318,13 +326,20 @@ fn project(
             state.feedback.as_str()
         }
     });
-    for (mut text, detail, status, tracker) in &mut text {
+    let validation_text = if vocation_status.is_some() {
+        state.feedback.as_str()
+    } else {
+        ""
+    };
+    for (mut text, detail, status, tracker, validation) in &mut text {
         let value = if detail {
             Some(projection.detail.as_str())
         } else if tracker {
             Some(projection.tracker.as_str())
         } else if status {
             Some(status_text)
+        } else if validation {
+            Some(validation_text)
         } else {
             None
         };

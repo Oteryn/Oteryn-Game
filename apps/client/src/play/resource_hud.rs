@@ -34,7 +34,7 @@ impl Default for ResourceHudOptions {
 #[derive(Debug, Default)]
 pub(super) struct MailboxState {
     selected: bool,
-    pending: bool,
+    pending: Option<u64>,
     stamina: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
@@ -47,6 +47,10 @@ impl MailboxState {
             selected,
             ..Self::default()
         }
+    }
+
+    pub(super) fn cancel_statistics_request(&mut self) {
+        self.pending = None;
     }
 }
 
@@ -102,20 +106,28 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn own_hud_vocation(&self) -> (Option<u8>, bool) {
         let mailbox = lock(&self.mailbox);
-        (mailbox.hud_resource.vocation, mailbox.hud_resource.pending)
+        (
+            mailbox.hud_resource.vocation,
+            mailbox.hud_resource.pending.is_some(),
+        )
     }
     pub(crate) fn request_hud_stamina(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        let state = &mut mailbox.hud_resource;
-        if !state.selected || state.pending {
+        if !mailbox.hud_resource.selected || mailbox.hud_resource.pending.is_some() {
             return false;
         }
-        state.pending = true;
-        if self.commands.send(PlayCommand::HudStamina).is_err() {
-            state.pending = false;
-            state.stamina = None;
+        let mut statistics = mailbox.cyclopedia_character.own_statistics;
+        let request_id = statistics.begin_request();
+        if self
+            .commands
+            .send(PlayCommand::HudStamina(request_id))
+            .is_err()
+        {
+            mailbox.hud_resource.stamina = None;
             return false;
         }
+        mailbox.cyclopedia_character.own_statistics = statistics;
+        mailbox.hud_resource.pending = Some(request_id);
         true
     }
 }
@@ -123,9 +135,16 @@ impl Outbox {
     pub(crate) fn hud_stamina_initialize(&self, selected: bool) {
         lock(&self.0).hud_resource = MailboxState::new(selected);
     }
-    pub(crate) fn hud_stamina_result(&self, result: &oteryn_session::GatedCommandResult) {
+    pub(crate) fn hud_stamina_result(
+        &self,
+        request_id: u64,
+        result: &oteryn_session::GatedCommandResult,
+    ) {
         use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, apply_result};
         let mut mailbox = lock(&self.0);
+        if mailbox.hud_resource.pending != Some(request_id) {
+            return;
+        }
         let mut panel = CyclopediaCharacterPanel {
             selected: true,
             pending: true,
@@ -137,13 +156,18 @@ impl Outbox {
             ..Default::default()
         };
         let accepted = apply_result(&mut panel, result);
+        if accepted {
+            mailbox
+                .cyclopedia_character
+                .confirm_own_statistics(request_id, panel.vocation_id);
+        }
         mailbox.hud_resource.level = panel.general.map(|g| g.level);
         mailbox.hud_resource.vocation = panel.vocation_id;
         let stamina = accepted
             .then_some(panel.general)
             .flatten()
             .map(|stats| stats.stamina_minutes);
-        mailbox.hud_resource.pending = false;
+        mailbox.hud_resource.pending = None;
         mailbox.hud_resource.stamina = stamina;
     }
 }

@@ -206,7 +206,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             .map_or_else(|| outbox.scope_command(&commands), Ok);
         let ended = super::feature_0014_container_tree::protocol::dispatch! {
             command, session, outbox, held, publish;
-            Ok(command @ (PlayCommand::SkillsCombat(_) | PlayCommand::HudStamina)) => match outbox.hud_character_query(&mut session, command).await {
+            Ok(command @ (PlayCommand::SkillsCombat(_) | PlayCommand::HudStamina(_))) => match outbox.hud_character_query(&mut session, command).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
                     continue;

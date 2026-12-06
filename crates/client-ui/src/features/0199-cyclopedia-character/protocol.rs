@@ -56,7 +56,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
             None,
         )?;
         p.pending = true;
-        p.own_statistics.begin(true);
+        p.own_statistics.begin_cyclopedia(true);
         return Some(FeatureCommand {
             capability: 199,
             kind: 388,
@@ -198,7 +198,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     if p.requested_tab == Some(cyclopedia_character::CharacterTab::GeneralStats)
         && p.target.is_none()
     {
-        p.own_statistics.begin(false);
+        p.own_statistics.begin_cyclopedia(false);
     }
     p.pending = true;
     p.command_kind = kind;
@@ -231,25 +231,30 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         p.feedback = crate::combat_occurrences::apply_kill_credits(&mut p.kill_credits, r).err();
         return p.feedback.is_none();
     }
-    if p.own_statistics.journal_pending() {
+    if let Some(request_id) = p.own_statistics.journal_request_id() {
         p.pending = false;
+        p.own_statistics.cancel_pending();
         if matches!(
             r.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
         ) && let Some((_, Some(id), _)) =
             decode_general(&r.payload, p.extensions, p.movement_speed_selected)
         {
-            p.own_vocation_id = Some(id);
-            p.own_statistics.cancel_pending();
+            p.confirm_own_statistics(request_id, Some(id));
             return true;
         }
-        p.own_statistics.refuse(match r.status {
-            CommandStatus::Rejected => "The server refused the character statistics request.",
-            CommandStatus::DuplicateOutcomeExpired => "The character statistics request expired.",
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
-                "The server response did not contain a valid character vocation."
-            }
-        });
+        p.own_statistics.refuse(
+            request_id,
+            match r.status {
+                CommandStatus::Rejected => "The server refused the character statistics request.",
+                CommandStatus::DuplicateOutcomeExpired => {
+                    "The character statistics request expired."
+                }
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    "The server response did not contain a valid character vocation."
+                }
+            },
+        );
         return false;
     }
     if p.protection.awaiting {
@@ -301,7 +306,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
     p.pending = false;
     let tab = p.requested_tab.take();
     let auxiliary = std::mem::take(&mut p.auxiliary_pending);
-    let own_stats = p.own_statistics.pending_id().is_some();
+    let own_stats = p.own_statistics.pending_id();
     p.own_statistics.cancel_pending();
     if !pending {
         return false;
@@ -321,8 +326,8 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
             return false;
         };
         p.vocation_id = vocation.or(p.vocation_id);
-        if own_stats {
-            p.own_vocation_id = vocation.or(p.own_vocation_id);
+        if let Some(request_id) = own_stats {
+            p.confirm_own_statistics(request_id, vocation);
         }
         p.misc_general = Some(stats);
         p.feedback = None;
@@ -369,8 +374,8 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
                     return false;
                 };
                 p.vocation_id = vocation.or(p.vocation_id);
-                if own_stats {
-                    p.own_vocation_id = vocation.or(p.own_vocation_id);
+                if let Some(request_id) = own_stats {
+                    p.confirm_own_statistics(request_id, vocation);
                 }
                 p.movement_speed = speed.filter(|_| p.target.is_none());
                 Some(stats)

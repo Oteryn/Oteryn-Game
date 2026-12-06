@@ -502,6 +502,41 @@ fn spell_list_group_change_keeps_pending_vocation_refusal_visible() -> Result {
 
 const STATS_REFUSAL: &str = "The server refused the character statistics request.";
 
+#[test]
+fn spell_list_search_shows_validation_alongside_retained_refusal() -> Result {
+    let (mut app, mut commands, outbox, request_id) = start_vocation_lookup()?;
+    refuse_statistics(&outbox, request_id);
+    app.update();
+    assert!(journal_status_is(&mut app, STATS_REFUSAL));
+    {
+        let world = app.world_mut();
+        let mut fields = world.query::<(&Field, &mut EditableText)>();
+        let (_, mut minimum) = fields
+            .iter_mut(world)
+            .find(|(field, _)| **field == Field::Minimum)
+            .ok_or("minimum level editor")?;
+        minimum.editor_mut().set_text("abc");
+    }
+    activate_spell_control(&mut app, |kind| matches!(kind, Kind::Search))?;
+    app.update();
+    assert!(matches!(
+        commands.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    assert!(journal_status_is(&mut app, STATS_REFUSAL));
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Enter a valid minimum level."),
+        "The refused Search must show its validation message alongside the statistics refusal"
+    );
+    Ok(())
+}
+
+#[path = "audit_filters_hud.rs"]
+mod hud_statistics;
+
 fn check_refused_statistics_reply(change_group: bool) -> Result {
     let (mut app, mut commands, outbox, request_id) = start_vocation_lookup()?;
     if change_group {

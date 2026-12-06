@@ -106,48 +106,65 @@ impl Default for CyclopediaCharacterPanel {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OwnStatistics {
     request_id: u64,
-    phase: StatisticsPhase,
+    // Keep routing the Cyclopedia reply even when a HUD request supersedes its outcome.
+    pending: Option<StatisticsRequest>,
+    refusal: Option<&'static str>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum StatisticsPhase {
-    #[default]
-    Idle,
-    Pending {
-        journal: bool,
-    },
-    Refused(&'static str),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StatisticsRequest {
+    id: u64,
+    journal: bool,
 }
 
 impl OwnStatistics {
     pub fn pending_id(self) -> Option<u64> {
-        matches!(self.phase, StatisticsPhase::Pending { .. }).then_some(self.request_id)
+        self.pending.map(|request| request.id)
     }
 
     pub fn journal_pending(self) -> bool {
-        self.phase == (StatisticsPhase::Pending { journal: true })
+        self.journal_request_id() == Some(self.request_id)
     }
 
     pub fn refusal(self) -> Option<&'static str> {
-        match self.phase {
-            StatisticsPhase::Refused(message) => Some(message),
-            _ => None,
-        }
+        self.refusal
     }
 
     pub fn cancel_pending(&mut self) {
-        if self.pending_id().is_some() {
-            self.phase = StatisticsPhase::Idle;
+        self.pending = None;
+    }
+
+    /// Starts a self-statistics request in the ordering shared by all client callers.
+    pub fn begin_request(&mut self) -> u64 {
+        self.request_id = self.request_id.wrapping_add(1);
+        self.refusal = None;
+        self.request_id
+    }
+
+    pub(super) fn begin_cyclopedia(&mut self, journal: bool) {
+        let id = self.begin_request();
+        self.pending = Some(StatisticsRequest { id, journal });
+    }
+
+    pub(super) fn journal_request_id(self) -> Option<u64> {
+        self.pending
+            .filter(|request| request.journal)
+            .map(|request| request.id)
+    }
+
+    pub(super) fn refuse(&mut self, request_id: u64, message: &'static str) {
+        if self.request_id == request_id {
+            self.refusal = Some(message);
         }
     }
+}
 
-    pub(super) fn begin(&mut self, journal: bool) {
-        self.request_id = self.request_id.wrapping_add(1);
-        self.phase = StatisticsPhase::Pending { journal };
-    }
-
-    pub(super) fn refuse(&mut self, message: &'static str) {
-        self.phase = StatisticsPhase::Refused(message);
+impl CyclopediaCharacterPanel {
+    pub fn confirm_own_statistics(&mut self, request_id: u64, vocation: Option<u8>) {
+        if self.own_statistics.request_id == request_id {
+            self.own_statistics.refusal = None;
+            self.own_vocation_id = vocation.or(self.own_vocation_id);
+        }
     }
 }
 
