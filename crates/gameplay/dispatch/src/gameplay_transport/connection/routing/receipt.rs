@@ -4,7 +4,7 @@ use super::Dispatch;
 use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, GameSessionId};
 use oteryn_protocol_oteryn::{
-    ClientCommandView, house_rotation,
+    ClientCommandView, house_rotation, item_forge,
     world_object::{
         CAPABILITY_POTION_UTTERANCE_V1, UseDisposition, encode_use_result_with_utterance,
     },
@@ -82,6 +82,8 @@ pub(in crate::gameplay_transport::connection) async fn replay(
     .await;
     match result {
         Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
+            item_forge::COMMAND_TYPE_ITEM_FORGE =>
+                super::item_forge::refusal(admitted, item_forge::RefusalReason::SessionStale),
             house_rotation::COMMAND => Dispatch::Reply(
                 CommandStatus::Accepted,
                 house_rotation::Reply::Applied(UseDisposition::StaleState).encode().unwrap_or_default(),
@@ -92,6 +94,12 @@ pub(in crate::gameplay_transport::connection) async fn replay(
                 oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::StaleState).unwrap_or_default(),
             ),
             _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
+        }),
+        Ok(Ok(Some(CommandReceipt::Forge(result)))) => Some(match result {
+            Ok(result) => super::item_forge::reply(
+                crate::gameplay_transport::item_forge::result_bytes(admitted, result),
+            ),
+            Err(reason) => super::item_forge::refusal(admitted, reason),
         }),
         Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
             Some(Dispatch::Reply(CommandStatus::Accepted, payload))

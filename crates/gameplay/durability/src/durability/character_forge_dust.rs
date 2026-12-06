@@ -20,6 +20,7 @@
 pub(crate) mod live;
 
 pub(crate) use live::audit::OneItemForgeV1;
+pub use live::ForgeReply;
 pub use live::preview::{
     ForgePreviewItem, ForgePreviewQuote, ForgePreviewSelection, ForgePreviewSnapshot,
 };

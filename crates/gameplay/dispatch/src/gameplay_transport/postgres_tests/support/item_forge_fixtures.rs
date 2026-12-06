@@ -296,8 +296,8 @@ async fn fences(
         receipts, 2,
         "malformed, unselected and stale commands create no receipt"
     );
-    // The old generation is refused above. The newly current generation must
-    // still replay the old occurrence, using its committed receipt.
+    // A successor can operate under its new fence. The old occurrence blocks
+    // a second write, and its payload is bound to the original fence.
     let current =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(admitted.game_session_id)
@@ -307,16 +307,23 @@ async fn fences(
         crate::gameplay_transport::item_fence_of(current).ok_or("current reconnect item fence")?;
     let generation = current_fence.connection_generation.get();
     assert_eq!(generation, admitted.continuity.connection_generation + 1);
-    let actor = admitted.runtime_actor.ok_or("current reconnect Forge actor")?;
+    let actor = admitted
+        .runtime_actor
+        .ok_or("current reconnect Forge actor")?;
     // Publish the successor to the runtime transport fence, as resume does.
-    owner.states.spell_states.lock().await.replace_cooldown_transport(
-        actor,
-        admitted.game_session_id,
-        generation,
-    );
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .replace_cooldown_transport(actor, admitted.game_session_id, generation);
     admitted.continuity.connection_generation = generation;
     admitted.item_fence = Some(current_fence);
-    assert_eq!(exchange(owner, admitted, action).await?, original);
+    let payload = action.encode().ok_or("Forge request")?;
+    assert_eq!(
+        support::exchange_raw(owner, admitted, &payload).await?,
+        (CommandStatus::Rejected, Vec::new())
+    );
     assert_eq!(balances(h).await?, after);
     let after_receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_forge_operations WHERE character_id=encode($1,'hex')::uuid",

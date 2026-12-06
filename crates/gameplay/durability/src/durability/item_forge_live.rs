@@ -1,5 +1,6 @@
 //! Live Forge adapter. Rules, native item/fee/dust owners and retained outcomes
 //! share one session-fenced Type-2 transaction; reservation fixes every random draw.
+use crate::durability::command_replay::{CommandReceipt, ReceiptKey, finish_receipt_read, receipt_read_error};
 use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::domain::forge::ItemTier;
@@ -10,7 +11,7 @@ use oteryn_gameplay_items::forge::{
     ForgeAttempt, ForgeItem, ForgeOperation, ForgePlan, ForgeQuote, ForgeRequest, ForgeResources,
     ForgeRuleError,
 };
-use oteryn_protocol_oteryn::item_forge::{Operation, Request};
+use oteryn_protocol_oteryn::item_forge::{Operation, RefusalReason, Request};
 use serde_json::{Value, json};
 
 #[path = "item_forge_live/actions.rs"]
@@ -29,6 +30,18 @@ mod storage;
 #[path = "item_forge_live/tests.rs"]
 mod tests;
 
+/// A terminal Forge result keeps the legacy JSON alongside the negotiated refusal.
+pub struct ForgeReply {
+    pub payload: Value,
+    pub refusal: Option<RefusalReason>,
+}
+
+impl From<Value> for ForgeReply {
+    fn from(payload: Value) -> Self {
+        Self { payload, refusal: None }
+    }
+}
+
 fn reply(receipt: &ForgeDustLimitReceipt) -> Value {
     json!({"operation":"dust_limit",
         "succeeded":receipt.disposition==ForgeDustLimitDisposition::Raised,
@@ -41,10 +54,10 @@ async fn retained_reply(
     command: CommandRef,
     request: Request,
     intent: &[u8],
-) -> LimitResult<Option<Value>> {
+) -> LimitResult<Option<ForgeReply>> {
     storage::check_command(tx, fence, command, intent).await?;
     if let Some(reply) =
-        storage::read_reply(tx, fence.character_id, request.occurrence, intent).await?
+        storage::read_reply(tx, fence, request.occurrence, intent).await?
     {
         return Ok(Some(reply));
     }
@@ -55,15 +68,32 @@ async fn retained_reply(
         if request.operation != Operation::DustLimit {
             return Err(ForgeDustLimitError::ConflictingOccurrence);
         }
-        return Ok(load_dust_limit_receipt(tx, &frozen)
-            .await?
-            .as_ref()
-            .map(reply));
+        if load_dust_limit_receipt(tx, &frozen).await?.is_some() {
+            return Err(ForgeDustLimitError::AuthorityRejected);
+        }
     }
     Ok(None)
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static LOSE_FORGE_COMMIT_ACK: std::cell::Cell<bool>;
+}
+
 impl DurabilityRoot {
+    /// Report an unknown outcome once, after the real Forge mutation commits.
+    #[cfg(feature = "test-support")]
+    pub async fn with_lost_forge_commit_ack<F: std::future::Future>(
+        action: F,
+    ) -> (F::Output, bool) {
+        LOSE_FORGE_COMMIT_ACK
+            .scope(std::cell::Cell::new(false), async {
+                let result = action.await;
+                (result, LOSE_FORGE_COMMIT_ACK.with(std::cell::Cell::get))
+            })
+            .await
+    }
+
     /// Current dust is read from its balance owner, independently of historical receipts.
     pub async fn read_current_forge_dust(
         &self,
@@ -96,56 +126,27 @@ impl DurabilityRoot {
         }).await?
     }
 
-    /// Receipt-only probe. It checks the current session/scope independently but needs
-    /// neither today's item custody nor today's content to return a retained outcome.
-    pub async fn read_item_forge_reply(
+    /// Read the immutable result for the exact command and original fence.
+    /// The live owner, lease, and recovered database writer may have changed.
+    pub(in crate::durability) async fn replay_forge_command(
         &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
+        key: ReceiptKey<'_>,
         fence: CurrentCharacterItemFence,
-        command: CommandRef,
-        request: Request,
-    ) -> LimitResult<Option<Value>> {
-        let intent = request.encode().ok_or(ForgeDustLimitError::InvalidInput)?;
-        if request.operation == Operation::QueryHistory {
-            return Ok(None);
-        }
-        check_uuid_v7(&request.occurrence).map_err(|_| ForgeDustLimitError::InvalidInput)?;
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
-        let node = node.clone();
+    ) -> NativeResult<Option<CommandReceipt>> {
+        let command = key.command;
+        let wire = key.payload.to_vec();
         self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    storage::lock(&mut tx, fence.character_id, request.occurrence).await?;
-                    lock_dust_limit_cause(&mut tx, fence.character_id, request.occurrence).await?;
-                    let Ok((world, channel)) = scope_of(&fence) else {
-                        return Ok(Err(ForgeDustLimitError::AuthorityRejected));
-                    };
-                    if !lock_dust_limit_current(
-                        &mut tx,
-                        &node,
-                        &fence,
-                        command,
-                        *world.as_bytes(),
-                        *channel.as_bytes(),
-                    )
-                    .await?
-                    {
-                        return Ok(Err(ForgeDustLimitError::AuthorityRejected));
-                    }
-                    let result = retained_reply(&mut tx, fence, command, request, &intent).await;
-                    if result.is_ok() {
-                        commit_semantic_read(tx, deadline).await?;
-                    }
-                    Ok(result)
-                })
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                let receipt = storage::read_command(&mut tx, fence, command, &wire).await?;
+                finish_receipt_read(tx, deadline).await?;
+                Ok(receipt)
+            }))
+            .await
+            .map_err(|error| match error {
+                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => error,
+                _ => receipt_read_error(error),
             })
-            .await?
     }
 
     /// The mutation authority is explicit: the caller holds the live spell lane,
@@ -162,7 +163,7 @@ impl DurabilityRoot {
         resolved_items: Option<ForgeResolvedItems>,
         native: &NativeGameplayState,
         content: &dyn crate::durability::item_loop_move::ItemLoopContent,
-    ) -> LimitResult<Value> {
+    ) -> LimitResult<ForgeReply> {
         let intent = request
             .encode()
             .ok_or(ForgeDustLimitError::InvalidInput)?
@@ -219,10 +220,10 @@ impl DurabilityRoot {
                         let now = storage::now(&mut tx).await?;
                         let result =
                             if storage::charge_cooldown(&mut tx, fence.character_id, now).await? {
-                                actions::refusal(request, "COOLDOWN")
+                                actions::refused(request, (RefusalReason::Busy, "COOLDOWN"))
                             } else {
                                 storage::history(&mut tx, fence.character_id, request.history_limit)
-                                    .await?
+                                    .await?.into()
                             };
                         commit_semantic_transaction(tx, deadline).await?;
                         return Ok(Ok(Err(result)));
@@ -332,17 +333,17 @@ impl DurabilityRoot {
                                 .revision()
                                 .get()
                     {
-                        Some("REVISION_CHANGED")
+                        Some((RefusalReason::SessionStale, "REVISION_CHANGED"))
                     } else if reserved.exhausted {
-                        Some("COOLDOWN")
+                        Some((RefusalReason::Busy, "COOLDOWN"))
                     } else if request.operation.requires_pair() && reserved.resolved_items.is_none()
                     {
-                        Some("INVALID_ITEM_HANDLE")
+                        Some((RefusalReason::InvalidItemHandle, "INVALID_ITEM_HANDLE"))
                     } else {
                         None
                     };
-                    let result = if let Some(reason) = reason {
-                        let reply = actions::refusal(request, reason);
+                    let result = if let Some((reason, legacy)) = reason {
+                        let reply = actions::refused(request, (reason, legacy));
                         actions::record(&mut tx, fence, command, request, &reserved, &reply, None)
                             .await?;
                         reply
@@ -396,12 +397,12 @@ impl DurabilityRoot {
                                     Err(reason) => Err(reason),
                                 }
                             }
-                            None => Err("WRONG_ITEMS"),
+                            None => Err((RefusalReason::InvalidItemHandle, "WRONG_ITEMS")),
                         };
                         match planned {
                             Ok(reply) => reply,
-                            Err(reason) => {
-                                let reply = actions::refusal(request, reason);
+                            Err((reason, legacy)) => {
+                                let reply = actions::refused(request, (reason, legacy));
                                 actions::record(
                                     &mut tx, fence, command, request, &reserved, &reply, None,
                                 )
@@ -411,6 +412,11 @@ impl DurabilityRoot {
                         }
                     };
                     tx.commit(deadline).await?;
+                    #[cfg(feature = "test-support")]
+                    if LOSE_FORGE_COMMIT_ACK.try_with(|reached| !reached.replace(true)) == Ok(true)
+                    {
+                        return Err(super::super::DurabilityError::CommitOutcomeUnknown);
+                    }
                     Ok(Ok(result))
                 })
             })

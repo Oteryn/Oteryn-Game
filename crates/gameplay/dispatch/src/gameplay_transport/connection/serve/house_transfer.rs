@@ -463,12 +463,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut permit = if limited || receipt_result {
                 None
             } else {
-                crate::gameplay_transport::within_operation(
+                match crate::gameplay_transport::within_operation(
                     deadline,
                     Box::pin(authority.enter_input(admitted.game_session_id)),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
+                {
+                    Ok(permit) => permit,
+                    Err(_)
+                        if crate::gameplay_transport::item_forge::is_command(
+                            command.command_type,
+                        ) =>
+                    {
+                        None
+                    }
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
             };
             let guard_deferred = permit.is_some()
                 && !crate::gameplay_transport::within_operation(
@@ -657,6 +667,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
+                (None, payload, status)
+            } else if crate::gameplay_transport::item_forge::is_command(command.command_type) {
+                let (status, payload) = house_hireling::result(
+                    selected,
+                    &super::integrity::refusal(&selected, command.command_type),
+                )?;
                 (None, payload, status)
             } else {
                 (None, Vec::new(), CommandStatus::Rejected)

@@ -1,13 +1,16 @@
 //! Immutable command replay at the route boundary, before live custody is consulted.
 use super::{
     DurabilityError, DurabilityRoot,
+    character_forge_dust::ForgeReply,
     consume_transform::ConsumeTransformResult,
     db::{begin_semantic_transaction, commit_semantic_read},
     item_transfer::CurrentCharacterItemFence,
 };
 use crate::foundation::{CommandRef, RuntimeScopeRefV1};
 use oteryn_gameplay_progression::condition_potions::PotionCondition;
-use oteryn_protocol_oteryn::{house_rotation, item_rotate, quick_loot, stash, world_object};
+use oteryn_protocol_oteryn::{
+    house_rotation, item_forge, item_rotate, quick_loot, stash, world_object,
+};
 use sqlx::Row;
 
 #[derive(Clone, Copy)]
@@ -23,6 +26,7 @@ pub enum CommandReceipt {
     HouseItem(ConsumeTransformResult),
     ConditionPotion(PotionCondition),
     Payload(Vec<u8>),
+    Forge(Result<ForgeReply, item_forge::RefusalReason>),
 }
 
 impl ReceiptKey<'_> {
@@ -36,6 +40,7 @@ impl ReceiptKey<'_> {
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE
                 | stash::COMMAND_TYPE_STASH_ROW_ACTION
+                | item_forge::COMMAND_TYPE_ITEM_FORGE
         )
     }
 }
@@ -82,6 +87,17 @@ impl DurabilityRoot {
         key: ReceiptKey<'_>,
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if key.command_type == item_forge::COMMAND_TYPE_ITEM_FORGE {
+            if key.command.game_session_id() != fence.game_session_id {
+                return Ok(Some(CommandReceipt::Stale));
+            }
+            if key.payload.len() != item_forge::REQUEST_BYTES {
+                return Ok(Some(CommandReceipt::Forge(Err(
+                    item_forge::RefusalReason::InvalidRequest,
+                ))));
+            }
+            return Box::pin(self.replay_forge_command(key, fence)).await;
+        }
         if key.command.game_session_id() != fence.game_session_id
             || key.payload.len() > world_object::MAX_USE_INTENT_BYTES
         {
