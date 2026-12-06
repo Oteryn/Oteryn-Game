@@ -1,7 +1,8 @@
 use super::super::client_row_p06;
 use super::{CommandStatus, TestResult, capture_journey, wheel};
 use oteryn_dev_client::native_session::{
-    Admission, CLIENT_SUPPORTED_CAPABILITIES, CharacterId, Session, atelier, read_frame, write_frame,
+    Admission, CLIENT_SUPPORTED_CAPABILITIES, CharacterId, Session, SessionError, atelier,
+    read_frame, write_frame,
 };
 use oteryn_protocol_oteryn::{
     ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, decode_wire_envelope,
@@ -9,7 +10,7 @@ use oteryn_protocol_oteryn::{
 };
 use oteryn_protocol_oteryn::{world_object, world_spatial};
 use std::{cell::RefCell, collections::BTreeMap, time::Duration};
-use tokio::io::DuplexStream;
+use tokio::io::{AsyncReadExt, DuplexStream};
 
 const INITIAL: wheel::WheelAllocationReply = wheel::WheelAllocationReply {
     refused: false,
@@ -17,6 +18,14 @@ const INITIAL: wheel::WheelAllocationReply = wheel::WheelAllocationReply {
     points: [0; wheel::WHEEL_SLOTS],
     vessels: None,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResourceReply {
+    Normal,
+    Disconnect,
+    WrongGeneration,
+    Timeout,
+}
 
 fn identity(marker: u8) -> [u8; 16] {
     let mut id = [marker; 16];
@@ -74,6 +83,7 @@ async fn peer(
     mut stream: DuplexStream,
     fresh_stream: Option<DuplexStream>,
     n02: bool,
+    resource_reply: ResourceReply,
 ) -> TestResult<wheel::WheelAllocationReply> {
     let mut generation = 1;
     admit_peer(&mut stream, generation).await?;
@@ -111,9 +121,30 @@ async fn peer(
             let command = decode_wire_envelope(&frame)?.client_command(generation)?;
             assert_eq!(command.command_type, kind);
             if kind == atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
+                && operation == 1
+                && resource_reply == ResourceReply::Timeout
+            {
+                // Keep the stream open without replying until the client times out and drops it.
+                assert_eq!(stream.read(&mut [0]).await?, 0);
+                return Ok(state);
+            }
+            if kind == atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
                 && operation == usize::from(n02)
                 && let Some(fresh) = fresh_stream.take()
             {
+                if resource_reply == ResourceReply::WrongGeneration {
+                    write_frame(
+                        &mut stream,
+                        &encode_command_result(
+                            generation + 1,
+                            10 + command.command_id,
+                            command.command_id,
+                            CommandStatus::Accepted,
+                            &resources,
+                        )?,
+                    )
+                    .await?;
+                }
                 drop(stream);
                 stream = fresh;
                 generation += 1;
@@ -166,15 +197,16 @@ async fn peer(
     Ok(state)
 }
 
-fn exercise(n02: bool, disconnect: bool) -> TestResult {
+fn exercise(n02: bool, resource_reply: ResourceReply) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), String> {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
+                .start_paused(true)
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(exchange(n02, disconnect))
+                .block_on(exchange(n02, resource_reply))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -182,9 +214,10 @@ fn exercise(n02: bool, disconnect: bool) -> TestResult {
     Ok(())
 }
 
-async fn exchange(n02: bool, disconnect: bool) -> TestResult {
+async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     let (client, server) = tokio::io::duplex(16 * 1024);
-    let (fresh_client, fresh_server) = if disconnect {
+    let disconnect = resource_reply == ResourceReply::Disconnect;
+    let (fresh_client, fresh_server) = if disconnect || resource_reply == ResourceReply::WrongGeneration {
         let (client, server) = tokio::io::duplex(16 * 1024);
         (Some(client), Some(server))
     } else {
@@ -221,7 +254,7 @@ async fn exchange(n02: bool, disconnect: bool) -> TestResult {
                 client_row_p06::capture_journey(connect, session_mut, &capture).await
             }
         },
-        peer(server, fresh_server, n02),
+        peer(server, fresh_server, n02, resource_reply),
     );
     let captures = captures.into_inner();
     if !n02 && disconnect {
@@ -236,7 +269,6 @@ async fn exchange(n02: bool, disconnect: bool) -> TestResult {
         assert!(captures.contains_key("p06-query-atelier.bin"));
         assert!(!captures.contains_key("p06-query-resources.bin"));
     }
-    journey?;
     let state = state?;
     assert_eq!(state.points, INITIAL.points);
 
@@ -246,6 +278,22 @@ async fn exchange(n02: bool, disconnect: bool) -> TestResult {
         ("p06", "stale", INITIAL.revision)
     };
     assert_eq!(state.revision, expected_revision);
+    match resource_reply {
+        ResourceReply::WrongGeneration => {
+            let error = journey.err().ok_or("row accepted a wrong-generation resource reply")?;
+            assert!(matches!(
+                error.downcast_ref::<SessionError>(),
+                Some(SessionError::ConnectionGenerationMismatch { expected: 1, actual: 2 })
+            ), "{error}");
+        }
+        ResourceReply::Timeout => {
+            let error = journey.err().ok_or("row accepted a resource timeout")?;
+            assert!(matches!(error.downcast_ref::<SessionError>(), Some(SessionError::Timeout(_))), "{error}");
+        }
+        ResourceReply::Normal | ResourceReply::Disconnect => {
+            journey?;
+        }
+    }
     let receipt = captures
         .get(&format!("{row}-{operation}-receipt.bin"))
         .ok_or("Wheel receipt missing after resource refusal")?;
@@ -259,26 +307,39 @@ async fn exchange(n02: bool, disconnect: bool) -> TestResult {
         assert!(captures.contains_key(&format!("{row}-query-resources.bin")));
     }
     assert!(!captures.contains_key(&format!("{row}-{operation}-resources.bin")));
-    assert!(captures.contains_key(&format!("{row}-expected.txt")));
+    assert_eq!(
+        captures.contains_key(&format!("{row}-expected.txt")),
+        resource_reply != ResourceReply::Timeout
+    );
     Ok(())
 }
 
 #[test]
 fn restores_n02_after_save_and_restore_resource_refusals() -> TestResult {
-    exercise(true, false)
+    exercise(true, ResourceReply::Normal)
 }
 
 #[test]
 fn captures_p06_stale_receipt_despite_resource_refusal() -> TestResult {
-    exercise(false, false)
+    exercise(false, ResourceReply::Normal)
 }
 
 #[test]
 fn restores_n02_after_save_resource_disconnect() -> TestResult {
-    exercise(true, true)
+    exercise(true, ResourceReply::Disconnect)
 }
 
 #[test]
 fn captures_p06_initial_wheel_despite_resource_disconnect() -> TestResult {
-    exercise(false, true)
+    exercise(false, ResourceReply::Disconnect)
+}
+
+#[test]
+fn n02_restores_after_wrong_generation_resource_reply_and_fails() -> TestResult {
+    exercise(true, ResourceReply::WrongGeneration)
+}
+
+#[test]
+fn p06_fails_when_resource_reply_times_out() -> TestResult {
+    exercise(false, ResourceReply::Timeout)
 }

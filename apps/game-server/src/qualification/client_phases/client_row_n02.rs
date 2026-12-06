@@ -7,7 +7,7 @@
 use super::client_row_wheel::{capture_operation, readmit_if_needed};
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::native_session::{Session, SessionStream};
+use oteryn_dev_client::native_session::{Session, SessionError, SessionStream};
 use oteryn_protocol_oteryn::wheel;
 
 const CORE_SLOT: usize = 20;
@@ -38,7 +38,7 @@ async fn send(
     payload: &[u8],
     name: &str,
     keep: bool,
-) -> TestResult<wheel::WheelAllocationReply> {
+) -> TestResult<(wheel::WheelAllocationReply, Result<(), SessionError>)> {
     let frames = capture_operation(session, "n02", name, payload, keep.then_some(capture)).await?;
     let receipt = wheel::decode_wheel_reply(&frames.receipt)
         .map_err(|error| format!("{name} receipt: {error:?}"))?;
@@ -46,7 +46,7 @@ async fn send(
     if !frames.has_atelier || (!receipt.refused && receipt != current) {
         return Err(format!("{name} frames inconsistent: {receipt:?} {current:?}").into());
     }
-    Ok(receipt)
+    Ok((receipt, frames.resources))
 }
 
 fn csv(points: &[u16; 36]) -> String {
@@ -72,14 +72,15 @@ async fn capture_journey<C, S: SessionStream>(
     if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Wheel capability 148".into());
     }
-    let initial = send(session, capture, &[8, 0], "query", true).await?;
+    let (initial, query_resources) = send(session, capture, &[8, 0], "query", true).await?;
+    query_resources?;
     if initial.refused {
         return Err(format!("query refused: {initial:?}").into());
     }
     let mut target = initial.points;
     target[CORE_SLOT] = if initial.points[CORE_SLOT] == 25 { 0 } else { 25 };
     client = readmit_if_needed(client, &session_mut, &mut connect).await?;
-    let saved = send(
+    let (saved, save_resources) = send(
         session_mut(&mut client),
         capture,
         &save_request(v7(0xad, 1), initial.revision, target)?,
@@ -98,22 +99,41 @@ async fn capture_journey<C, S: SessionStream>(
         csv(&saved.points)
     );
     capture("n02-expected.txt", expected.as_bytes());
-    // Restore the original allocation before later qualification rows run.
-    client = readmit_if_needed(client, &session_mut, &mut connect).await?;
-    let session = session_mut(&mut client);
-    let restored = send(
-        session,
-        capture,
-        &save_request(v7(0xad, 2), saved.revision, initial.points)?,
-        "restore",
-        false,
-    )
-    .await?;
-    if restored.refused || restored.revision != saved.revision + 1 || restored.points != initial.points {
-        return Err(format!("restore was not confirmed: {restored:?}").into());
+    // A balance read failure cannot undo the accepted save. Restore before reporting it.
+    let restore: TestResult = async {
+        let mut client = if save_resources.is_err() {
+            drop(client);
+            connect().await?
+        } else {
+            readmit_if_needed(client, &session_mut, &mut connect).await?
+        };
+        let session = session_mut(&mut client);
+        let (restored, restore_resources) = send(
+            session,
+            capture,
+            &save_request(v7(0xad, 2), saved.revision, initial.points)?,
+            "restore",
+            false,
+        )
+        .await?;
+        if restored.refused || restored.revision != saved.revision + 1 || restored.points != initial.points {
+            return Err(format!("restore was not confirmed: {restored:?}").into());
+        }
+        if session.is_usable() {
+            let _ = session.logout().await;
+        }
+        restore_resources.map_err(Into::into)
     }
-    if session.is_usable() {
-        let _ = session.logout().await;
+    .await;
+    match (save_resources, restore) {
+        (Err(error), Err(restore_error)) => {
+            return Err(verdict::context(
+                format!("save resource read failed: {error}; restore also failed: {restore_error}"),
+                error,
+            ));
+        }
+        (Err(error), Ok(())) => return Err(error.into()),
+        (Ok(()), restore) => restore?,
     }
     Ok(format!(
         "revision={}->{}|core_slot={}->{}",

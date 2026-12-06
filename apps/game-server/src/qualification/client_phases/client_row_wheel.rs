@@ -1,11 +1,13 @@
 use super::{CommandStatus, TestResult, evidence};
-use oteryn_dev_client::native_session::{Session, SessionStream};
+use oteryn_dev_client::native_session::{Session, SessionError, SessionStream};
 use oteryn_protocol_oteryn::{atelier, wheel};
+use std::io::ErrorKind;
 
 pub(super) struct WheelFrames {
     pub(super) receipt: Vec<u8>,
     pub(super) current: wheel::WheelAllocationReply,
     pub(super) has_atelier: bool,
+    pub(super) resources: Result<(), SessionError>,
 }
 
 fn accepted(status: CommandStatus) -> bool {
@@ -74,33 +76,56 @@ pub(super) async fn capture_operation(
         .map_err(|error| format!("{name} current Wheel: {error:?}"))?;
 
     // The optional balance read can close the connection after these frames are captured.
-    if session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) {
-        match session
-            .gated_command(
-                atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
-                atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
-                &atelier::resources::encode_query(),
-            )
-            .await
-        {
-            Ok(result) if accepted(result.status) => capture_frame("resources", &result.payload),
-            Ok(result) => evidence(&format!(
-                "{}_CLIENT_RESOURCE_REFUSED operation={name} status={:?}",
-                row.to_ascii_uppercase(),
-                result.status
-            )),
-            Err(error) if !session.is_usable() => evidence(&format!(
-                "{}_CLIENT_RESOURCE_DISCONNECTED operation={name} error={error}",
-                row.to_ascii_uppercase()
-            )),
-            Err(error) => return Err(error.into()),
-        }
-    }
+    let resources = capture_resources(session, row, name, capture_frame).await;
     Ok(WheelFrames {
         receipt: receipt.payload,
         current,
         has_atelier,
+        resources,
     })
+}
+
+async fn capture_resources(
+    session: &mut Session<impl SessionStream>,
+    row: &str,
+    name: &str,
+    capture_frame: impl Fn(&str, &[u8]),
+) -> Result<(), SessionError> {
+    if !session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) {
+        return Ok(());
+    }
+    match session
+        .gated_command(
+            atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
+            atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
+            &atelier::resources::encode_query(),
+        )
+        .await
+    {
+        Ok(result) if accepted(result.status) => capture_frame("resources", &result.payload),
+        Ok(result) => evidence(&format!(
+            "{}_CLIENT_RESOURCE_REFUSED operation={name} status={:?}",
+            row.to_ascii_uppercase(),
+            result.status
+        )),
+        Err(SessionError::Io(error))
+            if matches!(
+                error.kind(),
+                ErrorKind::UnexpectedEof
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::BrokenPipe
+                    | ErrorKind::NotConnected
+            ) =>
+        {
+            evidence(&format!(
+                "{}_CLIENT_RESOURCE_DISCONNECTED operation={name} error={error}",
+                row.to_ascii_uppercase()
+            ));
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }
 
 pub(super) async fn readmit_if_needed<C, S: SessionStream>(

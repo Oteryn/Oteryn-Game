@@ -39,6 +39,7 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
         return Err("admission omitted Wheel capability 148".into());
     }
     let query = capture_operation(session, "p06", "query", &[8, 0], Some(capture)).await?;
+    query.resources?;
     let initial = query.current;
     if initial.refused || !query.has_atelier {
         return Err(format!("query refused or without Atelier frame: {initial:?}").into());
@@ -59,6 +60,7 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
     client = readmit_if_needed(client, &session_mut, &mut connect).await?;
     let stale = capture_operation(session_mut(&mut client), "p06", "stale", &payload, Some(capture))
         .await?;
+    stale.resources?;
     let after = stale.current;
     let receipt = wheel::decode_wheel_reply(&stale.receipt)
         .map_err(|error| format!("stale receipt: {error:?}"))?;
