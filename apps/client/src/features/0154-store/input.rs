@@ -45,9 +45,9 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_browse_recent(&self, search: &str, sort: u8, step: i8) {
+    pub(crate) fn store_browse_search(&self, search: &str, sort: Option<u8>) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = oteryn_client_ui::store::browse_recent(&mut mailbox.store, search, sort, step)
+        if let Some(command) = mailbox.store.browse_search(search, sort)
             && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
         {
             mailbox.store.pending = false;

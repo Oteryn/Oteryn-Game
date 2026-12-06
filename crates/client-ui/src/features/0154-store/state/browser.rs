@@ -14,15 +14,22 @@ pub struct Browser {
     pub selected: usize,
     pub cursors: Vec<String>,
     pending_browse: Option<PendingBrowse>,
+    refused_browse: Option<BrowseRequest>,
     pub gender: usize,
     pub direction: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingBrowse {
+    request: BrowseRequest,
+    cursors: Vec<String>,
+    reset: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BrowseRequest {
     query: b::Query,
     recent: bool,
-    cursors: Vec<String>,
 }
 
 impl Default for Browser {
@@ -36,6 +43,7 @@ impl Default for Browser {
             selected: 0,
             cursors: vec![String::new()],
             pending_browse: None,
+            refused_browse: None,
             gender: 0,
             direction: 2,
         }
@@ -53,9 +61,38 @@ impl StorePanel {
             )
             && let Some(pending) = &browser.pending_browse
         {
-            return &pending.query.search;
+            return &pending.request.query.search;
         }
-        &browser.search
+        browser
+            .refused_browse
+            .as_ref()
+            .map_or(&browser.search, |request| &request.query.search)
+    }
+
+    /// Search the last refused catalogue, or the displayed catalogue when there is no retry.
+    pub fn browse_search(
+        &mut self,
+        search: &str,
+        sort: Option<u8>,
+    ) -> Option<ServerMechanicCommand> {
+        let browser = &self.browser;
+        let (recent, category, current_sort) = browser.refused_browse.as_ref().map_or(
+            (browser.recent, browser.category.as_str(), browser.sort),
+            |request| {
+                (
+                    request.recent,
+                    request.query.category.as_str(),
+                    request.query.sort,
+                )
+            },
+        );
+        let sort = sort.unwrap_or(current_sort);
+        if recent {
+            browse_recent(self, search, sort, 0)
+        } else {
+            let category = category.to_owned();
+            browse(self, &category, search, sort, 0)
+        }
     }
 }
 
@@ -205,10 +242,13 @@ fn browse_page(
         },
     )?;
     // Keep the displayed page, query and cursor history together until the reply decodes.
+    if reset {
+        panel.browser.refused_browse = None;
+    }
     panel.browser.pending_browse = Some(PendingBrowse {
-        query,
-        recent,
+        request: BrowseRequest { query, recent },
         cursors,
+        reset,
     });
     Some(command)
 }
@@ -242,26 +282,27 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
     let pending = panel.browser.pending_browse.take();
-    if !matches!(
+    let page = if matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = Some("Store browse refused; refresh the page".into());
-        return;
-    }
-    match b::Page::decode(&result.payload) {
+        b::Page::decode(&result.payload).map_err(|_| "Invalid Store browser reply")
+    } else {
+        Err("Store browse refused; refresh the page")
+    };
+    match page {
         Ok(page) => {
             let view_changed = pending
                 .as_ref()
-                .is_some_and(|request| request.recent != panel.browser.recent);
+                .is_some_and(|pending| pending.request.recent != panel.browser.recent);
             if panel.confirmed_purchase.is_none() || view_changed {
                 panel.catalogue = None;
             }
             let browser = &mut panel.browser;
             if let Some(PendingBrowse {
-                query,
-                recent,
+                request: BrowseRequest { query, recent },
                 cursors,
+                ..
             }) = pending
             {
                 browser.recent = recent;
@@ -275,7 +316,12 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             select_product(panel, 0);
             panel.feedback = None;
         }
-        Err(_) => panel.feedback = Some("Invalid Store browser reply".into()),
+        Err(message) => {
+            if let Some(pending) = pending.filter(|pending| pending.reset) {
+                panel.browser.refused_browse = Some(pending.request);
+            }
+            panel.feedback = Some(message.into());
+        }
     }
 }
 #[cfg(test)]

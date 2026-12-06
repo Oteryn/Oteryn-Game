@@ -258,6 +258,67 @@ fn store_gap_0586_home() -> ResultTest {
 }
 
 #[test]
+fn cyclo5_store_refused_market_shortcut_search_stays_in_requested_catalogue() -> ResultTest {
+    scenario(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (mut app, mut peer) = fixture(&[63, 154, 586]).await?;
+                link(&app)?.store_set_open(true);
+                let home = receive(&mut peer, browse::COMMAND_TYPE_RECENT, FEATURED_QUERY).await?;
+                let mut home_page = page(250);
+                home_page.next = "recent-next".into();
+                let encoded = home_page.encode().map_err(|error| format!("{error:?}"))?;
+                respond(&mut peer, home, &encoded).await?;
+                let banners = receive(&mut peer, browse::COMMAND_TYPE_BANNERS, b"").await?;
+                let banner_page = browse::Banners {
+                    delay_seconds: 5,
+                    images: vec!["home/banner_armouredarcher.png".into()],
+                }
+                .encode()
+                .map_err(|error| format!("{error:?}"))?;
+                respond(&mut peer, banners, &banner_page).await?;
+                until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
+                app.update();
+                click(&mut app, Kind::Close)?;
+                assert!(!link(&app)?.store_panel().open);
+
+                let play = link(&app)?;
+                play.market_set_open(true);
+                assert!(play.market_open_potions());
+                let potions = browse::Query {
+                    category: "consumables".into(),
+                    search: "potion".into(),
+                    sort: 0,
+                    cursor: String::new(),
+                }
+                .encode()
+                .map_err(|error| format!("{error:?}"))?;
+                let request = receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
+                app.update();
+                let refusal = protocol::encode_command_result(
+                    1,
+                    request,
+                    request,
+                    CommandStatus::Rejected,
+                    b"",
+                )?;
+                write_frame(&mut peer, &refusal).await?;
+                until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
+                app.update();
+                let shown = link(&app)?.store_panel().browser;
+                assert!(shown.recent);
+                assert_eq!(shown.page, Some(home_page));
+                assert_eq!(app.world().resource::<State>().fields[3], "potion");
+                click(&mut app, Kind::Search)?;
+                receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
+                Ok(())
+            })
+    })
+}
+
+#[test]
 fn store_gap_0587_name_input() -> ResultTest {
     scenario(|| {
         tokio::runtime::Builder::new_current_thread()
