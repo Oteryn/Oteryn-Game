@@ -1,7 +1,7 @@
 //! W18: house-podium commands through framed ingress, composed dispatch, and PostgreSQL.
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{
-    RecoverySource, create_other_house_owner, prepare_owned_session,
+    RecoverySource, create_other_house_owner, prepare_owned_session, step_to_house_resume_cell,
 };
 use super::{Dependencies, TestResult};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::{
@@ -218,7 +218,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         case,
         Case::Walk | Case::WalkReadFailed | Case::CancelWalk | Case::GuardBusyResume | Case::FullRenown
     );
-    let world = if walks {
+    let reconnects_after_set = matches!(case, Case::SetAckLost);
+    let world = if walks || reconnects_after_set {
         super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
             base.admitted.channel_id,
@@ -259,19 +260,27 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let bytes = serde_json::to_vec(&packet)?;
     let (controller, native_pin) =
         activated_with_optional_cosmetics(base.admitted.world_id, None, (!store_outfit).then_some(bytes.as_slice()));
-    let room = if walks {
+    let room = if walks || reconnects_after_set {
         native_pin.qualified_room().clone()
     } else {
         base.room
     };
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
     let active = controller.active().ok_or("active content")?;
+    let (client_digest, frame_digest) = if reconnects_after_set {
+        (
+            native_pin.identity().client_artifact_digest(),
+            native_pin.frame_binding().digest(),
+        )
+    } else {
+        ([2; 32], [3; 32])
+    };
     let pin = ChannelContentPin::from_activation(
         base.admitted.world_id,
         1,
         active.identity().server_artifact_digest(),
-        [2; 32],
-        [3; 32],
+        client_digest,
+        frame_digest,
         [4; 32],
         (32309, 32805, 7),
     );
@@ -307,7 +316,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         &[], crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", OFFERS,
     ).map_err(debug)?;
-    if walks {
+    if walks || reconnects_after_set {
         super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -373,6 +382,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         SelectedCapabilities::select(owner.offered_capabilities(), selected)
             .ok_or("house podium offer")?;
     let mut admitted = enter_podium_house(&owner, admitted, 2).await?;
+    if reconnects_after_set {
+        step_to_house_resume_cell(&owner, admitted).await?;
+    }
 
     let boss = matches!(case, Case::Roundtrip { boss: true });
     let (item_key, podium_kind, display_key) = if full_renown || store_outfit {
@@ -404,6 +416,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 .bind(id(42).as_slice()).bind(HOUSE).bind(intermediate).execute(&mut *tx).await?;
         }
         [32312, 32804, 7]
+    } else if reconnects_after_set {
+        // The resumed resident and the podium must occupy separate House cells.
+        [POSITION[0] + 1, POSITION[1], POSITION[2]]
     } else if matches!(case, Case::NoPath) {
         [POSITION[0], POSITION[1], POSITION[2] + 1]
     } else {

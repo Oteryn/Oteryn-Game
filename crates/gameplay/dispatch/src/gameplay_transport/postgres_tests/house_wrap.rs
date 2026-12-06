@@ -4,7 +4,9 @@ use tokio::io::AsyncWriteExt;
 use super::house_wrap_fixtures::{wrap_bundle};
 
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{
+    RecoverySource, prepare_owned_session, step_to_house_resume_cell,
+};
 use super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::{
@@ -169,7 +171,8 @@ async fn scenario(
         .await
         .map_err(debug)?;
     let base = Dependencies::new()?;
-    let world = if handles {
+    let reconnects = matches!(fault, WrapFault::CommitAckLost | WrapFault::PreflightRead);
+    let world = if handles || reconnects {
         super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
             base.admitted.channel_id,
@@ -177,30 +180,48 @@ async fn scenario(
     } else {
         wrap_bundle(base.admitted.world_id, base.admitted.channel_id)?
     };
-    let cells = world
-        .movement_cells(base.room.movement_cells())
-        .map_err(debug)?;
     let (controller, native_pin) =
         crate::content::native_gameplay::test_support::activated_with_loot_tables(
             base.admitted.world_id,
             None,
         );
     let active = controller.active().ok_or("active content")?;
-    if handles {
+    let room = if reconnects {
+        native_pin.qualified_room().clone()
+    } else {
+        base.room
+    };
+    let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
+    if handles || reconnects {
         super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
+    }
+    if handles {
         super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
         super::tutorial_vitals_fixture::native_asset_revisions(h, active).await?;
     }
+    if reconnects {
+        // The House placement read needs the existing equipment owner even when empty.
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
+            .bind(id(41).as_slice()).execute(&h.pool).await?;
+    }
+    let (client_digest, frame_digest) = if reconnects {
+        (
+            native_pin.identity().client_artifact_digest(),
+            native_pin.frame_binding().digest(),
+        )
+    } else {
+        ([2; 32], [3; 32])
+    };
     let pin = ChannelContentPin::from_activation(
         base.admitted.world_id,
         1,
         active.identity().server_artifact_digest(),
-        [2; 32],
-        [3; 32],
+        client_digest,
+        frame_digest,
         [4; 32],
         (32309, 32805, 7),
     );
-    let deps = Dependencies::with_content(pin, base.room, base.spells)?;
+    let deps = Dependencies::with_content(pin, room, base.spells)?;
     let mut owner = deps.owner(h, &authority);
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
@@ -340,12 +361,18 @@ async fn scenario(
         .ok_or("wrap offer")?;
         admitted
     };
+    let position = if reconnects {
+        // Keep the first interior tile clear for the resident to resume on it.
+        [POSITION[0] + 1, POSITION[1], POSITION[2]]
+    } else {
+        POSITION
+    };
     let request = wire::Request {
         action: wire::Action::Wrap,
         item: id(71),
         expected_revision: 1,
         acl_revision: 1,
-        position: POSITION,
+        position,
     };
     if handles {
         let (status, refusal, _) = furniture_query(&owner, &mut admitted, 1, 0).await?;
@@ -393,6 +420,9 @@ async fn scenario(
     assert!(owner.root.staff_live_status(owner.character, owner.holder, stale).await.is_err());
 
     if cask {return house_cask(&owner,h,admitted).await;}
+    if reconnects {
+        step_to_house_resume_cell(&owner, admitted).await?;
+    }
 
     // Seed placed furniture and restore every constraint before commands.
     if !handles {
@@ -406,22 +436,23 @@ async fn scenario(
         .bind(id(71).as_slice()).bind(id(42).as_slice())
         .bind(if snowman { "oteryn:item.tibia.i10208" } else { "oteryn:item.tibia.i6355" })
         .bind(id(73).as_slice()).execute(&mut *tx).await?;
-    let position: Vec<u8> = POSITION.iter().flat_map(|v| v.to_be_bytes()).collect();
+    let location: Vec<u8> = position.iter().flat_map(|v| v.to_be_bytes()).collect();
     sqlx::query(
         "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
     )
     .bind(id(42).as_slice())
     .bind(HOUSE)
-    .bind(&position)
+    .bind(&location)
     .execute(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)")
-        .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&position).bind(id(74).as_slice()).execute(&mut *tx).await?;
+        .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&location).bind(id(74).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)")
         .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
     // This donor wrap target has no XML name. The panel must still advertise
     // the real festive table using its current, source-qualified display name.
-    let mut festive_position=POSITION;festive_position[0]+=1;
+    let mut festive_position = position;
+    festive_position[0] += 1;
     let festive_position:Vec<u8>=festive_position.iter().flat_map(|v|v.to_be_bytes()).collect();
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i30231','definition-r1',1,1,encode($3,'hex')::uuid)")
         .bind(id(75).as_slice()).bind(id(42).as_slice()).bind(id(76).as_slice()).execute(&mut *tx).await?;
@@ -439,7 +470,7 @@ async fn scenario(
     if snowman {
         return snowman_unwraps(&owner, h, &mut admitted, request).await;
     }
-    if matches!(fault, WrapFault::CommitAckLost | WrapFault::PreflightRead) {
+    if reconnects {
         return Box::pin(resume_lost_wrap(h, &owner, admitted, request, fault)).await;
     }
     if matches!(fault, WrapFault::ContendedReceipt) {

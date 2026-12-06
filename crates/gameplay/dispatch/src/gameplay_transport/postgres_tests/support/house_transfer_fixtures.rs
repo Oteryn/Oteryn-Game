@@ -454,6 +454,32 @@ pub(super) async fn resume_same_session(
     Ok(admitted)
 }
 
+/// A handoff can place the actor on the closed entrance threshold. Use the
+/// movement owner to establish the interior position ordinary RESUME requires.
+pub(super) async fn step_to_house_resume_cell(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
+
+    let actor = admitted.runtime_actor.ok_or("House resident")?;
+    let (step, _) = Box::pin(owner.house_paced_step(
+        actor,
+        admitted.game_session_id,
+        StepDirection::East,
+    ))
+    .await;
+    assert_eq!(step.disposition, StepDisposition::Moved);
+    assert!(
+        owner
+            .read_house_resume(actor, admitted.game_session_id)
+            .await
+            .map_err(debug)?,
+        "the resident must be on a valid House resume tile"
+    );
+    Ok(())
+}
+
 pub(super) struct RecoveryIdentifiers(pub(super) u8);
 impl crate::gameplay_transport::connection::ConnectionIdentifiers for RecoveryIdentifiers {
     fn game_session_id(&self) -> Option<crate::foundation::GameSessionId> {
