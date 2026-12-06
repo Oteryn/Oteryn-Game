@@ -767,9 +767,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod fluid_routing_tests {
-    #[cfg(any())]
     #[test]
-    fn donor_generic_fluid_handler_runs_after_specific_map_handlers() {
+    fn donor_generic_fluid_handler_runs_after_specific_map_handlers() -> Result<(), String> {
         let route = include_str!("use_item.rs");
         let fluid = route.find(".use_fluid_on_map(");
         let imbuement = route.find(".use_imbuement_item(");
@@ -780,6 +779,7 @@ mod fluid_routing_tests {
         );
         assert!(imbuement < fluid, "imbuement handler before fluid");
         assert!(key < fluid, "key handler before fluid");
+        super::tests::run_fluid_fallback_case()
     }
 }
 
