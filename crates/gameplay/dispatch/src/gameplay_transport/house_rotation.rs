@@ -129,7 +129,8 @@ pub(super) async fn execute(
     {
         let reference = CommandRef::new(admitted.game_session_id, command_id);
         match owner.probe_owner_receipt(reference, wire::COMMAND, &payload, fence).await {
-            Ok(Some(_)) => return refuse(UseDisposition::Committed),
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => return refuse(UseDisposition::StaleState),
+                Ok(Some(_)) => return refuse(UseDisposition::Committed),
             Ok(None) => {}
             Err(_) => return refuse(UseDisposition::Exhausted),
         }

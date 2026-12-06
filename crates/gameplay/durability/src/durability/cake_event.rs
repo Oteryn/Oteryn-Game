@@ -104,9 +104,8 @@ async fn read_cake_bite_receipt(
     tx: &mut sqlx::PgConnection,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
-    fenced: bool,
 ) -> Result<Option<(bool, sqlx::postgres::PgRow)>, DurabilityError> {
-    let row = super::db::read_command_receipt(
+    super::db::read_command_receipt(
         tx,
         "SELECT uuid_send(character_id) AS character, uuid_send(world_id) AS world, intent,
                 placement, before_revision, source_item,
@@ -116,18 +115,8 @@ async fn read_cake_bite_receipt(
         command,
         fence.character_id,
     )
-    .await?;
-    let Some((identity, row)) = row else {
-        return Ok(None);
-    };
-    if !fenced
-        && row
-            .try_get::<Option<Vec<String>>, _>("original_fence")?
-            .is_none()
-    {
-        return Ok(None);
-    }
-    Ok(Some((identity, row)))
+    .await
+    .map_err(super::command_replay::receipt_read_error)
 }
 
 fn cake_receipt_matches(
@@ -135,7 +124,6 @@ fn cake_receipt_matches(
     row: &sqlx::postgres::PgRow,
     fence: &CurrentCharacterItemFence,
     intent: &[u8],
-    fenced: bool,
 ) -> Result<bool, DurabilityError> {
     let Ok((world, channel)) = scope_of(fence) else {
         return Ok(false);
@@ -157,7 +145,7 @@ fn cake_receipt_matches(
                         .as_deref()
                         == Some(channel.as_bytes())
             }
-            None => fenced,
+            None => false,
         })
 }
 
@@ -166,10 +154,9 @@ fn cake_bite_matches(
     receipt: &sqlx::postgres::PgRow,
     fence: &CurrentCharacterItemFence,
     request: &CakeBite,
-    fenced: bool,
 ) -> Result<bool, DurabilityError> {
     Ok(
-        cake_receipt_matches(matches_character, receipt, fence, &request.intent, fenced)?
+        cake_receipt_matches(matches_character, receipt, fence, &request.intent)?
             && receipt.try_get::<Vec<u8>, _>("placement")? == request.mutation.placement
             && receipt.try_get::<i64, _>("before_revision")? == request.mutation.expected_revision
             && u32::try_from(receipt.try_get::<i16, _>("source_item")?).ok()
@@ -207,13 +194,13 @@ impl DurabilityRoot {
         let mut permit = permit;
         self.try_issue_semantic_pass()?.run_with_context(&mut permit, move|holder,deadline,permit|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
-            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command, false).await? {
-                if !cake_bite_matches(matches_character, &receipt, &fence, &request, false)?
+            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? {
+                if !cake_bite_matches(matches_character, &receipt, &fence, &request).map_err(super::command_replay::receipt_read_error)?
                 {
                     return Ok((UseDisposition::StaleState, None));
                 }
-                let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
-                commit_semantic_read(tx.into_inner(), deadline).await?;
+                let bonus = active_world_bonus_in_transaction(&mut tx, world).await.map_err(super::command_replay::receipt_read_error)?;
+                super::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
                 return Ok((UseDisposition::Committed, bonus));
             }
             permit.check_scope(fence.runtime_scope)?;
@@ -225,12 +212,12 @@ impl DurabilityRoot {
             if !current{return Ok((UseDisposition::StaleState, None))}
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:cake-command:'||encode($1,'hex')||':'||$2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).execute(&mut **tx).await?;
-            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command, true).await? {
-                if !cake_bite_matches(matches_character, &receipt, &fence, &request, true)? {
+            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? {
+                if !cake_bite_matches(matches_character, &receipt, &fence, &request).map_err(super::command_replay::receipt_read_error)? {
                     return Ok((UseDisposition::StaleState, None));
                 }
-                let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
-                tx.commit(deadline).await?;
+                let bonus = active_world_bonus_in_transaction(&mut tx, world).await.map_err(super::command_replay::receipt_read_error)?;
+                super::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
                 return Ok((UseDisposition::Committed, bonus));
             }
             let year=latest_year(&mut tx,world).await?;
@@ -241,8 +228,14 @@ impl DurabilityRoot {
                 .bind(i32::try_from(request.mutation.before).map_err(|_|DurabilityError::InvalidStoredState)?).bind(i16::from(request.floor)).bind(&request.intent)
                 .fetch_one(&mut **tx).await?;
             if prepared=="replay" {
-                let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
-                tx.commit(deadline).await?;
+                let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? else {
+                    return Err(DurabilityError::Unavailable);
+                };
+                if !cake_bite_matches(matches_character, &receipt, &fence, &request).map_err(super::command_replay::receipt_read_error)? {
+                    return Ok((UseDisposition::StaleState, None));
+                }
+                let bonus = active_world_bonus_in_transaction(&mut tx, world).await.map_err(super::command_replay::receipt_read_error)?;
+                super::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
                 return Ok((UseDisposition::Committed, bonus));
             }
             if prepared!="prepared" {

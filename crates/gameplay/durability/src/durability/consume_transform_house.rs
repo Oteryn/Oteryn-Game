@@ -256,8 +256,8 @@ async fn read_house_item_action_receipt(
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
         request.command,
         fence.character_id,
-    ).await?;
-    row.map(|(matches_character, row)| {
+    ).await.map_err(crate::durability::command_replay::receipt_read_error)?;
+    row.map(|(matches_character, row)| -> Result<_, DurabilityError> {
         let audit: Value = row.try_get("audit_context")?;
         if matches_character
             && row.try_get::<Vec<u8>, _>("intent")? == request.intent
@@ -279,7 +279,7 @@ async fn read_house_item_action_receipt(
             Ok(ConsumeTransformResult::refused(UseDisposition::Rejected))
         }
     })
-    .transpose()
+    .transpose().map_err(crate::durability::command_replay::receipt_read_error)
 }
 
 pub(in crate::durability) async fn house_action_current_in_transaction(
@@ -319,7 +319,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
             if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &house, &request).await? {
-                crate::durability::db::commit_semantic_read(tx, deadline).await?;
+                crate::durability::command_replay::finish_receipt_read(tx, deadline).await?;
                 return Ok(Some(receipt));
             }
             if !prove_current_incarnation(&mut tx, &node).await?
@@ -330,7 +330,7 @@ impl DurabilityRoot {
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .execute(&mut *tx).await?;
             let result = read_house_item_action_receipt(&mut tx, fence, &house, &request).await?;
-            crate::durability::db::commit_semantic_read(tx, deadline).await?;
+            crate::durability::command_replay::finish_receipt_read(tx, deadline).await?;
             Ok(result)
         })).await
     }
@@ -497,7 +497,7 @@ impl DurabilityRoot {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             let fence = context.fence;
             if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &context.house, &request).await? {
-                crate::durability::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                crate::durability::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
                 return Ok(receipt);
             }
             crate::durability::db::lock_admission_relations(&mut tx).await?;

@@ -557,35 +557,6 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            // A committed handoff has retired the source actor. Cross its
-            // barrier before refreshing staff facts through the new owner.
-            if tokio::time::Instant::now() >= next_staff_refresh {
-                match observed(
-                    "staff_refresh",
-                    Box::pin(activity_transfer::refresh_staff(
-                        stream,
-                        authority,
-                        &mut session,
-                    )),
-                )
-                .await
-                {
-                    Ok(Some((next, cursor))) => {
-                        require_session_binding = true;
-                        handoff_effect_start = cursor;
-                        activity_input = Some((
-                            std::mem::take(&mut session.frames),
-                            session.activity_ack.take(),
-                        ));
-                        admitted = next;
-                        integrity = std::mem::take(&mut session.integrity);
-                        break;
-                    }
-                    Ok(None) => {}
-                    Err(end) => return end.finish(session.admitted),
-                }
-                next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
-            }
             if let Err(end) =
                 observed("analyser", analyser::emit(stream, authority, &mut session)).await
             {
@@ -623,7 +594,15 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            if tokio::time::Instant::now() >= next_staff_refresh {
+            // A ready command can replay after losing live control. A miss
+            // still crosses the ordinary staff refresh and activity barrier.
+            let staff_due = tokio::time::Instant::now() >= next_staff_refresh;
+            let replayed = if staff_due {
+                command::probe_before_staff_refresh(authority, &session, &next).await
+            } else {
+                None
+            };
+            if staff_due && !matches!(replayed, Some(Some(_))) {
                 match observed(
                     "staff_refresh",
                     Box::pin(activity_transfer::refresh_staff(
@@ -669,7 +648,13 @@ where
             };
             if let Err(end) = observed(
                 "command",
-                Box::pin(command::execute(stream, authority, &mut session, input)),
+                Box::pin(command::execute_after_probe(
+                    stream,
+                    authority,
+                    &mut session,
+                    input,
+                    replayed,
+                )),
             )
             .await
             {

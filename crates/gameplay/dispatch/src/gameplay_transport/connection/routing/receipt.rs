@@ -81,13 +81,25 @@ pub(in crate::gameplay_transport::connection) async fn replay(
     )
     .await;
     match result {
+        Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
+            house_rotation::COMMAND => Dispatch::Reply(
+                CommandStatus::Accepted,
+                house_rotation::Reply::Applied(UseDisposition::StaleState).encode().unwrap_or_default(),
+            ),
+            oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+            | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => Dispatch::Reply(
+                CommandStatus::Accepted,
+                oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::StaleState).unwrap_or_default(),
+            ),
+            _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
+        }),
         Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
             Some(Dispatch::Reply(CommandStatus::Accepted, payload))
         }
         Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => {
             Some(Dispatch::Reply(
                 CommandStatus::Accepted,
-                house_rotation::Reply::Applied(UseDisposition::Committed).encode()?,
+                house_rotation::Reply::Applied(UseDisposition::Committed).encode().unwrap_or_default(),
             ))
         }
         Ok(Ok(Some(receipt))) => {
@@ -102,7 +114,7 @@ pub(in crate::gameplay_transport::connection) async fn replay(
             Some(Dispatch::Reply(
                 CommandStatus::Accepted,
                 encode_use_result_with_utterance(UseDisposition::Committed, None, utterance)
-                    .ok()?,
+                    .unwrap_or_default(),
             ))
         }
         Ok(Ok(None)) => None,

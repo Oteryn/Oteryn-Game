@@ -85,6 +85,20 @@ fn quick_loot_postgres_excludes_featherweight_after_waiting_for_capacity() -> Te
     })
 }
 
+#[test]
+fn quick_loot_postgres_successor_refuses_legacy_receipt_through_serve() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-legacy", || {
+        scenario_with_loot(LootScenario::LegacyReceipt)
+    })
+}
+
+#[test]
+fn quick_loot_postgres_wire_command_type_alias_refused_through_serve() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-type-alias", || {
+        scenario_with_loot(LootScenario::TypeAlias)
+    })
+}
+
 #[derive(Clone, Copy)]
 enum LootScenario {
     Ordinary,
@@ -95,6 +109,8 @@ enum LootScenario {
     NestedDecay,
     Featherweight,
     FeatherweightCutoff,
+    LegacyReceipt,
+    TypeAlias,
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
@@ -416,6 +432,16 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             .is_some(),
             "pinned move content"
         );
+        if matches!(scenario, LootScenario::LegacyReceipt | LootScenario::TypeAlias) {
+            quick_loot_receipt_guard(
+                &owner, &mut admitted, &harness.pool, assign,
+                matches!(scenario, LootScenario::LegacyReceipt),
+            ).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if featherweight {
             quick_loot_suspended_featherweight(
                 &mut owner,
@@ -1653,6 +1679,64 @@ async fn quick_loot_destination_management(
     drop(holder);
     assert_eq!(busy_reply, Some((CommandStatus::Rejected, Vec::new())));
 
+    Ok(())
+}
+
+async fn quick_loot_receipt_guard(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    assign: QuickLootRequest,
+    legacy: bool,
+) -> TestResult {
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 98, 607])
+            .ok_or("quick loot destination capability")?;
+    let request = QuickLootRequest { action: QuickLootAction::AssignLoot, ..assign };
+    let kind = request.action.command_type();
+    let payload = encode_quick_loot_request(&request).map_err(debug)?;
+    let original = admitted.item_fence.ok_or("original fence")?;
+    let command_id = admitted.continuity.next_command_id;
+    let written = owner.quick_loot_destinations(
+        *admitted,
+        UseCommand { game_session_id: admitted.game_session_id, command_id, item_fence: Some(original) },
+        (kind, &payload),
+        Some(request),
+    ).await.ok_or("writer reply")?;
+    assert_eq!(written.0, CommandStatus::Accepted);
+    let wire_command = if legacy {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        let changed = sqlx::query(
+            "UPDATE game_quick_loot_receipts SET original_fence=NULL
+             WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        )
+        .bind(admitted.game_session_id.as_bytes().as_slice())
+        .bind(command_id.to_string())
+        .execute(&mut *tx).await?;
+        assert_eq!(changed.rows_affected(), 1);
+        tx.commit().await?;
+        let mut successor = original;
+        successor.connection_generation = crate::foundation::ConnectionGeneration::new(
+            original.connection_generation.get() + 1,
+        ).map_err(debug)?;
+        super::set_receipt_replay_generation(pool, original, successor.connection_generation.get()).await?;
+        admitted.item_fence = Some(successor);
+        admitted.continuity.connection_generation = successor.connection_generation.get();
+        owner.states.spell_states.lock().await.replace_cooldown_transport(
+            admitted.runtime_actor.ok_or("successor actor")?,
+            admitted.game_session_id,
+            successor.connection_generation.get(),
+        );
+        (kind, payload)
+    } else {
+        // Under the old encoding command 114 probed these prefixed bytes as its own request.
+        (COMMAND_TYPE_QUICK_LOOT, [kind.to_le_bytes().as_slice(), &payload].concat())
+    };
+    let (replies, _) = super::parameter_spell_fixtures::exchange(
+        owner, admitted, &[wire_command], false, false,
+    ).await?;
+    assert_eq!(replies, [(CommandStatus::Rejected, Vec::new())]);
     Ok(())
 }
 

@@ -164,7 +164,8 @@ async fn read_receipt(
     let Some((matches_character, stored)) = super::super::db::read_command_receipt(
         tx,
         "SELECT uuid_send(r.character_id) AS character, p.application_binding,
-                r.expected_session_generation::text AS generation,
+                p.original_lease::text AS original_lease,
+                p.wire_intent, r.expected_session_generation::text AS generation,
                 r.runtime_scope_ownership_generation::text AS scope_generation,
                 uuid_send(r.world_id) AS world, uuid_send(r.channel_id) AS channel,
                 uuid_send(r.activity_instance_id) AS instance
@@ -195,6 +196,9 @@ async fn read_receipt(
             != fence.connection_generation.get().to_string()
         || stored.try_get::<String, _>("scope_generation")?
             != fence.scope_ownership_generation.get().to_string()
+        || stored.try_get::<Option<String>, _>("original_lease")?
+            != Some(fence.character_lease_generation.to_string())
+        || stored.try_get::<Option<Vec<u8>>, _>("wire_intent")? != application.wire_intent
         || stored.try_get::<Vec<u8>, _>("application_binding")? != application.binding
     {
         return Err(ItemUseError::ConflictingCommand);
@@ -274,11 +278,11 @@ impl DurabilityRoot {
             }
             match read_receipt(&mut tx, &original, command, &request, &application).await {
                 Ok(Some(outcome)) => {
-                    super::super::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                    super::super::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
                     return Ok(Ok(Some(outcome)));
                 }
                 Ok(None) => {}
-                Err(ItemUseError::Unavailable(error)) => return Err(error),
+                Err(ItemUseError::Unavailable(_)) => return Err(DurabilityError::Unavailable),
                 Err(error) => return Ok(Err(error)),
             }
             match assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence,
@@ -303,11 +307,11 @@ impl DurabilityRoot {
             }
             match read_receipt(&mut tx, &original, command, &request, &application).await {
                 Ok(Some(outcome)) => {
-                    tx.commit(deadline).await?;
+                    super::super::command_replay::finish_receipt_read(tx.into_inner(), deadline).await?;
                     return Ok(Ok(Some(outcome)));
                 }
                 Ok(None) => {}
-                Err(ItemUseError::Unavailable(error)) => return Err(error),
+                Err(ItemUseError::Unavailable(_)) => return Err(DurabilityError::Unavailable),
                 Err(error) => return Ok(Err(error)),
             }
             // A generic item-use receipt with the same identity is still a conflict.

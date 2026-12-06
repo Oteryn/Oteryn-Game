@@ -513,6 +513,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .probe_owner_receipt(reference, command_type, &intent, fence)
             .await
         {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                return Some(outcome(UseDisposition::StaleState));
+            }
             Ok(Some(_)) => return Some(outcome(UseDisposition::Committed)),
             Ok(None) => {}
             Err(_) => return Some(outcome(UseDisposition::Exhausted)),

@@ -12,16 +12,14 @@ pub struct StashRowRequest {
 }
 
 fn row_binding(intent: StashRowIntent, wire: Option<&[u8]>) -> Result<Vec<u8>, DurabilityError> {
-    let mut binding = b"oteryn.stash.row.v1".to_vec();
     if let Some(wire) = wire {
         if oteryn_protocol_oteryn::stash::decode_stash_row_intent(wire).ok() != Some(intent) {
             return Err(DurabilityError::InvalidStoredState);
         }
-        binding.extend_from_slice(wire);
+        Ok(wire.to_vec())
     } else {
-        binding.extend(encode_stash_row_intent(intent).map_err(|_| DurabilityError::InvalidStoredState)?);
+        encode_stash_row_intent(intent).map_err(|_| DurabilityError::InvalidStoredState)
     }
-    Ok(binding)
 }
 
 impl DurabilityRoot {
@@ -40,6 +38,7 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
+        let command_type = oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_ROW_ACTION;
         let binding = row_binding(request.intent, request.wire.as_deref())?;
         let mut context = (permit, node, native);
         self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
@@ -48,10 +47,10 @@ impl DurabilityRoot {
             let changes_list=request.intent.action.changes_loot_list();
             use super::super::item_loop_move::{lock_loop_command, read_quick_loot_receipt};
             if changes_list
-                && let Some(previous) = read_quick_loot_receipt(&mut tx, request.command, fence, &binding, false).await?
+                && let Some(previous) = read_quick_loot_receipt(&mut tx, request.command, fence, &binding, command_type).await?
             {
                 let Ok(previous) = previous else { return Ok(None); };
-                let result = decode_stash_row_result(&previous).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let result = decode_stash_row_result(&previous).map_err(|_| DurabilityError::Unavailable)?;
                 super::super::command_replay::finish_receipt_read(tx,deadline).await?;
                 return Ok(Some(result));
             }
@@ -75,10 +74,10 @@ impl DurabilityRoot {
             }
 
             if changes_list
-                && let Some(previous) = read_quick_loot_receipt(&mut tx, request.command, fence, &binding, true).await?
+                && let Some(previous) = read_quick_loot_receipt(&mut tx, request.command, fence, &binding, command_type).await?
             {
                 let Ok(previous) = previous else { return Ok(None); };
-                let result = decode_stash_row_result(&previous).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let result = decode_stash_row_result(&previous).map_err(|_| DurabilityError::Unavailable)?;
                 super::super::command_replay::finish_receipt_read(tx,deadline).await?;
                 return Ok(Some(result));
             }
@@ -108,11 +107,11 @@ impl DurabilityRoot {
                 ).await? {
                     return Ok(None);
                 }
-                sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result,original_fence)
-                  VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6)")
+                sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result,original_fence,command_type)
+                  VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6,$7)")
                     .bind(session).bind(command_id).bind(character).bind(binding)
                     .bind(encode_stash_row_result(reference))
-                    .bind(super::super::item_loop_move::quick_loot_receipt_fence(fence)).execute(&mut *tx).await?;
+                    .bind(super::super::command_replay::encode_receipt_fence(fence)).bind(i64::from(command_type)).execute(&mut *tx).await?;
             }
             super::super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(Some(reference))

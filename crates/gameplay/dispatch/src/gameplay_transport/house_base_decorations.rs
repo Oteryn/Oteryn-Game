@@ -355,6 +355,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .probe_owner_receipt(command_ref, command_type, &wire, fence)
                 .await
             {
+                Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                    return outcome(UseDisposition::StaleState);
+                }
                 Ok(Some(_)) => return outcome(UseDisposition::Committed),
                 Ok(None) => {}
                 Err(_) => return outcome(UseDisposition::Exhausted),

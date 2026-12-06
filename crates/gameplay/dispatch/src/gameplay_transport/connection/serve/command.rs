@@ -16,11 +16,60 @@ pub(super) struct CommandOutcome {
     pub(super) training_logged_out: bool,
 }
 
+#[cfg(test)]
 pub(super) async fn execute<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
     input: inbound::Input,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    execute_after_probe(stream, authority, session, input, None).await
+}
+
+fn receipt_selected(session: &ServeState, command_type: u32) -> bool {
+    crate::durability::command_replay::ReceiptKey::covers(command_type)
+        && session.selected_capabilities.command_selected(command_type)
+}
+
+pub(super) async fn probe_before_staff_refresh(
+    authority: &impl FreshAdmissionAuthority,
+    session: &ServeState,
+    next: &poll::Next,
+) -> Option<Option<Dispatch>> {
+    let frame = match next {
+        poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => frame,
+        _ => return None,
+    };
+    if session.reconcile_original_bank
+        || !matches!(
+            command_session_matches(frame, session.admitted, session.require_session_binding),
+            Ok(true)
+        )
+    {
+        return None;
+    }
+    let command = decode_wire_envelope(frame)
+        .ok()?
+        .client_command(session.generation)
+        .ok()?;
+    if command.command_id != session.commands.next_command_id()
+        || !receipt_selected(session, command.command_type)
+    {
+        return None;
+    }
+    Some(routing::receipt::replay(authority, &session.admitted, command).await)
+}
+
+pub(super) async fn execute_after_probe<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    input: inbound::Input,
+    replayed: Option<Option<Dispatch>>,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -43,12 +92,12 @@ where
         let deadline = input.received_at + budget;
         return crate::gameplay_transport::within_operation(
             deadline,
-            Box::pin(execute_inner(stream, authority, session, input)),
+            Box::pin(execute_inner(stream, authority, session, input, replayed)),
         )
         .await
         .map_err(|_| ServeEnd::Disconnected)?;
     }
-    Box::pin(execute_inner(stream, authority, session, input)).await
+    Box::pin(execute_inner(stream, authority, session, input, replayed)).await
 }
 
 // Construct the generated route off the command poll frame and pass only
@@ -72,11 +121,38 @@ where
     ))
 }
 
+async fn reconcile_bank(
+    authority: &impl FreshAdmissionAuthority,
+    session: &mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<Option<NpcTalkOutcome>, ServeEnd> {
+    let outcome = authority
+        .resume_npc_bank(
+            session.actor,
+            UseCommand {
+                game_session_id: session.admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: session.admitted.item_fence,
+            },
+        )
+        .await;
+    if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
+        operator_event(&format!(
+            "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+            command.command_type, command.command_id,
+        ));
+        return Err(ServeEnd::Disconnected);
+    }
+    session.reconcile_original_bank = false;
+    Ok(outcome)
+}
+
 async fn execute_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
     input: inbound::Input,
+    replayed: Option<Option<Dispatch>>,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -177,8 +253,6 @@ where
         && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
             || ForgeWorldOpenRequest::decode(command.payload).is_none())
     {
-        // Ingress already handled retained and pending IDs. This refusal consumes the
-        // first new ID on resume, so the Bank lookup must not move to its successor.
         session.reconcile_original_bank = false;
         return refuse_forge_before_input(stream, authority, session, command).await;
     }
@@ -187,10 +261,26 @@ where
         && session
             .selected_capabilities
             .command_selected(command.command_type);
-    // A retained unknown Bank operation must reconcile its original outcome. Rejecting it
-    // here could hide committed money work. A replay above always keeps its retained result.
-    let replayed = if limited {
+    // A covered replacement cannot claim a retained Bank command's ID. Reconcile
+    // before its read-only probe, leaving ordinary command admission in place.
+    let (early_bank, bank_permit) =
+        if session.reconcile_original_bank && receipt_selected(session, command.command_type) {
+            let Some(permit) = authority
+                .enter_input(session.admitted.game_session_id)
+                .await
+            else {
+                return Err(ServeEnd::Disconnected);
+            };
+            let outcome = reconcile_bank(authority, session, command).await?;
+            let bank_permit = outcome.is_some().then_some(permit);
+            (outcome, bank_permit)
+        } else {
+            (None, None)
+        };
+    let replayed = if early_bank.is_some() || session.reconcile_original_bank {
         None
+    } else if let Some(replayed) = replayed {
+        replayed
     } else {
         routing::receipt::replay(authority, &session.admitted, command).await
     };
@@ -213,7 +303,7 @@ where
             .await
             .map_err(|_| ServeEnd::Disconnected);
     }
-    if limited && !session.reconcile_original_bank {
+    if limited && early_bank.is_none() && !session.reconcile_original_bank {
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
@@ -245,19 +335,29 @@ where
         .await;
     }
     // Read/coalesce only before the input permit and before any equipment writer starts.
-    let replaced = super::hotkey_equip::replaced(
-        stream,
-        authority,
-        session,
-        command,
-        tokio::time::Instant::now().saturating_duration_since(received_at),
-    )
-    .await?;
-    let mut input_permit = authority
-        .enter_input(session.admitted.game_session_id)
-        .await;
-    let guard_deferred =
-        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
+    let replaced = if early_bank.is_some() {
+        false
+    } else {
+        super::hotkey_equip::replaced(
+            stream,
+            authority,
+            session,
+            command,
+            tokio::time::Instant::now().saturating_duration_since(received_at),
+        )
+        .await?
+    };
+    let mut input_permit = match bank_permit {
+        Some(permit) => Some(permit),
+        None => {
+            authority
+                .enter_input(session.admitted.game_session_id)
+                .await
+        }
+    };
+    let guard_deferred = early_bank.is_none()
+        && input_permit.is_some()
+        && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -288,6 +388,7 @@ where
     // OPS-SAVE-2: the permit is held while the command runs, not while its result is
     // written, so the shutdown snapshot waits for the effect only.
     if input_permit.is_some()
+        && early_bank.is_none()
         && !guard_deferred
         && command.command_type
             == oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
@@ -298,37 +399,15 @@ where
         return super::house_transfer::execute(stream, authority, session, command, input_permit)
             .await;
     }
-    if input_permit.is_none() && session.reconcile_original_bank {
-        // No current input grant: do not run money work, and do not falsely terminate an
-        // accepted original command whose retained Bank status has not been classified.
-        return Err(ServeEnd::Disconnected);
-    }
-    let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
-        let outcome = authority
-            .resume_npc_bank(
-                session.actor,
-                UseCommand {
-                    game_session_id: session.admitted.game_session_id,
-                    command_id: command.command_id,
-                    item_fence: session.admitted.item_fence,
-                },
-            )
-            .await;
-        if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
-            operator_event(&format!(
-                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
-                command.command_type, command.command_id,
-            ));
+    let retained_bank = if session.reconcile_original_bank {
+        if input_permit.is_none() {
+            // The original operation remains pending when authority cannot reconcile it.
             return Err(ServeEnd::Disconnected);
         }
-        session.reconcile_original_bank = false;
-        outcome
+        reconcile_bank(authority, session, command).await?
     } else {
-        None
+        early_bank
     };
-    // A resumed original Bank operation must retain its historical outcome even
-    // when this replacement input is deferred. Only a proven new command gets
-    // the ordinary unavailable-input refusal below.
     if guard_deferred && retained_bank.is_none() {
         drop(input_permit.take());
     }
@@ -342,6 +421,7 @@ where
             .command_selected(command.command_type)
             && decode_offline_training_skill(command.payload).is_ok());
     if input_permit.is_some()
+        && retained_bank.is_none()
         && !guard_deferred
         && training_action
         && !authority
@@ -369,8 +449,12 @@ where
     ) {
         session.stash_rows = None;
     }
-    let walk_target = autowalk::target(session, command);
+    let walk_target = retained_bank
+        .is_none()
+        .then(|| autowalk::target(session, command))
+        .flatten();
     if input_permit.is_some()
+        && retained_bank.is_none()
         && session
             .selected_capabilities
             .command_selected(command.command_type)

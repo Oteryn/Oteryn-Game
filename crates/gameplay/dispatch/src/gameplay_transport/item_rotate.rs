@@ -62,9 +62,11 @@ pub(super) async fn execute(
         return Some(Reply::Rejected);
     };
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
-    if matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
+    {
         match owner.probe_owner_receipt(command, oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE, intent, fence).await {
-            Ok(Some(_)) => return Some(Reply::Committed),
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Committed)) => return Some(Reply::Committed),
+            Ok(Some(crate::durability::command_replay::CommandReceipt::HouseItem(_))) => return Some(Reply::Committed),
+            Ok(Some(_)) => return Some(Reply::StaleState),
             Ok(None) => {}
             Err(_) => return Some(Reply::Exhausted),
         }
@@ -201,13 +203,18 @@ pub(super) async fn execute(
             fence,
             command,
             scope,
+            oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE,
             intent.to_vec(),
             prepared,
             native,
         )
-        .await
-        .ok()?;
+        .await;
     drop(permit);
+    let result = match result {
+        Ok(result) => result,
+        Err(DurabilityError::Unavailable | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => Reply::Exhausted,
+        Err(_) => return None,
+    };
     if is_map && result == Reply::Committed {
         owner.refresh_terrain_tools().await;
     }
@@ -268,11 +275,13 @@ pub(super) async fn legacy_map_use(
             Err(refused) => ChannelRotateTarget::Refused(refused),
         }
     };
-    let intent = oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?;
     let command = CommandRef::new(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
+    let command_type = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+    let intent = super::connection::original_wire(command, command_type)
+        .or_else(|| oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok())?;
     let scope = owner.terrain_scope()?;
     owner.mark_item_mutation(command, ItemMutationReceipt::ChannelRotation {
         map: true,
@@ -282,7 +291,7 @@ pub(super) async fn legacy_map_use(
     let result = owner
         .root
         .rotate_channel_item(
-            &permit, owner.character, owner.holder, fence, command, scope, intent, prepared, native,
+            &permit, owner.character, owner.holder, fence, command, scope, command_type, intent, prepared, native,
         )
         .await;
     drop(permit);
@@ -292,6 +301,7 @@ pub(super) async fn legacy_map_use(
             owner.states.command_ingress.wait_for_use_receipt(command);
             return None;
         }
+        Err(DurabilityError::Unavailable | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => Reply::Exhausted,
         Err(_) => return None,
     };
     if result == Reply::Committed {

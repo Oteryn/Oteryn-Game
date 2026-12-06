@@ -149,11 +149,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return ingress.complete_item_move(reference, outcome);
             }
             ItemMutationReceipt::ChannelRotation { intent, reply, .. } => (
-                self.root
-                    .read_channel_rotation_receipt(self.character, fence, reference, intent.clone())
+                match self
+                    .root
+                    .read_channel_rotation_receipt(
+                        self.character,
+                        fence,
+                        reference,
+                        rotation_command_type(*reply),
+                        intent.clone(),
+                    )
                     .await
-                    .ok()?
-                    .unwrap_or(UseDisposition::Rejected),
+                {
+                    Ok(result) => result.unwrap_or(UseDisposition::Rejected),
+                    Err(_) => UseDisposition::Exhausted,
+                },
                 *reply,
             ),
             ItemMutationReceipt::HouseItemRotation {
@@ -164,8 +173,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root
                     .reconcile_house_item_action(self.holder, fence, house, request)
                     .await
-                    .ok()?
-                    .map_or(UseDisposition::NotPossible, |result| result.disposition),
+                    .map_or(UseDisposition::Exhausted, |result| {
+                        result.map_or(UseDisposition::NotPossible, |result| result.disposition)
+                    }),
                 *reply,
             ),
             ItemMutationReceipt::HouseBaseDecoration {
@@ -184,8 +194,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         intent,
                     )
                     .await
-                    .ok()?
-                    .unwrap_or(UseDisposition::NotPossible),
+                    .map_or(UseDisposition::Exhausted, |result| {
+                        result.unwrap_or(UseDisposition::NotPossible)
+                    }),
                 *reply,
             ),
             ItemMutationReceipt::InboxWithdrawal(item) => {
@@ -303,16 +314,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         if rotation.is_some() || matches!(receipt, UseReceipt::House) {
-            let command_type = match rotation {
-                Some(RotationReply::House) => oteryn_protocol_oteryn::house_rotation::COMMAND,
-                Some(RotationReply::Generic) => {
-                    oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
-                }
-                Some(RotationReply::WorldUse) | None => {
-                    oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-                }
-            };
-            if let Some(committed) = self
+            let command_type = rotation_command_type(rotation.unwrap_or(RotationReply::WorldUse));
+            let result = self
                 .root
                 .replay_or_fence(
                     ReceiptKey {
@@ -322,24 +325,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                     fence,
                 )
-                .await
-                .ok()?
-            {
-                if let Some(reply) = rotation {
-                    return ingress.complete_rotation(reference, UseDisposition::Committed, reply);
+                .await;
+            let disposition = match result {
+                Ok(Some(CommandReceipt::Stale)) => Some(UseDisposition::StaleState),
+                Ok(Some(CommandReceipt::HouseItem(result))) => {
+                    if let Some(actor) = lost.runtime_actor {
+                        let request =
+                            crate::durability::consume_transform::ConsumeTransformRequest {
+                                command: reference,
+                                intent: wire.clone(),
+                                source: [0; 16],
+                                target: None,
+                            };
+                        let _ = self.finish_house_clue(actor, &request, &result).await;
+                    }
+                    Some(UseDisposition::Committed)
                 }
-                if let CommandReceipt::HouseItem(result) = committed
-                    && let Some(actor) = lost.runtime_actor
-                {
-                    let request = crate::durability::consume_transform::ConsumeTransformRequest {
-                        command: reference,
-                        intent: wire,
-                        source: [0; 16],
-                        target: None,
-                    };
-                    let _ = self.finish_house_clue(actor, &request, &result).await;
-                }
-                return ingress.complete_item_use(reference, UseDisposition::Committed);
+                Ok(Some(_)) => Some(UseDisposition::Committed),
+                Ok(None) => None,
+                Err(_) => Some(UseDisposition::Exhausted),
+            };
+            if let Some(disposition) = disposition {
+                return if let Some(reply) = rotation {
+                    ingress.complete_rotation(reference, disposition, reply)
+                } else {
+                    ingress.complete_item_use(reference, disposition)
+                };
             }
         }
         if let UseReceipt::ItemMutation(mutation) = &receipt {
@@ -474,22 +485,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     source: [0; 16],
                     target: None,
                 };
-                if let Some(result) = self
+                match self
                     .root
                     .reconcile_house_item_action(self.holder, fence, &house, &request)
                     .await
-                    .ok()?
                 {
-                    let _ = self.finish_house_clue(actor, &request, &result).await;
-                    result.disposition
-                } else {
-                    self.states
-                        .spell_states
-                        .lock()
-                        .await
-                        .pending_house_clues
-                        .retain(|memo| memo.command != reference);
-                    UseDisposition::Rejected
+                    Ok(Some(result)) => {
+                        let _ = self.finish_house_clue(actor, &request, &result).await;
+                        result.disposition
+                    }
+                    Err(_) => UseDisposition::Exhausted,
+                    Ok(None) => {
+                        self.states
+                            .spell_states
+                            .lock()
+                            .await
+                            .pending_house_clues
+                            .retain(|memo| memo.command != reference);
+                        UseDisposition::Rejected
+                    }
                 }
             }
             UseReceipt::Harvest => {
@@ -578,5 +592,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.refresh_terrain_tools().await;
         }
         Some(())
+    }
+}
+
+fn rotation_command_type(reply: RotationReply) -> u32 {
+    match reply {
+        RotationReply::WorldUse => oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        RotationReply::Generic => oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+        RotationReply::House => oteryn_protocol_oteryn::house_rotation::COMMAND,
     }
 }

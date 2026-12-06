@@ -76,6 +76,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = self.finish_house_clue(actor, &request, &receipt).await;
                 return Ok(refuse(receipt.disposition));
             }
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                return Ok(refuse(UseDisposition::StaleState));
+            }
             Ok(_) => {}
             Err(_) => return Ok(refuse(UseDisposition::Exhausted)),
         }

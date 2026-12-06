@@ -3,7 +3,6 @@ use super::{
     DurabilityError, DurabilityRoot,
     consume_transform::ConsumeTransformResult,
     db::{begin_semantic_transaction, commit_semantic_read},
-    item_loop_move::quick_loot_receipt_fence,
     item_transfer::CurrentCharacterItemFence,
 };
 use crate::foundation::{CommandRef, RuntimeScopeRefV1};
@@ -19,13 +18,12 @@ pub struct ReceiptKey<'a> {
 }
 
 pub enum CommandReceipt {
+    Stale,
     Committed,
     HouseItem(ConsumeTransformResult),
     ConditionPotion(PotionCondition),
     Payload(Vec<u8>),
 }
-
-type WireBinding = (&'static str, Vec<u8>, Option<Vec<u8>>);
 
 impl ReceiptKey<'_> {
     pub fn covers(command_type: u32) -> bool {
@@ -40,44 +38,40 @@ impl ReceiptKey<'_> {
                 | stash::COMMAND_TYPE_STASH_ROW_ACTION
         )
     }
-
-    fn binding(self) -> Option<WireBinding> {
-        let prefixed = |prefix: &[u8]| [prefix, self.payload].concat();
-        Some(match self.command_type {
-            world_object::COMMAND_TYPE_USE_INTENT => ("use", self.payload.to_vec(), None),
-            house_rotation::COMMAND | item_rotate::COMMAND_TYPE_ITEM_ROTATE => {
-                ("rotate", prefixed(&self.command_type.to_be_bytes()), None)
-            }
-            stash::COMMAND_TYPE_STASH_ROW_ACTION => {
-                ("loot", prefixed(b"oteryn.stash.row.v1"), None)
-            }
-            quick_loot::COMMAND_TYPE_QUICK_LOOT => (
-                "loot",
-                self.payload.to_vec(),
-                Some(prefixed(&self.command_type.to_le_bytes())),
-            ),
-            quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
-            | quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE => {
-                ("loot", prefixed(&self.command_type.to_le_bytes()), None)
-            }
-            _ => return None,
-        })
-    }
 }
 
-// A failed COMMIT of a read-only receipt transaction has no uncertain write.
+// Stable encoding of the original world, scope and generations.
+pub(super) fn encode_receipt_fence(fence: CurrentCharacterItemFence) -> Vec<u8> {
+    let mut binding = Vec::with_capacity(57);
+    binding.extend_from_slice(fence.runtime_scope.world_id().as_bytes());
+    match fence.runtime_scope {
+        RuntimeScopeRefV1::Channel { channel_id, .. } => {
+            binding.push(1);
+            binding.extend_from_slice(channel_id.as_bytes());
+        }
+        RuntimeScopeRefV1::Instance { instance_id, .. } => {
+            binding.push(2);
+            binding.extend_from_slice(&instance_id);
+        }
+    }
+    binding.extend_from_slice(&fence.connection_generation.get().to_le_bytes());
+    binding.extend_from_slice(&fence.character_lease_generation.to_le_bytes());
+    binding.extend_from_slice(&fence.scope_ownership_generation.get().to_le_bytes());
+    binding
+}
+
+pub(super) fn receipt_read_error<E>(_: E) -> DurabilityError {
+    DurabilityError::Unavailable
+}
+
+// A read-only transaction cannot leave an uncertain write.
 pub(super) async fn finish_receipt_read(
     tx: sqlx::Transaction<'_, sqlx::Postgres>,
     deadline: tokio::time::Instant,
 ) -> Result<(), DurabilityError> {
     commit_semantic_read(tx, deadline)
         .await
-        .map_err(|error| match error {
-            DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout => {
-                DurabilityError::Unavailable
-            }
-            _ => error,
-        })
+        .map_err(receipt_read_error)
 }
 
 impl DurabilityRoot {
@@ -93,10 +87,12 @@ impl DurabilityRoot {
         {
             return Ok(None);
         }
-        let Some((route, binding, alternate)) = key.binding() else {
+        if !ReceiptKey::covers(key.command_type) {
             return Ok(None);
-        };
+        }
         let command = key.command;
+        let payload = key.payload.to_vec();
+        let command_type = key.command_type;
         let (channel, instance) = match fence.runtime_scope {
             RuntimeScopeRefV1::Channel { channel_id, .. } => (Some(*channel_id.as_bytes()), None),
             RuntimeScopeRefV1::Instance { instance_id, .. } => (None, Some(instance_id)),
@@ -106,7 +102,7 @@ impl DurabilityRoot {
             let rows = sqlx::query(
                 "SELECT * FROM game_item_route_receipt(encode($1,'hex')::uuid,$2::text::numeric,
                  encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,
-                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12,$13)",
+                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12)",
             )
             .bind(fence.game_session_id.as_bytes().as_slice())
             .bind(command.command_id().get().to_string())
@@ -117,12 +113,13 @@ impl DurabilityRoot {
             .bind(fence.connection_generation.get().to_string())
             .bind(fence.character_lease_generation.to_string())
             .bind(fence.scope_ownership_generation.get().to_string())
-            .bind(quick_loot_receipt_fence(fence))
-            .bind(route).bind(binding).bind(alternate)
+            .bind(encode_receipt_fence(fence))
+            .bind(i64::from(command_type)).bind(payload)
             .fetch_all(&mut *tx).await?;
             let receipt = match rows.as_slice() {
                 [] => None,
                 [row] => Some(match row.try_get::<&str, _>("kind")? {
+                    "stale" => CommandReceipt::Stale,
                     "use" => CommandReceipt::Committed,
                     "house" => CommandReceipt::HouseItem(ConsumeTransformResult {
                         disposition: world_object::UseDisposition::Committed,
@@ -141,6 +138,6 @@ impl DurabilityRoot {
             };
             finish_receipt_read(tx, deadline).await?;
             Ok(receipt)
-        })).await
+        })).await.map_err(receipt_read_error)
     }
 }

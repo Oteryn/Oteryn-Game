@@ -283,15 +283,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     return Err(end);
                 }
             };
-            // Refresh before ingress/probes, not immediately after a reply: stash and
-            // receipt readers need the same holder while we wait for the next command.
-            if !matches!(&event, house_hireling::step::Event::Services)
-                && tokio::time::Instant::now() >= next_staff_refresh
-            {
-                if !authority.staff_refresh(admitted).await {
-                    return Err(ServeEnd::Disconnected);
-                }
-                next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+            if matches!(
+                event,
+                house_hireling::step::Event::Probe | house_hireling::step::Event::PodiumWalk
+            ) {
+                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
             let inbound::Input {
                 frame,
@@ -388,6 +384,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 integrity.admit().await
             };
+            let new_command = command.command_id == commands.next_command_id();
+            let replayed = if new_command {
+                routing::receipt::replay(authority, &admitted, command).await
+            } else {
+                None
+            };
+            if new_command && replayed.is_none() {
+                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
+            }
             match commands
                 .begin(
                     command.command_id,
@@ -413,12 +418,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else {
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW
                 };
-            let replayed = if limited {
-                None
-            } else {
-                routing::receipt::replay(authority, &admitted, command).await
-            };
             let receipt_result = replayed.is_some();
+            if !new_command {
+                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
+            }
             let mut permit = if limited || receipt_result {
                 None
             } else {
@@ -740,6 +743,20 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     }
     .await;
     run.map_err(|end| Box::new(end.finish(admitted)))
+}
+
+async fn refresh_staff_if_due(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    next: &mut tokio::time::Instant,
+) -> Result<(), ServeEnd> {
+    if tokio::time::Instant::now() >= *next {
+        if !authority.staff_refresh(admitted).await {
+            return Err(ServeEnd::Disconnected);
+        }
+        *next = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+    }
+    Ok(())
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

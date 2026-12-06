@@ -890,3 +890,117 @@ fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(),
         Ok(())
     })
 }
+
+#[test]
+fn house_receipt_replay_precedes_due_staff_refresh() -> Result<(), String> {
+    struct LostControl;
+    impl FreshAdmissionAuthority for LostControl {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            Ok(Some((1, vec![1])))
+        }
+
+        async fn staff_refresh(&self, _: AdmittedSession) -> bool {
+            false
+        }
+
+        async fn replay_or_fence(
+            &self,
+            _: AdmittedSession,
+            command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        ) -> Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        > {
+            assert_eq!(command.payload, b"retained wire bytes");
+            Ok(Some(
+                crate::durability::command_replay::CommandReceipt::Committed,
+            ))
+        }
+    }
+
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+            house_rotation as wire,
+        };
+
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1])?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &LostControl,
+                &LostControl,
+                &mut None,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                if decode_wire_envelope(&frame)
+                    .map_err(|e| format!("{e:?}"))?
+                    .message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            tokio::time::advance(VISIBILITY_REFRESH).await;
+            let frame = encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: wire::COMMAND,
+                    payload: b"retained wire bytes",
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            write_frame(&mut client, &frame)
+                .await
+                .map_err(|e| e.to_string())?;
+            loop {
+                let frame = read_frame(&mut client)
+                    .await
+                    .map_err(|_| "House closed before replay")?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply =
+                        decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                    assert_eq!(reply.command_id, 1);
+                    assert_eq!(reply.status, crate::foundation::CommandStatus::Accepted);
+                    assert_eq!(
+                        wire::Reply::decode(reply.payload),
+                        Some(wire::Reply::Applied(wire::UseDisposition::Committed))
+                    );
+                    drop(client);
+                    return Ok(());
+                }
+            }
+        };
+        let (_, result) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(serving, driving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        result
+    })
+}

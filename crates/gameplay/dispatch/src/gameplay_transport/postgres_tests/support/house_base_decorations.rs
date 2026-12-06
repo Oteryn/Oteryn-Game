@@ -134,7 +134,7 @@ pub(super) async fn window_scenario(
         apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
             .fetch_one(&h.pool).await?,
         "stale",
-        "a legacy receipt must pass through the writer fence",
+        "a legacy receipt refuses replay",
     );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
