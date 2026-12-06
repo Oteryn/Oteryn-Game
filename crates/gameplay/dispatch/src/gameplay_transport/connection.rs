@@ -1574,7 +1574,15 @@ where
     A: FreshAdmissionAuthority,
 {
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
+    {
+        // Deadline fixtures may deliberately hold the root until serving ends.
+        let ready = super::monk_save::postgres_tests::maintain_authority_ready(authority);
+        if let Some(deadline) = deadline {
+            let _ = tokio::time::timeout_at(deadline, ready).await;
+        } else {
+            ready.await;
+        }
+    }
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
     if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         && join_recovery::JOIN_RECOVERY

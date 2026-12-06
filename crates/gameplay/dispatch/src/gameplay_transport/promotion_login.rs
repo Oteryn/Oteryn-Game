@@ -64,6 +64,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PromotionSnapshot {
+    Unknown,
+    Known(bool),
+}
+
 /// PREM-1b (D476): the sessions of this node holding each account's Premium registration.
 #[derive(Default)]
 pub struct PremiumSessions(
@@ -87,8 +93,11 @@ impl PremiumSessions {
             .find_map(|(account, sessions)| sessions.contains(&session).then_some(*account))
     }
 
-    pub(super) fn promoted(&self, session: GameSessionId) -> bool {
-        self.2.get(&session).copied().unwrap_or(false)
+    pub(super) fn promotion_snapshot(&self, session: GameSessionId) -> PromotionSnapshot {
+        self.2
+            .get(&session)
+            .copied()
+            .map_or(PromotionSnapshot::Unknown, PromotionSnapshot::Known)
     }
 
     pub(super) fn release(&mut self, account_id: [u8; 16], session: GameSessionId) -> bool {
