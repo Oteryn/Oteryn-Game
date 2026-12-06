@@ -471,6 +471,22 @@ impl SessionCommands {
         Some(())
     }
 
+    pub(super) fn rebind_retained_reply_after_resume(
+        &self,
+        session: GameSessionId,
+        predecessor: u64,
+        successor: crate::foundation::ConnectionGeneration,
+    ) {
+        if predecessor.checked_add(1) == Some(successor.get())
+            && let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&session)
+            && let Ok(mut state) = entry.lock()
+            && let Some(binding) = state.retained_command.as_mut()
+        {
+            binding.rebind_after_resume(predecessor, successor);
+        }
+    }
+
     pub(super) fn resumable(&self, admitted: &AdmittedSession) -> bool {
         self.0.lock().is_ok_and(|commands| {
             commands

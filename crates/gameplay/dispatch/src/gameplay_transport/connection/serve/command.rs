@@ -405,8 +405,8 @@ where
         } else {
             guards(authority, &mut session.admitted, command).await
         };
-        // A busy Forge inspection has a registered domain reply.
-        if forge_world_open && guard == GuardOutcome::Busy {
+        // The Forge client decodes its Busy status from an accepted domain reply.
+        if forge_world_open && (input_unavailable || guard == GuardOutcome::Busy) {
             drop(input_permit);
             return refuse_forge_before_input(stream, authority, session, command).await;
         }

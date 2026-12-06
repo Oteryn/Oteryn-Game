@@ -63,11 +63,17 @@ async fn authorize_retained_command(
     authority: &impl FreshAdmissionAuthority,
     admitted: AdmittedSession,
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
+    frame: &[u8],
 ) -> bool {
-    binding.matches(&admitted)
-        && authority
-            .reauthorize_retained_reply(admitted, binding.target)
-            .await
+    if !binding.matches(&admitted) {
+        return false;
+    }
+    let Some(badges) = binding.badges_in_reply(frame) else {
+        return false;
+    };
+    authority
+        .reauthorize_retained_reply(admitted, binding.target, &badges)
+        .await
 }
 
 pub(super) async fn replay(
@@ -79,7 +85,7 @@ pub(super) async fn replay(
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
 ) -> Result<(), ServeEnd> {
     admitted.continuity.server_sequence += 1; // Ingress checked the successor.
-    let frame = if authorize_retained_command(authority, *admitted, binding).await {
+    let frame = if authorize_retained_command(authority, *admitted, binding, &frame).await {
         frame
     } else {
         use oteryn_protocol_oteryn::character_info::{

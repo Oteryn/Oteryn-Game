@@ -16,12 +16,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::DurabilityError,
     > {
         use crate::durability::command_replay::ReceiptKey;
-        let (Some(fence), Ok(id)) = (
-            admitted.item_fence,
-            crate::foundation::CommandId::new(command.command_id),
-        ) else {
-            return Ok(None);
-        };
+        // A current fence is required to distinguish a miss from an unreadable receipt.
+        let fence = admitted
+            .item_fence
+            .filter(|fence| fence.game_session_id == admitted.game_session_id)
+            .ok_or(crate::durability::DurabilityError::Unavailable)?;
+        let id = crate::foundation::CommandId::new(command.command_id)
+            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
         let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
         self.root
             .replay_or_fence(
@@ -342,6 +343,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         target: Option<[u8; 16]>,
+        badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> bool {
         let (Some(fence), Some(actor)) = (admitted.item_fence, admitted.runtime_actor) else {
             return false;
@@ -359,7 +361,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             && self.observe_actor_position(actor).await.is_some()
             && matches!(
                 self.root
-                    .authorize_retained_reply(self.character, self.holder, fence, target)
+                    .authorize_retained_reply(self.character, self.holder, fence, target, badges)
                     .await,
                 Ok(true)
             )

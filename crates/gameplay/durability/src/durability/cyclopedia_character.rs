@@ -59,7 +59,9 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         viewer_fence: CurrentCharacterItemFence,
         target: Option<CharacterId>,
+        badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> Result<bool, CharacterAuthorityError> {
+        let badges: Vec<i16> = badges.iter().map(|badge| i16::from(badge.id())).collect();
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
@@ -70,8 +72,17 @@ impl DurabilityRoot {
                 return Ok(false);
             }
             let allowed = match target {
-                Some(target) => character_visible(&mut tx, viewer_fence.character_id, target).await?,
-                None => true,
+                Some(target) => {
+                    if !character_visible(&mut tx, viewer_fence.character_id, target).await? {
+                        false
+                    } else if badges.is_empty() || target == viewer_fence.character_id {
+                        true
+                    } else {
+                        let visible = profile::visible_badge_ids(&mut tx, target, false).await?;
+                        badges.iter().all(|badge| visible.contains(badge))
+                    }
+                }
+                None => badges.is_empty(),
             };
             crate::durability::db::commit_semantic_read(tx, deadline).await?;
             Ok(allowed)

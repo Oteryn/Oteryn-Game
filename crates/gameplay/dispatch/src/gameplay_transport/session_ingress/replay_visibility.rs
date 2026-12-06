@@ -3,11 +3,13 @@ use oteryn_protocol_oteryn::{ClientCommandView, character_info, cyclopedia_chara
 
 use super::{AdmittedSession, ExactActorRef, SelectedCapabilities};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::ConnectionGeneration;
 
 #[derive(Clone, Copy)]
 pub(in crate::gameplay_transport) struct RetainedCommand {
     pub command_type: u32,
     pub target: Option<[u8; 16]>,
+    foreign_badges: bool,
     selected: SelectedCapabilities,
     actor: Option<ExactActorRef>,
     fence: Option<CurrentCharacterItemFence>,
@@ -17,19 +19,23 @@ pub(in crate::gameplay_transport) struct RetainedCommand {
 impl RetainedCommand {
     pub(super) fn new(command: ClientCommandView<'_>, admitted: &AdmittedSession) -> Self {
         let selected = admitted.continuity.selected_capabilities;
+        let viewer = admitted
+            .item_fence
+            .map(|fence| *fence.character_id.as_bytes());
         let target = if selected.command_selected(command.command_type) {
-            original_target(
-                command,
-                admitted
-                    .item_fence
-                    .map(|fence| *fence.character_id.as_bytes()),
-            )
+            original_target(command, viewer)
         } else {
             None
         };
+        let foreign_badges = target.is_some()
+            && target != viewer
+            && (command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_BADGES
+                || (command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+                    && command.payload.first() == Some(&wire::profile::SELECTOR)));
         Self {
             command_type: command.command_type,
             target,
+            foreign_badges,
             selected,
             actor: admitted.runtime_actor,
             fence: admitted.item_fence,
@@ -46,11 +52,48 @@ impl RetainedCommand {
             && self.account == admitted.controller.map(|controller| controller.account_id)
     }
 
+    pub(in crate::gameplay_transport) fn badges_in_reply(
+        &self,
+        frame: &[u8],
+    ) -> Option<Vec<wire::Badge>> {
+        if !self.foreign_badges || self.target.is_none() {
+            return Some(Vec::new());
+        }
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(frame).ok()?;
+        let reply = oteryn_protocol_oteryn::decode_command_result(envelope.payload()).ok()?;
+        if reply.payload.is_empty() {
+            return Some(Vec::new());
+        }
+        if self.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_BADGES {
+            Some(
+                wire::badge_visibility::Reply::decode(reply.payload)
+                    .ok()?
+                    .earned,
+            )
+        } else {
+            let profile = wire::profile::Profile::decode(reply.payload).ok()?;
+            (self.target == Some(profile.character)).then_some(profile.badges)
+        }
+    }
+
+    pub(super) fn rebind_after_resume(
+        &mut self,
+        predecessor: u64,
+        successor: ConnectionGeneration,
+    ) {
+        if let Some(fence) = self.fence.as_mut()
+            && fence.connection_generation.get() == predecessor
+        {
+            fence.connection_generation = successor;
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn fixture(selected: SelectedCapabilities) -> Self {
         Self {
             command_type: 0,
             target: None,
+            foreign_badges: false,
             selected,
             actor: None,
             fence: None,

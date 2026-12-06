@@ -264,6 +264,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _admitted: AdmittedSession,
         target: Option<[u8; 16]>,
+        _badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> impl Future<Output = bool> {
         async move { cfg!(test) && target.is_none() }
     }
