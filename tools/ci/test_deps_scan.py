@@ -114,6 +114,14 @@ sqlx = {
                      "`fork`", "`missing`: timed out", "audit finding", "deny finding"):
             self.assertIn(text, report)
 
+    def test_report_lists_known_accepted_advisories_before_tool_output(self):
+        report = render_report([], {}, ("1.80.0", "1.80.0", "current"), [], [], "audit", "deny")
+        section = report.index("## Known accepted advisories")
+        self.assertLess(section, report.index("## cargo audit"))
+        for advisory, crate in (("RUSTSEC-2026-0386", "tokio"),
+                                ("RUSTSEC-2026-0459", "libsqlite3-sys")):
+            self.assertIn(f"- `{advisory}` (`{crate}`):", report[section:])
+
 
 if __name__ == "__main__":
     unittest.main()
