@@ -2,10 +2,13 @@
 use super::super::{TestResult, antidup, cyclopedia_fixtures::support::exchange};
 use super::{cases, kooldown_aid, wire};
 use crate::bestiary_postgres_harness::{Harness, debug, id};
+use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::{AdmittedSession, ControllerBinding};
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ControllerBinding, SessionContinuity,
+};
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_gameplay_items::concoctions::Concoction;
 use oteryn_protocol_oteryn::action_bar_cooldowns::{
@@ -26,7 +29,14 @@ pub(super) async fn verify(
     harness: &Harness,
     actor: ExactActorRef,
     session: GameSessionId,
+    index: &ItemDefinitionIndex,
 ) -> TestResult {
+    let key = Concoction::KooldownAid.production_key();
+    let revision = index.revision(key).ok_or("concoction revision")?;
+    let definition = index
+        .definition_ref("Item", key, revision)
+        .ok_or("concoction definition reference")?
+        .get();
     let store = FreshAdmissionStore::from_root(harness.root.clone());
     let current = store.current_session_at(session).await?.0;
     {
@@ -73,7 +83,7 @@ pub(super) async fn verify(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, &[4, 15, 287, CAPABILITY_ACTION_BAR_COOLDOWNS_V1])
             .ok_or("cooldown capabilities")?;
-    let after_use = remaining(owner, &mut admitted).await?;
+    let after_use = remaining(owner, &mut admitted, definition).await?;
 
     let successor = antidup::relogin_character(
         &harness.pool,
@@ -119,13 +129,16 @@ pub(super) async fn verify(
             .ok_or("successor spell state")?;
         actor
     };
-    admitted.continuity.next_command_id = 1;
+    admitted.continuity = SessionContinuity {
+        selected_capabilities: admitted.continuity.selected_capabilities,
+        ..SessionContinuity::FRESH
+    };
     admitted.game_session_id = successor;
     admitted.runtime_actor = Some(actor);
     admitted.item_fence = item_fence_of(current);
-    let after_reentry = remaining(owner, &mut admitted).await?;
+    let after_reentry = remaining(owner, &mut admitted, definition).await?;
     kooldown_aid::effect_clock(harness, 86_400).await?;
-    let after_expiry = remaining(owner, &mut admitted).await?;
+    let after_expiry = remaining(owner, &mut admitted, definition).await?;
     assert!(after_use > 0, "durable cooldown immediately after use");
     assert!(after_reentry > 0, "durable cooldown after re-entry");
     assert_eq!(after_expiry, 0);
@@ -136,8 +149,8 @@ pub(super) async fn verify(
 async fn remaining(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    definition: u32,
 ) -> TestResult<u64> {
-    let definition = Concoction::KooldownAid.item_id();
     let payload = cooldowns::encode_query(&[definition]).ok_or("encode cooldown query")?;
     let command = admitted.continuity.next_command_id;
     let (status, reply) = exchange(

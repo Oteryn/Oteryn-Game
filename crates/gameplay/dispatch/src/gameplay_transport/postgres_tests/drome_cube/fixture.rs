@@ -164,7 +164,7 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     super::runtime_role(&harness.root).await?;
     let result = match case {
         Case::KooldownAid { query_cooldown: true } => {
-            super::concoction_action_bar_cooldown::verify(&owner, &harness, actor, session).await
+            super::concoction_action_bar_cooldown::verify(&owner, &harness, actor, session, index).await
         }
         Case::KooldownAid { query_cooldown: false } => {
             super::kooldown_aid::run(&owner, &harness, actor, session, index).await
