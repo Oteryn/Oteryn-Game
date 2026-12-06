@@ -262,6 +262,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
     spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
     premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+    actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

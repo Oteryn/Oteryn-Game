@@ -76,6 +76,8 @@ mod tests {
             (at.x, at.y, at.floor),
             Some(Tile {
                 admits: true,
+                admits_after_item_push: true,
+                block_path: false,
                 ground_clear: true,
                 solid: false,
                 source_spawn_admits: true,
@@ -102,6 +104,8 @@ mod tests {
             (at.x, at.y, at.floor),
             Some(Tile {
                 admits: true,
+                admits_after_item_push: true,
+                block_path: false,
                 ground_clear: true,
                 solid: false,
                 source_spawn_admits: true,
@@ -124,6 +128,8 @@ mod tests {
             (at.x, at.y, at.floor),
             Some(Tile {
                 admits: false,
+                admits_after_item_push: false,
+                block_path: false,
                 ground_clear: false,
                 solid: false,
                 source_spawn_admits: true,
@@ -146,6 +152,8 @@ mod tests {
             (at.x, at.y, at.floor),
             Some(Tile {
                 admits: false,
+                admits_after_item_push: false,
+                block_path: false,
                 ground_clear: true,
                 solid: false,
                 source_spawn_admits: true,
