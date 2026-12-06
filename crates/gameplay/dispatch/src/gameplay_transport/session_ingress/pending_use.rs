@@ -13,6 +13,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     RewardBag([u8; 16]),
     Harvest,
     House,
+    HousePodiumSet(CurrentCharacterItemFence),
     HouseTransfer {
         fence: CurrentCharacterItemFence,
         transition: u64,

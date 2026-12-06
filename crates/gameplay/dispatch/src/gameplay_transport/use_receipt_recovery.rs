@@ -113,9 +113,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             oteryn_protocol_oteryn::house_wrap::Refusal::Stale,
                         ),
                     ),
-                    // A fenced refusal can conceal existing evidence, so it cannot prove
-                    // rollback. A failed read likewise leaves the reservation pending.
-                    Ok(Some(oteryn_protocol_oteryn::house_wrap::Reply::Refused(_))) | Err(_) => {
+                    // A fenced refusal can conceal an existing receipt.
+                    Ok(Some(oteryn_protocol_oteryn::house_wrap::Reply::Refused(_))) => None,
+                    Err(error) => {
+                        super::report_checkout_failure(&error);
                         None
                     }
                 };
@@ -428,6 +429,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
         }
         use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
+        if let UseReceipt::HousePodiumSet(original) = receipt {
+            use oteryn_protocol_oteryn::house_podium::{COMMAND_SET, SetRefusal, SetResult};
+            if original != fence {
+                return None;
+            }
+            let key = ReceiptKey {
+                command: reference,
+                command_type: COMMAND_SET,
+                payload: &wire,
+            };
+            let (rejected, result) = match self
+                .root
+                .read_house_podium_set_receipt(self.character, key, fence)
+                .await
+            {
+                Ok(Some(revision)) => (false, SetResult::Accepted { revision }),
+                Ok(None) => (true, SetResult::Refused(SetRefusal::StaleSession)),
+                Err(error) => {
+                    super::report_checkout_failure(&error);
+                    return None;
+                }
+            };
+            return ingress.complete_reconciled(reference, rejected, &result.encode());
+        }
         let rotation = match &receipt {
             UseReceipt::ItemMutation(mutation) => match mutation.as_ref() {
                 ItemMutationReceipt::HouseItemRotation { reply, .. }
@@ -524,7 +549,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_) | UseReceipt::HouseTransfer { .. } => return None,
+            UseReceipt::ItemMutation(_)
+            | UseReceipt::HouseTransfer { .. }
+            | UseReceipt::HousePodiumSet(_) => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?

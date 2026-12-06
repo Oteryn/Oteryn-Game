@@ -53,16 +53,30 @@ fn house_transfer_rolled_back_with_unreadable_source_settles_on_resume_postgres(
     scenario(admin, EntryCase::RolledBack)
 }
 
+#[test]
+fn house_exit_rolled_back_with_unreadable_source_settles_on_resume_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, EntryCase::ExitRolledBack)
+}
+
 #[derive(Clone, Copy)]
 enum EntryCase {
     BusyHolder,
     NoAccess,
     CommitUnknown,
     RolledBack,
+    ExitRolledBack,
 }
 
 fn scenario(admin: String, case: EntryCase) -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run("house-entry-first-attempt", move || {
+    let stack = if matches!(case, EntryCase::ExitRolledBack) {
+        256 << 20
+    } else {
+        64 << 20
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("house-entry-first-attempt", stack, move || {
         let runtime = crate::bestiary_postgres_harness::runtime()?;
         runtime.block_on(async {
             let h = Harness::create_with_admission_seed(
@@ -118,8 +132,16 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
     .fetch_optional(&h.pool)
     .await?;
     assert_eq!(role.as_deref(), is_owner.then_some("OWNER"));
-    if matches!(case, EntryCase::RolledBack) {
-        return Box::pin(resume_rolled_back_entry(h, &owner, admitted)).await;
+    if matches!(case, EntryCase::RolledBack | EntryCase::ExitRolledBack) {
+        let exit = matches!(case, EntryCase::ExitRolledBack);
+        if exit {
+            admitted = tokio::time::timeout(
+                Duration::from_secs(20),
+                Box::pin(enter_house(&owner, admitted)),
+            )
+            .await??;
+        }
+        return Box::pin(resume_rolled_back_transfer(h, &owner, admitted, exit)).await;
     }
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -132,7 +154,7 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
                     .scope(Arc::clone(&barrier), serve)
                     .await
             }
-            EntryCase::NoAccess | EntryCase::RolledBack => serve.await,
+            EntryCase::NoAccess | EntryCase::RolledBack | EntryCase::ExitRolledBack => serve.await,
             EntryCase::CommitUnknown => {
                 HOUSE_TRANSFER_COMMIT_UNKNOWN
                     .scope(std::cell::Cell::new(true), serve)
@@ -250,10 +272,45 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
     Ok(())
 }
 
-async fn resume_rolled_back_entry(
+async fn enter_house(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
+    use crate::gameplay_transport::connection::ConnectionEnd;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        read_message(&mut client, MessageType::SnapshotCommit).await?;
+        let (status, _) = entry_status(
+            &mut client,
+            admitted.continuity.connection_generation,
+            admitted.continuity.next_command_id,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        read_message(&mut client, MessageType::SnapshotCommit).await?;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, result) = tokio::join!(serving, driving);
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(inside) = end else {
+        return Err(format!("House entry ended with {end:?}").into());
+    };
+    assert_ne!(inside.game_session_id, admitted.game_session_id);
+    Ok(inside)
+}
+
+async fn resume_rolled_back_transfer(
     h: &Harness,
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
+    exit: bool,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult};
@@ -261,8 +318,11 @@ async fn resume_rolled_back_entry(
 
     let commit = Arc::new(AtomicBool::new(true));
     let source_read = Arc::new(AtomicBool::new(true));
-    let payload = entry_intent();
-    let command = CommandRef::new(admitted.game_session_id, CommandId::new(1).map_err(debug)?);
+    let payload = transfer_intent(exit);
+    let command = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    );
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = HOUSE_TRANSFER_LOST_RESPONSES
@@ -315,12 +375,14 @@ async fn resume_rolled_back_entry(
     );
     assert!(owner.states.command_ingress.pending_reconciliation(command));
     h.root.await_ready().await?;
-    assert!(
-        h.root
-            .house_transfer_recovery(lost.game_session_id)
-            .await?
-            .is_none()
-    );
+    let outgoing_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM game_house_transfer_receipts
+         WHERE source_game_session_id=encode($1,'hex')::uuid)",
+    )
+    .bind(lost.game_session_id.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!outgoing_exists, "the outgoing transfer must have rolled back");
     assert_eq!(
         owner
             .lose_control_for_cause(lost, Duration::ZERO, None)
@@ -346,20 +408,30 @@ async fn resume_rolled_back_entry(
     );
     assert!(!owner.states.command_ingress.pending_reconciliation(command));
     let actor = successor.runtime_actor.ok_or("resumed actor")?;
-    assert!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .unfenced_player_lease(actor, successor.game_session_id)
-            .map_err(debug)?
-            .is_some()
-    );
+    let runtime = owner.runtime.lock().await;
+    if exit {
+        let inside = runtime
+            .house_actor_state(actor, successor.game_session_id)
+            .map_err(debug)?;
+        assert_eq!(inside.house, HOUSE);
+        assert!(
+            !runtime
+                .house_player_writes_fenced(actor, successor.game_session_id)
+                .map_err(debug)?
+        );
+    } else {
+        assert!(
+            runtime
+                .unfenced_player_lease(actor, successor.game_session_id)
+                .map_err(debug)?
+                .is_some()
+        );
+    }
     Ok(())
 }
 
-fn entry_intent() -> Vec<u8> {
-    let mut payload = vec![8, 1, 18, HOUSE.len() as u8];
+fn transfer_intent(exit: bool) -> Vec<u8> {
+    let mut payload = vec![8, if exit { 2 } else { 1 }, 18, HOUSE.len() as u8];
     payload.extend_from_slice(HOUSE.as_bytes());
     payload
 }
@@ -378,7 +450,7 @@ async fn entry_status(
     generation: u64,
     id: u64,
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    let payload = entry_intent();
+    let payload = transfer_intent(false);
     let frame = encode_client_command(
         generation,
         &ClientCommandValue {

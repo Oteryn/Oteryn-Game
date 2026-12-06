@@ -47,6 +47,7 @@ pub(super) fn probe(
 struct Authority {
     commands: SessionCommands,
     unavailable_calls: std::cell::Cell<u32>,
+    podium_approach_ready: bool,
 }
 
 impl FreshAdmissionAuthority for Authority {
@@ -88,18 +89,48 @@ impl FreshAdmissionAuthority for Authority {
         _: [u8; 16],
     ) -> crate::gameplay_transport::house_podium::Approach {
         self.unavailable_calls.set(self.unavailable_calls.get() + 1);
-        crate::gameplay_transport::house_podium::Approach::Unavailable
+        if self.podium_approach_ready {
+            crate::gameplay_transport::house_podium::Approach::Ready
+        } else {
+            crate::gameplay_transport::house_podium::Approach::Unavailable
+        }
     }
 
     async fn house_podium(
         &self,
         _: AdmittedSession,
         request: crate::gameplay_transport::house_podium::Request,
+        _: crate::durability::command_replay::ReceiptKey<'_>,
     ) -> Option<Vec<u8>> {
+        use crate::gameplay_transport::house_podium::Request;
         assert!(matches!(
             request,
-            crate::gameplay_transport::house_podium::Request::Set(_)
+            Request::Set(_) | Request::Query(_) | Request::Projection(_)
         ));
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        None
+    }
+
+    async fn house_sale_command(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: &[u8],
+    ) -> crate::gameplay_transport::house_sale::HouseSaleReply {
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        crate::gameplay_transport::house_sale::HouseSaleReply::Unavailable
+    }
+
+    async fn house_furniture_catalogue(
+        &self,
+        _: AdmittedSession,
+        _: u16,
+    ) -> Option<
+        Result<
+            oteryn_protocol_oteryn::house_wrap::Catalogue,
+            oteryn_protocol_oteryn::house_wrap::Refusal,
+        >,
+    > {
         self.unavailable_calls.set(self.unavailable_calls.get() + 1);
         None
     }
@@ -337,11 +368,19 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
         .map_err(|_| "serve-loop matrix thread panicked")?
 }
 
-fn assert_opaque_house_failure_disconnects(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpaqueExit {
+    Pending,
+    Cancelled { approach_ready: bool },
+    Rejected,
+}
+
+fn assert_opaque_house_failure(
     capability: u32,
     command_type: u32,
     payload: Vec<u8>,
     house: bool,
+    expected: OpaqueExit,
 ) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -353,26 +392,34 @@ fn assert_opaque_house_failure_disconnects(
                 use crate::gameplay_transport::capabilities::OfferedCapability;
                 use oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_V1;
                 use oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1;
-                let offers = [
-                    OfferedCapability {
-                        id: CAPABILITY_HOUSE_V1,
-                        requires: &[],
-                    },
-                    OfferedCapability {
+                let mut offers = vec![OfferedCapability {
+                    id: CAPABILITY_HOUSE_V1,
+                    requires: &[],
+                }];
+                if capability != CAPABILITY_HOUSE_V1 {
+                    offers.push(OfferedCapability {
                         id: capability,
                         requires: if capability == CAPABILITY_HOUSE_PODIUM_V1 {
                             &[CAPABILITY_HOUSE_V1]
                         } else {
                             &[]
                         },
-                    },
-                ];
-                let selected =
-                    SelectedCapabilities::select(&offers, &[CAPABILITY_HOUSE_V1, capability])
-                        .ok_or("capability selection")?;
+                    });
+                }
+                let selected = SelectedCapabilities::select(
+                    &offers,
+                    &offers.iter().map(|offer| offer.id).collect::<Vec<_>>(),
+                )
+                .ok_or("capability selection")?;
                 assert!(selected.command_selected(command_type));
                 let admitted = admitted_for_matrix(selected)?;
-                let authority = Authority::default();
+                let authority = Authority {
+                    podium_approach_ready: expected
+                        == (OpaqueExit::Cancelled {
+                            approach_ready: true,
+                        }),
+                    ..Authority::default()
+                };
                 authority.commands.admit(admitted.game_session_id);
                 let (server, mut client) = tokio::io::duplex(1 << 17);
                 let frame = encode_client_command(
@@ -384,20 +431,54 @@ fn assert_opaque_house_failure_disconnects(
                     },
                 )?;
                 write_frame(&mut client, &frame).await?;
-                // Keep the client open so only the owner failure can end the serve loop.
+                let receive = async {
+                    let reply = read_result(&mut client).await?;
+                    if expected == OpaqueExit::Rejected {
+                        assert_eq!(reply, Some((1, CommandStatus::Rejected, Vec::new())));
+                        let successor = encode_client_command(
+                            1,
+                            &ClientCommandValue {
+                                command_id: 2,
+                                command_type: u32::MAX,
+                                payload: &[],
+                            },
+                        )?;
+                        write_frame(&mut client, &successor).await?;
+                        assert_eq!(
+                            read_result(&mut client).await?,
+                            Some((2, CommandStatus::Rejected, Vec::new()))
+                        );
+                        tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                    } else {
+                        assert_eq!(
+                            reply, None,
+                            "the command must send no reply before disconnecting"
+                        );
+                    }
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+                };
                 let (end, reply) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-                    tokio::join!(
-                        serve_case(server, &authority, admitted, house),
-                        read_result(&mut client)
-                    )
+                    tokio::join!(serve_case(server, &authority, admitted, house), receive)
                 })
                 .await?;
-                assert_eq!(authority.unavailable_calls.get(), 1);
+                reply?;
+                let expected_calls = if command_type
+                    == oteryn_protocol_oteryn::house_podium::COMMAND_QUERY
+                    && authority.podium_approach_ready
+                {
+                    2
+                } else {
+                    1
+                };
+                assert_eq!(authority.unavailable_calls.get(), expected_calls);
                 assert!(matches!(end?, ConnectionEnd::AdmittedThenDisconnected(_)));
-                assert_eq!(
-                    reply?, None,
-                    "opaque failure must leave the ordinal unresolved"
+                let reference = crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    crate::foundation::CommandId::new(1).map_err(|error| format!("{error:?}"))?,
                 );
+                if matches!(expected, OpaqueExit::Cancelled { .. }) {
+                    assert!(!authority.commands.pending_reconciliation(reference));
+                }
                 Ok(())
             })
         })?
@@ -414,11 +495,12 @@ fn house_transfer_source_readback_failure_disconnects_without_result_in_both_loo
     for house in [false, true] {
         let mut intent = vec![8, 1 + u8::from(house), 18, u8::try_from(house_key.len())?];
         intent.extend(house_key);
-        assert_opaque_house_failure_disconnects(
+        assert_opaque_house_failure(
             CAPABILITY_HOUSE_TRANSFER_V1,
             COMMAND_TYPE_HOUSE_TRANSFER,
             intent,
             house,
+            OpaqueExit::Pending,
         )?;
     }
     Ok(())
@@ -438,16 +520,68 @@ fn house_podium_set_opaque_mutation_failure_disconnects_without_result() -> Test
     }
     .encode()
     .ok_or("SET payload")?;
-    assert_opaque_house_failure_disconnects(CAPABILITY_HOUSE_PODIUM_V1, COMMAND_SET, payload, true)
+    assert_opaque_house_failure(
+        CAPABILITY_HOUSE_PODIUM_V1,
+        COMMAND_SET,
+        payload,
+        true,
+        OpaqueExit::Pending,
+    )
 }
 
 #[test]
 fn house_podium_query_unavailable_approach_disconnects_without_result() -> TestResult {
     use oteryn_protocol_oteryn::house_podium::{CAPABILITY_HOUSE_PODIUM_V1, COMMAND_QUERY};
-    assert_opaque_house_failure_disconnects(
+    assert_opaque_house_failure(
         CAPABILITY_HOUSE_PODIUM_V1,
         COMMAND_QUERY,
         vec![7; 16],
         true,
+        OpaqueExit::Cancelled {
+            approach_ready: false,
+        },
+    )
+}
+
+#[test]
+fn house_podium_unreadable_query_or_projection_does_not_strand_ordinal() -> TestResult {
+    use oteryn_protocol_oteryn::house_podium::{
+        CAPABILITY_HOUSE_PODIUM_V1, COMMAND_PROJECTION, COMMAND_QUERY,
+    };
+    for command in [COMMAND_QUERY, COMMAND_PROJECTION] {
+        assert_opaque_house_failure(
+            CAPABILITY_HOUSE_PODIUM_V1,
+            command,
+            vec![7; 16],
+            true,
+            OpaqueExit::Cancelled {
+                approach_ready: true,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn house_wrap_unavailable_catalogue_rejects_without_stranding_the_command() -> TestResult {
+    use oteryn_protocol_oteryn::house_wrap as wire;
+    assert_opaque_house_failure(
+        wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+        wire::COMMAND_WRAP,
+        wire::encode_catalogue_query(0).ok_or("wrap catalogue payload")?,
+        true,
+        OpaqueExit::Rejected,
+    )
+}
+
+#[test]
+fn house_sale_legacy_unavailability_preserves_sequenced_refusal() -> TestResult {
+    use oteryn_protocol_oteryn::house_sale as wire;
+    assert_opaque_house_failure(
+        wire::CAPABILITY,
+        wire::COMMAND,
+        Vec::new(),
+        true,
+        OpaqueExit::Rejected,
     )
 }

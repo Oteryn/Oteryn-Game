@@ -29,27 +29,45 @@ use oteryn_protocol_oteryn::{
 const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const POSITION: [i32; 3] = [32310, 32804, 7];
 
+#[derive(Clone, Copy)]
+enum WrapFault {
+    None,
+    CommitRollback,
+    CommitAckLost,
+    PreflightRead,
+}
+
 #[test]
 fn house_wrap_dispatch_postgres_roundtrip_replay_and_refusal() -> TestResult {
-    run_wrap_case(false, false, false)
+    run_wrap_case(false, false, WrapFault::None)
 }
 
 #[test]
 fn cach1_snowman_counts_each_fresh_unwrap() -> TestResult {
-    run_wrap_case(true, false, false)
+    run_wrap_case(true, false, WrapFault::None)
 }
 
 #[test]
 fn house_wrap_catalogue_matches_clicked_handle_postgres() -> TestResult {
-    run_wrap_case(false, true, false)
+    run_wrap_case(false, true, WrapFault::None)
 }
 
 #[test]
 fn house_wrap_commit_rollback_returns_refusal_and_allows_next_wrap() -> TestResult {
-    run_wrap_case(false, false, true)
+    run_wrap_case(false, false, WrapFault::CommitRollback)
 }
 
-fn run_wrap_case(snowman: bool, handles: bool, rollback: bool) -> TestResult {
+#[test]
+fn house_wrap_unreadable_preflight_settles_on_resume_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::PreflightRead)
+}
+
+#[test]
+fn house_wrap_lost_ack_and_unreadable_receipt_settles_on_resume_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::CommitAckLost)
+}
+
+fn run_wrap_case(snowman: bool, handles: bool, fault: WrapFault) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -60,7 +78,7 @@ fn run_wrap_case(snowman: bool, handles: bool, rollback: bool) -> TestResult {
                 let started = std::time::Instant::now();
                 let h =
                     Harness::create_with_admission_seed(admin, "house_wrap", true, false).await?;
-                let result = scenario(&h, false, snowman, false, handles, rollback).await;
+                let result = scenario(&h, false, snowman, false, handles, fault).await;
                 h.cleanup().await?;
                 result?;
                 println!(
@@ -83,7 +101,7 @@ fn srx1_house_cask_charge_checkpoint_exhaustion_and_replay_postgres()->TestResul
         run(async |admin|{
             let started=std::time::Instant::now();
             let h=Harness::create_with_admission_seed(admin,"srx1_house_cask",true,false).await?;
-            let result=scenario(&h,true,false,false,false,false).await;
+            let result=scenario(&h,true,false,false,false,WrapFault::None).await;
             h.cleanup().await?;result?;
             eprintln!("SRX1_PG House cask checkpoint/exhaustion/replay elapsed={:?}",started.elapsed());
             Ok(())
@@ -100,14 +118,21 @@ fn house_store_refuses_ordinary_items_before_platform_debit() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-store-capacity", || {
         run(async |admin| {
             let harness = Harness::create_with_admission_seed(admin, "house_store", true, false).await?;
-            let result = scenario(&harness, false, false, true, false, false).await;
+            let result = scenario(&harness, false, false, true, false, WrapFault::None).await;
             harness.cleanup().await?;
             result
         })
     })
 }
 
-async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool,rollback:bool) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    cask: bool,
+    snowman: bool,
+    store: bool,
+    handles: bool,
+    fault: WrapFault,
+) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
     if handles {
@@ -408,7 +433,10 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool,rol
     if snowman {
         return snowman_unwraps(&owner, h, &mut admitted, request).await;
     }
-    if rollback {
+    if matches!(fault, WrapFault::CommitAckLost | WrapFault::PreflightRead) {
+        return Box::pin(resume_lost_wrap(h, &owner, admitted, request, fault)).await;
+    }
+    if matches!(fault, WrapFault::CommitRollback) {
         sqlx::raw_sql(
             "CREATE SEQUENCE wrap_commit_attempt;
              CREATE FUNCTION wrap_timeout_at_commit() RETURNS trigger LANGUAGE plpgsql AS
@@ -859,6 +887,91 @@ async fn assert_custody(h: &Harness, key: &str, house: bool) -> TestResult {
     );
     Ok(())
 }
+async fn resume_lost_wrap(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    request: wire::Request,
+    fault: WrapFault,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let command = admitted.continuity.next_command_id;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command).map_err(debug)?,
+    );
+    let result = if matches!(fault, WrapFault::CommitAckLost) {
+        let armed = Arc::new(AtomicBool::new(true));
+        let result = crate::durability::house_wrap::with_house_wrap_commit_transport_loss(
+            Arc::clone(&armed),
+            Box::pin(exchange(owner, &mut admitted, command, request)),
+        )
+        .await;
+        assert!(!armed.load(Ordering::Acquire), "the wrap must reach COMMIT");
+        result
+    } else {
+        // This table is read by the kit-target lookup before the wrap writer can issue.
+        sqlx::query("ALTER TABLE game_house_furniture_kit_origins RENAME TO unavailable_kit_origins")
+            .execute(&h.pool)
+            .await?;
+        let result = Box::pin(exchange(owner, &mut admitted, command, request)).await;
+        sqlx::query("ALTER TABLE unavailable_kit_origins RENAME TO game_house_furniture_kit_origins")
+            .execute(&h.pool)
+            .await?;
+        result
+    };
+    let error = result.expect_err("a failed wrap must withhold the reply");
+    assert!(error.to_string().contains("AdmittedThenDisconnected"), "{error}");
+    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+    h.root.await_ready().await?;
+    assert_eq!(
+        owner
+            .lose_control(admitted, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+
+    if matches!(fault, WrapFault::CommitAckLost) {
+        let armed = Arc::new(AtomicBool::new(true));
+        assert_eq!(
+            crate::durability::with_commit_transport_loss(
+                Arc::clone(&armed),
+                owner.recover_pending_use_receipt(&admitted),
+            )
+            .await,
+            None
+        );
+        assert!(
+            !armed.load(Ordering::Acquire),
+            "the wrap receipt must reach its read boundary"
+        );
+        assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    }
+    let (_, reply) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        admitted,
+        reference,
+        wire::COMMAND_WRAP,
+        &request.encode(),
+        admitted.continuity.server_sequence,
+    )
+    .await?;
+    assert_eq!(
+        wire::Reply::decode(&reply),
+        Some(wire::Reply::Refused(wire::Refusal::Stale))
+    );
+    assert!(!owner.states.command_ingress.pending_reconciliation(reference));
+    assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+    Ok(())
+}
+
 async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,

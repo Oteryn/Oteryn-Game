@@ -1,8 +1,8 @@
 //! The existing item/NPC owners while the real House scope owns the player.
 //! House movement retains native House custody and the existing STEP pacing.
 use super::*;
-use crate::gameplay_transport::ReceiptOutcome;
 use crate::gameplay_transport::appearance_change::observation::ObservationError;
+use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, WriteState};
 mod map;
 mod reply;
 mod snapshot;
@@ -64,10 +64,6 @@ impl State {
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     ) -> Result<Dispatch, ServeEnd> {
-        use oteryn_protocol_oteryn::{hireling, stash, world_object};
-        // These legacy owners can lose a mutation acknowledgement or a later projection.
-        // Their opaque failure has no receipt to sequence here.
-        let unavailable = ServeEnd::Disconnected;
         if !admitted
             .continuity
             .selected_capabilities
@@ -75,6 +71,32 @@ impl State {
         {
             return Ok(Dispatch::Unregistered);
         }
+        // Podiums use capability 150 independently of hirelings (Crystal game.cpp:4603-4636).
+        if matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::house_podium::COMMAND_QUERY
+                | oteryn_protocol_oteryn::house_podium::COMMAND_SET
+                | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
+        ) {
+            self.stash_rows = None;
+            return routing::house_podium::route(authority, admitted, command)
+                .await
+                .ok_or(ServeEnd::Disconnected);
+        }
+        Ok(self
+            .route_selected(authority, admitted, command)
+            .await
+            .unwrap_or_else(Dispatch::Interrupted))
+    }
+
+    async fn route_selected<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &mut AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<Dispatch, WriteState> {
+        use oteryn_protocol_oteryn::{hireling, stash, world_object};
+        let unavailable = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
         if matches!(
             command.command_type,
             oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
@@ -89,18 +111,6 @@ impl State {
         if command.command_type == oteryn_protocol_oteryn::house_sale::COMMAND {
             self.stash_rows = None;
             return routing::house_sale::route(authority, admitted, command)
-                .await
-                .ok_or(unavailable);
-        }
-        // Podiums use capability 150 independently of hirelings (Crystal game.cpp:4603-4636).
-        if matches!(
-            command.command_type,
-            oteryn_protocol_oteryn::house_podium::COMMAND_QUERY
-                | oteryn_protocol_oteryn::house_podium::COMMAND_SET
-                | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
-        ) {
-            self.stash_rows = None;
-            return routing::house_podium::route(authority, admitted, command)
                 .await
                 .ok_or(unavailable);
         }
@@ -233,7 +243,7 @@ impl State {
                 if !plain {
                     return Ok(Dispatch::Use(UseOutcome::rejected()));
                 }
-                let dispatch = routing::use_item::route(
+                routing::use_item::route(
                     authority,
                     self.actor,
                     admitted,
@@ -243,8 +253,6 @@ impl State {
                     &self.visibility,
                 )
                 .await
-                .unwrap_or_else(Dispatch::Interrupted);
-                Ok(dispatch)
             }
             hireling::COMMAND_TYPE_HIRELING => {
                 routing::hireling::route(authority, admitted, command)

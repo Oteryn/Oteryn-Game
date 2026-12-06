@@ -908,19 +908,10 @@ where
             autowalk::WalkOutcome::Cancelled => {}
             autowalk::WalkOutcome::InputDenied
                 if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT => {}
-            autowalk::WalkOutcome::Unavailable
-                if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
-                    && !matches!(
-                        crate::gameplay_transport::current_write(),
-                        WriteState::IssuedUnknown(_)
-                    ) =>
-            {
-                return Err(ServeEnd::Disconnected);
-            }
             autowalk::WalkOutcome::InputDenied | autowalk::WalkOutcome::Unavailable => {
-                dispatch = Dispatch::Interrupted(WriteState::ReceiptReadFailed(
-                    ReceiptReadFailure::Unavailable,
-                ));
+                // Failure to finish walking does not issue the original command.
+                // The enclosing write state still preserves any prior unknown write.
+                dispatch = Dispatch::Interrupted(WriteState::not_issued());
             }
             autowalk::WalkOutcome::NoPath => no_path = true,
             autowalk::WalkOutcome::HolderBusy(busy) => {

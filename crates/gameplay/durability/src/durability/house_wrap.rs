@@ -10,6 +10,19 @@ use super::{DurabilityError, DurabilityRoot};
 use oteryn_protocol_oteryn::house_wrap::{Action, Refusal, Reply, Request};
 use sqlx::Row;
 
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static LOSE_WRAP_COMMIT: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_house_wrap_commit_transport_loss<F: std::future::Future>(
+    armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    operation: F,
+) -> F::Output {
+    LOSE_WRAP_COMMIT.scope(armed, operation).await
+}
+
 mod purchased_kit;
 pub(crate) use purchased_kit::record_purchased_kit;
 mod catalogue;
@@ -51,6 +64,7 @@ impl DurabilityRoot {
         let node_for_replay = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            super::db::try_lock_admission_relations(&mut tx).await?;
             let fact = node_for_replay.fact();
             let receipt: Option<String> = match sqlx::query_scalar("SELECT game_house_furniture_wrap_replay(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,$10::text::numeric,encode($11,'hex')::uuid,$12::text::numeric,$13::smallint,$14)::text")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
@@ -188,7 +202,16 @@ impl DurabilityRoot {
                     .await?;
                 }
             }
-            commit_semantic_transaction(tx, deadline).await?;
+            let commit = commit_semantic_transaction(tx, deadline);
+            #[cfg(any(test, feature = "test-support"))]
+            let commit = async {
+                if let Ok(armed) = LOSE_WRAP_COMMIT.try_with(Clone::clone) {
+                    super::db::with_commit_transport_loss(armed, commit).await
+                } else {
+                    commit.await
+                }
+            };
+            commit.await?;
             Ok(Reply::Committed(revision))
         })).await
     }

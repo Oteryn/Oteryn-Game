@@ -254,6 +254,25 @@ pub(super) async fn execute(
     {
         return refuse(wire::Refusal::Stale);
     }
+    let house = {
+        let runtime = owner.runtime.lock().await;
+        let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
+            return refuse(wire::Refusal::NotInHouse);
+        };
+        HouseId::new(admitted.world_id, &state.house)?
+    };
+    let command_ref = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(command).ok()?,
+    );
+    owner.mark_item_mutation(
+        command_ref,
+        super::session_ingress::ItemMutationReceipt::HouseWrap {
+            house: house.clone(),
+            fence,
+            request,
+        },
+    );
     let target = owner
         .root
         .house_furniture_kit_target(owner.character, request.item)
@@ -261,7 +280,7 @@ pub(super) async fn execute(
         .ok()?;
     let _lane = owner.optional_spell_lane_permit().await?;
     let blocked_doors = owner.door.lock().await.blocking_cells().clone();
-    let (house, placement_blocked, actor_position) = {
+    let (placement_blocked, actor_position) = {
         let runtime = owner.runtime.lock().await;
         let Some(index) =
             super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
@@ -295,7 +314,8 @@ pub(super) async fn execute(
         let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
             return refuse(wire::Refusal::NotInHouse);
         };
-        if state.scope != fence.runtime_scope
+        if state.house != house.house_key()
+            || state.scope != fence.runtime_scope
             || state.generation != fence.scope_ownership_generation
             || state.lease.generation() != fence.character_lease_generation
             || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
@@ -338,7 +358,6 @@ pub(super) async fn execute(
             false
         };
         (
-            HouseId::new(admitted.world_id, &state.house)?,
             placement_blocked,
             [
                 state.position.x,
@@ -348,18 +367,6 @@ pub(super) async fn execute(
         )
     };
     let native = owner.active_generation?.native_gameplay()?.clone();
-    let command_ref = crate::foundation::CommandRef::new(
-        admitted.game_session_id,
-        crate::foundation::CommandId::new(command).ok()?,
-    );
-    owner.mark_item_mutation(
-        command_ref,
-        super::session_ingress::ItemMutationReceipt::HouseWrap {
-            house: house.clone(),
-            fence,
-            request,
-        },
-    );
     let outcome = owner
         .root
         .wrap_house_furniture(
@@ -421,6 +428,7 @@ pub(super) async fn execute(
         },
     )
 }
+
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

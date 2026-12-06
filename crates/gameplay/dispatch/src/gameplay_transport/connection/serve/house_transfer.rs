@@ -413,6 +413,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             walk.finish(stream, &mut admitted, &mut commands, dispatch)
                                 .await?;
                         }
+                        PodiumTurn::ReadFailed => {
+                            return Err(cancel_podium_read(
+                                &mut commands,
+                                &admitted,
+                                walk.command_id,
+                            ));
+                        }
                     }
                     continue;
                 }
@@ -610,11 +617,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             let podium_query = command.command_type == COMMAND_QUERY
                 && selected.command_selected(command.command_type);
+            let podium_read = podium_query
+                || (command.command_type == COMMAND_PROJECTION
+                    && selected.command_selected(command.command_type));
             if (guard_deferred || input_expired)
                 && replayed.is_none()
-                && (podium_query
-                    || (command.command_type == COMMAND_PROJECTION
-                        && selected.command_selected(command.command_type)))
+                && podium_read
                 && write.is_not_issued()
             {
                 if guard_deferred && podium_query && decode_item(command.payload).is_none() {
@@ -625,13 +633,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     )
                     .await);
                 }
-                let _ = commands.cancel_undispatched(
+                return Err(cancel_podium_read(
+                    &mut commands,
+                    &admitted,
                     command.command_id,
-                    generation,
-                    admitted.continuity.server_sequence,
-                    &[],
-                );
-                return Err(ServeEnd::Disconnected);
+                ));
             }
             let activity_at = authority.gameplay_idle_now();
             let gameplay_activity = permit.is_some()
@@ -727,10 +733,18 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await;
                 let dispatch = match reply {
                     Ok(dispatch) => dispatch,
-                    Err(exit) => match wrap_state.observe(exit) {
-                        WriteState::ReceiptReadFailed(_) => return Err(ServeEnd::Disconnected),
-                        state => Dispatch::Interrupted(state),
-                    },
+                    Err(exit) => {
+                        let state = wrap_state.observe(exit);
+                        if matches!(state, WriteState::ReceiptReadFailed(_))
+                            && oteryn_protocol_oteryn::house_wrap::decode_catalogue_query(
+                                command.payload,
+                            )
+                            .is_none()
+                        {
+                            return Err(ServeEnd::Disconnected);
+                        }
+                        Dispatch::Interrupted(state)
+                    }
                 };
                 let dispatch = super::wake_exit::finish(
                     &admitted,
@@ -833,12 +847,23 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     )
                     .await
                     {
-                        Ok(Approach::Ready) => crate::gameplay_transport::within_operation(
-                            deadline,
-                            Box::pin(services.route(authority, &mut admitted, command)),
-                        )
-                        .await
-                        .map_err(|_| ServeEnd::Disconnected)??,
+                        Ok(Approach::Ready) => {
+                            match crate::gameplay_transport::within_operation(
+                                deadline,
+                                Box::pin(services.route(authority, &mut admitted, command)),
+                            )
+                            .await
+                            {
+                                Ok(Ok(dispatch)) => dispatch,
+                                Ok(Err(_)) | Err(_) => {
+                                    return Err(cancel_podium_read(
+                                        &mut commands,
+                                        &admitted,
+                                        command.command_id,
+                                    ));
+                                }
+                            }
+                        }
                         Ok(Approach::Walk(steps)) => {
                             podium = Some(PodiumWalk {
                                 command_id: command.command_id,
@@ -854,13 +879,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             Dispatch::Reply(CommandStatus::Rejected, Vec::new())
                         }
                         Ok(Approach::Unavailable) | Err(_) => {
-                            let _ = commands.cancel_undispatched(
+                            return Err(cancel_podium_read(
+                                &mut commands,
+                                &admitted,
                                 command.command_id,
-                                generation,
-                                admitted.continuity.server_sequence,
-                                &[],
-                            );
-                            return Err(ServeEnd::Disconnected);
+                            ));
                         }
                     }
                 } else {
@@ -890,6 +913,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .await;
                     write = routed_write;
                     match dispatch {
+                        Ok(Err(_)) if podium_read && write.is_not_issued() => {
+                            return Err(cancel_podium_read(
+                                &mut commands,
+                                &admitted,
+                                command.command_id,
+                            ));
+                        }
                         Ok(dispatch) => dispatch?,
                         Err(busy) => {
                             queue.park(super::command::park_retry(
@@ -1085,6 +1115,24 @@ enum PodiumTurn {
         deadline: Instant,
     },
     Finish(Dispatch),
+    ReadFailed,
+}
+
+fn cancel_podium_read(
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    admitted: &AdmittedSession,
+    command_id: u64,
+) -> ServeEnd {
+    // Autonomous steps have their own effects. The reserved Podium command only reads.
+    match commands.cancel_undispatched(
+        command_id,
+        admitted.continuity.connection_generation,
+        admitted.continuity.server_sequence,
+        &[],
+    ) {
+        Some(()) => ServeEnd::Disconnected,
+        None => ServeEnd::ControlLost("podium_read_cancellation"),
+    }
 }
 
 async fn with_issued_command<F: std::future::Future>(
@@ -1161,12 +1209,14 @@ impl PodiumWalk {
                         command_type: COMMAND_QUERY,
                         payload: &self.item,
                     };
-                    let dispatch = crate::gameplay_transport::within_operation(
+                    let read = crate::gameplay_transport::within_operation(
                         limit,
                         services.route(authority, admitted, command),
                     )
-                    .await
-                    .map_err(|_| ServeEnd::Disconnected)??;
+                    .await;
+                    let Ok(Ok(dispatch)) = read else {
+                        return Ok(PodiumTurn::ReadFailed);
+                    };
                     super::wake_exit::finish(
                         admitted,
                         command,
@@ -1176,7 +1226,7 @@ impl PodiumWalk {
                     )?
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) | Err(_) => return Err(ServeEnd::Disconnected),
+                Ok(Approach::Unavailable) | Err(_) => return Ok(PodiumTurn::ReadFailed),
             };
             return Ok(PodiumTurn::Finish(dispatch));
         };

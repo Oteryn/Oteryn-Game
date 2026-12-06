@@ -59,6 +59,7 @@ struct MoveOwner {
     park_committed_move: bool,
     autowalk_position: Option<MovementPositionSnapshot>,
     autowalk_input_denied: bool,
+    autowalk_activity_read_fails: bool,
     move_attempts: Cell<usize>,
     holder: Option<crate::durability::DurabilityRoot>,
     holder_released: Cell<bool>,
@@ -108,6 +109,17 @@ fn corpse_observation(moved: bool) -> ItemTargetObservation {
 }
 
 impl FreshAdmissionAuthority for MoveOwner {
+    async fn pending_activity_switch(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<Option<crate::gameplay_transport::activity_runtime::ActivityConnectionSwitch>, ()>
+    {
+        if self.autowalk_activity_read_fails && self.step_calls.get() == 1 {
+            return Err(());
+        }
+        Ok(None)
+    }
+
     async fn enter_input(
         &self,
         _: GameSessionId,
@@ -484,15 +496,20 @@ impl FreshAdmissionAuthority for MoveOwner {
 
 #[test]
 fn item_move_keeps_too_far_when_autowalk_arrives_without_input() -> TestResult {
-    interrupted_item_move_autowalk(true)
+    interrupted_item_move_autowalk(true, false)
 }
 
 #[test]
 fn item_move_expiry_ignores_the_autowalk_steps_item_commit() -> TestResult {
-    interrupted_item_move_autowalk(false)
+    interrupted_item_move_autowalk(false, false)
 }
 
-fn interrupted_item_move_autowalk(input_denied: bool) -> TestResult {
+#[test]
+fn unavailable_read_after_autowalk_step_completes_unissued_item_move() -> TestResult {
+    interrupted_item_move_autowalk(false, true)
+}
+
+fn interrupted_item_move_autowalk(input_denied: bool, activity_read_fails: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -536,6 +553,7 @@ fn interrupted_item_move_autowalk(input_denied: bool) -> TestResult {
                     let authority = MoveOwner {
                         autowalk_position: Some(position),
                         autowalk_input_denied: input_denied,
+                        autowalk_activity_read_fails: activity_read_fails,
                         ..MoveOwner::default()
                     };
                     let (mut stream, _client) = tokio::io::duplex(1 << 20);
@@ -580,6 +598,10 @@ fn interrupted_item_move_autowalk(input_denied: bool) -> TestResult {
                     if input_denied {
                         assert_eq!(authority.move_attempts.get(), 1);
                         assert_move_replay(session, &authority, ItemMoveOutcome::TooFar)?;
+                    } else if activity_read_fails {
+                        assert_eq!(authority.move_attempts.get(), 1);
+                        assert!(session.buffered.is_none());
+                        assert_move_replay(session, &authority, ItemMoveOutcome::Rejected)?;
                     } else {
                         assert_eq!(authority.move_attempts.get(), 2);
                         assert!(session.buffered.is_some(), "the move retry must park");
