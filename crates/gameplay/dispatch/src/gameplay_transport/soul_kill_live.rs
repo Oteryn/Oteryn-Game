@@ -51,27 +51,29 @@ impl SoulKills {
         }
     }
 
-    /// An open hook stays queued until promotion can be observed.
-    fn take_change(
+    /// An eligible open hook stays queued until promotion can be observed.
+    fn take_change_with(
         &self,
         character: CharacterId,
         promotion: PromotionSnapshot,
+        settle_unknown_open: impl FnOnce(u32) -> bool,
     ) -> Result<Option<SoulWindowChange>, ()> {
         let Ok(mut marked) = self.0.lock() else {
             return Ok(None);
         };
         let change = match marked.get(&character).copied() {
-            Some(SoulKillHook::OpenWindow { seconds }) => {
-                let PromotionSnapshot::Known(promoted) = promotion else {
-                    return Err(());
-                };
-                SoulWindowChange::Open { seconds, promoted }
-            }
-            Some(SoulKillHook::CloseWindow) => SoulWindowChange::Close,
+            Some(SoulKillHook::OpenWindow { seconds }) => match promotion {
+                PromotionSnapshot::Known(promoted) => {
+                    Some(SoulWindowChange::Open { seconds, promoted })
+                }
+                PromotionSnapshot::Unknown if settle_unknown_open(seconds) => None,
+                PromotionSnapshot::Unknown => return Err(()),
+            },
+            Some(SoulKillHook::CloseWindow) => Some(SoulWindowChange::Close),
             Some(SoulKillHook::NoHook) | None => return Ok(None),
         };
         marked.remove(&character);
-        Ok(Some(change))
+        Ok(change)
     }
 }
 
@@ -111,9 +113,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(state) = states.get_mut(&runtime, actor, session) else {
                 return;
             };
-            if let Ok(change) = self.states.soul_kills.take_change(character, promotion) {
+            let now = self.owner_now().get();
+            if let Ok(change) =
+                self.states
+                    .soul_kills
+                    .take_change_with(character, promotion, |seconds| {
+                        state.resolve_soul_window_open(seconds, None, now)
+                    })
+            {
                 if let Some(change) = change {
-                    state.change_soul_window(change, self.owner_now().get());
+                    state.change_soul_window(change, now);
                 }
                 return;
             }
@@ -139,6 +148,16 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+
+    impl SoulKills {
+        fn take_change(
+            &self,
+            character: CharacterId,
+            promotion: PromotionSnapshot,
+        ) -> Result<Option<SoulWindowChange>, ()> {
+            self.take_change_with(character, promotion, |_| false)
+        }
+    }
 
     fn id(last: u8) -> CharacterId {
         let mut bytes = [0x11; 16];
