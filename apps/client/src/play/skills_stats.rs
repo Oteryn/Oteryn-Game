@@ -21,9 +21,11 @@ impl Outbox {
         if let PlayCommand::SkillsCombat(tab) = command {
             let result = session.feature(&combat_command(tab)).await?;
             self.skills_combat_result(tab, &result);
-        } else if let PlayCommand::HudStamina(request_id) = command {
+        } else if let PlayCommand::HudStamina(request_id) = command
+            && let Some(format) = self.hud_stamina_reply_format(request_id)
+        {
             let result = session.feature(&stamina_command()).await?;
-            self.hud_stamina_result(request_id, &result);
+            self.hud_stamina_result(request_id, format, &result);
         }
         Ok(())
     }

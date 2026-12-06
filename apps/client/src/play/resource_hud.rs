@@ -1,6 +1,7 @@
 //! Read-only HUD observations reuse the admitted condition, rest and character-stat wires.
 use super::{Outbox, PlayLink, PlayView, mailbox::lock};
 use crate::combat_input::PlayCommand;
+use oteryn_client_ui::cyclopedia_character::TabExtensions;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -48,8 +49,6 @@ pub(super) struct MailboxState {
 #[derive(Debug)]
 struct StatisticsRequest {
     id: u64,
-    extensions: oteryn_client_ui::cyclopedia_character::TabExtensions,
-    movement_speed: bool,
     journal_joined: bool,
 }
 
@@ -185,8 +184,6 @@ impl PlayLink {
         mailbox.hud_resource.joined_refusal = None;
         mailbox.hud_resource.pending = Some(StatisticsRequest {
             id: request_id,
-            extensions: mailbox.cyclopedia_character.extensions,
-            movement_speed: mailbox.cyclopedia_character.movement_speed_selected,
             journal_joined: false,
         });
         true
@@ -196,9 +193,25 @@ impl Outbox {
     pub(crate) fn hud_stamina_initialize(&self, selected: bool) {
         lock(&self.0).hud_resource = MailboxState::new(selected);
     }
+    // Admission can queue a HUD refresh before all the reply extensions are installed.
+    pub(crate) fn hud_stamina_reply_format(
+        &self,
+        request_id: u64,
+    ) -> Option<(TabExtensions, bool)> {
+        let mailbox = lock(&self.0);
+        mailbox
+            .hud_resource
+            .pending
+            .as_ref()
+            .filter(|request| request.id == request_id)?;
+        let character = &mailbox.cyclopedia_character;
+        Some((character.extensions, character.movement_speed_selected))
+    }
+
     pub(crate) fn hud_stamina_result(
         &self,
         request_id: u64,
+        (extensions, movement_speed): (TabExtensions, bool),
         result: &oteryn_session::GatedCommandResult,
     ) {
         use oteryn_client_ui::cyclopedia_character::{
@@ -217,7 +230,7 @@ impl Outbox {
         let Some(request) = mailbox.hud_resource.pending.take() else {
             return;
         };
-        let decoded = decode_statistics_reply(result, request.extensions, request.movement_speed);
+        let decoded = decode_statistics_reply(result, extensions, movement_speed);
         let vocation = decoded.as_ref().and_then(|(_, vocation)| *vocation);
         if request.journal_joined && vocation.is_none() {
             let reason = match result.status {

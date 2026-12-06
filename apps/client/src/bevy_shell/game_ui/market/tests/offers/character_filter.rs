@@ -50,8 +50,12 @@ fn character_vocation_while_inspecting_another_tab_uses_own_hud_stats() -> TestR
         deaths: None,
     })
     .map_err(|_| "encode")?;
+    let format = outbox
+        .hud_stamina_reply_format(request_id)
+        .ok_or("expected pending HUD stamina request")?;
     outbox.hud_stamina_result(
         request_id,
+        format,
         &GatedCommandResult {
             command_id: 1,
             server_sequence: 1,
