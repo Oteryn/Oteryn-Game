@@ -1,4 +1,7 @@
-use crate::play::{Outbox, mailbox::lock};
+use crate::play::{
+    Outbox, feature_0199_cyclopedia_character::input::refresh_inbox_summary_after_claim,
+    mailbox::lock,
+};
 impl Outbox {
     pub(in crate::play) fn store_modal_answered(
         &self,
@@ -85,7 +88,7 @@ impl Outbox {
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {
-        use oteryn_client_runtime::cui3::store::COMMAND_TYPE_STORE_INBOX_CLAIM;
+        use oteryn_client_runtime::cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, StoreClaimCode};
         let mut mailbox = lock(&self.0);
         let action = mailbox.store.pending_action;
         let inbox_claim = action == COMMAND_TYPE_STORE_INBOX_CLAIM
@@ -111,6 +114,11 @@ impl Outbox {
             &mut retired_claim
         };
         oteryn_client_ui::store::apply_result(panel, response);
+        let quantity_changed = inbox_claim
+            && panel.feedback.is_none()
+            && panel.claim.as_ref().is_some_and(|claim| {
+                matches!(claim.result, StoreClaimCode::Committed | StoreClaimCode::Revoked)
+            });
         let text = if let Some(feedback) = &panel.feedback {
             feedback.clone()
         } else if matches!(action, 185 | 6188)
@@ -127,6 +135,9 @@ impl Outbox {
         } else {
             return;
         };
+        if quantity_changed {
+            refresh_inbox_summary_after_claim(&mut mailbox);
+        }
         let received = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()

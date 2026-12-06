@@ -189,8 +189,13 @@ pub(super) fn render(
     );
     let feedback = if tab == Tab::Items {
         panel.items.refusal_message()
-    } else {
+    } else if panel
+        .feedback_tab
+        .is_none_or(|owner| owner == tab.feedback_tab())
+    {
         panel.feedback
+    } else {
+        None
     };
     if let Some(feedback) = feedback {
         text(commands, skin, content, feedback);

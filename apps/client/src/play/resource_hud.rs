@@ -175,7 +175,7 @@ impl PlayLink {
             OwnStatisticsStatus::Queued
         } else if let Some((request_id, reason)) = mailbox.hud_resource.joined_refusal {
             OwnStatisticsStatus::Refused { request_id, reason }
-        } else if mailbox.hud_resource.replay.is_some()
+        } else if mailbox.hud_resource.replay == Some(true)
             || mailbox
                 .hud_resource
                 .pending
@@ -184,9 +184,10 @@ impl PlayLink {
         {
             OwnStatisticsStatus::Pending
         } else {
-            panel
-                .own_statistics
-                .status(mailbox.hud_resource.pending.is_some())
+            // An unrelated HUD refresh can supersede a refusal without being a Journal lookup.
+            panel.own_statistics.status(
+                mailbox.hud_resource.pending.is_some() || mailbox.hud_resource.replay.is_some(),
+            )
         }
     }
 

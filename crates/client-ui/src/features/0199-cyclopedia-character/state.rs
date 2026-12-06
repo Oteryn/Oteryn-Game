@@ -52,6 +52,17 @@ pub struct CyclopediaCharacterPanel {
     pub own_statistics: OwnStatistics,
     pub kill_filter: Option<oteryn_client_runtime::cyclopedia_character::KillStatus>,
     pub feedback: Option<&'static str>,
+    pub feedback_tab: Option<FeedbackTab>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedbackTab {
+    Character(CharacterTab),
+    Items,
+    KillCredits,
+    Familiars,
+    Badges,
+    Titles,
 }
 impl Default for CyclopediaCharacterPanel {
     fn default() -> Self {
@@ -103,6 +114,7 @@ impl Default for CyclopediaCharacterPanel {
             own_statistics: Default::default(),
             kill_filter: None,
             feedback: None,
+            feedback_tab: None,
         }
     }
 }
@@ -148,10 +160,12 @@ impl OwnStatistics {
         self.journal_request_id().is_some()
     }
 
-    pub fn status(self, hud_pending: bool) -> OwnStatisticsStatus {
-        if self.pending.is_some() || hud_pending {
+    pub fn status(self, hud_refreshing: bool) -> OwnStatisticsStatus {
+        if self.lookup_pending() {
             OwnStatisticsStatus::Pending
-        } else if let Some((request_id, reason)) = self.refusal {
+        } else if let Some((request_id, reason)) = self.refusal
+            && !hud_refreshing
+        {
             OwnStatisticsStatus::Refused { request_id, reason }
         } else {
             OwnStatisticsStatus::Ready

@@ -241,15 +241,13 @@ impl PlayLink {
         &self,
         mailbox: &mut crate::play::mailbox::Mailbox,
     ) {
-        if mailbox.store.pending
+        if !mailbox.store.selected
+            || mailbox.store.pending
             || mailbox.scope_pending
             || mailbox.scope_initialize
             || mailbox.activity_reset_commands
         {
             mailbox.store_inbox_query_queued = true;
-            return;
-        }
-        if !mailbox.store.selected {
             return;
         }
         mailbox.store_inbox_query_queued = false;

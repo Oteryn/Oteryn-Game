@@ -12,7 +12,7 @@ struct Destination {
 }
 impl Stepper for Destination {
     fn feature_selected(&self, capability: u32) -> bool {
-        matches!(capability, 199 | 449 | 450 | 451 | 487 | 506)
+        matches!(capability, 199 | 449 | 450 | 451 | 487 | 506 | 611)
             && self.scope.selection.contains(&capability)
     }
     fn server_mechanic_selected(&self, capability: u32) -> bool {

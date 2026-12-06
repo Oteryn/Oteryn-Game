@@ -5,7 +5,7 @@ use crate::play::{
 };
 use oteryn_client_runtime::cyclopedia_character::{CharacterTab, items::Location};
 #[cfg(bevy_shell)]
-use oteryn_client_ui::cyclopedia_character::BadgeFilter;
+use oteryn_client_ui::cyclopedia_character::{BadgeFilter, FeedbackTab};
 use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, Intent, PreparedRequest};
 use oteryn_input_actions::NormalizedInputEvent;
 use std::mem::{Discriminant, discriminant};
@@ -97,6 +97,8 @@ pub(in crate::play) struct PendingRequest {
     kind: Kind,
     target: Option<[u8; 16]>,
     opening: Option<Opening>,
+    #[cfg(bevy_shell)]
+    feedback_tab: Option<FeedbackTab>,
     prepared: PreparedRequest,
 }
 
@@ -221,6 +223,12 @@ pub(in crate::play) fn resolve_reply(
                     result,
                     active.entry.opening.is_some_and(|opening| opening.window == Window::Character),
                 );
+                #[cfg(bevy_shell)]
+                if let Some(tab) = active.entry.feedback_tab
+                    && mailbox.cyclopedia_character.feedback.is_some()
+                {
+                    mailbox.cyclopedia_character.feedback_tab = Some(tab);
+                }
             } else {
                 active
                     .entry
@@ -339,6 +347,10 @@ fn submit_request(
         kind,
         target: panel.target,
         opening,
+        #[cfg(bevy_shell)]
+        feedback_tab: opening
+            .filter(|opening| opening.window == Window::Character)
+            .and(mailbox.cyclopedia_visible_tab),
         prepared,
     };
     let defer_support = entry.uses_window_queue() && entry.prepared.is_item_summary();
@@ -375,6 +387,22 @@ fn dispatch(
     let panel = &mut mailbox.cyclopedia_character;
     if window_request && entry.target == panel.target {
         entry.prepared.bind_holdings_format(panel);
+    }
+    if entry.opening.is_some()
+        && entry.target == panel.target
+        && !entry.prepared.bind_gallery_format(panel)
+    {
+        let message = "Appearance source filtering is unavailable in this session.";
+        panel.feedback = Some(message);
+        #[cfg(bevy_shell)]
+        {
+            panel.feedback_tab = entry.feedback_tab;
+            if entry.feedback_tab.is_none() {
+                use crate::play::feature_local_text_messages::view::NoticeKind;
+                mailbox.window_notice(NoticeKind::System, message.into());
+            }
+        }
+        return false;
     }
     if !entry.prepared.supported_by(panel)
         || (!matches!(entry.kind, Kind::Vocation | Kind::Blessings) && entry.target != panel.target)
@@ -448,7 +476,9 @@ fn reply_follow_up(mailbox: &Mailbox) -> Option<Intent> {
         return None;
     }
     #[cfg(bevy_shell)]
-    if mailbox.shared_frontend && mailbox.cyclopedia_visible_tab != Some(tab) {
+    if mailbox.shared_frontend
+        && mailbox.cyclopedia_visible_tab != Some(FeedbackTab::Character(tab))
+    {
         return None;
     }
     match tab {
@@ -490,7 +520,6 @@ fn submit_inbox(
     };
     // Repeated paging on the same displayed page can select the exact page already in flight.
     if matches!(intent, Intent::ItemsNext | Intent::ItemsPrevious)
-        && mailbox.cyclopedia_requests.is_empty()
         && mailbox
             .cyclopedia_active
             .as_ref()
@@ -505,6 +534,19 @@ fn submit_inbox(
         Some(opening),
         prepared,
     );
+}
+
+pub(in crate::play) fn refresh_inbox_summary_after_claim(mailbox: &mut Mailbox) {
+    if !mailbox.cyclopedia_character.selected {
+        return;
+    }
+    if let Some(commands) = mailbox
+        .cyclopedia_commands
+        .as_ref()
+        .and_then(|sender| sender.upgrade())
+    {
+        submit_inbox(mailbox, &commands, Intent::Items, None);
+    }
 }
 
 impl PlayLink {
@@ -707,22 +749,48 @@ impl PlayLink {
         if displayed.target != mailbox.cyclopedia_character.target {
             return;
         }
-        if let Some(opening) = Window::Character.opening(&mailbox)
-            && let Some(prepared) = PreparedRequest::character(displayed, intent)
-        {
-            if matches!(
-                intent,
-                Intent::SpellAugments(AugmentIntent::Next | AugmentIntent::Previous)
-                    | Intent::KillCredits(Page::Next | Page::Previous)
-            ) && mailbox
-                .cyclopedia_active
-                .as_ref()
-                .is_some_and(|active| active.matches_page(opening, &prepared))
-            {
+        let Some(opening) = Window::Character.opening(&mailbox) else {
+            return;
+        };
+        if matches!(intent, Intent::ItemsNext | Intent::ItemsPrevious) {
+            let (search, location) = holdings_input(&mailbox);
+            if search != displayed.items.search || location != displayed.items.location {
                 return;
             }
-            submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
         }
+        if matches!(intent, Intent::GalleryNext | Intent::GalleryPrevious) {
+            let source = mailbox
+                .cyclopedia_requests
+                .iter()
+                .rev()
+                .chain(mailbox.cyclopedia_active.iter().map(|active| &active.entry))
+                .filter(|entry| entry.opening == Some(opening))
+                .find_map(|entry| entry.prepared.gallery_query())
+                .map_or(mailbox.cyclopedia_character.gallery.outfit_source, |query| {
+                    query.outfit_source
+                });
+            if source != displayed.gallery.outfit_source {
+                return;
+            }
+        }
+        let Some(prepared) = PreparedRequest::character(displayed, intent) else {
+            return;
+        };
+        if matches!(
+            intent,
+            Intent::ItemsNext | Intent::ItemsPrevious
+                | Intent::GalleryNext | Intent::GalleryPrevious
+                | Intent::HistoryPage { .. }
+                | Intent::SpellAugments(AugmentIntent::Next | AugmentIntent::Previous)
+                | Intent::KillCredits(Page::Next | Page::Previous)
+        ) && mailbox
+            .cyclopedia_active
+            .as_ref()
+            .is_some_and(|active| active.matches_page(opening, &prepared))
+        {
+            return;
+        }
+        submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
     }
 
     #[cfg(bevy_shell)]
@@ -735,8 +803,8 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn cyclopedia_visible_tab(&self, tab: Option<CharacterTab>) {
-        lock(&self.mailbox).cyclopedia_visible_tab = tab;
+    pub(crate) fn cyclopedia_visible_tab(&self, tab: FeedbackTab) {
+        lock(&self.mailbox).cyclopedia_visible_tab = Some(tab);
     }
 
     #[cfg(bevy_shell)]

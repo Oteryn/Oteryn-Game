@@ -168,8 +168,7 @@ pub(super) struct Mailbox {
     pub(super) cyclopedia_commands:
         Option<tokio::sync::mpsc::WeakUnboundedSender<crate::combat_input::PlayCommand>>,
     #[cfg(bevy_shell)]
-    pub(super) cyclopedia_visible_tab:
-        Option<oteryn_client_runtime::cyclopedia_character::CharacterTab>,
+    pub(super) cyclopedia_visible_tab: Option<oteryn_client_ui::cyclopedia_character::FeedbackTab>,
     pub(super) cyclopedia_character_shutdown: bool,
     pub(super) cyclopedia_tracker: oteryn_client_ui::cyclopedia_tracker::CyclopediaTrackerPanel,
     pub(super) world_event: oteryn_client_ui::world_event::WorldEventPanel,
@@ -315,13 +314,6 @@ impl Mailbox {
             player_typing_shutdown: self.player_typing_shutdown,
             server_modal: std::mem::take(&mut self.server_modal),
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
-            cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
-            cyclopedia_request_id: self.cyclopedia_request_id,
-            cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
-            cyclopedia_commands: self.cyclopedia_commands.take(),
-            #[cfg(bevy_shell)]
-            cyclopedia_visible_tab: self.cyclopedia_visible_tab,
-            store_inbox_query_queued: self.store_inbox_query_queued,
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
             cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
