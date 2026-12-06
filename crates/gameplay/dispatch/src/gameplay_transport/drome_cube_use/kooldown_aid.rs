@@ -433,12 +433,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         #[cfg(test)]
         let held = if test_faults::HOLD_FINISH.replace(false) {
-            let checkout = crate::gameplay_transport::fixture_checkout(self.root.checkout_ready());
-            assert!(
-                checkout.is_ok(),
-                "hold the ready slot after reading the receipt"
-            );
-            checkout.ok()
+            use crate::durability::{CheckoutOutcome, DurabilityError, HolderBusy};
+
+            match self.root.checkout_ready().checkout_outcome() {
+                CheckoutOutcome::Acquired(holder) => Some(holder),
+                CheckoutOutcome::Busy(HolderBusy) => {
+                    unreachable!("ready slot busy after reading the receipt")
+                }
+                CheckoutOutcome::Failed(
+                    error @ (DurabilityError::Unavailable | DurabilityError::RootUnavailable),
+                ) => unreachable!("ready slot unavailable after reading the receipt: {error}"),
+                CheckoutOutcome::Failed(error) => {
+                    unreachable!("ready slot checkout failed after reading the receipt: {error}")
+                }
+            }
         } else {
             None
         };
