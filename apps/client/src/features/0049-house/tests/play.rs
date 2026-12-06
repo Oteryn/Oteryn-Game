@@ -270,6 +270,85 @@ fn house_acl_handoff_cancels_pending_read_and_ignores_late_snapshot()
 }
 
 #[test]
+// DEFECT L12-229: expected The stale revision receives a visible conflict/refusal after reconnect, followed by a readback containing the new owner ACL; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_observed_defect_l12_229()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-229
+    use oteryn_client_runtime::house::Row;
+    use oteryn_session::property_services::house as wire;
+    let (link, mut receiver, outbox) = play_channel();
+    let world_text = "01010101-0101-7101-8101-010101010101";
+    let old_member = crate::play::feature_0115_mail::protocol::uuid(
+        "02020202-0202-7202-8202-020202020202",
+    )?;
+    let new_owner = crate::play::feature_0115_mail::protocol::uuid(
+        "03030303-0303-7303-8303-030303030303",
+    )?;
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        let panel = &mut mailbox.properties.house;
+        panel.initialize(true);
+        panel.fields[0] = world_text.into();
+        panel.fields[1] = "oteryn:content.area.city.thais".into();
+        panel.fields[2] = "1".into();
+        panel.fields[4] = "02020202020272028202020202020202".into();
+        panel.fields[6] = "CONFIRM".into();
+        panel.model.world = crate::play::feature_0115_mail::protocol::uuid(world_text)?;
+        panel.model.town = panel.fields[1].clone();
+        panel.model.page.rows.push(Row {
+            house: "oteryn:content.house.handoff".into(),
+            acl_revision: 7,
+            owned: true,
+            ..Row::default()
+        });
+    }
+    link.house_request(3);
+    let PlayCommand::Feature(stale_edit) = receiver.try_recv()? else {
+        return Err("stale ACL edit missing".into());
+    };
+    assert!(matches!(wire::decode_house_intent(&stale_edit.payload).map_err(|e| format!("{e:?}"))?.action,
+        wire::HouseAction::Acl { revision: 7, members, .. } if members == vec![old_member]));
+    crate::play::mailbox::lock(&link.mailbox).cancel_activity_requests();
+    outbox.properties_result(&stale_edit, &GatedCommandResult {
+        command_id: 1, server_sequence: 8, status: CommandStatus::Accepted,
+        payload: wire::encode_house_result(wire::HouseDisposition::Conflict, 8),
+    });
+    assert!(link.house_panel().model.pending.is_none());
+    // Reconnect readback is an encoded ACL snapshot owned by the new activity generation.
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        let panel = &mut mailbox.properties.house;
+        panel.initialize(true);
+        panel.fields[0] = world_text.into();
+        panel.fields[1] = "oteryn:content.area.city.thais".into();
+        panel.fields[2] = "1".into();
+        panel.model.world = crate::play::feature_0115_mail::protocol::uuid(world_text)?;
+        panel.model.town = panel.fields[1].clone();
+        panel.model.page.rows.push(Row {
+            house: "oteryn:content.house.handoff".into(),
+            acl_revision: 8,
+            owned: true,
+            ..Row::default()
+        });
+    }
+    link.house_request(11);
+    let PlayCommand::Feature(readback) = receiver.try_recv()? else {
+        return Err("ACL readback missing".into());
+    };
+    outbox.properties_result(&readback, &GatedCommandResult {
+        command_id: 2, server_sequence: 9, status: CommandStatus::Accepted,
+        payload: wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+            revision: 8, members: vec![new_owner],
+        }).map_err(|e| format!("{e:?}"))?,
+    });
+    let panel = link.house_panel();
+    assert_eq!(panel.model.acl_snapshot.as_ref().map(|s| s.revision), Some(8));
+    assert_eq!(panel.model.acl_snapshot.as_ref().map(|s| s.members.as_slice()), Some([new_owner].as_slice()));
+    assert_eq!(panel.model.page.rows[0].acl_revision, 8);
+    Ok(())
+}
+
+#[test]
 fn house_catalogue_details_reach_production_panel() -> Result<(), Box<dyn std::error::Error>> {
     let (link, mut receiver, outbox) = play_channel();
     {

@@ -993,5 +993,7 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
     Ok(())
 }
 
+#[path = "audit_cases.rs"]
+mod audit_cases;
 #[path = "reply_feedback.rs"]
 mod reply_feedback;

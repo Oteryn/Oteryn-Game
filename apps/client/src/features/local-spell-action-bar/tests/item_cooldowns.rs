@@ -368,6 +368,32 @@ fn activity_transition_cancels_pending_and_deferred_item_reads()
 }
 
 #[test]
+fn item_cooldown_result_selects_the_spell_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-294
+    let (link, mut commands, outbox, mut view, _) = fixture()?;
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "bar query")?;
+    let crate::combat_input::PlayCommand::Feature(first_query) = commands.try_recv()? else {
+        return Err("missing action-bar cooldown query".into());
+    };
+    assert_eq!(wire::decode_query(&first_query.payload), Some(vec![256]));
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(750)?);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        let (received, remaining_ms) = mailbox.bar_actions.item_cooldowns.get_mut(&256).ok_or("cooldown reply")?;
+        assert_eq!(*remaining_ms, 750);
+        *received = std::time::Instant::now() + std::time::Duration::from_secs(31_536_000);
+    }
+    view.tick(&link).map_err(|_| "bar cooldown")?;
+    assert!(matches!(commands.try_recv()?,
+        crate::combat_input::PlayCommand::Combat(crate::combat_input::CombatCommand::Cast(id)) if id.get() == 71
+    ));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn item_cooldown_refusal_and_malformed_reply_reach_action_bar_hint()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::CommandStatus;

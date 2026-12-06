@@ -149,6 +149,68 @@ fn outfit_gallery_shows_unowned_metadata_only_for_matching_catalogue()
 }
 
 #[test]
+fn appearance_gallery_filters_lock_unowned_variants_and_preserve_preview_selection()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L11-086
+    use oteryn_client_runtime::cyclopedia_character::gallery::{Entry, Kind, Page};
+    let (mut app, outbox) = editor_app()?;
+    let original = panel().fields;
+    outbox.owned_outfit_preview_fixture(
+        oteryn_client_runtime::character_info_panel::CharacterTitle::from_id(1).ok_or("title")?,
+        Page {
+            offset: 0,
+            total: 3,
+            entries: vec![
+                Entry {
+                    kind: Kind::Outfit,
+                    key: "owned outfit".into(),
+                    look_type: 128,
+                },
+                Entry {
+                    kind: Kind::Mount,
+                    key: "owned mount".into(),
+                    look_type: 129,
+                },
+                Entry {
+                    kind: Kind::Familiar,
+                    key: "owned familiar".into(),
+                    look_type: 130,
+                },
+            ],
+        },
+    );
+    app.update();
+    for label in [
+        "owned outfit (Owned · Starter)",
+        "owned mount (Owned · Starter)",
+        "owned familiar (Owned · Starter)",
+    ] {
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == label)
+        );
+    }
+    click_caption(&mut app, "Preview owned familiar")?;
+    click_caption(&mut app, "Hide familiar")?;
+    click_caption(&mut app, "Show familiar")?;
+    assert_eq!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .appearance_panel()
+            .fields,
+        original,
+        "gallery filters and familiar visibility must not substitute the outfit preview",
+    );
+    Ok(())
+}
+
+#[test]
 fn outfit_preview_buttons_project_confirmed_title_and_familiar()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::{

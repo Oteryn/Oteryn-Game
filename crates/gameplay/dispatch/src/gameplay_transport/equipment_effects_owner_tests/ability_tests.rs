@@ -1455,6 +1455,11 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // The three jammed Secret Agent forms have a timer but no equipment speed.
         .chain([9595, 9597, 9599].map(|id| format!("oteryn:item.tibia.i{id}")))
+        // The Radiant creature products and imbuement utilities have no qualified speed.
+        .chain(
+            [51442, 51443, 54355, 54356, 54357, 54358, 54359, 54360, 54362]
+                .map(|id| format!("oteryn:item.tibia.i{id}")),
+        )
         // ITEMCAP portable admissions carry no qualified speed.
         .chain(itemcap_equipment.into_keys())
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS

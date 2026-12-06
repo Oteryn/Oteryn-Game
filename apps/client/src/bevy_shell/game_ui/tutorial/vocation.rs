@@ -532,3 +532,36 @@ mod tests {
 #[cfg(test)]
 #[path = "../../../features/0504-tutorial-vocation/tests/native_poll.rs"]
 mod native_poll;
+
+#[cfg(test)]
+mod audit_reconnect_tests {
+    use super::*;
+    #[test]
+    fn eligible_tutorial_reconnect_resumes_committed_vocation_step_once()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L12-213
+        let (link, mut commands, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        link.tutorial_vocation_request(None);
+        assert!(commands.try_recv().is_ok());
+        // The acknowledgement is lost; re-entry supplies the committed offer snapshot.
+        outbox.bevy_tutorial_vocation_initialize();
+        link.tutorial_vocation_request(None);
+        assert!(commands.try_recv().is_ok());
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+            ))
+            .to_vec(),
+        });
+        let panel = link.tutorial_vocation_panel();
+        assert!(panel.observation.is_some_and(|value| value.offered));
+        assert!(!panel.pending);
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    }
+}

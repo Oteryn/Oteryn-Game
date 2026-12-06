@@ -265,6 +265,42 @@ fn imbuing_commands_require_confirmation_and_show_result() -> TestResult {
     assert_eq!(link.imbue_panel().feedback, Some("Insufficient funds"));
     Ok(())
 }
+
+#[test]
+fn recovered_imbuement_snapshot_shows_one_committed_apply_without_pending_confirmation()
+-> TestResult {
+    // audit row L12-191
+    let (owner, mut commands, outbox) = host()?;
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.imbue_item(NonZeroU64::MIN);
+    link.open_imbue();
+    let _query = commands.try_recv()?;
+    let mut recovered = panel();
+    recovered.window.as_mut().ok_or("window")?.applied = vec![imbuement::AppliedImbuement {
+        slot: 1,
+        family: 1,
+        tier: 2,
+        remaining_ms: 600_000,
+    }];
+    publish(&outbox, &recovered);
+    let actual = link.imbue_panel();
+    assert_eq!(actual.window.as_ref().ok_or("window")?.applied.len(), 1);
+    assert!(!actual.pending);
+    assert!(
+        commands.try_recv().is_err(),
+        "snapshot must not replay the paid mutation"
+    );
+    recovered.window.as_mut().ok_or("window")?.applied.clear();
+    publish(&outbox, &recovered);
+    let removed = link.imbue_panel();
+    assert!(removed.window.as_ref().ok_or("window")?.applied.is_empty());
+    assert!(!removed.pending);
+    assert!(
+        commands.try_recv().is_err(),
+        "authoritative removal must not replay the clear command"
+    );
+    Ok(())
+}
 #[test]
 fn imbuing_stale_controls_cannot_send_or_confirm() -> TestResult {
     let (owner, mut commands, outbox) = host()?;
