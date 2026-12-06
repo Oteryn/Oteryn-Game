@@ -200,7 +200,7 @@ fn admission_refusal_writes_no_acceptance() -> Result<(), Box<dyn Error>> {
         for refusal in [
             AdmissionRefusal::Rejected,
             AdmissionRefusal::Unavailable,
-            AdmissionRefusal::PremiumRequired,
+            AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel),
         ] {
             let authority = Authority::new(Err(refusal));
             let (end, frames) = drive(&authority, &[bootstrap(1, 1, b"grant")]).await?;

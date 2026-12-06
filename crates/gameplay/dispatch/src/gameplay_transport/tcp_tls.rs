@@ -52,6 +52,7 @@ pub(super) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> io::Resu
 #[derive(Default)]
 pub(super) struct FrameReader {
     max_body: Option<usize>,
+    unread: Option<io::Result<Vec<u8>>>,
     prefix: [u8; 4],
     prefix_filled: usize,
     body: Option<Vec<u8>>,
@@ -65,10 +66,19 @@ impl FrameReader {
             ..Self::default()
         }
     }
+    /// Restore a speculative read so ordinary input handling sees it in order.
+    pub(super) fn put_back(&mut self, frame: io::Result<Vec<u8>>) {
+        debug_assert!(self.unread.is_none());
+        self.unread = Some(frame);
+    }
+
     pub(super) async fn next<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut R,
     ) -> io::Result<Vec<u8>> {
+        if let Some(frame) = self.unread.take() {
+            return frame;
+        }
         loop {
             if let Some(body) = self.body.as_mut() {
                 if self.body_filled == body.len() {

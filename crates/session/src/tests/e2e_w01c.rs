@@ -27,6 +27,7 @@ fn load() -> Result<(Vec<u8>, String), BoxError> {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     })
     .map_err(|error| format!("{error:?}"))?;
     Ok((

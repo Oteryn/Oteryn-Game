@@ -73,6 +73,15 @@ pub(super) async fn execute(
     let mut context = owner;
     let result = pass.run_with_context(&mut context, move |holder, deadline, owner| Box::pin(async move {
         let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+        if request.operation != Operation::List
+            && let Some(receipt) = crate::durability::spell_privacy::read_exiva_settings_receipt(&mut tx, fence.character_id, command).await?
+        {
+            permit.check_scope(fence.runtime_scope).map_err(|_| DurabilityError::Unavailable)?;
+            item_tx::observe_spell_item_replay(&mut tx, owner.root, owner.character, owner.holder, &fence, command)
+                .await.map_err(|_| DurabilityError::Unavailable)?;
+            crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+            return Ok(vec![u8::from(receipt)]);
+        }
         let authority = item_tx::assert_spell_item_authority_in_transaction(
             &mut tx, &permit, owner.root, owner.character, owner.holder, &fence,
             command, content.source_digest(),
@@ -81,8 +90,11 @@ pub(super) async fn execute(
         // when a preference row has not yet been initialized.
         sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
             .bind(authority.character_id_bytes().as_slice()).fetch_one(&mut *tx).await?;
-        let replay: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_spell_privacy_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric(20,0))")
-            .bind(admitted.game_session_id.as_bytes().as_slice()).bind(command_id.to_string()).fetch_one(&mut *tx).await?;
+        if request.operation != Operation::List
+            && let Some(matches) = crate::durability::spell_privacy::read_exiva_settings_receipt(&mut tx, fence.character_id, command).await?
+        {
+            return Ok(vec![u8::from(matches)]);
+        }
         let row: Option<(String, serde_json::Value)> = sqlx::query_as("SELECT revision::text,preferences FROM game_character_spell_privacy WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
             .bind(authority.character_id_bytes().as_slice()).fetch_optional(&mut *tx).await?;
         let (revision, mut preferences) = match row {
@@ -100,7 +112,6 @@ pub(super) async fn execute(
                 | (u8::from(preferences.allow_vip_list) << 4);
             return PlayerList { modes, players }.encode().ok_or(DurabilityError::InvalidStoredState);
         }
-        if replay { return Ok(vec![1]); }
         let mut request = request;
         if request.operation == Operation::AddName {
             // Crystal protocolgame.cpp:11882-11891 resolves names at the server.

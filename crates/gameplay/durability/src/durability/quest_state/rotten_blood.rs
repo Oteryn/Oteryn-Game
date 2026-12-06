@@ -123,6 +123,15 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
+                    if let Some(stored) = replay(&mut tx, fence.character_id, &occurrence, &binding).await? {
+                        if let Err(error) = super::super::character_progression::observe_item_only_fence(
+                            &mut tx, &fence.item_fence(), &node,
+                        ).await? {
+                            return Ok(Err(error));
+                        }
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(stored);
+                    }
                     // Replays retain their historical revision but cannot bypass a
                     // changed connection, lease, runtime scope or node incarnation.
                     let root =
@@ -195,12 +204,13 @@ impl DurabilityRoot {
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
-                // The writer locks this root before it can publish a receipt.
-                // Synchronize with an unknown in-flight commit without claiming
-                // that its original session/lease is still current authority.
-                sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-                    .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-                let stored = replay(&mut tx, fence.character_id, &occurrence, &binding).await?;
+                let mut stored = replay(&mut tx, fence.character_id, &occurrence, &binding).await?;
+                if stored.is_none() {
+                    // An in-flight cleanse serializes an absence proof on the root.
+                    sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+                        .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                    stored = replay(&mut tx, fence.character_id, &occurrence, &binding).await?;
+                }
                 commit_semantic_read(tx, deadline).await?;
                 Ok(stored.transpose())
             }))

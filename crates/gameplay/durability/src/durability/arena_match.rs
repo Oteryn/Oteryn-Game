@@ -3,6 +3,7 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
+    observe_gameplay_fence,
 };
 use super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
@@ -263,21 +264,32 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
+                    let mut replay =
+                        replay_origin(&mut tx, fence, cause, &payload, origin.as_deref()).await?;
+                    let receipt_exists = replay.is_some();
+                    let current = if receipt_exists {
+                        observe_gameplay_fence(&mut tx, &fence, &node).await?
+                    } else {
+                        assert_gameplay_fence(&mut tx, &fence, &node).await?
+                    };
+                    if let Err(error) = current {
                         return Ok(Err(error));
                     }
-                    let state = load_state(&mut tx, fence).await?;
+                    let state = read_state(&mut tx, fence, !receipt_exists).await?;
                     let relocation_pending =
                         projection::pending_relocation(&mut tx, fence, &state).await?;
                     let masks = claimed_masks(&mut tx, fence).await?;
                     let now_ms = now(&mut tx).await?;
-                    let replay =
-                        replay_origin(&mut tx, fence, cause, &payload, origin.as_deref()).await?;
+                    if !receipt_exists {
+                        replay = replay_origin(&mut tx, fence, cause, &payload, origin.as_deref())
+                            .await?;
+                    }
                     let dead = dead_since_entry(&mut tx, fence.character_id, &state).await?;
                     let pit_owned = !matches!(state.phase, 1 | 2)
                         || (!dead
                             && (pit_lease::owned(&mut tx, fence, &state, now_ms).await?
-                                || pit_lease::claim(&mut tx, fence, &state, now_ms).await?));
+                                || (replay.is_none()
+                                    && pit_lease::claim(&mut tx, fence, &state, now_ms).await?)));
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(MatchRead {
                         relocation_pending,
@@ -327,6 +339,14 @@ impl DurabilityRoot {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
+            if let Some(bytes) = replay_origin(&mut tx, fence, request.cause, &request.payload,
+                request.native_origin.as_ref().map(NativeArenaOrigin::binding)).await? {
+                if let Err(error) = observe_gameplay_fence(&mut tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                super::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                return Ok(Ok(bytes));
+            }
             let root=match assert_gameplay_fence(&mut tx,&fence,&node).await? {Ok(root)=>root,Err(error)=>return Ok(Err(error))};
             if let Some(bytes)=replay_origin(&mut tx,fence,request.cause,&request.payload,
                 request.native_origin.as_ref().map(NativeArenaOrigin::binding)).await? {
@@ -442,8 +462,23 @@ pub(super) async fn load_state(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
 ) -> Result<MatchState, DurabilityError> {
-    let body:Option<serde_json::Value>=sqlx::query_scalar("SELECT body FROM game_character_arena_matches WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    read_state(tx, fence, true).await
+}
+
+async fn read_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    lock: bool,
+) -> Result<MatchState, DurabilityError> {
+    let query = if lock {
+        "SELECT body FROM game_character_arena_matches WHERE character_id=encode($1,'hex')::uuid FOR UPDATE"
+    } else {
+        "SELECT body FROM game_character_arena_matches WHERE character_id=encode($1,'hex')::uuid"
+    };
+    let body: Option<serde_json::Value> = sqlx::query_scalar(query)
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     body.map(|body| serde_json::from_value(body).map_err(|_| DurabilityError::InvalidStoredState))
         .transpose()
         .map(|body| body.unwrap_or_default())

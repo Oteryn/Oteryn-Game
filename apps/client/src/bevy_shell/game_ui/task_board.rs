@@ -180,12 +180,13 @@ fn project(
     roots: Query<Entity, With<Root>>,
     edits: Query<(&SearchField, &bevy::text::EditableText)>,
 ) {
+    let generation_changed = state.generation != owner.generation();
     let panel = owner
         .play
         .as_ref()
         .map(|p| p.link.task_board_panel())
-        .filter(|p| p.open);
-    if state.seen == panel && state.generation == owner.generation() && !state.dirty {
+        .filter(|panel| panel.open);
+    if state.seen == panel && !generation_changed && !state.dirty {
         return;
     }
     let draft = edits
@@ -196,7 +197,7 @@ fn project(
     for root in &roots {
         commands.entity(root).despawn();
     }
-    if state.generation != owner.generation() || panel.is_none() {
+    if generation_changed || panel.is_none() {
         *state = State::default();
     }
     if state.seen.is_none() && panel.as_ref().is_some_and(|p| p.open_weekly) {
@@ -360,6 +361,11 @@ fn project(
     } else {
         entries(panel, state.tab, state.confirm)
     };
+    let feedback = panel.feedback().filter(|feedback| {
+        !rows
+            .iter()
+            .any(|row| row.action.is_none() && row.text == *feedback)
+    });
     for row in rows {
         let entity = widget(
             &mut commands,
@@ -371,23 +377,13 @@ fn project(
         );
         delivery_market::attach(&mut commands, entity, &state, row.delivery_market, panel);
     }
-    if let Some(feedback) = panel.feedback {
+    if let Some(feedback) = feedback {
         widget(&mut commands, &skins, frame, &state, feedback, None);
     }
     if state.tab == Tab::Weekly
         && let Some(feedback) = panel.weekly_market_feedback
     {
         widget(&mut commands, &skins, frame, &state, feedback, None);
-    }
-    if panel.pending {
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            "Waiting for the server",
-            None,
-        );
     }
     widget(
         &mut commands,

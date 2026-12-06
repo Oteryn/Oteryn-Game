@@ -38,6 +38,14 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
         *self.replacement_steps.borrow_mut() += 1;
         StepOutcome::rejected()
     }
+    async fn replay_or_fence(
+        &self,
+        _: AdmittedSession,
+        _: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<Option<crate::durability::command_replay::CommandReceipt>, crate::durability::DurabilityError> {
+        Err(crate::durability::DurabilityError::Unavailable)
+    }
+
     async fn resume_npc_bank(
         &self,
         _: ExactActorRef,
@@ -69,6 +77,10 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
             (
                 COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
                 b"replacement step".as_slice(),
+            ),
+            (
+                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                b"replacement use".as_slice(),
             ),
             (999, b"".as_slice()),
         ] {

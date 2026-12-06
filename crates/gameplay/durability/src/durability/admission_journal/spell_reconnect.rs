@@ -67,7 +67,17 @@ pub async fn prove_pending_spell_reconnect(
     {
         return Err(DurabilityError::Unavailable);
     }
-    if original.connection_generation == fresh.connection_generation {
+    pending_spell_reconnect_transition(tx, original.connection_generation, fresh, authority.command()).await
+}
+
+/// The caller already checked current authority and the provenance of the retained command.
+pub(in crate::durability) async fn pending_spell_reconnect_transition(
+    tx: &mut Transaction<'_, Postgres>,
+    predecessor: ConnectionGeneration,
+    fresh: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<Option<SpellReconnectTransition>, DurabilityError> {
+    if predecessor == fresh.connection_generation {
         return Ok(None);
     }
     let session_id = fresh.game_session_id.as_bytes();
@@ -76,7 +86,7 @@ pub async fn prove_pending_spell_reconnect(
         .ok_or(DurabilityError::Unavailable)?;
     if session.try_get::<i16, _>("session_state")? != ACTIVE
         || session.try_get::<String, _>("predecessor_generation")?
-            != original.connection_generation.get().to_string()
+            != predecessor.get().to_string()
         || session.try_get::<String, _>("current_generation")?
             != fresh.connection_generation.get().to_string()
         || session.try_get::<Vec<u8>, _>("character_id")?.as_slice()
@@ -96,7 +106,6 @@ pub async fn prove_pending_spell_reconnect(
     if rows.len() != 1 {
         return Err(DurabilityError::Unavailable);
     }
-    let command = authority.command();
     let canonical: serde_json::Value =
         serde_json::from_str(&rows[0].try_get::<String, _>("record_json")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -107,7 +116,7 @@ pub async fn prove_pending_spell_reconnect(
         return Err(DurabilityError::Unavailable);
     }
     Ok(Some(SpellReconnectTransition {
-        predecessor: original.connection_generation,
+        predecessor,
         current: fresh.connection_generation,
         command,
         character: fresh.character_id,

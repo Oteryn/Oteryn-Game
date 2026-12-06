@@ -1,7 +1,10 @@
 //! One content-declared rotation under the existing Character and Channel item owner.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
-use super::db::{begin_semantic_transaction, begin_type2_transaction, commit_semantic_read};
+use super::command_replay::{
+    CommandReceipt, ReceiptKey, encode_receipt_fence, finish_receipt_read, receipt_read_error,
+};
+use super::db::begin_type2_transaction;
 use super::item_loop_move::lock_loop_command;
 use super::item_mint::TypedDefinitionRef;
 use super::item_transfer::{CurrentCharacterItemFence, scope_of};
@@ -12,7 +15,8 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceTransformKind};
 use crate::foundation::CommandRef;
-use oteryn_protocol_oteryn::item_rotate::{MAX_REQUEST_BYTES, UseDisposition as Reply};
+use item_rotate::UseDisposition as Reply;
+use oteryn_protocol_oteryn::{item_rotate, world_object};
 use sqlx::Row;
 
 pub enum ChannelRotateTarget {
@@ -83,12 +87,18 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
         scope: TerrainScope,
+        command_type: u32,
         intent: Vec<u8>,
         target: ChannelRotateTarget,
         native: &NativeGameplayState,
     ) -> Result<Reply, DurabilityError> {
+        let max_intent_bytes = match command_type {
+            item_rotate::COMMAND_TYPE_ITEM_ROTATE => item_rotate::MAX_REQUEST_BYTES,
+            world_object::COMMAND_TYPE_USE_INTENT => world_object::MAX_USE_INTENT_BYTES,
+            _ => return Ok(Reply::Rejected),
+        };
         if intent.is_empty()
-            || intent.len() > MAX_REQUEST_BYTES
+            || intent.len() > max_intent_bytes
             || command.game_session_id() != fence.game_session_id
             || scope.content_generation != native.source_digest()
         {
@@ -105,8 +115,22 @@ impl DurabilityRoot {
             .run_with_context(&mut native, move |holder, deadline, native| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    if let Some(replay) =
+                        channel_rotation_receipt(&mut tx, fence, command, command_type, &intent)
+                            .await?
+                    {
+                        finish_receipt_read(tx.into_inner(), deadline).await?;
+                        return Ok(replay);
+                    }
                     assert_recovery_fence(&mut tx, &record).await?;
                     lock_loop_command(&mut tx, command).await?;
+                    if let Some(replay) =
+                        channel_rotation_receipt(&mut tx, fence, command, command_type, &intent)
+                            .await?
+                    {
+                        finish_receipt_read(tx.into_inner(), deadline).await?;
+                        return Ok(replay);
+                    }
                     if assert_current_equipment_in_transaction(
                         &mut tx,
                         &record,
@@ -120,57 +144,80 @@ impl DurabilityRoot {
                     {
                         return Ok(Reply::StaleState);
                     }
-                    let result = if let Some(replay) =
-                        channel_rotation_receipt(&mut tx, fence, command, &intent).await?
-                    {
-                        replay
-                    } else {
-                        match target {
-                            ChannelRotateTarget::Map(mutation) => {
-                                if !map_pair(native, &mutation) {
-                                    Reply::NothingToUse
-                                } else if apply_map_in_transaction(
-                                    &mut tx, fence, command, &intent, &scope, &mutation,
-                                )
-                                .await?
-                                {
-                                    Reply::Committed
-                                } else {
-                                    Reply::StaleState
-                                }
+                    let result = match target {
+                        ChannelRotateTarget::Map(mutation) => {
+                            if !map_pair(native, &mutation) {
+                                Reply::NothingToUse
+                            } else if apply_map_in_transaction(
+                                &mut tx, fence, command, &intent, &scope, &mutation,
+                            )
+                            .await?
+                            {
+                                Reply::Committed
+                            } else {
+                                Reply::StaleState
                             }
-                            ChannelRotateTarget::Instance { item, origin } => {
-                                rotate_instance(
-                                    &mut tx,
-                                    fence,
-                                    command,
-                                    &scope,
-                                    &intent,
-                                    item,
-                                    origin,
-                                    (world.as_bytes(), channel.as_bytes()),
-                                    native,
-                                )
-                                .await?
-                            }
-                            ChannelRotateTarget::Refused(reason) => reason,
                         }
+                        ChannelRotateTarget::Instance { item, origin } => {
+                            rotate_instance(
+                                &mut tx,
+                                fence,
+                                command,
+                                &scope,
+                                &intent,
+                                item,
+                                origin,
+                                (world.as_bytes(), channel.as_bytes()),
+                                native,
+                            )
+                            .await?
+                        }
+                        ChannelRotateTarget::Refused(reason) => reason,
                     };
+                    if result == Reply::Committed {
+                        sqlx::query(
+                            "INSERT INTO game_channel_rotation_bindings
+                            (game_session_id,command_id,command_type,original_fence)
+                            VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4)",
+                        )
+                        .bind(fence.game_session_id.as_bytes().as_slice())
+                        .bind(command.command_id().get().to_string())
+                        .bind(i64::from(command_type))
+                        .bind(encode_receipt_fence(fence))
+                        .execute(&mut **tx)
+                        .await?;
+                    }
                     tx.commit(deadline).await?;
                     Ok(result)
                 })
             })
             .await
     }
-    /// The command lock also covers the map writer, so a missing receipt settles
-    /// an unacknowledged write without consulting the affected item or placement.
+    /// A writer may still hold the command lock after an uncertain commit.
+    /// Wait for that writer only when the immutable route lookup missed.
     pub async fn read_channel_rotation_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         fence: CurrentCharacterItemFence,
         command: CommandRef,
+        command_type: u32,
         intent: Vec<u8>,
     ) -> Result<Option<Reply>, DurabilityError> {
+        match self
+            .replay_or_fence(
+                ReceiptKey {
+                    command,
+                    command_type,
+                    payload: &intent,
+                },
+                fence,
+            )
+            .await?
+        {
+            Some(CommandReceipt::Committed) => return Ok(Some(Reply::Committed)),
+            Some(_) => return Ok(Some(Reply::StaleState)),
+            None => {}
+        }
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
@@ -180,15 +227,18 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &record).await?;
                     lock_loop_command(&mut tx, command).await?;
-                    let result = channel_rotation_receipt(&mut tx, fence, command, &intent).await?;
-                    commit_semantic_read(tx, deadline).await?;
+                    let result =
+                        channel_rotation_receipt(&mut tx, fence, command, command_type, &intent)
+                            .await?;
+                    finish_receipt_read(tx, deadline).await?;
                     Ok(result)
                 })
             })
             .await
+            .map_err(receipt_read_error)
     }
 }
 
@@ -196,24 +246,35 @@ async fn channel_rotation_receipt(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
+    command_type: u32,
     intent: &[u8],
 ) -> Result<Option<Reply>, DurabilityError> {
-    let replay: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT uuid_send(character_id),intent FROM game_generic_item_rotate_receipts
-         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
-         UNION ALL
-         SELECT uuid_send(character_id),intent FROM game_terrain_tool_receipts
-         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+    let replay: Option<bool> = sqlx::query_scalar(
+        "SELECT COALESCE(r.character_id=encode($3,'hex')::uuid AND r.intent=$4
+                  AND b.command_type=$5 AND b.original_fence=$6,FALSE)
+         FROM (
+           SELECT character_id,intent FROM game_generic_item_rotate_receipts
+           WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+           UNION ALL
+           SELECT character_id,intent FROM game_terrain_tool_receipts
+           WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+         ) r LEFT JOIN game_channel_rotation_bindings b
+           ON b.game_session_id=encode($1,'hex')::uuid AND b.command_id=$2::text::numeric",
     )
     .bind(fence.game_session_id.as_bytes().as_slice())
     .bind(command.command_id().get().to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(intent)
+    .bind(i64::from(command_type))
+    .bind(encode_receipt_fence(fence))
     .fetch_optional(&mut **tx)
-    .await?;
-    Ok(replay.map(|(character, prior)| {
-        if character.as_slice() == fence.character_id.as_bytes() && prior == intent {
+    .await
+    .map_err(|_| DurabilityError::Unavailable)?;
+    Ok(replay.map(|matched| {
+        if matched {
             Reply::Committed
         } else {
-            Reply::Rejected
+            Reply::StaleState
         }
     }))
 }

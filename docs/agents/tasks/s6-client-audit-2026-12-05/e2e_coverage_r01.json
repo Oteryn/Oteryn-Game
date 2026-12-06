@@ -25,7 +25,7 @@
  },
  {
   "id": "L13-233",
-  "test": "apps/client/src/bevy_shell/game_ui/store/store_session_cases.rs::reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions",
+  "test": "oteryn_client::bevy_shell::game_ui::store::tests::reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions",
   "result": "blocked",
   "note": "Native Store controls encode distinct requests and reordered authoritative frames do not enqueue duplicate purchase/re-entry actions. Intended classification: pass. Execution blocked by three pre-existing Fake initializers missing the resources field."
  },

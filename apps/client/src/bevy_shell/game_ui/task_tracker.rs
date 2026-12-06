@@ -153,7 +153,7 @@ fn content(
     } else {
         rows.push("Loading tasks…".into());
     }
-    if let Some(feedback) = board.feedback {
+    if let Some(feedback) = board.feedback() {
         rows.push(feedback.into());
     }
     if let Some(feedback) = prey.feedback {
