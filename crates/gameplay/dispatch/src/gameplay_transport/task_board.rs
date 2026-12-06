@@ -6,7 +6,7 @@ use super::{
     operator_event,
 };
 use crate::durability::character_progression::{
-    CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
+    CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
 };
 use crate::durability::quest_state::QuestCause;
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -298,7 +298,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
             Err(
-                crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                CharacterProgressionError::TaskBoardReadFailed(_)
+                | CharacterProgressionError::Unavailable(
                     crate::durability::DurabilityError::RootUnavailable,
                 ),
             ) => return TaskBoardReply::Rejected,
@@ -378,8 +379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterGameplayFence,
         request: TaskBoardCommand,
         permit: Option<&SpellLanePermit>,
-    ) -> Result<TaskBoardCommit, crate::durability::character_progression::CharacterProgressionError>
-    {
+    ) -> Result<TaskBoardCommit, CharacterProgressionError> {
         let catalogue = match self.shared_task_board_catalogue() {
             Some(catalogue) => catalogue,
             None if matches!(request.action, TaskBoardAction::CreditKill { .. }) => {
@@ -393,9 +393,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     progression: None,
                 })
             }
-            None => return Err(
-                crate::durability::character_progression::CharacterProgressionError::InvalidInput,
-            ),
+            None => return Err(CharacterProgressionError::InvalidInput),
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let result = slot

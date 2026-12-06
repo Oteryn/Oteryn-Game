@@ -157,6 +157,8 @@ pub enum CharacterProgressionError {
     StanceStateMismatch,
     FamiliarStateMismatch,
     Calculation(ProgressionCalculationError),
+    /// The Task Board could not read claim state or a receipt before issuing a write.
+    TaskBoardReadFailed(DurabilityError),
     Unavailable(DurabilityError),
 }
 
@@ -201,6 +203,10 @@ impl std::fmt::Display for CharacterProgressionError {
             Self::Calculation(error) => {
                 write!(formatter, "progression calculation rejected: {error:?}")
             }
+            Self::TaskBoardReadFailed(error) => write!(
+                formatter,
+                "Task Board command read failed: {error}"
+            ),
             Self::Unavailable(error) => write!(
                 formatter,
                 "Character progression storage is unavailable: {error:?}"

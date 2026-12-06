@@ -118,7 +118,10 @@ impl DurabilityRoot {
                 }
             }
             let credit_kill = matches!(request.action, TaskBoardAction::CreditKill { .. });
-            let mut before = state::load(&mut tx, fence, credit_kill).await?;
+            let mut before = match state::load(&mut tx, fence, credit_kill).await {
+                Ok(view) => view,
+                Err(error) => return Ok(Err(Error::TaskBoardReadFailed(error))),
+            };
             let inactive_kill = credit_kill && state::inactive(&before.data);
             let progression_row = match super::progression::qualify(&mut tx, fence, &root, &catalogue, inactive_kill).await {
                 Ok(row) => row,
@@ -129,7 +132,14 @@ impl DurabilityRoot {
                 Err(error) => return Ok(Err(error)),
             };
             super::entitlements::synchronize(&mut tx, fence, &mut before.data, &catalogue).await?;
-            let daily_reset = if credit_kill { None } else { state::daily_reset(&mut tx, fence).await? };
+            let daily_reset = if credit_kill {
+                None
+            } else {
+                match state::daily_reset(&mut tx, fence).await {
+                    Ok(reset) => reset,
+                    Err(error) => return Ok(Err(Error::TaskBoardReadFailed(error))),
+                }
+            };
             if let Some(reset) = &daily_reset {
                 before.daily_reset_day = Some(reset.day);
                 before.daily_reroll_at = reset.claim_at(&before.data);
