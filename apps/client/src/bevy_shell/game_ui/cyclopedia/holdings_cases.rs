@@ -2,14 +2,14 @@
 fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::{Badge, EquippedItem, profile};
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::Inspection)),
     )?;
-    assert_eq!(command(&mut commands)?.payload, profile::request(None));
+    assert_eq!(command(&outbox, &mut commands)?.payload, profile::request(None));
     response(
         &outbox,
         profile::Profile {
@@ -40,11 +40,11 @@ fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -
 fn cyclopedia_badges_tab_queries_visibility_and_toggles_an_earned_badge() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::{Badge, badge_visibility};
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Tab(Tab::Badges))?;
-    let query = command(&mut commands)?;
+    let query = command(&outbox, &mut commands)?;
     assert_eq!(query.kind, 387);
     assert_eq!(
         query.payload,
@@ -72,7 +72,7 @@ fn cyclopedia_badges_tab_queries_visibility_and_toggles_an_earned_badge() -> Tes
             .any(|row| row == &format!("Hide {name} publicly"))
     );
     click(&mut app, Kind::BadgeVisibility(Badge::FledgelingHero.id()))?;
-    let toggle = command(&mut commands)?;
+    let toggle = command(&outbox, &mut commands)?;
     assert_eq!(toggle.kind, 387);
     assert_eq!(
         toggle.payload,
@@ -102,14 +102,14 @@ fn cyclopedia_badges_tab_queries_visibility_and_toggles_an_earned_badge() -> Tes
 fn cyclopedia_profile_refusal_removes_previously_confirmed_details() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::{Badge, profile};
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::Inspection)),
     )?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(
         &outbox,
         profile::Profile {
@@ -124,7 +124,7 @@ fn cyclopedia_profile_refusal_removes_previously_confirmed_details() -> TestResu
     app.update();
     assert!(texts(&mut app).iter().any(|row| row.contains("Explorer")));
     click(&mut app, Kind::Refresh)?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     outbox.bevy_cyclopedia_result(&GatedCommandResult {
         command_id: 1,
         server_sequence: 2,
@@ -149,11 +149,11 @@ fn cyclopedia_profile_refusal_removes_previously_confirmed_details() -> TestResu
 fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::gallery;
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Tab(Tab::Familiars))?;
-    assert_eq!(command(&mut commands)?.payload, gallery::request(0));
+    assert_eq!(command(&outbox, &mut commands)?.payload, gallery::request(0));
     response(
         &outbox,
         gallery::Page {
@@ -177,7 +177,7 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
             .any(|row| row.contains("No confirmed familiars on this appearance page"))
     );
     click(&mut app, Kind::Next)?;
-    assert_eq!(command(&mut commands)?.payload, gallery::request(24));
+    assert_eq!(command(&outbox, &mut commands)?.payload, gallery::request(24));
     response(
         &outbox,
         gallery::Page {
@@ -208,7 +208,7 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
         .any(|(control, disabled)| control.kind == Kind::Next && disabled.is_some());
     assert!(next_disabled);
     click(&mut app, Kind::Previous)?;
-    assert_eq!(command(&mut commands)?.payload, gallery::request(0));
+    assert_eq!(command(&outbox, &mut commands)?.payload, gallery::request(0));
     Ok(())
 }
 
@@ -216,13 +216,13 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
 fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::items::{self, Location, Page, Row, filtered};
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, Vec::new());
     outbox.bevy_holdings_initialize();
     app.update();
     click(&mut app, Kind::Tab(Tab::Items))?;
     assert_eq!(
-        filtered::Query::decode(&command(&mut commands)?.payload)
+        filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
             .map_err(|e| format!("{e:?}"))?
             .offset,
         0
@@ -249,7 +249,7 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
     app.update();
     click(&mut app, Kind::Next)?;
     let next =
-        filtered::Query::decode(&command(&mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(next.offset, 24);
     let row = Row {
         definition: "oteryn:item.tibia.i3031".into(),
@@ -277,7 +277,7 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
     set_holdings_search(&mut app, "GoLd")?;
     click(&mut app, Kind::HoldingsFilter)?;
     let query =
-        filtered::Query::decode(&command(&mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (query.offset, query.search.as_str(), query.location),
         (0, "GoLd", None)
@@ -298,7 +298,7 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
     app.update();
     click(&mut app, Kind::HoldingsLocation(Some(Location::Stash)))?;
     let query =
-        filtered::Query::decode(&command(&mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (query.offset, query.search.as_str(), query.location),
         (0, "GoLd", Some(Location::Stash))
@@ -307,18 +307,27 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
 }
 
 #[test]
-fn refused_holdings_query_restores_confirmed_filters() -> TestResult {
+fn refused_holdings_query_preserves_draft_and_confirmed_page_and_location() -> TestResult {
+    run_holdings_scenario(false)
+}
+
+#[test]
+fn edited_back_holdings_draft_survives_the_submitted_search_reply() -> TestResult {
+    run_holdings_scenario(true)
+}
+
+fn run_holdings_scenario(edit_back: bool) -> TestResult {
     use std::time::Duration;
 
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?;
             runtime.block_on(async {
-                tokio::time::timeout(Duration::from_secs(10), refused_holdings_scenario())
+                tokio::time::timeout(Duration::from_secs(10), holdings_scenario(edit_back))
                     .await
                     .map_err(|error| error.to_string())?
                     .map_err(|error| error.to_string())
@@ -329,7 +338,7 @@ fn refused_holdings_query_restores_confirmed_filters() -> TestResult {
     Ok(())
 }
 
-async fn refused_holdings_scenario() -> TestResult {
+async fn holdings_scenario(edit_back: bool) -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::items::{
         Location, PAGE_SIZE, Page, Row, filtered,
     };
@@ -439,6 +448,61 @@ async fn refused_holdings_scenario() -> TestResult {
         .encode()
         .map_err(|error| format!("{error:?}"))
     };
+    if edit_back {
+        click(&mut app, Kind::Tab(Tab::Items))?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+        set_holdings_search(&mut app, "shield")?;
+        click(&mut app, Kind::HoldingsFilter)?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "shield", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+
+        set_holdings_search(&mut app, "sword")?;
+        click(&mut app, Kind::HoldingsFilter)?;
+        set_holdings_search(&mut app, "shield")?;
+        app.update();
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "sword", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+        let field = app
+            .world_mut()
+            .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+            .single(app.world())?;
+        assert_eq!(
+            field.value().to_string(),
+            "shield",
+            "the reply must preserve the edit made after submission"
+        );
+        click(&mut app, Kind::HoldingsFilter)?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "shield", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+        drop(app);
+        task.await?;
+        return Ok(());
+    }
     let stash = Some(Location::Stash);
     for (action, offset, search, location) in [
         (Kind::Tab(Tab::Items), 0, "", None),
@@ -481,7 +545,7 @@ async fn refused_holdings_scenario() -> TestResult {
             .world_mut()
             .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
             .single(app.world())?;
-        assert_eq!(field.value().to_string(), "gold");
+        assert_eq!(field.value().to_string(), search);
         let checked = app
             .world_mut()
             .query_filtered::<&Control, With<bevy::ui::Checked>>()
@@ -582,7 +646,7 @@ fn cyclopedia_window_uses_global_geometry_and_caption() -> TestResult {
 #[test]
 fn holdings_search_can_acquire_focus() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     response(&outbox, Vec::new());
     outbox.bevy_holdings_initialize();
     app.update();
@@ -590,5 +654,161 @@ fn holdings_search_can_acquire_focus() -> TestResult {
     let world = app.world_mut();
     let field = world.query_filtered::<Entity, With<cyclopedia::HoldingsSearch>>().single(world)?;
     crate::bevy_shell::ui::assert_editor_acquires_focus(world, field);
+    Ok(())
+}
+
+#[test]
+fn cyclopedia_badge_filters_follow_confirmed_earned_and_visibility() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::{Badge, badge_visibility};
+    let (mut app, mut commands, outbox) = fixture()?;
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(&mut app, Kind::Tab(Tab::Badges))?;
+    command(&outbox, &mut commands)?;
+    let [public, hidden, locked, ..] = Badge::ALL;
+    response(
+        &outbox,
+        badge_visibility::Reply {
+            earned: vec![public, hidden],
+            hidden: vec![hidden],
+        }
+        .encode()
+        .map_err(|_| "badge reply encode")?,
+    );
+    app.update();
+    let rows = [
+        format!("{} — Earned; public", public.name()),
+        format!("{} — Earned; hidden publicly", hidden.name()),
+        format!("{} — Locked", locked.name()),
+    ];
+    for (label, expected) in [
+        ("Earned", [true, true, false]),
+        ("Locked", [false, false, true]),
+        ("Public", [true, false, false]),
+        ("Hidden", [false, true, false]),
+        ("All", [true, true, true]),
+    ] {
+        let button = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
+            .ok_or_else(|| format!("missing {label} badge filter"))?;
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+        let displayed = texts(&mut app);
+        assert_eq!(rows.each_ref().map(|row| displayed.contains(row)), expected);
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn queued_cyclopedia_history_next_captures_recent_deaths_and_offset() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    assert_eq!(command(&outbox, &mut commands)?.payload, [1, 0, 0, 20]);
+    click(
+        &mut app,
+        Kind::Tab(Tab::Character(CharacterTab::RecentDeaths)),
+    )?;
+    click(&mut app, Kind::Next)?;
+    assert!(commands.try_recv().is_err());
+    response(&outbox, vec![]);
+    assert_eq!(command(&outbox, &mut commands)?.payload, [2, 0, 0, 20]);
+    response(&outbox, vec![]);
+    assert_eq!(command(&outbox, &mut commands)?.payload, [2, 20, 0, 20]);
+    Ok(())
+}
+
+#[test]
+fn queued_cyclopedia_holdings_reply_preserves_new_editor_draft() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Page, filtered};
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_holdings_initialize();
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    click(&mut app, Kind::Tab(Tab::Items))?;
+    command(&outbox, &mut commands)?;
+    let empty = filtered::Page {
+        holdings: Page { offset: 0, total: 0, rows: vec![] },
+        names: vec![],
+    }
+    .encode()
+    .map_err(|_| "holdings page")?;
+    response(&outbox, empty.clone());
+    app.update();
+
+    set_holdings_search(&mut app, "sword")?;
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|_| "sword query")?;
+    assert_eq!(sent.search, "sword");
+    app.update();
+    set_holdings_search(&mut app, "shield")?;
+    response(&outbox, empty);
+    app.update();
+    let field = app
+        .world_mut()
+        .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+        .single(app.world())?;
+    assert_eq!(field.value().to_string(), "shield");
+
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|_| "shield query")?;
+    assert_eq!(sent.search, "shield");
+    Ok(())
+}
+
+#[test]
+fn reply_bound_refused_search_keeps_submitted_draft_for_retry() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Page, filtered};
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_holdings_initialize();
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    click(&mut app, Kind::Tab(Tab::Items))?;
+    command(&outbox, &mut commands)?;
+    let empty = filtered::Page {
+        holdings: Page { offset: 0, total: 0, rows: vec![] },
+        names: vec![],
+    }
+    .encode()
+    .map_err(|_| "holdings page")?;
+    response(&outbox, empty.clone());
+    app.update();
+
+    set_holdings_search(&mut app, "sword")?;
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|_| "sword query")?;
+    assert_eq!(sent.search, "sword");
+    response(&outbox, empty);
+    app.update();
+    set_holdings_search(&mut app, "shield")?;
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|_| "submitted shield query")?;
+    assert_eq!(sent.search, "shield");
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Rejected,
+        payload: vec![],
+    });
+    app.update();
+    let field = app
+        .world_mut()
+        .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+        .single(app.world())?;
+    assert_eq!(field.value().to_string(), "shield");
+
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|_| "shield query")?;
+    assert_eq!(sent.search, "shield");
     Ok(())
 }

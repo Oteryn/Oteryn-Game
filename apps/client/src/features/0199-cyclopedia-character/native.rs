@@ -37,7 +37,7 @@ pub(in crate::play) fn display(p: &CyclopediaCharacterPanel) -> String {
     let badges = oteryn_client_ui::cyclopedia_character::badge_text(p);
     format!(
         "{}\r\n{}\r\n{}",
-        if p.pending || p.blessings.pending {
+        if p.request_pending() {
             tr!("Waiting for the server")
         } else if !p.selected {
             tr!("Feature unavailable in this session")
@@ -58,7 +58,7 @@ pub(in crate::play) fn submit(
     id: usize,
     values: [&str; 3],
 ) -> Option<FeatureCommand> {
-    if p.pending || p.blessings.pending || !p.selected {
+    if p.request_pending() || !p.selected {
         return None;
     }
     if matches!(id, 180..=185) || (p.augments.open && matches!(id, 112 | 113)) {
@@ -102,10 +102,7 @@ pub(in crate::play) fn submit(
         };
         Some((offset, limit, target))
     })();
-    let Some((offset, limit, target)) = parsed else {
-        p.feedback = Some(tr!("Enter a valid offset, page size 1-50 and target UUID"));
-        return None;
-    };
+    let (offset, limit, target) = parsed?;
     p.tab = tab;
     p.offset = offset;
     p.limit = limit;

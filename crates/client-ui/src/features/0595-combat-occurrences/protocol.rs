@@ -17,7 +17,7 @@ pub fn request_death_occurrence() -> FeatureCommand {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KillCredits {
     pub selected: bool,
-    pending: Option<PageRequest>,
+    pub(crate) pending: Option<PageRequest>,
     page: Option<(PageRequest, Vec<PlayerKillCredit>)>,
 }
 
@@ -92,6 +92,15 @@ pub(crate) fn apply_kill_credits(
         .pending
         .take()
         .ok_or(tr!("The server returned an invalid character view"))?;
+    apply_kill_credits_reply(state, page, result)
+}
+
+pub(crate) fn apply_kill_credits_reply(
+    state: &mut KillCredits,
+    page: PageRequest,
+    result: &GatedCommandResult,
+) -> Result<(), &'static str> {
+    state.cancel();
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

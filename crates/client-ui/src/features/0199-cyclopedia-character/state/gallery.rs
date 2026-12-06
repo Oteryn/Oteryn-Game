@@ -19,9 +19,14 @@ pub struct Gallery {
     pub owned_selected: bool,
     pub outfit_source: Option<Source>,
     pub sources: Vec<u8>,
-    pending_owned: Option<Query>,
+    pub(super) pending_owned: Option<Query>,
 }
 impl Gallery {
+    pub fn cancel_request(&mut self) {
+        self.pending_offset = None;
+        self.pending_owned = None;
+    }
+
     pub fn source_filters() -> impl Iterator<Item = (Option<Source>, &'static str)> {
         std::iter::once((None, "All")).chain(
             owned::SOURCES
@@ -86,7 +91,6 @@ fn request_page(
     outfit_source: Option<Source>,
 ) -> Option<FeatureCommand> {
     if p.target.is_some() {
-        p.feedback = Some("The appearance gallery is available for your own character");
         return None;
     }
     let owned = p.gallery.owned_selected.then_some(Query {
@@ -110,6 +114,18 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
     if !p.pending {
         return false;
     }
+    let Some(offset) = wanted else { return false };
+    apply_reply(p, offset, query, result, false)
+}
+
+pub(super) fn apply_reply(
+    p: &mut CyclopediaCharacterPanel,
+    offset: u16,
+    query: Option<Query>,
+    result: &GatedCommandResult,
+    keep_page_on_refusal: bool,
+) -> bool {
+    p.gallery.cancel_request();
     p.pending = false;
     let accepted = matches!(
         result.status,
@@ -125,10 +141,12 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
                 .map(|page| (page, Vec::new())),
         })
         .flatten()
-        .filter(|(page, _)| Some(page.offset) == wanted);
+        .filter(|(page, _)| page.offset == offset);
     let Some((page, sources)) = page else {
-        p.gallery.page = None;
-        p.gallery.sources.clear();
+        if accepted || !keep_page_on_refusal {
+            p.gallery.page = None;
+            p.gallery.sources.clear();
+        }
         p.feedback = Some(if accepted {
             "The server returned an invalid appearance gallery"
         } else {

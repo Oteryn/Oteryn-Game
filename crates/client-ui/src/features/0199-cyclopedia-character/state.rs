@@ -3,6 +3,7 @@ use oteryn_client_runtime::cyclopedia_character::CharacterTab;
 pub struct CyclopediaCharacterPanel {
     pub protection: super::Protection,
     pub items: super::ItemSummary,
+    pub inbox_items: super::ItemSummary,
     pub gallery: super::Gallery,
     pub badges: Option<Vec<u8>>,
     pub badge_filter: BadgeFilter,
@@ -29,6 +30,8 @@ pub struct CyclopediaCharacterPanel {
     pub profile_pending: bool,
     pub badges_open: bool,
     pub offset: u16,
+    /// Offset of the history rows published by the last accepted reply.
+    pub displayed_offset: Option<u16>,
     pub limit: u8,
     pub target: Option<[u8; 16]>,
     pub result: Option<String>,
@@ -46,7 +49,7 @@ pub struct CyclopediaCharacterPanel {
     pub vocation_id: Option<u8>,
     /// Last confirmed self vocation, independent of the profile being inspected.
     pub own_vocation_id: Option<u8>,
-    pub own_vocation_pending: bool,
+    pub own_statistics: OwnStatistics,
     pub kill_filter: Option<oteryn_client_runtime::cyclopedia_character::KillStatus>,
     pub feedback: Option<&'static str>,
 }
@@ -55,6 +58,7 @@ impl Default for CyclopediaCharacterPanel {
         Self {
             protection: Default::default(),
             items: Default::default(),
+            inbox_items: Default::default(),
             gallery: Default::default(),
             badges: None,
             badge_filter: Default::default(),
@@ -81,6 +85,7 @@ impl Default for CyclopediaCharacterPanel {
             profile_pending: false,
             badges_open: false,
             offset: 0,
+            displayed_offset: None,
             limit: 20,
             target: None,
             result: None,
@@ -95,10 +100,108 @@ impl Default for CyclopediaCharacterPanel {
             extensions: TabExtensions::default(),
             vocation_id: None,
             own_vocation_id: None,
-            own_vocation_pending: false,
+            own_statistics: Default::default(),
             kill_filter: None,
             feedback: None,
         }
+    }
+}
+
+/// The active Cyclopedia statistics request and the retained Journal outcome.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnStatistics {
+    next_request_id: u64,
+    pending: Option<StatisticsRequest>,
+    refusal: Option<(u64, OwnStatisticsRefusal)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnStatisticsStatus {
+    Ready,
+    Queued,
+    Pending,
+    Refused {
+        request_id: u64,
+        reason: OwnStatisticsRefusal,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnStatisticsRefusal {
+    Rejected,
+    Expired,
+    InvalidVocation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StatisticsRequest {
+    id: u64,
+    journal: bool,
+}
+
+impl OwnStatistics {
+    pub fn pending_id(self) -> Option<u64> {
+        self.pending.map(|request| request.id)
+    }
+
+    pub fn lookup_pending(self) -> bool {
+        self.journal_request_id().is_some()
+    }
+
+    pub fn status(self, hud_pending: bool) -> OwnStatisticsStatus {
+        if self.pending.is_some() || hud_pending {
+            OwnStatisticsStatus::Pending
+        } else if let Some((request_id, reason)) = self.refusal {
+            OwnStatisticsStatus::Refused { request_id, reason }
+        } else {
+            OwnStatisticsStatus::Ready
+        }
+    }
+
+    pub fn cancel_pending(&mut self) {
+        self.pending = None;
+    }
+
+    /// Starts a self-statistics request in the ordering shared by all client callers.
+    pub fn begin_request(&mut self) -> u64 {
+        self.next_request_id = self.next_request_id.wrapping_add(1);
+        self.refusal = None;
+        self.next_request_id
+    }
+
+    pub(super) fn begin_cyclopedia(&mut self, journal: bool) {
+        let id = self.begin_request();
+        self.pending = Some(StatisticsRequest { id, journal });
+    }
+
+    pub(super) fn complete_cyclopedia(&mut self, request_id: u64) -> bool {
+        if self.pending_id() != Some(request_id) {
+            return false;
+        }
+        self.pending = None;
+        true
+    }
+
+    pub(super) fn journal_request_id(self) -> Option<u64> {
+        self.pending
+            .filter(|request| request.journal)
+            .map(|request| request.id)
+    }
+
+    pub fn refuse(&mut self, request_id: u64, reason: OwnStatisticsRefusal) {
+        self.refusal = Some((request_id, reason));
+    }
+}
+
+impl CyclopediaCharacterPanel {
+    pub fn request_pending(&self) -> bool {
+        self.pending || self.blessings.pending
+    }
+
+    /// Publish a confirmed result after the caller resolves its own request record.
+    pub fn confirm_own_statistics(&mut self, vocation: Option<u8>) {
+        self.own_statistics.refusal = None;
+        self.own_vocation_id = vocation.or(self.own_vocation_id);
     }
 }
 
@@ -148,6 +251,7 @@ impl CyclopediaCharacterPanel {
             self.store = None;
             self.history.clear();
             self.history_tab = None;
+            self.displayed_offset = None;
             self.misc_resources_due = false;
         }
     }

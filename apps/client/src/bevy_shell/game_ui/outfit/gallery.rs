@@ -59,7 +59,7 @@ pub(super) fn activate(action: &Action, link: &crate::play::PlayLink, state: &mu
             }
         }
         Action::Page(intent) => {
-            link.cyclopedia_character_request(*intent);
+            link.outfit_gallery_request(*intent);
         }
         Action::Familiar(look) => {
             if !gallery.model.page.as_ref().is_some_and(|page| {

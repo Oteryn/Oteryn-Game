@@ -8,7 +8,6 @@ fn command(p: &mut CyclopediaCharacterPanel, page: u32) -> Option<FeatureCommand
     let Ok(page) = u8::try_from(page) else {
         p.achievements.pending = None;
         p.achievements.catalog.collecting = false;
-        p.achievements.error = Some(tr!("The achievement list exceeded its page limit"));
         return None;
     };
     p.pending = true;
@@ -27,7 +26,7 @@ fn command(p: &mut CyclopediaCharacterPanel, page: u32) -> Option<FeatureCommand
     })
 }
 pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<FeatureCommand> {
-    if !p.selected || p.pending {
+    if !p.selected || p.request_pending() {
         return None;
     }
     p.achievements.selected = p.selected;
@@ -39,7 +38,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     command(p, page)
 }
 pub fn next_request(p: &mut CyclopediaCharacterPanel) -> Option<FeatureCommand> {
-    if !p.selected || p.pending {
+    if !p.selected || p.request_pending() {
         return None;
     }
     let page = browser::catalog_next_request(&mut p.achievements)?;
@@ -49,6 +48,18 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
     if !p.pending {
         return false;
     }
+    let Some(wanted) = p.achievements.pending else {
+        return false;
+    };
+    apply_reply(p, wanted, p.target, r)
+}
+
+pub(super) fn apply_reply(
+    p: &mut CyclopediaCharacterPanel,
+    wanted: u32,
+    target: Option<[u8; 16]>,
+    r: &GatedCommandResult,
+) -> bool {
     p.pending = false;
     p.achievement_pending = false;
     let page = matches!(
@@ -57,15 +68,16 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
     )
     .then(|| AchievementPage::decode(&r.payload).ok())
     .flatten()
-    .filter(|page| p.target.is_none_or(|target| page.character == target))
+    .filter(|page| target.is_none_or(|target| page.character == target))
     .filter(|page| {
         p.achievement_profile
             .as_ref()
             .is_none_or(|(id, name)| *id == page.character && *name == page.name)
     });
     let Some(page) = page else {
-        browser::apply_result(
+        browser::apply_page_result(
             &mut p.achievements,
+            wanted,
             &oteryn_client_runtime::account_achievements::Response::Refused,
         );
         p.feedback = Some(tr!(
@@ -74,8 +86,9 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         return false;
     };
     p.achievement_profile = Some((page.character, page.name));
-    browser::apply_result(
+    browser::apply_page_result(
         &mut p.achievements,
+        wanted,
         &oteryn_client_runtime::account_achievements::Response::Page(page.page),
     );
     p.feedback = p.achievements.error;
