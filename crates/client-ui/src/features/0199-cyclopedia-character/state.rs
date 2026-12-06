@@ -46,8 +46,7 @@ pub struct CyclopediaCharacterPanel {
     pub vocation_id: Option<u8>,
     /// Last confirmed self vocation, independent of the profile being inspected.
     pub own_vocation_id: Option<u8>,
-    pub own_vocation_pending: bool,
-    pub own_vocation_error: Option<&'static str>,
+    pub own_statistics: OwnStatistics,
     pub kill_filter: Option<oteryn_client_runtime::cyclopedia_character::KillStatus>,
     pub feedback: Option<&'static str>,
 }
@@ -96,11 +95,59 @@ impl Default for CyclopediaCharacterPanel {
             extensions: TabExtensions::default(),
             vocation_id: None,
             own_vocation_id: None,
-            own_vocation_pending: false,
-            own_vocation_error: None,
+            own_statistics: Default::default(),
             kill_filter: None,
             feedback: None,
         }
+    }
+}
+
+/// The latest self-statistics request in this session, including its retained Journal outcome.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnStatistics {
+    request_id: u64,
+    phase: StatisticsPhase,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum StatisticsPhase {
+    #[default]
+    Idle,
+    Pending {
+        journal: bool,
+    },
+    Refused(&'static str),
+}
+
+impl OwnStatistics {
+    pub fn pending_id(self) -> Option<u64> {
+        matches!(self.phase, StatisticsPhase::Pending { .. }).then_some(self.request_id)
+    }
+
+    pub fn journal_pending(self) -> bool {
+        self.phase == (StatisticsPhase::Pending { journal: true })
+    }
+
+    pub fn refusal(self) -> Option<&'static str> {
+        match self.phase {
+            StatisticsPhase::Refused(message) => Some(message),
+            _ => None,
+        }
+    }
+
+    pub fn cancel_pending(&mut self) {
+        if self.pending_id().is_some() {
+            self.phase = StatisticsPhase::Idle;
+        }
+    }
+
+    pub(super) fn begin(&mut self, journal: bool) {
+        self.request_id = self.request_id.wrapping_add(1);
+        self.phase = StatisticsPhase::Pending { journal };
+    }
+
+    pub(super) fn refuse(&mut self, message: &'static str) {
+        self.phase = StatisticsPhase::Refused(message);
     }
 }
 

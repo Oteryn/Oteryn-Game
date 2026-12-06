@@ -301,17 +301,30 @@ fn project(
         );
         state.missions.clone_from(&projection.missions);
     }
+    let vocation_status = if tab == Tab::Spells {
+        let statistics = play.link.own_statistics();
+        statistics.refusal().or_else(|| {
+            statistics
+                .journal_pending()
+                .then_some(actions::WAITING_FOR_VOCATION)
+        })
+    } else {
+        None
+    };
+    let status_text = vocation_status.unwrap_or_else(|| {
+        if state.feedback.is_empty() {
+            projection.status.as_str()
+        } else {
+            state.feedback.as_str()
+        }
+    });
     for (mut text, detail, status, tracker) in &mut text {
         let value = if detail {
             Some(projection.detail.as_str())
         } else if tracker {
             Some(projection.tracker.as_str())
         } else if status {
-            Some(if state.feedback.is_empty() {
-                projection.status.as_str()
-            } else {
-                state.feedback.as_str()
-            })
+            Some(status_text)
         } else {
             None
         };

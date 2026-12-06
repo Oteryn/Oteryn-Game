@@ -500,7 +500,122 @@ fn spell_list_group_change_keeps_pending_vocation_refusal_visible() -> Result {
     check_refused_statistics_reply(true)
 }
 
+const STATS_REFUSAL: &str = "The server refused the character statistics request.";
+
 fn check_refused_statistics_reply(change_group: bool) -> Result {
+    let (mut app, mut commands, outbox, request_id) = start_vocation_lookup()?;
+    if change_group {
+        change_spell_group(&mut app, &mut commands)?;
+        app.update();
+    }
+    refuse_statistics(&outbox, request_id);
+    app.update();
+    app.update();
+    assert!(
+        journal_status_is(&mut app, STATS_REFUSAL),
+        "Journal status should show the statistics refusal"
+    );
+    Ok(())
+}
+
+#[test]
+fn spell_list_group_change_between_completion_and_projection_keeps_refusal_visible() -> Result {
+    let (mut app, mut commands, outbox, request_id) = start_vocation_lookup()?;
+    refuse_statistics(&outbox, request_id);
+    app.world_mut().run_schedule(PostUpdate);
+    change_spell_group(&mut app, &mut commands)?;
+    app.update();
+    assert!(
+        journal_status_is(&mut app, STATS_REFUSAL),
+        "Group erased the completed statistics refusal before projection"
+    );
+    app.update();
+    assert!(journal_status_is(&mut app, STATS_REFUSAL));
+    Ok(())
+}
+
+#[test]
+fn spell_list_reopened_after_newer_general_stats_success_has_no_stale_refusal() -> Result {
+    use oteryn_client_runtime::cyclopedia_character::{GeneralStats, TabExtension, TabView};
+
+    let (mut app, mut commands, outbox, original_id) = start_vocation_lookup()?;
+    activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
+    app.update();
+    refuse_statistics(&outbox, original_id);
+    app.update();
+
+    let event = oteryn_input_actions::NormalizedInputEvent::Key {
+        code: oteryn_input_actions::KeyCode::new(24)?,
+        state: oteryn_input_actions::ButtonState::Pressed,
+        modifiers: oteryn_input_actions::Modifiers::one(oteryn_input_actions::Modifier::Control),
+        repeat: false,
+    };
+    assert!(journal_play_link(&app)?.window_toggle("0199-cyclopedia-character-open", &[event]));
+    app.update();
+    let PlayCommand::Feature(request) = commands.try_recv()? else {
+        return Err("expected Cyclopedia General stats request".into());
+    };
+    assert_eq!((request.capability, request.kind), (199, 388));
+    assert_eq!(request.payload, [1, 0, 0, 20]);
+    let request_id = outbox
+        .bevy_own_statistics_request_id(&request)
+        .ok_or("pending General stats request")?;
+    assert_ne!(request_id, original_id);
+    refuse_statistics(&outbox, original_id);
+    assert_eq!(
+        outbox.bevy_own_statistics_request_id(&request),
+        Some(request_id),
+        "A stale completion must leave the newer request pending"
+    );
+    outbox.bevy_cyclopedia_result_for_request(
+        request_id,
+        &GatedCommandResult {
+            command_id: 3,
+            server_sequence: 3,
+            ..result(
+                TabView::GeneralStats(GeneralStats::default())
+                    .encode_extended(&TabExtension {
+                        vocation_id: Some(7),
+                        deaths: None,
+                    })
+                    .map_err(|_| "general stats")?,
+            )
+        },
+    );
+    assert_eq!(
+        journal_play_link(&app)?
+            .cyclopedia_character_panel()
+            .own_vocation_id,
+        Some(7)
+    );
+    app.update();
+    assert!(journal_play_link(&app)?.window_toggle("0199-cyclopedia-character-open", &[]));
+    open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
+    app.update();
+    app.update();
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<Status>>()
+            .iter(app.world())
+            .next()
+            .is_some(),
+        "Spell List status must be visible after reopening"
+    );
+    assert!(
+        !journal_status_is(&mut app, STATS_REFUSAL),
+        "The newer statistics success must clear the old refusal"
+    );
+    Ok(())
+}
+
+type VocationLookup = (
+    App,
+    tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    crate::play::Outbox,
+    u64,
+);
+
+fn start_vocation_lookup() -> std::result::Result<VocationLookup, Box<dyn std::error::Error>> {
     let (mut owner, mut commands, outbox) = host()?;
     outbox.bevy_cyclopedia_initialize(true, true, false);
     outbox.bevy_journal_spellbook_select();
@@ -524,6 +639,7 @@ fn check_refused_statistics_reply(change_group: bool) -> Result {
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
+    super::super::super::cyclopedia::install(&mut app);
     app.update();
     let button = app
         .world_mut()
@@ -536,43 +652,64 @@ fn check_refused_statistics_reply(change_group: bool) -> Result {
         return Err("expected self stats request".into());
     };
     assert_eq!(request.payload, [1, 0, 0, 20]);
+    let request_id = outbox
+        .bevy_own_statistics_request_id(&request)
+        .ok_or("pending vocation request")?;
     app.update();
-    let mut feedback = app.world_mut().query_filtered::<&Text, With<Status>>();
-    assert!(
-        feedback
-            .iter(app.world())
-            .any(|text| text.0.contains("Waiting for character vocation"))
-    );
+    assert!(journal_status_is(&mut app, actions::WAITING_FOR_VOCATION));
+    Ok((app, commands, outbox, request_id))
+}
 
-    if change_group {
-        let group = app
-            .world_mut()
-            .query::<(Entity, &Action)>()
-            .iter(app.world())
-            .find_map(|(entity, action)| matches!(action.kind, Kind::Group).then_some(entity))
-            .ok_or("Group control")?;
-        app.world_mut().trigger(Activate { entity: group });
-        let PlayCommand::Feature(request) = commands.try_recv()? else {
-            return Err("expected Group filter request".into());
-        };
-        assert_eq!(
-            SpellQuery::decode(&request.payload).ok_or("query")?.group,
-            1
-        );
-        app.update();
-    }
+fn journal_status_is(app: &mut App, expected: &str) -> bool {
+    app.world_mut()
+        .query_filtered::<&Text, With<Status>>()
+        .iter(app.world())
+        .any(|text| text.0 == expected)
+}
 
-    outbox.bevy_cyclopedia_result(&GatedCommandResult {
-        status: CommandStatus::Rejected,
-        ..result(vec![])
-    });
-    app.update();
-    app.update();
-    assert!(
-        feedback
-            .iter(app.world())
-            .any(|text| text.0 == "The server refused the character statistics request."),
-        "Journal status should show the statistics refusal"
+fn activate_spell_control(app: &mut App, matches_kind: impl Fn(Kind) -> bool) -> Result {
+    let control = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| matches_kind(action.kind).then_some(entity))
+        .ok_or("missing Spell List control")?;
+    app.world_mut().trigger(Activate { entity: control });
+    Ok(())
+}
+
+fn change_spell_group(
+    app: &mut App,
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Result {
+    activate_spell_control(app, |kind| matches!(kind, Kind::Group))?;
+    let PlayCommand::Feature(request) = commands.try_recv()? else {
+        return Err("expected Group filter request".into());
+    };
+    assert_eq!(
+        SpellQuery::decode(&request.payload).ok_or("query")?.group,
+        1
     );
     Ok(())
+}
+
+fn refuse_statistics(outbox: &crate::play::Outbox, request_id: u64) {
+    outbox.bevy_cyclopedia_result_for_request(
+        request_id,
+        &GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: CommandStatus::Rejected,
+            ..result(vec![])
+        },
+    );
+}
+
+fn journal_play_link(app: &App) -> std::result::Result<&crate::play::PlayLink, &'static str> {
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .map(|play| &play.link)
+        .ok_or("play")
 }

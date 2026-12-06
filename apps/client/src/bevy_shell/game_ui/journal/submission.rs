@@ -47,28 +47,6 @@ pub(super) fn finish(
     fields: Query<(Entity, &Field, &EditableText)>,
     guard: ModalGuard,
 ) {
-    finish_pending_action(&mut owner, &mut state, &fields, &guard);
-    if state
-        .key
-        .is_some_and(|key| key.tab == Tab::Spells && key.generation == owner.generation())
-        && let Some(play) = &owner.play
-    {
-        if let Some(error) = play.link.take_own_vocation_error() {
-            state.feedback = error.into();
-        } else if state.feedback == actions::WAITING_FOR_VOCATION
-            && !play.link.cyclopedia_character_panel().own_vocation_pending
-        {
-            state.feedback.clear();
-        }
-    }
-}
-
-fn finish_pending_action(
-    owner: &mut HostOwner,
-    state: &mut State,
-    fields: &Query<(Entity, &Field, &EditableText)>,
-    guard: &ModalGuard,
-) {
     let Some(pending) = state.pending.take() else {
         return;
     };
@@ -103,5 +81,10 @@ fn finish_pending_action(
         state.pending = Some(pending);
         return;
     }
-    actions::perform(owner, state, pending.action, &actions::values(fields));
+    actions::perform(
+        &mut owner,
+        &mut state,
+        pending.action,
+        &actions::values(&fields),
+    );
 }

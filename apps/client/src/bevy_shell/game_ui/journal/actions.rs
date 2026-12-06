@@ -207,14 +207,13 @@ pub(super) fn perform(
             let sent = link.cyclopedia_character_request(
                 oteryn_client_ui::cyclopedia_character::Intent::OwnVocation,
             );
-            state.feedback = if sent || panel.own_vocation_pending {
-                WAITING_FOR_VOCATION
-            } else {
-                link.cyclopedia_character_panel()
+            if !sent && !panel.own_statistics.journal_pending() {
+                state.feedback = link
+                    .cyclopedia_character_panel()
                     .feedback
                     .unwrap_or("Character statistics could not be requested. Try again.")
+                    .into();
             }
-            .into();
             return false;
         };
         Some(id)

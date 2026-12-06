@@ -1,5 +1,8 @@
 use crate::play::{Outbox, mailbox::lock};
-use oteryn_client_runtime::raw_feature::GatedCommandResult;
+use oteryn_client_runtime::{
+    cyclopedia_character::{CharacterTab, decode_tab_request},
+    raw_feature::{FeatureCommand, GatedCommandResult},
+};
 impl Outbox {
     pub(in crate::play) fn blessings_details_initialize(&self, selected: bool) {
         lock(&self.0)
@@ -58,8 +61,27 @@ impl Outbox {
     pub(in crate::play) fn holdings_initialize(&self, selected: bool) {
         lock(&self.0).cyclopedia_character.holdings_selected = selected;
     }
-    pub(in crate::play) fn cyclopedia_character_result(&self, result: &GatedCommandResult) {
+    /// Capture the local request ID before the session awaits its wire-validated reply.
+    pub(in crate::play) fn own_statistics_request_id(&self, command: &FeatureCommand) -> Option<u64> {
+        if command.capability != 199
+            || command.kind != 388
+            || !decode_tab_request(&command.payload)
+                .is_ok_and(|query| query.tab == CharacterTab::GeneralStats && query.target.is_none())
+        {
+            return None;
+        }
+        lock(&self.0).cyclopedia_character.own_statistics.pending_id()
+    }
+
+    pub(in crate::play) fn cyclopedia_character_result_for_request(
+        &self,
+        statistics_request_id: Option<u64>,
+        result: &GatedCommandResult,
+    ) {
         let mut mailbox = lock(&self.0);
+        if mailbox.cyclopedia_character.own_statistics.pending_id() != statistics_request_id {
+            return;
+        }
         if mailbox.store_inbox_refresh_pending
             && mailbox
                 .cyclopedia_character
@@ -75,6 +97,12 @@ impl Outbox {
             &mut mailbox.cyclopedia_character,
             result,
         );
+    }
+
+    #[cfg(test)]
+    pub(in crate::play) fn cyclopedia_character_result(&self, result: &GatedCommandResult) {
+        let request_id = lock(&self.0).cyclopedia_character.own_statistics.pending_id();
+        self.cyclopedia_character_result_for_request(request_id, result);
     }
 }
 impl Outbox {
@@ -109,5 +137,15 @@ impl Outbox {
     }
     pub(crate) fn bevy_cyclopedia_result(&self, result: &GatedCommandResult) {
         self.cyclopedia_character_result(result);
+    }
+    pub(crate) fn bevy_own_statistics_request_id(&self, command: &FeatureCommand) -> Option<u64> {
+        self.own_statistics_request_id(command)
+    }
+    pub(crate) fn bevy_cyclopedia_result_for_request(
+        &self,
+        request_id: u64,
+        result: &GatedCommandResult,
+    ) {
+        self.cyclopedia_character_result_for_request(Some(request_id), result);
     }
 }

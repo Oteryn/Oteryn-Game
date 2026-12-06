@@ -228,6 +228,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::Feature(command)) => {
                 if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
+                let statistics_request_id = outbox.own_statistics_request_id(&command);
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
                 #[cfg(bevy_shell)]
@@ -274,7 +275,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                             outbox.logged_out();
                             return;
                         }
-                        _ => feature_result::apply_feature_result(&outbox, &command, &result),
+                        _ => feature_result::apply_feature_result(&outbox, &command, &result, statistics_request_id),
                     }
                     if !publish(&mut session, &outbox, &mut held) {
                         outbox.apply_live_status(&command, &result);

@@ -56,8 +56,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
             None,
         )?;
         p.pending = true;
-        p.own_vocation_pending = true;
-        p.own_vocation_error = None;
+        p.own_statistics.begin(true);
         return Some(FeatureCommand {
             capability: 199,
             kind: 388,
@@ -196,6 +195,11 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     } else {
         p.tab
     });
+    if p.requested_tab == Some(cyclopedia_character::CharacterTab::GeneralStats)
+        && p.target.is_none()
+    {
+        p.own_statistics.begin(false);
+    }
     p.pending = true;
     p.command_kind = kind;
     p.feedback = None;
@@ -227,7 +231,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         p.feedback = crate::combat_occurrences::apply_kill_credits(&mut p.kill_credits, r).err();
         return p.feedback.is_none();
     }
-    if std::mem::take(&mut p.own_vocation_pending) {
+    if p.own_statistics.journal_pending() {
         p.pending = false;
         if matches!(
             r.status,
@@ -236,9 +240,10 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
             decode_general(&r.payload, p.extensions, p.movement_speed_selected)
         {
             p.own_vocation_id = Some(id);
+            p.own_statistics.cancel_pending();
             return true;
         }
-        p.own_vocation_error = Some(match r.status {
+        p.own_statistics.refuse(match r.status {
             CommandStatus::Rejected => "The server refused the character statistics request.",
             CommandStatus::DuplicateOutcomeExpired => "The character statistics request expired.",
             CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
@@ -296,6 +301,8 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
     p.pending = false;
     let tab = p.requested_tab.take();
     let auxiliary = std::mem::take(&mut p.auxiliary_pending);
+    let own_stats = p.own_statistics.pending_id().is_some();
+    p.own_statistics.cancel_pending();
     if !pending {
         return false;
     }
@@ -314,8 +321,8 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
             return false;
         };
         p.vocation_id = vocation.or(p.vocation_id);
-        if p.target.is_none() {
-            p.own_vocation_id = p.vocation_id;
+        if own_stats {
+            p.own_vocation_id = vocation.or(p.own_vocation_id);
         }
         p.misc_general = Some(stats);
         p.feedback = None;
@@ -362,8 +369,8 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
                     return false;
                 };
                 p.vocation_id = vocation.or(p.vocation_id);
-                if p.target.is_none() {
-                    p.own_vocation_id = p.vocation_id;
+                if own_stats {
+                    p.own_vocation_id = vocation.or(p.own_vocation_id);
                 }
                 p.movement_speed = speed.filter(|_| p.target.is_none());
                 Some(stats)

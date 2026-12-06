@@ -11,8 +11,8 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn take_own_vocation_error(&self) -> Option<&'static str> {
-        lock(&self.mailbox).cyclopedia_character.own_vocation_error.take()
+    pub(crate) fn own_statistics(&self) -> oteryn_client_ui::cyclopedia_character::OwnStatistics {
+        lock(&self.mailbox).cyclopedia_character.own_statistics
     }
 
     /// True when a command was sent; false when the builder refused (for example, while pending).
@@ -42,7 +42,7 @@ impl PlayLink {
         }
         if self.commands.send(PlayCommand::Feature(command)).is_err() {
             mailbox.cyclopedia_character.pending = false;
-            mailbox.cyclopedia_character.own_vocation_pending = false;
+            mailbox.cyclopedia_character.own_statistics.cancel_pending();
             mailbox.cyclopedia_character.kill_credits.cancel();
             mailbox.cyclopedia_character.feedback = Some(tr!("The session has ended"));
             return false;

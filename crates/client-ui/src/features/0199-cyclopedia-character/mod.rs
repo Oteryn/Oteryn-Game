@@ -35,7 +35,9 @@ pub use profile::{ProfileRow, profile_heading, profile_rows};
 pub use protocol::{
     BlessingsPanel, Intent, apply_blessing_holdings, apply_result, request, request_blessings,
 };
-pub use state::{BadgeFilter, BadgeRow, CyclopediaCharacterPanel, HistoryRow, TabExtensions};
+pub use state::{
+    BadgeFilter, BadgeRow, CyclopediaCharacterPanel, HistoryRow, OwnStatistics, TabExtensions,
+};
 pub use view::{
     CombatRow, badge_rows, badge_text, blessings_text, combat_detail, combat_rows, history_rows,
     misc_bars, misc_cards, overview_bars, overview_cards, panel_text, store_blessings, store_cards,

@@ -56,7 +56,7 @@ impl Mailbox {
         self.containers.pending = Default::default();
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
-        self.cyclopedia_character.own_vocation_pending = false;
+        self.cyclopedia_character.own_statistics.cancel_pending();
         self.cyclopedia_character.kill_credits.clear_page();
         self.cyclopedia_character.movement_speed = None;
         self.cyclopedia_character.own_vocation_id = None;

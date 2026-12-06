@@ -10,6 +10,7 @@ pub(super) fn apply_feature_result(
     outbox: &Outbox,
     command: &FeatureCommand,
     result: &GatedCommandResult,
+    statistics_request_id: Option<u64>,
 ) {
     match command.capability {
         7 => outbox.console_result(result),
@@ -63,7 +64,7 @@ pub(super) fn apply_feature_result(
         148 if command.kind == 6121 => outbox.gem_presentation_result(command, result),
         148 => outbox.wheel_presentation_result(command, result),
         197 => outbox.cyclopedia_tracker_result(result),
-        199 => outbox.cyclopedia_character_result(result),
+        199 => outbox.cyclopedia_character_result_for_request(statistics_request_id, result),
         225 => outbox.boss_difficulty_result(result),
         497 => outbox.sanction_record_result(result),
         512 => outbox.channel_switch_result(command, result),
@@ -94,7 +95,7 @@ pub(super) fn apply_feature_result(
         595 if command.kind == oteryn_session::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE => {
             outbox.death_occurrence_result(result)
         }
-        595 => outbox.cyclopedia_character_result(result),
+        595 => outbox.cyclopedia_character_result_for_request(None, result),
         #[cfg(bevy_shell)]
         oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1 => {
             outbox.managed_move_result(result)
