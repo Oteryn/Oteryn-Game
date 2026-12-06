@@ -113,16 +113,6 @@ pub(super) async fn run(
     );
     assert_eq!(harness.count("game_character_concoction_effects").await?, 1);
     assert_eq!(harness.count("game_drome_cube_uses").await?, 0);
-    let cooldown = owner
-        .action_bar_cooldowns_page(
-            cases::admitted(owner, actor, session)?,
-            &[oteryn_gameplay_items::concoctions::Concoction::KooldownAid.item_id()],
-        )
-        .await
-        .ok_or("action-bar cooldown reply")?;
-    let cooldown = oteryn_protocol_oteryn::action_bar_cooldowns::decode_reply(&cooldown)
-        .ok_or("decode action-bar cooldown reply")?;
-    assert!(cooldown[0].remaining_ms > 0);
 
     // A settled historical result is not permission to reset a later spell.
     let later = armed(after)?;
@@ -220,16 +210,6 @@ pub(super) async fn run(
     drop(authority);
     drop(seal);
     drop(root);
-    let relogged = owner
-        .action_bar_cooldowns_page(
-            cases::admitted(owner, actor, session)?,
-            &[oteryn_gameplay_items::concoctions::Concoction::KooldownAid.item_id()],
-        )
-        .await
-        .ok_or("relogged action-bar cooldown reply")?;
-    let relogged = oteryn_protocol_oteryn::action_bar_cooldowns::decode_reply(&relogged)
-        .ok_or("decode relogged action-bar cooldown reply")?;
-    assert!(relogged[0].remaining_ms > 0);
     assert_eq!(
         snapshot(owner, actor, session).await?,
         later,
@@ -264,16 +244,6 @@ pub(super) async fn run(
     assert_eq!(boundary.results, vec![UseDisposition::Exhausted]);
     assert_eq!(next_quantity(harness).await?, 1);
     effect_clock(harness, 86_400).await?;
-    let expired = owner
-        .action_bar_cooldowns_page(
-            cases::admitted(owner, actor, session)?,
-            &[oteryn_gameplay_items::concoctions::Concoction::KooldownAid.item_id()],
-        )
-        .await
-        .ok_or("expired action-bar cooldown reply")?;
-    let expired = oteryn_protocol_oteryn::action_bar_cooldowns::decode_reply(&expired)
-        .ok_or("decode expired action-bar cooldown reply")?;
-    assert_eq!(expired[0].remaining_ms, 0);
     let ready = wire::exchange(owner, boundary.retained, std::slice::from_ref(&next)).await?;
     assert_eq!(ready.results, vec![UseDisposition::Committed]);
     assert_eq!(ready.notices, vec![TutorialNotice::StatusText(TEXT.into())]);
@@ -295,7 +265,7 @@ pub(super) async fn run(
     Ok(())
 }
 
-fn armed(now: SemanticTimeMicros) -> TestResult<Cooldowns> {
+pub(super) fn armed(now: SemanticTimeMicros) -> TestResult<Cooldowns> {
     let future = now.checked_add(3_600_000_000).map_err(debug)?;
     Ok(Cooldowns {
         spells: [
@@ -312,7 +282,7 @@ fn armed(now: SemanticTimeMicros) -> TestResult<Cooldowns> {
     })
 }
 
-async fn install(
+pub(super) async fn install(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -375,7 +345,7 @@ async fn next_quantity(harness: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-async fn effect_clock(harness: &Harness, seconds: i64) -> TestResult {
+pub(super) async fn effect_clock(harness: &Harness, seconds: i64) -> TestResult {
     // format(%L) quotes a database timestamp, never interpolated user text.
     let ddl: String = sqlx::query_scalar(
         "SELECT format('CREATE OR REPLACE FUNCTION public.game_daily_effect_now() \

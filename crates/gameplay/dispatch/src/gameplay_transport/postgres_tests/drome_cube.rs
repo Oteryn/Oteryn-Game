@@ -21,6 +21,8 @@ use tokio::sync::Mutex;
 
 #[path = "drome_cube/cases.rs"]
 mod cases;
+#[path = "drome_cube/concoction_action_bar_cooldown.rs"]
+mod concoction_action_bar_cooldown;
 #[path = "drome_cube/fixture.rs"]
 mod fixture;
 #[path = "drome_cube/kooldown_aid.rs"]
@@ -35,10 +37,7 @@ enum Case {
     ExistingStack,
     ConcurrentLastUnit,
     KooldownAid,
-}
-
-pub(super) fn action_bar_cooldown_scenario() -> TestResult {
-    scenario(Case::KooldownAid)
+    ActionBarCooldown,
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -131,6 +130,15 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<crate::gameplay_transport::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
     }
+    async fn action_bar_cooldowns_query(
+        &self,
+        admitted: AdmittedSession,
+        command_id: u64,
+        definitions: Vec<u32>,
+    ) -> Option<Vec<u8>> {
+        self.0.action_bar_cooldowns_query(admitted, command_id, definitions).await
+    }
+
     async fn use_drome_cube(
         &self,
         actor: ExactActorRef,

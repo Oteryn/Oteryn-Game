@@ -100,8 +100,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(states);
         drop(runtime);
         let mut items = Vec::with_capacity(classified.len());
+        let mut read_durable = false;
         for (definition, concoction, transient) in classified {
             let durable = if let Some(concoction) = concoction {
+                read_durable = true;
                 self.root
                     .concoction_cooldown_remaining_ms(
                         self.character,
@@ -117,6 +119,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 definition,
                 remaining_ms: transient.max(durable),
             });
+        }
+        if read_durable
+            && self.runtime.lock().await.bound_attacker_lease(actor, admitted.game_session_id).ok()? != lease
+        {
+            return None;
         }
         wire::encode_reply(&items)
     }

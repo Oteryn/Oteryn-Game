@@ -8,8 +8,18 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         Case::ExistingStack => "drome_cube_stack",
         Case::ConcurrentLastUnit => "drome_cube_concurrent",
         Case::KooldownAid => "kooldown_aid",
+        Case::ActionBarCooldown => "concoction_action_bar",
     };
-    let harness = Harness::create(admin, label, true).await?;
+    let action_bar = matches!(case, Case::ActionBarCooldown);
+    let harness = Harness::create_with_admission_seed(admin, label, true, !action_bar).await?;
+    let recovery = if action_bar {
+        use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
+        let recovery = RecoverySource::start_on(&harness.root, &harness.node, None).await?;
+        prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
+        Some(recovery)
+    } else {
+        None
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -38,7 +48,7 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
     let source_key = match case {
-        Case::KooldownAid => {
+        Case::KooldownAid | Case::ActionBarCooldown => {
             crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY
         }
         _ => DROME_CUBE_KEY,
@@ -119,7 +129,8 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let runtime = Mutex::new(runtime);
     let door = Mutex::new(door);
     let mut owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
-        root: &harness.root, character: &authority, holder: &harness.node, evidence: &evidence,
+        root: &harness.root, character: &authority, holder: &harness.node,
+        evidence: recovery.as_ref().map_or(&evidence, |source| &source.evidence),
         world_id: world, channel_id: channel,
         required_capabilities: crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
             &[], crate::foundation::RuntimeScopeRefV1::channel(world, channel), 1, "policy-1",
@@ -132,6 +143,17 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("owner clock")?;
+    let (facts, monk) = if action_bar {
+        use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
+        let facts = match load_character_cast_facts(&harness.root, &authority, fence.character_id).await {
+            CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. } => facts,
+            CastFactsLoad::Unavailable => return Err("action-bar character facts".into()),
+        };
+        let monk = owner.load_monk_state(fence.character_id).await.ok_or("action-bar monk state")?;
+        (facts, monk)
+    } else {
+        (crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0))
+    };
     {
         let runtime = owner.runtime.lock().await;
         assert!(
@@ -144,8 +166,8 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
                     &runtime,
                     actor,
                     session,
-                    crate::gameplay_transport::actor_spell::tests::FACTS,
-                    (0, 0),
+                    facts,
+                    monk,
                     owner.owner_now()
                 )
                 .is_some()
@@ -155,6 +177,9 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let result = match case {
         Case::KooldownAid => {
             super::kooldown_aid::run(&owner, &harness, actor, session, index).await
+        }
+        Case::ActionBarCooldown => {
+            super::concoction_action_bar_cooldown::action_bar(&owner, &harness, actor, session, index).await
         }
         Case::FullRetry => super::run(&owner, &harness, actor, session, index).await,
         Case::HandleReplay => super::cases::handle_replay(&owner, &harness, actor, session).await,
