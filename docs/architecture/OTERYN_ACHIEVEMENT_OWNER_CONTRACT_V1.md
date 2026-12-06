@@ -1,6 +1,7 @@
 # Achievement Owner Contract V1
 
-- Status: accepted-candidate. Exact-head review evidence is recorded below; this status grants no production
+- Status: accepted-candidate. Exact-head review evidence is recorded below. Acceptance still needs an independent exact-head
+  review; this status grants no production
   authority.
 - Date: 2026-09-29
 - Issue: #162; lane `ACHIEVEMENT` (D126)

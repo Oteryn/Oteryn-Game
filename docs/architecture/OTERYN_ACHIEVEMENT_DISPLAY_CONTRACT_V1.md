@@ -2,7 +2,8 @@
 
 - Status: accepted-candidate. Owner direction 2026-09-30 is recorded verbatim on #162 (owner decision record,
   comment 5911933242); the control plane assigned D223-D228 (display-1 to display-6). Exact-head review evidence
-  is recorded below; this status grants no production authority.
+  is recorded below. Acceptance still needs an independent exact-head review; this status grants no
+  production authority.
 - Owner decision record: <https://github.com/Oteryn/Oteryn-Game/issues/162#issuecomment-5911933242>
 - Date: 2026-09-30
 - Issue: #162; lane `ACHIEVEMENT` (D126)

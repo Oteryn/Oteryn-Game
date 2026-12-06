@@ -100,16 +100,20 @@ through the receipt route and its retry rules. The receipt retains the matched `
 immutable audit binding.
 
 Refusal precedence for a cancel, in the order Game decides
-(`crates/gameplay/durability/src/durability/character_services.rs`, `execute`):
+(`crates/gameplay/durability/src/durability/character_services.rs`):
 
-1. a finalized character: `CHAR_CMD_DELETION_WINDOW_CLOSED`, before any
-   revision check;
-2. `expected_character_revision` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
-3. a character that is not pending deletion: `CHAR_CMD_LIFECYCLE_CONFLICT`;
-4. the session, Store-reservation and other closed §5 checks for their named
-   ownership, session, eligibility, expiry and validity preconditions;
-5. `deletion_operation_id` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
-6. trusted time at or after `deletion_effective_at`:
+1. intent-level checks common to every v2 command, before the character's
+   state is examined: operation conflict, `CHAR_CMD_INTENT_INVALID`,
+   `CHAR_CMD_INTENT_EXPIRED`, `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE` and
+   `CHAR_CMD_OWNER_MISMATCH`. An expired cancel against a finalized character
+   is therefore refused with `CHAR_CMD_INTENT_EXPIRED`;
+2. then, in `execute`: a finalized character:
+   `CHAR_CMD_DELETION_WINDOW_CLOSED`, before any revision check;
+3. `expected_character_revision` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+4. a character that is not pending deletion: `CHAR_CMD_LIFECYCLE_CONFLICT`;
+5. the session and Store-reservation checks;
+6. `deletion_operation_id` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+7. trusted time at or after `deletion_effective_at`:
    `CHAR_CMD_DELETION_WINDOW_CLOSED`.
 
 ### Terminal finalization
@@ -117,7 +121,8 @@ Refusal precedence for a cancel, in the order Game decides
 Finalization is terminal. Once the pending deletion has finalized, no command
 can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
 (restore) against a finalized character is refused with
-`CHAR_CMD_DELETION_WINDOW_CLOSED`, decided before the revision check, the same
+`CHAR_CMD_DELETION_WINDOW_CLOSED`, decided after the intent-level checks of the
+cancel precedence above and before the revision check, the same
 code a cancel receives when the deadline is reached or finalization wins a race
 (`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
 Every other character service command is refused with
@@ -293,7 +298,7 @@ production enablement, PKI allocation or joint Platform E2E is implied.
 
 The proposal §6 says, verbatim:
 
-> service changes must not advance LCFA v1 revisions
+> A change to service-state facts only (deletion operation id and times, sex, `character_revision`) must not advance LCFA v1 revisions.
 
 The accepted Game LCFA contract §5 says, verbatim:
 

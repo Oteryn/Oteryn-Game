@@ -47,7 +47,9 @@ neither raise a generation nor change placement.
 - **Purpose separation:** the locator certificate/key is not a runtime-status,
   native-evidence, Character-projection or ownership-authority credential.
   Platform configures the `(world_id, channel_id)` scopes each locator identity
-  may serve and refuses cross-purpose or out-of-scope use.
+  may serve and refuses cross-purpose or out-of-scope use. The producer's
+  purpose-bound descriptor refuses a certificate or a private key that another
+  purpose uses (Platform login contract §19.14 item 4).
 - **Transport timing:** connect timeout 1 second, handshake timeout 2 seconds,
   exchange timeout 3 seconds, following the runtime-status producer transport.
 - **Capacity:** one request in flight per node, with bounded backoff. Locator
@@ -146,6 +148,13 @@ success shape is not delivery acknowledgement.
    no row.
 2. A deposed owner cannot steer recovery: Platform accepts only the locator
    identity and assignment values of the latest assigned node.
+   Platform also requires its §5 character read model to be enabled, valid and
+   live, and the report's `account_id` to equal the owner that read model lists
+   for `character_id` in `world_id`; while ownership cannot be verified every
+   report is refused with `503` and not stored (§19.6.3 item 5).
+   At routing, an entry whose `account_id` is not the handle's account is
+   ignored: it neither routes nor denies, and the handle's bound channel is the
+   target (§19.4 step 5).
 3. An undelivered row never gates admission, resume, logout or shutdown.
    Platform remains on the handle's bound-channel fallback; stale fallback
    routing is rejected by Game and grants no control.
@@ -160,7 +169,10 @@ success shape is not delivery acknowledgement.
 
 ## 7. Rollout boundary
 
-The reporter is off when `[platform.recovery_locator]` is absent. Removing
+The reporter is off when `[platform.recovery_locator]` is absent. The outbox
+migration is additive and reversible, and its rollback refuses to drop the
+table while it holds undelivered rows (§19.14 item 2); this contract records
+that guard and does not authorize the implementation. Removing
 that section stops reports without deleting durable outbox rows. No Game
 channel transition may be enabled together with protocol 3 recovery until G1
 runs in that environment and the joint locator tests pass. This contract
