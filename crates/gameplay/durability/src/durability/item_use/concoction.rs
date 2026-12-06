@@ -11,6 +11,7 @@ use crate::durability::db::commit_semantic_read;
 use super::super::db::{begin_semantic_transaction};
 use super::*;
 use crate::domain::CharacterId;
+use crate::durability::command_replay::encode_receipt_fence;
 
 pub mod kooldown_aid;
 
@@ -28,6 +29,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
+        wire: Vec<u8>,
     ) -> Result<bool> {
         if request.kind != ItemUseKind::Concoction
             || request.source_definition.production_key != WEALTH_DUPLEX_KEY
@@ -36,7 +38,12 @@ impl DurabilityRoot {
         }
         request.validate()?;
         read_fenced_use(self, authority, node, fence, move |connection| {
-            Box::pin(async move { Ok(replay(connection, &fence, &request).await?.is_some()) })
+            Box::pin(async move {
+                if !receipt_matches(connection, &fence, &request, &wire).await? {
+                    return Ok(false);
+                }
+                Ok(replay(connection, &fence, &request).await?.is_some())
+            })
         }).await
     }
 
@@ -104,20 +111,51 @@ pub(super) async fn admit(
     Ok(())
 }
 
+/// A legacy activation blocks duplicate use even though its result cannot replay.
+pub(super) async fn receipt_matches(
+    connection: &mut PgConnection,
+    fence: &CurrentCharacterItemFence,
+    request: &ItemUseRequest,
+    wire: &[u8],
+) -> Result<bool> {
+    let matches: Option<bool> = sqlx::query_scalar(
+        "SELECT (u.character_id=encode($3,'hex')::uuid AND e.original_fence=$4
+                   AND e.wire_intent=$5 AND e.transaction_id=encode($6,'hex')::uuid) IS TRUE
+         FROM game_item_use_records u JOIN game_character_concoction_effects e USING(transaction_id)
+         WHERE u.game_session_id=encode($1,'hex')::uuid AND u.command_id=$2::text::numeric",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .bind(request.command_id.to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(encode_receipt_fence(*fence))
+    .bind(wire)
+    .bind(request.transaction_id.as_slice())
+    .fetch_optional(connection)
+    .await?;
+    match matches {
+        None => Ok(false),
+        Some(true) => Ok(true),
+        Some(false) => Err(ItemUseError::ConflictingCommand),
+    }
+}
+
 /// The effect row of the burn `request` just wrote.
 pub(super) async fn start(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
     request: &ItemUseRequest,
+    wire: &[u8],
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO game_character_concoction_effects\
-         (transaction_id,character_id,concoction,started_at,expires_at) \
-         SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,'wealth_duplex',at,at+interval '1 hour' \
+         (transaction_id,character_id,concoction,started_at,expires_at,wire_intent,original_fence) \
+         SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,'wealth_duplex',at,at+interval '1 hour',$3,$4 \
            FROM (SELECT public.game_daily_effect_now() AS at) instant",
     )
     .bind(request.transaction_id.as_slice())
     .bind(fence.character_id.as_bytes().as_slice())
+    .bind(wire)
+    .bind(encode_receipt_fence(*fence))
     .execute(connection)
     .await?;
     Ok(())

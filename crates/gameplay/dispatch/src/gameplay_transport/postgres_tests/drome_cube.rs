@@ -94,7 +94,7 @@ fn kooldown_aid_unconfirmed_write_rejects_and_serves_the_next_command() -> TestR
     scenario(Case::KooldownAidInterruptedCommit)
 }
 
-struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>, bool);
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     fn take_tutorial_notice(
         &self,
@@ -108,6 +108,23 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<crate::gameplay_transport::world_spatial::WorldSpatialObservation> {
         self.0.observe(actor).await
     }
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.1.then_some(&self.0.states.command_ingress)
+    }
+
+    async fn replay_or_fence(
+        &self,
+        admitted: AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<
+        Option<crate::durability::command_replay::CommandReceipt>,
+        crate::durability::DurabilityError,
+    > {
+        self.0.replay_or_fence(admitted, command).await
+    }
+
     async fn admit(
         &self,
         _: crate::gameplay_transport::connection::FreshAdmissionAttempt<'_>,

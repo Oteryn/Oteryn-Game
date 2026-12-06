@@ -15,6 +15,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[cfg(test)]
+    pub(in crate::gameplay_transport) fn stall_next_kooldown_ack() {
+        test_faults::STALL_ACK.set(true);
+    }
+
+    #[cfg(test)]
     pub(in crate::gameplay_transport) fn hold_next_kooldown_finish() {
         test_faults::HOLD_FINISH.set(true);
     }
@@ -51,8 +56,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).map_err(|_| ())?,
         );
-        let binding: [u8; 32] =
-            Sha256::digest(encode_item_use_intent(intent).map_err(|_| ())?).into();
+        let wire = match crate::gameplay_transport::connection::original_wire(
+            command_ref,
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        ) {
+            Some(wire) => wire,
+            None => encode_item_use_intent(intent).map_err(|_| ())?,
+        };
         let Some(permit) = self.spell_lane_permit().await else {
             return self.drome_preflight_unavailable(actor, command).await;
         };
@@ -69,7 +79,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let pending = if let Some(old) = pending.as_ref()
             && old.request.kind == ItemUseKind::Concoction
             && old.request.command_id < command.command_id
-            && let Some(old_binding) = old.binding()
+            && let Some(old_wire) = old.concoction_wire.as_deref()
         {
             let old_command = UseCommand {
                 command_id: old.request.command_id,
@@ -81,7 +91,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             let retry = AdmissionRetryBudget::for_command(self.root);
             let committed = match self
-                .current_kooldown_aid_receipt(&retry, fence, old_ref, old_binding)
+                .current_kooldown_aid_receipt(&retry, fence, old_ref, old_wire)
                 .await
             {
                 Ok(committed) => committed,
@@ -104,21 +114,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let retained = pending.as_ref().is_some_and(|pending| {
             pending.request.kind == ItemUseKind::Concoction
                 && pending.request.command_id == command.command_id
-                && pending.binding() == Some(binding)
+                && pending.concoction_wire.as_deref() == Some(wire.as_slice())
         });
         let receipt = if retained {
-            self.current_kooldown_aid_receipt(&retry, fence, command_ref, binding)
+            self.current_kooldown_aid_receipt(&retry, fence, command_ref, &wire)
                 .await
         } else {
             retry_cube_read(&retry, "kooldown_aid_receipt", || {
-                self.root
-                    .read_kooldown_aid_receipt(self.character, fence, command_ref, binding)
+                self.root.read_kooldown_aid_receipt(
+                    self.character,
+                    fence,
+                    command_ref,
+                    wire.clone(),
+                )
             })
             .await
         };
         match receipt {
             Ok(true) => {
-                self.finish_kooldown_aid(actor, command, binding, UseDisposition::Committed)
+                self.finish_kooldown_aid(actor, command, &wire, UseDisposition::Committed)
                     .await;
                 return Ok(Some(outcome(UseDisposition::Committed)));
             }
@@ -133,14 +147,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && pending.request.kind == ItemUseKind::Concoction
             && pending.request.command_id == command.command_id
         {
-            if pending.binding() != Some(binding) {
+            if pending.concoction_wire.as_deref() != Some(wire.as_slice()) {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
             if !self.cube_actor_live(actor, command.game_session_id).await {
                 return Err(());
             }
             return self
-                .commit_kooldown_attempt(actor, command, pending.request.clone(), binding, permit)
+                .commit_kooldown_attempt(actor, command, pending.request.clone(), &wire, permit)
                 .await
                 .map(Some);
         }
@@ -276,12 +290,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             };
-            if let Err(refusal) = gate.prepare_concoction(request.clone(), binding, self.owner_ms())
+            if let Err(refusal) =
+                gate.prepare_concoction(request.clone(), wire.clone(), self.owner_ms())
             {
                 return Ok(Some(outcome(refusal)));
             }
         }
-        self.commit_kooldown_attempt(actor, command, request, binding, permit)
+        self.commit_kooldown_attempt(actor, command, request, &wire, permit)
             .await
             .map(Some)
     }
@@ -291,7 +306,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         retry: &AdmissionRetryBudget<'_>,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         command: CommandRef,
-        binding: [u8; 32],
+        wire: &[u8],
     ) -> Result<bool, ItemUseError> {
         retry_cube_read(retry, "kooldown_aid_current_receipt", || {
             self.root.read_current_kooldown_aid_receipt(
@@ -299,7 +314,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence,
                 command,
-                binding,
+                wire.to_vec(),
             )
         })
         .await
@@ -310,7 +325,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         request: ItemUseRequest,
-        binding: [u8; 32],
+        wire: &[u8],
         permit: SpellLanePermit,
     ) -> Result<UseOutcome, ()> {
         let fence = command.item_fence.ok_or(())?;
@@ -321,11 +336,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let retry = AdmissionRetryBudget::for_command(self.root);
         let commit = retry_item_use_holder(&retry, async || {
             self.root
-                .commit_kooldown_aid(self.character, self.holder, fence, request.clone(), binding)
+                .commit_kooldown_aid(
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    wire.to_vec(),
+                )
                 .await
         });
         #[cfg(test)]
         let commit = async {
+            if test_faults::STALL_ACK.replace(false) {
+                let (outcome, reached_commit) =
+                    crate::durability::with_stalled_commit_response(commit).await;
+                assert!(reached_commit);
+                return outcome;
+            }
             if test_faults::INTERRUPT_COMMIT.replace(false) {
                 let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
                 return crate::durability::with_commit_transport_loss(armed, commit).await;
@@ -349,7 +376,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 drop(permit.take());
                 let retry = AdmissionRetryBudget::for_command(self.root);
                 match self
-                    .current_kooldown_aid_receipt(&retry, fence, command_ref, binding)
+                    .current_kooldown_aid_receipt(&retry, fence, command_ref, wire)
                     .await
                 {
                     Ok(true) => {
@@ -369,7 +396,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => outcome(UseDisposition::Rejected),
         };
         if reply.disposition != UseDisposition::Committed || permit.is_some() {
-            self.finish_kooldown_aid(actor, command, binding, reply.disposition)
+            self.finish_kooldown_aid(actor, command, wire, reply.disposition)
                 .await;
         }
         Ok(reply)
@@ -381,7 +408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-        binding: [u8; 32],
+        wire: &[u8],
         disposition: UseDisposition,
     ) {
         {
@@ -394,7 +421,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_some_and(|pending| {
                     pending.request.kind == ItemUseKind::Concoction
                         && pending.request.command_id == command.command_id
-                        && pending.binding() == Some(binding)
+                        && pending.concoction_wire.as_deref() == Some(wire)
                 });
             if !ours {
                 return;
@@ -542,6 +569,7 @@ pub(in crate::gameplay_transport) mod test_faults {
     use std::cell::Cell;
     thread_local! { static LOSE_ACK: Cell<bool> = const { Cell::new(false) }; }
     thread_local! {
+        pub(super) static STALL_ACK: Cell<bool> = const { Cell::new(false) };
         pub(super) static HOLD_FINISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         pub(super) static INTERRUPT_COMMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }

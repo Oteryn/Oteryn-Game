@@ -400,7 +400,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let disposition = match receipt {
             UseReceipt::ItemMutation(_) => return None,
             UseReceipt::Drome => {
-                self.recover_drome_use(actor, fence, reference, &encoded)
+                self.recover_drome_use(actor, fence, reference, &wire, &encoded)
                     .await?
             }
             UseReceipt::CrystalPackage => {

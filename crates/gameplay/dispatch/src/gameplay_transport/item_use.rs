@@ -921,6 +921,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             matches!(kind, ItemUseKind::Potion).then(|| request.source_definition.clone());
         let scroll = kind == ItemUseKind::PromotionScroll;
         let wealth_receipt = (kind == ItemUseKind::Concoction).then(|| request.clone());
+        let wire = if wealth_receipt.is_some() {
+            original_consumable_wire(command)
+        } else {
+            Vec::new()
+        };
+        let reconcile_wire = wire.clone();
         if scroll {
             self.mark_use_receipt(
                 command,
@@ -962,7 +968,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
             }
             self.root
-                .commit_item_use(self.character, self.holder, fence, request)
+                .commit_item_use_with_wire(self.character, self.holder, fence, request, wire)
                 .await
                 .map(|outcome| {
                     (
@@ -1003,6 +1009,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 self.holder,
                                 fence,
                                 request.clone(),
+                                reconcile_wire.clone(),
                             )
                             .await
                     })
@@ -1418,12 +1425,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .and_then(|effect| effect.restore.as_ref())
             .map(|_| request.change.definition.clone());
-        let commit = self.root.commit_item_fluid_at(
+        let wire = original_consumable_wire(*command);
+        let commit = self.root.commit_item_fluid_with_wire(
             self.character,
             self.holder,
             fence,
             request.clone(),
             splash,
+            wire.clone(),
         );
         #[cfg(test)]
         let commit = async {
@@ -1453,6 +1462,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.holder,
                             fence,
                             request.clone(),
+                            wire.clone(),
                         )
                         .await
                 })
@@ -1509,6 +1519,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(disposition)
     }
+}
+
+fn original_consumable_wire(command: UseCommand) -> Vec<u8> {
+    use crate::foundation::{CommandId, CommandRef};
+    let Ok(id) = CommandId::new(command.command_id) else {
+        return Vec::new();
+    };
+    super::connection::original_wire(
+        CommandRef::new(command.game_session_id, id),
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+    )
+    .unwrap_or_default()
 }
 
 fn reconcile_consumable(receipt: Result<bool, ItemUseError>) -> (UseDisposition, bool, bool) {

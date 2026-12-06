@@ -5,7 +5,9 @@
 
 use super::super::super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::super::*;
+use crate::durability::command_replay::encode_receipt_fence;
 use crate::foundation::CommandRef;
+use sha2::{Digest, Sha256};
 
 pub const KOOLDOWN_AID_KEY: &str = "oteryn:item.tibia.i36723";
 
@@ -16,9 +18,9 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         fence: CurrentCharacterItemFence,
         command: CommandRef,
-        binding: [u8; 32],
+        wire: Vec<u8>,
     ) -> Result<bool> {
-        self.find_kooldown_aid_receipt(authority, fence, command, binding, None)
+        self.find_kooldown_aid_receipt(authority, fence, command, wire, None)
             .await
     }
 
@@ -29,9 +31,9 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         command: CommandRef,
-        binding: [u8; 32],
+        wire: Vec<u8>,
     ) -> Result<bool> {
-        self.find_kooldown_aid_receipt(authority, fence, command, binding, Some(node.clone()))
+        self.find_kooldown_aid_receipt(authority, fence, command, wire, Some(node.clone()))
             .await
     }
 
@@ -40,7 +42,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         fence: CurrentCharacterItemFence,
         command: CommandRef,
-        binding: [u8; 32],
+        wire: Vec<u8>,
         live_node: Option<NodeIncarnationProof>,
     ) -> Result<bool> {
         if command.game_session_id() != fence.game_session_id {
@@ -54,6 +56,30 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    let matches: Option<bool> = sqlx::query_scalar(
+                        "SELECT (u.character_id=encode($3,'hex')::uuid AND e.original_fence=$4
+                                   AND e.wire_intent=$5) IS TRUE
+                           FROM game_item_use_records u
+                           LEFT JOIN game_character_concoction_effects e USING(transaction_id)
+                          WHERE u.game_session_id=encode($1,'hex')::uuid
+                            AND u.command_id=$2::text::numeric AND u.cause_kind=527
+                            AND u.source_definition_production_key='oteryn:item.tibia.i36723'",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(encode_receipt_fence(fence))
+                    .bind(&wire)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let result = match matches {
+                        None => Ok(false),
+                        Some(true) => Ok(true),
+                        Some(false) => Err(ItemUseError::ConflictingCommand),
+                    };
+                    if result.is_err() {
+                        return Ok(result);
+                    }
                     if let Some(node) = live_node {
                         lock_admission_relations(&mut tx).await?;
                         match assert_item_only_fence(&mut tx, &fence, &node).await? {
@@ -64,44 +90,6 @@ impl DurabilityRoot {
                             Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
                         }
                     }
-                    let row = sqlx::query(
-                        "SELECT e.wire_binding, uuid_send(u.character_id) AS character, \
-                                uuid_send(u.world_id) AS world, uuid_send(u.channel_id) AS channel \
-                           FROM game_item_use_records u \
-                           LEFT JOIN game_character_concoction_effects e USING(transaction_id) \
-                          WHERE u.game_session_id=encode($1,'hex')::uuid \
-                            AND u.command_id=$2::text::numeric(20,0) AND u.cause_kind=527 \
-                            AND u.source_definition_production_key='oteryn:item.tibia.i36723'",
-                    )
-                    .bind(command.game_session_id().as_bytes().as_slice())
-                    .bind(command.command_id().get().to_string())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let result = match row {
-                        None => Ok(false),
-                        Some(row) => {
-                            let RuntimeScopeRefV1::Channel {
-                                world_id,
-                                channel_id,
-                            } = fence.runtime_scope
-                            else {
-                                return Ok(Err(ItemUseError::AuthorityRejected));
-                            };
-                            let wire: Vec<u8> = row.try_get("wire_binding")?;
-                            let character: Vec<u8> = row.try_get("character")?;
-                            let world: Vec<u8> = row.try_get("world")?;
-                            let channel: Vec<u8> = row.try_get("channel")?;
-                            if wire.as_slice() != binding
-                                || character.as_slice() != fence.character_id.as_bytes()
-                                || world.as_slice() != world_id.as_bytes()
-                                || channel.as_slice() != channel_id.as_bytes()
-                            {
-                                Err(ItemUseError::ConflictingCommand)
-                            } else {
-                                Ok(true)
-                            }
-                        }
-                    };
                     commit_semantic_read(tx, deadline).await?;
                     Ok(result)
                 })
@@ -117,7 +105,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
-        binding: [u8; 32],
+        wire: Vec<u8>,
     ) -> Result<ItemUseOutcome> {
         request.validate()?;
         if request.kind != ItemUseKind::Concoction
@@ -147,20 +135,13 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(ItemUseError::StaleState));
                     }
+                    match super::receipt_matches(&mut tx, &fence, &request, &wire).await {
+                        Ok(_) => {}
+                        Err(ItemUseError::Unavailable(error)) => return Err(error),
+                        Err(error) => return Ok(Err(error)),
+                    }
                     match replay(&mut tx, &fence, &request).await {
                         Ok(Some(outcome)) => {
-                            let old: Option<Vec<u8>> = sqlx::query_scalar(
-                                "SELECT wire_binding FROM game_character_concoction_effects \
-                                  WHERE transaction_id=encode($1,'hex')::uuid \
-                                    AND concoction='kooldown_aid'",
-                            )
-                            .bind(request.transaction_id.as_slice())
-                            .fetch_optional(&mut **tx)
-                            .await?
-                            .flatten();
-                            if old.as_deref() != Some(binding.as_slice()) {
-                                return Ok(Err(ItemUseError::ConflictingCommand));
-                            }
                             tx.commit(deadline).await?;
                             return Ok(Ok(outcome));
                         }
@@ -187,14 +168,16 @@ impl DurabilityRoot {
                     };
                     sqlx::query(
                         "INSERT INTO game_character_concoction_effects \
-                         (transaction_id,character_id,concoction,started_at,expires_at,wire_binding) \
+                         (transaction_id,character_id,concoction,started_at,expires_at,wire_binding,wire_intent,original_fence) \
                          SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid, \
-                                'kooldown_aid',at,at,$3 \
+                                'kooldown_aid',at,at,$3,$4,$5 \
                            FROM (SELECT public.game_daily_effect_now() AS at) instant",
                     )
                     .bind(request.transaction_id.as_slice())
                     .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(binding.as_slice())
+                    .bind(Sha256::digest(&wire).as_slice())
+                    .bind(wire)
+                    .bind(encode_receipt_fence(fence))
                     .execute(&mut **tx)
                     .await?;
                     tx.commit(deadline).await?;

@@ -112,6 +112,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(Some(reject_unavailable_use()))
     }
 
+    /// The same retained request still needs its live settlement after the
+    /// shared probe has proven the durable Kooldown Aid activation.
+    pub(in crate::gameplay_transport) async fn pending_kooldown_aid(
+        &self,
+        actor: ExactActorRef,
+        reference: CommandRef,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states
+            .item_uses
+            .gate(&runtime, actor, reference.game_session_id())
+            .and_then(|gate| gate.cube_pending.as_ref())
+            .is_some_and(|pending| {
+                pending.request.command_id == reference.command_id().get()
+                    && pending.concoction_wire.is_some()
+            })
+    }
+
     /// None delegates an ordinary item. Errors leave the command open for receipt replay.
     pub(in crate::gameplay_transport) async fn use_drome_cube_impl(
         &self,
@@ -361,16 +380,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         reference: CommandRef,
         wire: &[u8],
+        canonical_cube_wire: &[u8],
     ) -> Option<UseDisposition> {
         let command = UseCommand {
             game_session_id: reference.game_session_id(),
             command_id: reference.command_id().get(),
             item_fence: Some(fence),
         };
-        let binding = Sha256::digest(wire).into();
+        let binding = Sha256::digest(canonical_cube_wire).into();
         if self
             .root
-            .read_kooldown_aid_receipt(self.character, fence, reference, binding)
+            .read_kooldown_aid_receipt(self.character, fence, reference, wire.to_vec())
             .await
             .ok()?
         {
@@ -382,7 +402,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|gate| gate.cube_pending.as_mut())
                 && pending.request.command_id == command.command_id
                 && pending.request.kind == ItemUseKind::Concoction
-                && pending.binding() == Some(binding)
+                && pending.concoction_wire.as_deref() == Some(wire)
             {
                 // The durable effect is proven. Apply its live cooldown reset only
                 // after reconnect restores this actor, including on a later attempt.

@@ -7,6 +7,7 @@
 //! `game_item_fluid_transitions` record per changed container and CommandRef, under the holder's
 //! current item fence and with each container's backpack path locked as an item use locks it.
 use super::*;
+use crate::durability::command_replay::encode_receipt_fence;
 
 /// One container's planned change from its current sub-type `fluid_before` (0 = empty) to
 /// `fluid_after`.
@@ -94,11 +95,12 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
+        wire: Vec<u8>,
     ) -> Result<bool> {
         request.validate()?;
         read_fenced_use(self, authority, node, fence, move |connection| {
             Box::pin(async move {
-                Ok(replay(connection, &fence, &request, fence.character_id.as_bytes())
+                Ok(replay(connection, &fence, &request, &wire)
                     .await?.is_some())
             })
         }).await
@@ -204,6 +206,19 @@ impl DurabilityRoot {
         request: ItemFluidRequest,
         splash: Option<ItemFluidSplash>,
     ) -> Result<ItemFluidOutcome> {
+        self.commit_item_fluid_with_wire(authority, node, fence, request, splash, Vec::new())
+            .await
+    }
+
+    pub async fn commit_item_fluid_with_wire(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: ItemFluidRequest,
+        splash: Option<ItemFluidSplash>,
+        wire: Vec<u8>,
+    ) -> Result<ItemFluidOutcome> {
         request.validate()?;
         if splash.as_ref().is_some_and(|s| {
             s.placement.is_empty()
@@ -228,7 +243,7 @@ impl DurabilityRoot {
                         Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
                         Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
                     }
-                    match write_fluid(&mut tx, &fence, &request, splash.as_ref()).await {
+                    match write_fluid(&mut tx, &fence, &request, splash.as_ref(), &wire).await {
                         Ok(outcome) => {
                             tx.commit(deadline).await?;
                             Ok(Ok(outcome))
@@ -248,11 +263,14 @@ async fn replay(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
     request: &ItemFluidRequest,
-    holder: &[u8; 16],
+    wire: &[u8],
 ) -> Result<Option<ItemFluidOutcome>> {
     let rows = sqlx::query(
         "SELECT transaction_id::text AS transaction_id, character_id::text AS character_id, \
-                item_instance_id::text AS item_instance_id, fluid_before, fluid_after \
+                item_instance_id::text AS item_instance_id, fluid_before, fluid_after, \
+                wire_intent, original_fence, \
+                (game_session_id = encode($1,'hex')::uuid \
+                 AND command_id = $2::text::numeric(20,0)) AS same_command \
            FROM game_item_fluid_transitions \
           WHERE (game_session_id = encode($1,'hex')::uuid \
                  AND command_id = $2::text::numeric(20,0)) \
@@ -267,10 +285,14 @@ async fn replay(
     if rows.is_empty() {
         return Ok(None);
     }
+    let original_fence = encode_receipt_fence(*fence);
     let mut recorded = Vec::with_capacity(rows.len());
     for row in &rows {
-        if uuid_text(&row.try_get::<String, _>("transaction_id")?)? != request.transaction_id
-            || uuid_text(&row.try_get::<String, _>("character_id")?)? != *holder
+        if !row.try_get::<bool, _>("same_command")?
+            || uuid_text(&row.try_get::<String, _>("transaction_id")?)? != request.transaction_id
+            || uuid_text(&row.try_get::<String, _>("character_id")?)? != *fence.character_id.as_bytes()
+            || row.try_get::<Option<&[u8]>, _>("wire_intent")? != Some(wire)
+            || row.try_get::<Option<&[u8]>, _>("original_fence")? != Some(original_fence.as_slice())
         {
             return Err(ItemUseError::ConflictingCommand);
         }
@@ -303,6 +325,7 @@ async fn write_fluid(
     fence: &CurrentCharacterItemFence,
     request: &ItemFluidRequest,
     splash: Option<&ItemFluidSplash>,
+    wire: &[u8],
 ) -> Result<ItemFluidOutcome> {
     let RuntimeScopeRefV1::Channel {
         world_id,
@@ -313,7 +336,7 @@ async fn write_fluid(
     };
     let holder = *fence.character_id.as_bytes();
     let world = *world_id.as_bytes();
-    if let Some(outcome) = replay(connection, fence, request, &holder).await? {
+    if let Some(outcome) = replay(connection, fence, request, wire).await? {
         return Ok(outcome);
     }
     let backpack = sqlx::query_scalar::<_, String>(
@@ -364,7 +387,7 @@ async fn write_fluid(
         }
     }
     for change in request.changes() {
-        write_change(connection, fence, request, change, &holder, &world).await?;
+        write_change(connection, fence, request, change, &world, wire).await?;
     }
     if let Some(splash) = splash {
         sqlx::query(
@@ -393,22 +416,24 @@ async fn write_change(
     fence: &CurrentCharacterItemFence,
     request: &ItemFluidRequest,
     change: &ItemFluidChange,
-    holder: &[u8; 16],
     world: &[u8; 16],
+    wire: &[u8],
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO game_item_fluid_transitions(transaction_id, game_session_id, command_id, \
-           character_id, item_instance_id, fluid_before, fluid_after) \
+           character_id, item_instance_id, fluid_before, fluid_after, wire_intent, original_fence) \
          VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3::text::numeric(20,0), \
-                 encode($4,'hex')::uuid, encode($5,'hex')::uuid, $6, $7)",
+                 encode($4,'hex')::uuid, encode($5,'hex')::uuid, $6, $7, $8, $9)",
     )
     .bind(request.transaction_id.as_slice())
     .bind(fence.game_session_id.as_bytes().as_slice())
     .bind(request.command_id.to_string())
-    .bind(holder.as_slice())
+    .bind(fence.character_id.as_bytes().as_slice())
     .bind(change.item_instance_id.as_slice())
     .bind(i16::from(change.fluid_before))
     .bind(i16::from(change.fluid_after))
+    .bind(wire)
+    .bind(encode_receipt_fence(*fence))
     .execute(&mut *connection)
     .await?;
     let write = match (change.fluid_before, change.fluid_after) {

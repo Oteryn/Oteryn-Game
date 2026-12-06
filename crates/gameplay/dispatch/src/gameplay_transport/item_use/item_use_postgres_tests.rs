@@ -4,7 +4,7 @@ use super::super::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
 };
 use super::*;
-use crate::foundation::{ChannelId, ChannelRuntimeV1, NodeId, WorldId};
+use crate::foundation::{ChannelId, ChannelRuntimeV1, CommandStatus, NodeId, WorldId};
 use postgres_fixture::{Harness, TestResult, configured_admin, debug, id, item_fence};
 use tokio::sync::Mutex;
 
@@ -17,6 +17,23 @@ mod wire_dispatch;
 struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
 
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.0.states.command_ingress)
+    }
+
+    async fn replay_or_fence(
+        &self,
+        admitted: AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<
+        Option<crate::durability::command_replay::CommandReceipt>,
+        crate::durability::DurabilityError,
+    > {
+        self.0.replay_or_fence(admitted, command).await
+    }
+
     async fn admit(
         &self,
         _: super::super::connection::FreshAdmissionAttempt<'_>,
@@ -92,6 +109,7 @@ enum DrinkCase {
     DawnportPoison,
     LateDrink,
     LateWealthDuplex,
+    ReceiptKey { drink: bool },
 }
 
 #[test]
@@ -112,6 +130,26 @@ fn drink_reports_committed_when_its_commit_ack_exceeds_the_deadline() -> TestRes
 #[test]
 fn wealth_duplex_reports_committed_when_its_commit_ack_exceeds_the_deadline() -> TestResult {
     run_scenario_items_with_drink_conditions(None, false, false, Some(DrinkCase::LateWealthDuplex))
+}
+
+#[test]
+fn drink_receipt_guards_the_original_wire_and_fence() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::ReceiptKey { drink: true }),
+    )
+}
+
+#[test]
+fn wealth_duplex_receipt_guards_the_original_wire_and_fence() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::ReceiptKey { drink: false }),
+    )
 }
 
 fn run_scenario(case: Option<item_use_view_refresh_tests::Case>) -> TestResult {
@@ -184,6 +222,8 @@ async fn scenario(
             Some(DrinkCase::DawnportPoison) => "fluid_poison_dawnport",
             Some(DrinkCase::LateDrink) => "fluid_late_ack",
             Some(DrinkCase::LateWealthDuplex) => "wealth_late_ack",
+            Some(DrinkCase::ReceiptKey { drink: true }) => "fluid_receipt_key",
+            Some(DrinkCase::ReceiptKey { drink: false }) => "wealth_receipt_key",
             None => "bags_use_wire",
         },
         Some(Case::LastCharge) => "bags_use_last",
@@ -414,7 +454,10 @@ async fn scenario(
         item_fence: Some(fence),
     };
     if let Some(
-        test @ (DrinkCase::LivePoison | DrinkCase::LateDrink | DrinkCase::LateWealthDuplex),
+        test @ (DrinkCase::LivePoison
+        | DrinkCase::LateDrink
+        | DrinkCase::LateWealthDuplex
+        | DrinkCase::ReceiptKey { .. }),
     ) = drink_case
     {
         let result = if matches!(test, DrinkCase::LivePoison) {
@@ -425,14 +468,11 @@ async fn scenario(
             };
             verify_live_poison(&owner, &harness, actor, command, index).await
         } else {
-            verify_late_consumable(
-                &owner,
-                &harness,
-                admitted,
-                index,
-                matches!(test, DrinkCase::LateDrink),
-            )
-            .await
+            let (drink, replay) = match test {
+                DrinkCase::ReceiptKey { drink } => (drink, false),
+                _ => (matches!(test, DrinkCase::LateDrink), true),
+            };
+            verify_late_consumable(&owner, &harness, admitted, index, drink, replay).await
         };
         drop(owner);
         drop(authority);
@@ -474,6 +514,7 @@ async fn scenario(
         ]
         .map(|(command, disposition)| (
             command,
+            CommandStatus::Accepted,
             if command == 4 && crystal {
                 // Hard-code the receipt bytes to detect a missing server field.
                 vec![0x08, 1, 0x18, 1]
@@ -611,7 +652,12 @@ async fn scenario(
         Some(DrinkCase::DawnportPoison) => {
             verify_dawnport_poison(&owner, &harness, actor, command, index).await?;
         }
-        Some(DrinkCase::LivePoison | DrinkCase::LateDrink | DrinkCase::LateWealthDuplex) => {
+        Some(
+            DrinkCase::LivePoison
+            | DrinkCase::LateDrink
+            | DrinkCase::LateWealthDuplex
+            | DrinkCase::ReceiptKey { .. },
+        ) => {
             unreachable!("these cases use the fresh actor fixture")
         }
         None => drink_from_a_vial(&mut owner, &harness, actor, command, index).await?,
@@ -622,7 +668,7 @@ async fn scenario(
     harness.cleanup().await
 }
 
-fn wire_results(output: &[u8]) -> TestResult<Vec<(u64, Vec<u8>)>> {
+fn wire_results(output: &[u8]) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
     let mut cursor = 0;
     let mut results = Vec::new();
     while cursor < output.len() {
@@ -631,7 +677,7 @@ fn wire_results(output: &[u8]) -> TestResult<Vec<(u64, Vec<u8>)>> {
             crate::foundation::decode_wire_envelope(&output[cursor + 4..cursor + 4 + length])?;
         if frame.message_type() == crate::foundation::MessageType::CommandResult {
             let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
-            results.push((result.command_id, result.payload.to_vec()));
+            results.push((result.command_id, result.status, result.payload.to_vec()));
         }
         cursor += 4 + length;
     }
@@ -667,6 +713,7 @@ async fn verify_late_consumable(
     admitted: AdmittedSession,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     drink: bool,
+    replay: bool,
 ) -> TestResult {
     let (key, subtype, table) = if drink {
         (
@@ -699,30 +746,44 @@ async fn verify_late_consumable(
         use_with_position: None,
     })
     .map_err(debug)?;
+    let payload = if replay {
+        payload
+    } else {
+        let (&tag, rest) = payload.split_first().ok_or("USE tag")?;
+        [&[tag | 0x80, 0], rest].concat()
+    };
     STALL_NEXT_CONSUMABLE_ACK.set(true);
-    let output = wire_dispatch::exchange(owner, admitted, &[payload]).await?;
+    let cases = [(1, &payload), (1, &payload)];
+    let output = wire_dispatch::exchange_commands(
+        owner,
+        admitted,
+        cases.into_iter().take(if replay { 2 } else { 1 }),
+    )
+    .await?;
     let results = wire_results(&output)?;
     assert_eq!(
         harness.count(table).await?,
         1,
         "the original transaction committed"
     );
+    let committed =
+        oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::Committed)
+            .map_err(debug)?;
+    let expected = if replay {
+        vec![
+            (1, CommandStatus::Accepted, committed.clone()),
+            (1, CommandStatus::DuplicateReplay, committed),
+        ]
+    } else {
+        vec![(1, CommandStatus::Accepted, committed)]
+    };
     assert_eq!(
-        results,
-        [(
-            1,
-            oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::Committed)
-                .map_err(debug)?
-        )],
-        "the wire reply must match the original durable receipt"
+        results, expected,
+        "the production ledger must replay the proven result"
     );
-    assert_eq!(
-        owner
-            .use_item(actor, command, ItemKey::Instance(id(140)))
-            .await
-            .disposition,
-        UseDisposition::Committed
-    );
+    if !replay {
+        verify_consumable_receipt_key(owner, harness, admitted, 1, &payload, table).await?;
+    }
     assert_eq!(harness.count(table).await?, 1);
     if drink {
         let runtime = owner.runtime.lock().await;
@@ -1190,4 +1251,88 @@ pub(crate) fn run_crystal_ordinary_food_wire(admin: String, id: u32, seconds: i3
         .join()
         .map_err(|_| "Crystal food dispatch panicked")?
         .map_err(Into::into)
+}
+
+async fn verify_consumable_receipt_key(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    table: &str,
+) -> TestResult {
+    use crate::durability::command_replay::CommandReceipt;
+    use oteryn_protocol_oteryn::{ClientCommandView, world_object::COMMAND_TYPE_USE_INTENT};
+
+    let command = ClientCommandView {
+        command_id,
+        command_type: COMMAND_TYPE_USE_INTENT,
+        payload,
+    };
+    assert!(
+        matches!(
+            owner.replay_or_fence(admitted, command).await?,
+            Some(CommandReceipt::Committed)
+        ),
+        "the original command must replay through the production authority"
+    );
+    let mut stale = admitted;
+    stale
+        .item_fence
+        .as_mut()
+        .ok_or("item fence")?
+        .character_lease_generation += 1;
+    assert!(matches!(
+        owner.replay_or_fence(stale, command).await?,
+        Some(CommandReceipt::Stale)
+    ));
+    let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+        admitted.continuity.selected_capabilities.as_slice(),
+        payload,
+    )
+    .map_err(debug)?;
+    let changed_wire =
+        oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(debug)?;
+    assert_ne!(payload, changed_wire);
+    assert!(matches!(
+        owner
+            .replay_or_fence(
+                admitted,
+                ClientCommandView {
+                    payload: &changed_wire,
+                    ..command
+                }
+            )
+            .await?,
+        Some(CommandReceipt::Stale)
+    ));
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    let clear_fence = match table {
+        "game_item_fluid_transitions" => {
+            "UPDATE game_item_fluid_transitions SET original_fence=NULL"
+        }
+        "game_character_concoction_effects" => {
+            "UPDATE game_character_concoction_effects SET original_fence=NULL"
+        }
+        _ => return Err("unexpected consumable receipt table".into()),
+    };
+    assert_eq!(
+        sqlx::query(clear_fence)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected(),
+        1
+    );
+    tx.commit().await?;
+    assert!(
+        matches!(
+            owner.replay_or_fence(admitted, command).await?,
+            Some(CommandReceipt::Stale)
+        ),
+        "a NULL original fence is a duplicate guard"
+    );
+    Ok(())
 }

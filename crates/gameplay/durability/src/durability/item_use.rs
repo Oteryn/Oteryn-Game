@@ -437,6 +437,12 @@ fn shape_from_code(code: i16) -> std::result::Result<ItemUseShape, DurabilityErr
     })
 }
 
+enum ItemUseContext<'a> {
+    Plain,
+    Weighted(&'a dyn super::item_loop_move::ItemLoopContent),
+    Wire(Vec<u8>),
+}
+
 impl DurabilityRoot {
     /// Commit one item use under its holder's current item fence (see the module
     /// documentation). An exact replay of a committed CommandRef returns its result without
@@ -447,6 +453,18 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
+    ) -> Result<ItemUseOutcome> {
+        self.commit_item_use_with_wire(authority, node, fence, request, Vec::new())
+            .await
+    }
+
+    pub async fn commit_item_use_with_wire(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: ItemUseRequest,
+        wire: Vec<u8>,
     ) -> Result<ItemUseOutcome> {
         if matches!(
             request.kind,
@@ -468,7 +486,12 @@ impl DurabilityRoot {
         {
             return Err(ItemUseError::InvalidInput);
         }
-        self.commit_use(authority, node, fence, request, None).await
+        let context = if request.kind == ItemUseKind::Concoction {
+            ItemUseContext::Wire(wire)
+        } else {
+            ItemUseContext::Plain
+        };
+        self.commit_use(authority, node, fence, request, context).await
     }
 
     async fn commit_use(
@@ -477,13 +500,13 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
-        weights: Option<&dyn super::item_loop_move::ItemLoopContent>,
+        context: ItemUseContext<'_>,
     ) -> Result<ItemUseOutcome> {
         // Cube-only refusals must not expand the error contract of unrelated item owners.
         if matches!(request.kind, ItemUseKind::DromeCube { .. }) {
             return Err(ItemUseError::InvalidInput);
         }
-        self.commit_use_inner(authority, node, fence, request, weights, None)
+        self.commit_use_inner(authority, node, fence, request, context, None)
             .await
             .map_err(|error| match error {
                 DromeCubeError::ItemUse(error) => error,
@@ -497,12 +520,17 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
-        weights: Option<&dyn super::item_loop_move::ItemLoopContent>,
+        context: ItemUseContext<'_>,
         source_target: Option<soul_war_source::QualifiedSoulWarUseTarget>,
     ) -> drome_cube::Result<ItemUseOutcome> {
         request.validate()?;
         // Only Sorrow is Item-only. Maw and Sanity must use the existing fused
         // Quest writer, and a raw cause5 request cannot grant source authority.
+        let (mut weights, wire) = match context {
+            ItemUseContext::Plain => (None, Vec::new()),
+            ItemUseContext::Weighted(weights) => (Some(weights), Vec::new()),
+            ItemUseContext::Wire(wire) => (None, wire),
+        };
         match (&request.kind, source_target.as_ref()) {
             (ItemUseKind::SoulWarSourceUse { .. }, Some(target))
                 if target.source_use() == soul_war_source::SourceUse::Sorrow
@@ -517,9 +545,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        let mut context = weights;
         self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, weights| {
+            .run_with_context(&mut weights, move |holder, deadline, weights| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -530,6 +557,13 @@ impl DurabilityRoot {
                     {
                         tx.commit(deadline).await?;
                         return Ok(Ok(outcome));
+                    }
+                    if request.kind == ItemUseKind::Concoction {
+                        match concoction::receipt_matches(&mut tx, &fence, &request, &wire).await {
+                            Ok(_) => {}
+                            Err(ItemUseError::Unavailable(error)) => return Err(error),
+                            Err(error) => return Ok(Err(error.into())),
+                        }
                     }
                     match replay(&mut tx, &fence, &request).await {
                         Ok(Some(outcome)) => {
@@ -624,7 +658,7 @@ impl DurabilityRoot {
                         Ok(outcome @ ItemUseOutcome::Written { .. })
                             if request.kind == ItemUseKind::Concoction =>
                         {
-                            concoction::start(&mut tx, &fence, &request)
+                            concoction::start(&mut tx, &fence, &request, &wire)
                                 .await
                                 .map(|()| outcome)
                         }
