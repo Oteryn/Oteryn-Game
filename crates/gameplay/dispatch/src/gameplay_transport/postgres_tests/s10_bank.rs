@@ -4,12 +4,38 @@ use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
 use crate::foundation::{
-    ChannelContentPin, MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
+    ChannelContentPin, GameSessionId, MessageType, MovementFacing, NpcPlacement, NpcPlacementTable,
+    NpcPlacements, decode_wire_envelope,
 };
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::npc_command::BANK_CONFIRMATION_SETTLE;
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use oteryn_protocol_oteryn::npc_service::{
+    CAPABILITY_NPC_SERVICE_V1, COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
+    STATE_DOMAIN_NPC_CONVERSATION, decode_npc_conversation, decode_npc_intent_result,
+    encode_npc_talk_intent,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus, decode_command_result, decode_state_delta,
+    encode_client_command,
+};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::{io::AsyncWriteExt, sync::Notify};
+
+#[derive(Clone, Copy)]
+enum BankCase {
+    DepositAndWithdraw,
+    BusyEnqueue,
+    TradeOfferAfterEnqueue,
+    RootLockAfterEnqueue,
+}
 
 #[test]
 fn s10_eva_postgres_bank_deposit_and_withdraw() -> TestResult {
@@ -28,21 +54,31 @@ fn crystal_flavius_postgres_bank_deposit_and_withdraw() -> TestResult {
 
 #[test]
 fn bank_confirmation_yields_trade_lane_and_retries_first_busy_checkout() -> TestResult {
-    run_bank("eva", true)
+    run_bank("eva", BankCase::BusyEnqueue)
+}
+
+#[test]
+fn bank_deposit_settles_on_same_socket_with_incoming_trade_offer() -> TestResult {
+    run_bank("eva", BankCase::TradeOfferAfterEnqueue)
+}
+
+#[test]
+fn bank_deposit_settles_on_same_socket_after_root_row_lock() -> TestResult {
+    run_bank("eva", BankCase::RootLockAfterEnqueue)
 }
 
 fn run_bank_case(stem: &'static str) -> TestResult {
-    run_bank(stem, false)
+    run_bank(stem, BankCase::DepositAndWithdraw)
 }
 
-fn run_bank(stem: &'static str, check_busy: bool) -> TestResult {
+fn run_bank(stem: &'static str, case: BankCase) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(stem, check_busy).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(stem, case).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "S10 bank PostgreSQL thread panicked")??;
     eprintln!(
@@ -52,7 +88,7 @@ fn run_bank(stem: &'static str, check_busy: bool) -> TestResult {
     Ok(())
 }
 
-fn scenario(stem: &str, check_busy: bool) -> TestResult {
+fn scenario(stem: &str, case: BankCase) -> TestResult {
     run(async move |admin| {
         reset();
         let h =
@@ -134,35 +170,59 @@ fn scenario(stem: &str, check_busy: bool) -> TestResult {
         };
         super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 100)])
             .await?;
+        if matches!(
+            case,
+            BankCase::TradeOfferAfterEnqueue | BankCase::RootLockAfterEnqueue
+        ) {
+            settle_on_socket(
+                &h,
+                &owner,
+                &deps,
+                npc,
+                matches!(case, BankCase::TradeOfferAfterEnqueue),
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         use super::npc_paid_travel_fixtures::{line, talk};
         talk(&owner, &deps, npc, 1, "hi").await?;
-        if check_busy {
-            use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout};
+        if matches!(case, BankCase::BusyEnqueue) {
             use crate::gameplay_transport::npc_command::BANK_CONFIRMATION_ENQUEUE;
-            use tokio::sync::Notify;
+            use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout};
             talk(&owner, &deps, npc, 2, "deposit 20").await?;
             let entered = Arc::new(Notify::new());
             let resume = Arc::new(Notify::new());
             let queued = Arc::new(Notify::new());
             let confirmation = BANK_CONFIRMATION_ENQUEUE.scope(
                 (Arc::clone(&entered), Arc::clone(&resume)),
-                HOLDER_TICKET_REGISTERED.scope(Arc::clone(&queued), talk(&owner, &deps, npc, 3, "yes")),
+                HOLDER_TICKET_REGISTERED
+                    .scope(Arc::clone(&queued), talk(&owner, &deps, npc, 3, "yes")),
             );
             let contention = async {
                 entered.notified().await;
                 let held = fixture_checkout(h.root.checkout_semantic_pass())?;
                 resume.notify_one();
                 queued.notified().await;
-                assert!(owner.spell_lane.try_acquire().is_some(), "Bank queued with the spell lane held");
+                assert!(
+                    owner.spell_lane.try_acquire().is_some(),
+                    "Bank queued with the spell lane held"
+                );
                 held.run(|_, _| Box::pin(async { Ok(()) })).await
             };
             let (result, returned) = tokio::time::timeout(Duration::from_secs(5), async {
                 tokio::join!(confirmation, contention)
-            }).await?;
+            })
+            .await?;
             returned?;
             assert_eq!(line(&result?), "You have deposited 20 gold.");
-            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_npc_bank_confirmations WHERE completed")
-                .fetch_one(&h.pool).await?;
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_npc_bank_confirmations WHERE completed",
+            )
+            .fetch_one(&h.pool)
+            .await?;
             assert_eq!(count, 1);
             drop(owner);
             drop(authority);
@@ -179,22 +239,10 @@ fn scenario(stem: &str, check_busy: bool) -> TestResult {
             .bind(id(41).as_slice())
             .fetch_one(&mut *blocker)
             .await?;
-            let waiting = tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    let blocked: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-                         WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
-                         AND query LIKE 'SELECT account_id::text, world_id::text FROM game_character_roots%')",
-                    )
-                    .bind(blocker_pid)
-                    .fetch_one(&h.pool)
-                    .await?;
-                    if blocked {
-                        return Ok::<(), sqlx::Error>(());
-                    }
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            });
+            let waiting = tokio::time::timeout(
+                Duration::from_secs(5),
+                wait_for_bank_root_lock(&h, blocker_pid),
+            );
             let confirmation = talk(&owner, &deps, npc, 3, "yes");
             tokio::pin!(confirmation);
             tokio::select! {
@@ -269,4 +317,172 @@ fn scenario(stem: &str, check_busy: bool) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn settle_on_socket(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    npc: EntityRef,
+    inject_trade: bool,
+) -> TestResult {
+    let mut admitted = deps.admitted;
+    let session = admitted.game_session_id;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|_| "current fence")?
+        .ok_or("live session")?
+        .item_fence();
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(fence);
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[CAPABILITY_NPC_SERVICE_V1],
+    )
+    .ok_or("NPC capabilities")?;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let entered = Arc::new(Notify::new());
+    let resume = Arc::new(Notify::new());
+    let serving =
+        BANK_CONFIRMATION_SETTLE.scope((Arc::clone(&entered), Arc::clone(&resume)), async move {
+            let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+            drop(server);
+            end
+        });
+    let contention = async {
+        entered.notified().await;
+        let completed: bool =
+            sqlx::query_scalar("SELECT completed FROM game_npc_bank_confirmations")
+                .fetch_one(&h.pool)
+                .await?;
+        assert!(!completed);
+        if inject_trade {
+            let binding = deps.runtime.lock().await.binding();
+            let peer = GameSessionId::decode(&id(84)).map_err(debug)?;
+            owner
+                .states
+                .player_trades
+                .seed_offered_for_test(binding, peer, session, id(72))
+                .ok_or("incoming trade offer")?;
+            assert!(owner.spell_lane.try_acquire().is_none());
+            resume.notify_one();
+        } else {
+            let mut blocker = h.pool.begin().await?;
+            let blocker_pid: i32 = sqlx::query_scalar(
+                "SELECT pg_backend_pid() FROM game_character_roots
+                 WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .fetch_one(&mut *blocker)
+            .await?;
+            // Age the enqueue budget while the row is locked, then release it
+            // only after settlement reaches the lock.
+            tokio::time::sleep(Duration::from_millis(1_100)).await;
+            resume.notify_one();
+            wait_for_bank_root_lock(h, blocker_pid).await?;
+            blocker.rollback().await?;
+        }
+        Ok(())
+    };
+    let driving = async move {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        for (command_id, text, expected) in [
+            (1, "hi", None),
+            (2, "deposit 20", Some("Do you want to deposit 20 gold?")),
+            (3, "yes", Some("You have deposited 20 gold.")),
+        ] {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: text.into(),
+            })
+            .map_err(debug)?;
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: COMMAND_TYPE_NPC_TALK_INTENT,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &frame).await?;
+            let mut accepted = false;
+            let mut reply = None;
+            while !accepted || reply.is_none() {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                match envelope.message_type() {
+                    MessageType::CommandResult => {
+                        let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                        assert_eq!(result.command_id, command_id);
+                        assert_eq!(result.status, CommandStatus::Accepted);
+                        assert_eq!(
+                            decode_npc_intent_result(result.payload).map_err(debug)?,
+                            NpcIntentDisposition::Ok,
+                        );
+                        accepted = true;
+                    }
+                    MessageType::StateDelta => {
+                        let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                        if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION {
+                            reply = Some(decode_npc_conversation(delta.payload).map_err(debug)?);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(expected) = expected {
+                assert_eq!(reply.ok_or("bank dialogue")?.lines, [expected]);
+            }
+        }
+        if inject_trade {
+            assert!(owner.states.player_trades.open(session));
+        }
+        client.shutdown().await?;
+        Ok(())
+    };
+    let (_, result) = tokio::time::timeout(
+        Duration::from_secs(15),
+        super::fixture::join_two(serving, async {
+            let result: TestResult<((), ())> = tokio::try_join!(driving, contention);
+            result
+        }),
+    )
+    .await?;
+    result?;
+    let (completed, balance, entries): (bool, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT completed FROM game_npc_bank_confirmations),
+                (SELECT COALESCE(sum(balance), 0)::bigint FROM game_account_bank_balances),
+                (SELECT count(*) FROM game_account_bank_entries)",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!((completed, balance, entries), (true, 20, 1));
+    Ok(())
+}
+
+async fn wait_for_bank_root_lock(h: &Harness, blocker_pid: i32) -> Result<(), sqlx::Error> {
+    loop {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+             WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+             AND query LIKE 'SELECT account_id::text, world_id::text FROM game_character_roots%')",
+        )
+        .bind(blocker_pid)
+        .fetch_one(&h.pool)
+        .await?;
+        if blocked {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }

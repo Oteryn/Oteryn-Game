@@ -878,6 +878,10 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static BANK_CONFIRMATION_SETTLE: (
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    );
     pub(super) static ROBBERY_DIALOGUE_OBSERVED: (
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
@@ -1573,9 +1577,9 @@ pub(super) async fn npc_bank_talk(
             entered.notify_one();
             resume.notified().await;
         }
-        let retry = super::AdmissionRetryBudget::for_command(admission.root);
-        match retry_bank_holder(&retry, async || {
-            let _permit = match _trade_permit.take() {
+        let enqueue_retry = super::AdmissionRetryBudget::for_command(admission.root);
+        let _bank_permit = match retry_bank_holder(&enqueue_retry, async || {
+            let permit = match _trade_permit.take() {
                 Some(permit) => permit,
                 None => admission.queued_spell_lane().await?,
             };
@@ -1591,11 +1595,12 @@ pub(super) async fn npc_bank_talk(
                     source.clone(),
                     request.clone(),
                 )
-                .await
+                .await?;
+            Ok(permit)
         })
         .await
         {
-            Ok(()) => {}
+            Ok(permit) => permit,
             Err(BankError::Unavailable(_)) => return unknown(),
             Err(BankError::Suspended) => {
                 let runtime = admission.runtime.lock().await;
@@ -1612,12 +1617,17 @@ pub(super) async fn npc_bank_talk(
                 return reply(bank_robbery::clue(&npc_key).into());
             }
             Err(_) => return rejected(),
+        };
+        drop(enqueue_retry);
+        #[cfg(test)]
+        if let Ok((entered, resume)) = BANK_CONFIRMATION_SETTLE.try_with(Clone::clone) {
+            entered.notify_one();
+            resume.notified().await;
         }
-        return match retry_bank_holder(&retry, async || {
-            let _permit = admission.queued_spell_lane().await?;
-            if !admission.states.player_trades.physical_service(session) {
-                return Err(BankError::AuthorityRejected);
-            }
+        // The accepted confirmation owns the operation. Keep its lane through settlement
+        // and give the settlement pass its own checkout budget.
+        let settle_retry = super::AdmissionRetryBudget::for_command(admission.root);
+        return match retry_bank_holder(&settle_retry, async || {
             admission
                 .root
                 .resume_npc_bank(admission.character, admission.holder, fence, reference)
