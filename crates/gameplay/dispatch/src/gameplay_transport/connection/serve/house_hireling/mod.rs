@@ -34,6 +34,12 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn item_handles(
+        &self,
+    ) -> Option<&crate::gameplay_transport::item_view::ItemHandleTable> {
+        self.items.as_ref().map(SessionItemView::table)
+    }
+
     pub(super) async fn route<A: FreshAdmissionAuthority>(
         &mut self,
         authority: &A,
@@ -622,6 +628,10 @@ impl State {
                 admitted.continuity.vitals_revision,
                 to,
                 &value,
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1),
             )
             .ok_or(ServeEnd::Disconnected)?;
             admitted.continuity.server_sequence = sequence;

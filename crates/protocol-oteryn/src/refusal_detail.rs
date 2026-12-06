@@ -166,7 +166,7 @@ pub fn split_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<Refusal
         }
         let value = read_varint(payload, &mut cursor)?;
         if key >> 3 == REFUSAL_DETAIL_FIELD {
-            if cursor != payload.len() {
+            if cursor != payload.len() || cursor - start != MAX_REFUSAL_DETAIL_BYTES {
                 return Err(CyclopediaWireError::Malformed);
             }
             let detail = RefusalDetail::from_wire(value).ok_or(CyclopediaWireError::Malformed)?;
@@ -174,6 +174,15 @@ pub fn split_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<Refusal
         }
     }
     Ok((payload, None))
+}
+
+/// Steps, USE and other command families admit only the capability 66 vocabulary.
+pub fn split_standard_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<RefusalDetail>)> {
+    let (payload, detail) = split_refusal_detail(payload)?;
+    if detail == Some(RefusalDetail::HouseItemMoveDenied) {
+        return Err(CyclopediaWireError::Malformed);
+    }
+    Ok((payload, detail))
 }
 
 #[cfg(test)]

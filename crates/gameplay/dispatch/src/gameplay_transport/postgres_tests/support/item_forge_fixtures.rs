@@ -305,11 +305,16 @@ async fn fences(
             .0;
     let current_fence =
         crate::gameplay_transport::item_fence_of(current).ok_or("current reconnect item fence")?;
-    assert_eq!(
-        current_fence.connection_generation.get(),
-        admitted.continuity.connection_generation + 1
+    let generation = current_fence.connection_generation.get();
+    assert_eq!(generation, admitted.continuity.connection_generation + 1);
+    let actor = admitted.runtime_actor.ok_or("current reconnect Forge actor")?;
+    // Publish the successor to the runtime transport fence, as resume does.
+    owner.states.spell_states.lock().await.replace_cooldown_transport(
+        actor,
+        admitted.game_session_id,
+        generation,
     );
-    admitted.continuity.connection_generation = current_fence.connection_generation.get();
+    admitted.continuity.connection_generation = generation;
     admitted.item_fence = Some(current_fence);
     assert_eq!(exchange(owner, admitted, action).await?, original);
     assert_eq!(balances(h).await?, after);

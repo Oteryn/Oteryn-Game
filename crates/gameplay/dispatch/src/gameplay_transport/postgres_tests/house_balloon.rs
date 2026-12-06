@@ -1,6 +1,6 @@
 //! W19: ordinary framed USE in actual House custody, including a real guest ACL.
 use super::TestResult;
-use super::house_balloon_fixtures::{Case, run_case};
+use super::house_balloon_fixtures::{Case, MoveCheck, run_case};
 
 #[test]
 fn w19_house_balloon_guest_uses_real_map_handle_and_replays() -> TestResult {
@@ -77,7 +77,7 @@ fn house_tile_acl_denial_preserves_legacy_move_bytes_and_requires_negotiation() 
 
 #[test]
 fn house_container_slotted_move_over_connection_postgres() -> TestResult {
-    run_case(Case::ContainerMove(None))
+    run_case(Case::ContainerMove(None, MoveCheck::Standard))
 }
 
 #[test]
@@ -85,13 +85,32 @@ fn house_container_committed_move_recovers_from_lost_response_postgres() -> Test
     use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
     run_case(Case::ContainerMove(Some(
         HouseMoveCommitFault::LostResponse,
-    )))
+    ), MoveCheck::Standard))
 }
 
 #[test]
 fn house_container_rolled_back_move_releases_original_reservation_postgres() -> TestResult {
     use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
-    run_case(Case::ContainerMove(Some(HouseMoveCommitFault::Rollback)))
+    run_case(Case::ContainerMove(Some(HouseMoveCommitFault::Rollback), MoveCheck::Standard))
+}
+
+#[test]
+fn house_container_committed_move_recovers_after_acl_revocation_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(
+        Some(HouseMoveCommitFault::LostResponse),
+        MoveCheck::Revoked,
+    ))
+}
+
+#[test]
+fn house_container_move_rejects_stale_observed_parent_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::StaleSource))
+}
+
+#[test]
+fn house_container_receipt_read_failure_is_a_sequenced_refusal_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::ReceiptReadFailed))
 }
 
 #[test]

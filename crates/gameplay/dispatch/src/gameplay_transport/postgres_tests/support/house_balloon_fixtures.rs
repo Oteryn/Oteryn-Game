@@ -178,6 +178,14 @@ const INVENTORY_OFFERS: &[OfferedCapability] = &[
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MoveCheck {
+    Standard,
+    Revoked,
+    StaleSource,
+    ReceiptReadFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
     Placed,
     Carried,
@@ -208,7 +216,10 @@ pub(super) enum Case {
     NativeNoop(u32),
     Container,
     ContainerAccess(&'static [u32], &'static [u8]),
-    ContainerMove(Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>),
+    ContainerMove(
+        Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>,
+        MoveCheck,
+    ),
     ContainerCapacity,
     CarpetTile {
         other: u32,

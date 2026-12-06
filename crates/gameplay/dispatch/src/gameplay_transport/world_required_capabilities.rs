@@ -217,6 +217,7 @@ fn without_native_offers(base: &'static [OfferedCapability]) -> &'static [Offere
                     oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2
                         | oteryn_protocol_oteryn::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
                         | oteryn_protocol_oteryn::actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1
+                        | oteryn_protocol_oteryn::house_wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1
                 )
             })
             .collect::<Vec<_>>()

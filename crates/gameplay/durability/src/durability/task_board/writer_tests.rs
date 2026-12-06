@@ -18,6 +18,7 @@ fn expert_bounty_rolls_both_endpoints_and_selection_keeps_the_offer() -> Result<
         database_now: 1_800_000_000,
         reroll_tokens: 0,
         daily_reroll_at: 0,
+        daily_reset_day: None,
         delivery_definition_refs: BTreeMap::new(),
         delivery_available: BTreeMap::new(),
         bestiary_counts: BTreeMap::new(),

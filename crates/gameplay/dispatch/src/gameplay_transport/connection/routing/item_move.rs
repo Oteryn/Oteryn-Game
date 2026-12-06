@@ -32,6 +32,33 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             )),
         );
     }
+    let use_command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: command.command_id,
+        item_fence: admitted.item_fence,
+    };
+    // Foundation resolves the retained reservation before routing. The exact
+    // durable House probe precedes handle resolution, trade and the live ACL.
+    use item_move::LoopMoveReplay;
+    let rejected = || Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
+    let named_house = match authority
+        .committed_house_loop_move(actor, use_command, command.payload)
+        .await
+    {
+        Ok(Some(LoopMoveReplay::Moved)) => {
+            return Some(Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None));
+        }
+        Ok(Some(LoopMoveReplay::Conflicting)) => return Some(rejected()),
+        Ok(Some(LoopMoveReplay::Absent)) => true,
+        Ok(None) => false,
+        Err(error) => {
+            if let Some(busy) = transport::checkout_outcome(&error) {
+                return Some(Dispatch::Retry(busy));
+            }
+            transport::report_checkout_failure(&error);
+            return Some(rejected());
+        }
+    };
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
         // main backpack. An unknown outcome ends the connection before the CommandId is
@@ -56,11 +83,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     && !authority
                         .player_trade_item_available(
                             actor,
-                            UseCommand {
-                                game_session_id: admitted.game_session_id,
-                                command_id: command.command_id,
-                                item_fence: admitted.item_fence,
-                            },
+                            use_command,
                             view.resolve(intent.source),
                         )
                         .await?
@@ -71,24 +94,30 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         None,
                     ));
                 }
+                let house_capacity_v2 = selected_capabilities.contains(
+                    oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
+                );
+                let house_views = if named_house {
+                    container_views.as_ref()
+                } else {
+                    None
+                };
                 let retry_until = transport::operation_deadline(transport::COMMAND_HOLDER_WINDOW);
                 let mut holder_budget = None;
                 let step = loop {
                     let result = item_move::item_move_with_house_capacity(
-                    authority,
-                    actor,
-                    UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: command.command_id,
-                        item_fence: admitted.item_fence,
-                    },
-                    command.payload,
-                    selection,
-                    stack_count,
-                    selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
-                    view,
-                )
-                .await;
+                        authority,
+                        actor,
+                        use_command,
+                        command.payload,
+                        selection,
+                        stack_count,
+                        house_capacity_v2,
+                        named_house,
+                        house_views,
+                        view,
+                    )
+                    .await;
                     match result {
                         ItemMoveStep::HolderBusy(busy) => {
                             let Some(root) = authority.item_move_holder_root() else {

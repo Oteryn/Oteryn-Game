@@ -7,6 +7,34 @@ use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
+    async fn replay_or_fence(
+        &self,
+        admitted: AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<
+        Option<crate::durability::command_replay::CommandReceipt>,
+        crate::durability::DurabilityError,
+    > {
+        use crate::durability::command_replay::ReceiptKey;
+        let (Some(fence), Ok(id)) = (
+            admitted.item_fence,
+            crate::foundation::CommandId::new(command.command_id),
+        ) else {
+            return Ok(None);
+        };
+        let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
+        self.root
+            .replay_or_fence(
+                ReceiptKey {
+                    command: reference,
+                    command_type: command.command_type,
+                    payload: command.payload,
+                },
+                fence,
+            )
+            .await
+    }
+
     async fn repair_pending_spells(&self, admitted: AdmittedSession) -> bool {
         let Some(_permit) = self.states.input_gate.enter().await else {
             return false;
@@ -1078,13 +1106,62 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         replay
     }
 
+    async fn committed_house_loop_move(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        wire: &[u8],
+    ) -> Result<Option<item_move::LoopMoveReplay>, crate::durability::DurabilityError> {
+        use crate::durability::{
+            DurabilityError, command_replay::ReceiptKey, consume_transform::HouseReceiptContext,
+        };
+        use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
+        let Some(fence) = command.item_fence else {
+            return Ok(None);
+        };
+        if !matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            return Ok(None);
+        }
+        let receipt = {
+            let runtime = self.runtime.lock().await;
+            if runtime
+                .house_actor_state(actor, command.game_session_id)
+                .is_err()
+            {
+                return Ok(None);
+            }
+            HouseReceiptContext::from_native_owner(&runtime, actor, command.game_session_id, fence)
+                .map_err(|_| DurabilityError::CommitRejected)?
+        };
+        let id = crate::foundation::CommandId::new(command.command_id)
+            .map_err(|_| DurabilityError::CommitRejected)?;
+        let reference = crate::foundation::CommandRef::new(command.game_session_id, id);
+        self.root
+            .read_house_item_loop_move_receipt(
+                self.character,
+                self.holder,
+                &receipt,
+                ReceiptKey {
+                    command: reference,
+                    command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                    payload: wire,
+                },
+            )
+            .await
+            .map(Some)
+    }
+
     async fn move_loop_item(
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
-        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false).await
+        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false, None)
+            .await
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).
@@ -1110,6 +1187,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             command,
             request,
             house_capacity_v2,
+            None,
+        )
+        .await
+    }
+
+    async fn move_loop_item_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::LoopMove,
+        house_capacity_v2: bool,
+        binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+    ) -> item_move::LoopMoveResult {
+        loop_move::move_loop_item_with_house_capacity(
+            self,
+            actor,
+            command,
+            request,
+            house_capacity_v2,
+            Some(binding),
         )
         .await
     }

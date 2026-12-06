@@ -20,7 +20,10 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
     let mut out: Vec<_> = base
         .iter()
         .copied()
-        .filter(|c| c.id != wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1)
+        .filter(|c| {
+            c.id != wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1
+                && (available || c.id != wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+        })
         .collect();
     if available {
         let at = out.partition_point(|c| c.id < wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1);
@@ -258,7 +261,7 @@ pub(super) async fn execute(
         .ok()?;
     let _lane = owner.spell_lane_permit().await?;
     let blocked_doors = owner.door.lock().await.blocking_cells().clone();
-    let (house, placement_blocked) = {
+    let (house, placement_blocked, actor_position) = {
         let runtime = owner.runtime.lock().await;
         let Some(index) =
             super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
@@ -337,6 +340,11 @@ pub(super) async fn execute(
         (
             HouseId::new(admitted.world_id, &state.house)?,
             placement_blocked,
+            [
+                state.position.x,
+                state.position.y,
+                i32::from(state.position.floor),
+            ],
         )
     };
     let native = owner.active_generation?.native_gameplay()?.clone();
@@ -349,6 +357,11 @@ pub(super) async fn execute(
                 house,
                 command,
                 request,
+                reach_origin: admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+                    .then_some(actor_position),
             },
             // The native owner checks the exact immutable receipt before it
             // validates a fresh conversion. A replay may legitimately find its

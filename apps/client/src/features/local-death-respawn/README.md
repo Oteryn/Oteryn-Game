@@ -5,20 +5,20 @@ respawn vitals arrive before the next frame. After the server restores health,
 Continue or Enter acknowledges the death locally. Leave uses the normal logout
 path.
 
-With capability 584 selected, the client sends command 6331 once for each
-observed death after the server confirms the temple respawn. The death screen
-shows the server's experience lost, the names of blessings consumed, and the
-reported death type (PvE, PvP, or Unknown). The occurrence key in the reply
-keeps the previous death's receipt out of the current notice. An empty or
-refused report leaves the screen's Continue and Leave controls available,
-with the loss details omitted. At admission, command 664 supplies the baseline.
-With capability 584 selected, a retained receipt from 664 is followed by 6331.
-With capability 382 alone, the death screen shows protection details and
-explains that exact experience, skill and item losses are unavailable.
+Capability 742 identifies a committed death with a UUIDv7 on its lethal
+vitals delta. The client queries after respawn and displays a receipt only
+when its occurrence matches that ID. A UUIDv8 identifies a Tibiadrome defeat,
+which has its own outcome and needs no receipt query. A lethal delta without
+an ID has a neutral outcome.
 
-With capability 692 selected, command 6331 also reports committed skill and
-item losses. The death screen shows item quantities and main backpack drops,
-and skill levels and progress lost. Historical skill progress may be unknown.
+Command 664 supplies retained history at admission and protection details
+for a known committed death when capability 584 is absent. With 584 the
+client uses command 6331 for death type, consumed blessings, and experience
+lost. Capability 692 adds item and skill losses. The client can retry a failed
+report once on a later vitals update while the death screen is open. A reply
+that arrives after Continue displays its details in the HUD. Query failures
+appear alongside confirmed details.
+
 Item names use the available Cyclopedia lookup, with the production key as a
 fallback. An empty item list displays “No items lost”.
 

@@ -17,7 +17,8 @@ impl DeathProtectionReply {
         let Some(value) = &self.0 else {
             return Some(vec![0]);
         };
-        if value.occurrence == [0; 16] || value.consumed.len() > MAX_BLESSINGS {
+        if crate::decode_uuid_v7(&value.occurrence).is_err() || value.consumed.len() > MAX_BLESSINGS
+        {
             return None;
         }
         let mut bytes = vec![1];
@@ -56,7 +57,7 @@ impl DeathProtectionReply {
         if bytes.len() < 18 || bytes[0] != 1 || usize::from(bytes[17]) > MAX_BLESSINGS {
             return None;
         }
-        let occurrence = bytes[1..17].try_into().ok()?;
+        let occurrence = crate::decode_uuid_v7(&bytes[1..17]).ok()?;
         let mut consumed = Vec::with_capacity(usize::from(bytes[17]));
         let mut remaining = &bytes[18..];
         for _ in 0..bytes[17] {
@@ -296,6 +297,9 @@ impl DeathOutcome {
 }
 
 #[cfg(test)]
+const TEST_RECEIPT: [u8; 16] = [7, 7, 7, 7, 7, 7, 0x70, 7, 0x80, 7, 7, 7, 7, 7, 7, 7];
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -303,7 +307,7 @@ mod tests {
     -> Result<(), &'static str> {
         let report = DeathReportReply(Some(DeathReport {
             protection: DeathProtection {
-                occurrence: [7; 16],
+                occurrence: TEST_RECEIPT,
                 consumed: vec![],
             },
             death_type: DeathType::Pvp,
@@ -324,14 +328,14 @@ mod tests {
     fn death_outcome_golden_and_bounds() {
         let report = DeathReportReply(Some(DeathReport {
             protection: DeathProtection {
-                occurrence: [7; 16],
+                occurrence: TEST_RECEIPT,
                 consumed: vec![],
             },
             death_type: DeathType::Pvp,
             experience_lost: 1234,
         }));
         let mut golden = vec![1];
-        golden.extend_from_slice(&[7; 16]);
+        golden.extend_from_slice(&TEST_RECEIPT);
         golden.extend_from_slice(&[0, 2, 210, 4, 0, 0, 0, 0, 0, 0]);
         assert_eq!(report.clone().encode().as_deref(), Some(golden.as_slice()));
         let empty = [golden.as_slice(), &[0, 0, 0]].concat();
@@ -402,7 +406,7 @@ mod tests {
     fn death_outcome_maximum_width_rows_fit_command_result() -> Result<(), &'static str> {
         let report = DeathReportReply(Some(DeathReport {
             protection: DeathProtection {
-                occurrence: [7; 16],
+                occurrence: TEST_RECEIPT,
                 consumed: (b'a'..=b'z')
                     .flat_map(|first| (b'a'..=b'z').map(move |second| (first, second)))
                     .take(MAX_BLESSINGS)
@@ -461,7 +465,7 @@ mod tests {
     -> Result<(), &'static str> {
         for consumed in [vec![], vec!["oteryn:blessing.twist_of_fate".into()]] {
             let value = DeathProtectionReply(Some(DeathProtection {
-                occurrence: [7; 16],
+                occurrence: TEST_RECEIPT,
                 consumed,
             }));
             let bytes = value.encode().ok_or("encode")?;
@@ -520,7 +524,7 @@ impl DeathOccurrenceReply {
         let Some(death) = self.0 else {
             return Some(vec![0]);
         };
-        if death.occurrence == [0; 16] {
+        if crate::decode_uuid_v7(&death.occurrence).is_err() {
             return None;
         }
         let mut bytes = Vec::with_capacity(18);
@@ -533,13 +537,10 @@ impl DeathOccurrenceReply {
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         match bytes {
             [0] => Some(Self(None)),
-            [2, occurrence @ .., kind] => {
-                let occurrence = <[u8; 16]>::try_from(occurrence).ok()?;
-                (occurrence != [0; 16]).then_some(Self(Some(DeathOccurrence {
-                    occurrence,
-                    final_blow: FinalBlowKind::decode(*kind)?,
-                })))
-            }
+            [2, occurrence @ .., kind] => Some(Self(Some(DeathOccurrence {
+                occurrence: crate::decode_uuid_v7(occurrence).ok()?,
+                final_blow: FinalBlowKind::decode(*kind)?,
+            }))),
             _ => None,
         }
     }
@@ -555,7 +556,7 @@ fn occurrence_death_kind_is_bound_to_one_occurrence() -> Result<(), &'static str
         FinalBlowKind::Player,
     ] {
         let reply = DeathOccurrenceReply(Some(DeathOccurrence {
-            occurrence: [7; 16],
+            occurrence: TEST_RECEIPT,
             final_blow,
         }));
         let mut wire = reply.encode().ok_or("encode")?;
@@ -565,4 +566,37 @@ fn occurrence_death_kind_is_bound_to_one_occurrence() -> Result<(), &'static str
         assert!(DeathOccurrenceReply::decode(&wire).is_none());
     }
     Ok(())
+}
+
+#[test]
+fn death_receipt_wire_boundaries_require_version_seven_and_rfc_variant() {
+    let mut accepted = Vec::new();
+    for (label, version, variant) in [
+        ("UUIDv8", 0x80, 0x80),
+        ("wrong variant", 0x70, 0xc0),
+        ("arbitrary nonzero", 0x10, 0x10),
+    ] {
+        let mut id = [0x19; 16];
+        id[6] = version;
+        id[8] = variant;
+        let mut protection = [vec![1], id.to_vec(), vec![0]].concat();
+        if DeathProtectionReply::decode(&protection).is_some() {
+            accepted.push((label, "664"));
+        }
+        protection.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        if DeathReportReply::decode(&protection).is_some() {
+            accepted.push((label, "6331"));
+        }
+        protection.extend_from_slice(&[0, 0, 0]);
+        if DeathReportReply::decode_with_outcome(&protection).is_some() {
+            accepted.push((label, "6331/692"));
+        }
+        if DeathOccurrenceReply::decode(&[vec![2], id.to_vec(), vec![3]].concat()).is_some() {
+            accepted.push((label, "595"));
+        }
+    }
+    assert!(
+        accepted.is_empty(),
+        "invalid receipt IDs accepted: {accepted:?}"
+    );
 }

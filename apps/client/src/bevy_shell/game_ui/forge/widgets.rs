@@ -314,12 +314,22 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         .collect();
     // OTClient handleFusionItems: tier descending, item id ascending. Handles break ties only.
     items.sort_by_key(|item| (Reverse(item.tier), item.definition_ref, item.handle));
-    text(
-        commands,
-        skins,
-        parent,
-        "Receiver / source (tier donor for Transfer)",
-    );
+    let (instructions, source_role, select_source, source_selected) = if key.tab == Tab::Transfer {
+        (
+            "Choose the receiving item and the tier donor.",
+            "Tier donor",
+            "Select tier donor",
+            "Tier donor selected",
+        )
+    } else {
+        (
+            "Choose the receiving item and the source item.",
+            "Source",
+            "Select source",
+            "Source selected",
+        )
+    };
+    text(commands, skins, parent, instructions);
     for item in items {
         let entry = column(commands, parent);
         text(
@@ -353,9 +363,9 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             key,
             Kind::Second(id),
             if panel.second_item == id {
-                "Source selected"
+                source_selected
             } else {
-                "Select source"
+                select_source
             },
             panel.editing(),
         );
@@ -416,7 +426,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         skins,
         parent,
         format!(
-            "Receiver: {}\nSource: {}",
+            "Receiver: {}\n{source_role}: {}",
             name(panel.first_item),
             name(panel.second_item)
         ),

@@ -1298,7 +1298,7 @@ pub(super) async fn move_loop_item(
     let probe = super::quest_collections::collect_probe(admission, &command);
     crate::durability::quest_state::collect_outcome::with_collect_probe(
         probe,
-        move_loop_item_with_receipt_owner(admission, actor, command, request, false),
+        move_loop_item_with_receipt_owner(admission, actor, command, request, false, None),
     )
     .await
     .0
@@ -1310,6 +1310,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
 ) -> LoopMoveResult {
     let probe = super::quest_collections::collect_probe(admission, &command);
     let (result, receipt_owner) =
@@ -1321,6 +1322,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 command,
                 request,
                 house_capacity_v2,
+                binding,
             ),
         )
         .await;
@@ -1347,6 +1349,7 @@ async fn move_loop_item_with_receipt_owner(
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
 ) -> (LoopMoveResult, LoopMoveReceiptOwner) {
     let budget = super::AdmissionRetryBudget::for_command(admission.root);
     loop {
@@ -1357,6 +1360,7 @@ async fn move_loop_item_with_receipt_owner(
             command,
             request,
             house_capacity_v2,
+            binding,
             &budget,
             &mut receipt_owner,
         ))
@@ -1389,12 +1393,14 @@ tokio::task_local! {
     pub(super) static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn move_loop_item_attempt(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
     budget: &super::AdmissionRetryBudget<'_>,
     receipt_owner: &mut LoopMoveReceiptOwner,
 ) -> LoopMoveResult {
@@ -1443,6 +1449,7 @@ async fn move_loop_item_attempt(
             request,
             &permit,
             house_capacity_v2,
+            binding,
         )
         .await;
     }

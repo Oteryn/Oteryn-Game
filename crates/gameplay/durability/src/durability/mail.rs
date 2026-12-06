@@ -62,13 +62,9 @@ impl crate::durability::DurabilityRoot {
         item: [u8; 16],
         mailbox: u64,
     ) -> Result<Option<MailPostReplay>, DurabilityError> {
-        let RuntimeScopeRefV1::Channel {
-            world_id,
-            channel_id,
-        } = fence.runtime_scope
-        else {
+        if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
             return Ok(None);
-        };
+        }
         if command.game_session_id() != fence.game_session_id || mailbox == 0 {
             return Ok(None);
         }
@@ -83,16 +79,11 @@ impl crate::durability::DurabilityRoot {
                     assert_recovery_fence(&mut tx, &record).await?;
                     // The posting owner takes the same relation locks before any reads or writes.
                     lock_admission_relations(&mut tx).await?;
-                    if !character_item_fence_is_current(
-                        &mut tx,
-                        &node,
-                        &fence,
-                        command,
-                        fence.character_id,
-                        *world_id.as_bytes(),
-                        *channel_id.as_bytes(),
+                    if crate::durability::character_progression::observe_item_only_fence(
+                        &mut tx, &fence, &node,
                     )
                     .await?
+                    .is_err()
                     {
                         return Ok(None);
                     }
@@ -169,7 +160,7 @@ impl crate::durability::DurabilityRoot {
             // A posted root is stamped and in the recipient's Inbox, so its address and stamp
             // cannot be derived again: the immutable receipt answers the replay first.
             if let Some((root, mailbox)) = read_post_intent(&mut tx, command, fence.character_id).await? {
-                if !character_item_fence_is_current(&mut tx, &node, &fence, command, fence.character_id, *world_id.as_bytes(), *channel_id.as_bytes()).await? {
+                if crate::durability::character_progression::observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
                     return Ok(MailPostOutcome::Refused(invalid_fence));
                 }
                 return Ok(if replay_intent_matches(&root, &mailbox, &item, mailbox_placement_key) { MailPostOutcome::AlreadyPosted } else { MailPostOutcome::Refused(MailPostRefusal::ReplayConflict) });

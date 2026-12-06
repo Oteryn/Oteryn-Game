@@ -33,6 +33,19 @@ pub trait FreshAdmissionAuthority {
         async { true }
     }
 
+    fn replay_or_fence(
+        &self,
+        _admitted: AdmittedSession,
+        _command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> impl Future<
+        Output = Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async { Ok(None) }
+    }
+
     fn issue_reconnect_proof(
         &self,
         _admitted: AdmittedSession,
@@ -1187,6 +1200,18 @@ pub trait FreshAdmissionAuthority {
         async { Some(LoopMoveReplay::Absent) }
     }
 
+    /// The exact receipt probe for a named-House command. An authority outside
+    /// a named House has no House receipt to qualify.
+    fn committed_house_loop_move(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _wire: &[u8],
+    ) -> impl Future<Output = Result<Option<LoopMoveReplay>, crate::durability::DurabilityError>>
+    {
+        async { Ok(None) }
+    }
+
     /// ITEM-LOOP-1 (CP D1438): one move, merge, drop or pickup of the carried tree through the
     /// item loop owner, keyed by this command 9's CommandRef. The connection has resolved the
     /// handles; the owner checks reach and decides the rest in one transaction.
@@ -1208,6 +1233,17 @@ pub trait FreshAdmissionAuthority {
         _house_capacity_v2: bool,
     ) -> impl Future<Output = LoopMoveResult> {
         self.move_loop_item(actor, command, request)
+    }
+
+    fn move_loop_item_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: LoopMove,
+        house_capacity_v2: bool,
+        _binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+    ) -> impl Future<Output = LoopMoveResult> {
+        self.move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
     }
 
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the
@@ -1982,7 +2018,9 @@ pub trait FreshAdmissionAuthority {
     /// The periodic Serene evaluation of the admitted actor (SPELL-D8 §8.2), run every
     /// [`SERENE_EVALUATION`] while it has `ACTOR_VITALS`: the new revision and value when Serene
     /// changed, which the loop publishes as a delta. Continuity records the vitals revision
-    /// already sent to this transport.
+    /// already sent to this transport. With death occurrence negotiation, a lethal value here
+    /// has been qualified by the death owner. Its ID may be absent if settlement definitively
+    /// found no durable death. An undecided death can appear only in the raw observation.
     fn tick_vitals(
         &self,
         _actor: ExactActorRef,

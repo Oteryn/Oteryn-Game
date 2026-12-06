@@ -327,6 +327,42 @@ impl Dependencies {
         Ok(now)
     }
 }
+async fn lock_character_root(
+    pool: &sqlx::PgPool,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(tx)
+}
+
+// Model a replacement controller independently of the original command's fence.
+async fn set_receipt_replay_generation(
+    pool: &sqlx::PgPool,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    generation: u64,
+) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let update = sqlx::query(
+        "UPDATE game_durability_reconnect_sessions
+        SET current_generation=$2::text::numeric WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .bind(generation.to_string())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(update.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn revision(h: &Harness) -> TestResult<u64> {
     let value: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;

@@ -31,9 +31,25 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .map_or(Target::Stale, Target::Item),
         _ => return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new())),
     };
-    let disposition = authority
+    let result = authority
         .rotate_item(*admitted, command.command_id, target, command.payload)
-        .await?;
+        .await;
+    let disposition = match result {
+        Some(disposition) => disposition,
+        None if admitted.item_fence.is_some_and(|fence| {
+            matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Instance { .. }
+            )
+        }) =>
+        {
+            return Some(super::super::serve::integrity::refusal(
+                &admitted.continuity.selected_capabilities,
+                command.command_type,
+            ));
+        }
+        None => return None,
+    };
     Some(Dispatch::Use(UseOutcome {
         disposition,
         ..UseOutcome::rejected()

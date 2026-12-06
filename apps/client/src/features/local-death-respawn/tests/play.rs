@@ -30,6 +30,7 @@ fn native_enter_acknowledges_respawn_through_normal_input_route()
 fn death_blocks_input_and_respawn_does_not_replay_pending_actions() -> Result<(), String> {
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    let occurrence = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
     let event = |health| {
         SessionEvent::ActorVitals(AppliedDelta {
             server_sequence: 1,
@@ -38,12 +39,14 @@ fn death_blocks_input_and_respawn_does_not_replay_pending_actions() -> Result<()
             value: ActorVitals {
                 health,
                 max_health: 150,
+                death_occurrence_id: (health == 0).then_some(occurrence),
                 ..Default::default()
             },
         })
     };
     view.arrow(StepDir::North);
     outbox.push(vec![event(0)]);
+    assert_eq!(link.actor_vitals().and_then(|v| v.death_occurrence_id), Some(occurrence));
     assert_eq!(view.tick(&link), Ok(()));
     assert!(view.hud_status().contains("You are dead"));
     link.request_combat(crate::combat_input::CombatCommand::Attack(
@@ -281,7 +284,7 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
         matches!(command, crate::combat_input::PlayCommand::Feature(ref value) if value.capability == 382 && value.kind == 664)
     );
     let value = DeathProtectionReply(Some(DeathProtection {
-        occurrence: [7; 16],
+        occurrence: audit_cases::receipt_id(7),
         consumed: vec!["oteryn:blessing.twist_of_fate".into()],
     }));
     outbox.death_protection_result(&oteryn_session::GatedCommandResult {
@@ -300,12 +303,13 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
             .as_ref()
             .ok_or("death receipt")?
             .occurrence,
-        [7; 16]
+        audit_cases::receipt_id(7)
     );
     for health in [0, 150] {
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(8)),
             ..Default::default()
         }));
     }
@@ -323,8 +327,8 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(view.acknowledge_death(&link));
     assert!(
-        view.hud_status().contains("Twist Of Fate"),
-        "malformed reply must not invent consumption"
+        !view.hud_status().contains("Twist Of Fate"),
+        "malformed reply must not restore the prior death receipt"
     );
     Ok(())
 }
@@ -366,7 +370,7 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
     );
     let value = oteryn_session::death_protection::DeathProtectionReply(Some(
         oteryn_session::death_protection::DeathProtection {
-            occurrence: [8; 16],
+            occurrence: audit_cases::receipt_id(8),
             consumed: vec!["oteryn:blessing.spiritual_shielding".into()],
         },
     ));
@@ -383,7 +387,7 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
             .as_ref()
             .ok_or("death receipt")?
             .occurrence,
-        [8; 16]
+        audit_cases::receipt_id(8)
     );
     Ok(())
 }
@@ -502,7 +506,7 @@ fn coalesced_death_keeps_acknowledgement_notice_after_server_respawn() -> Result
         .death_modal_notice()
         .ok_or("death must survive respawn until acknowledgement")?;
     assert!(notice.contains("Press Enter"));
-    assert!(notice.contains("temple"));
+    assert!(notice.contains("You have respawned. Press Enter to acknowledge and continue."));
     Ok(())
 }
 
@@ -530,12 +534,13 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(2)),
             ..Default::default()
         }));
     }
     // A login query can finish after death. It must not become this death's details.
     outbox.death_protection_result(&receipt(
-        [1; 16],
+        audit_cases::receipt_id(1),
         vec!["oteryn:blessing.twist_of_fate".into()],
     )?);
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
@@ -546,7 +551,7 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
             .contains("Twist Of Fate")
     );
     assert!(outbox.death_command(&mut commands).is_ok());
-    outbox.death_protection_result(&receipt([2; 16], vec![])?);
+    outbox.death_protection_result(&receipt(audit_cases::receipt_id(2), vec![])?);
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     let notice = view.death_modal_notice().ok_or("notice")?;
     assert!(notice.contains("No blessings or Twist of Fate"));
@@ -585,6 +590,7 @@ fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
             outbox.vitals(Some(ActorVitals {
                 health,
                 max_health: 150,
+                death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(id)),
                 ..Default::default()
             }));
         }
@@ -599,7 +605,7 @@ fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
             status: CommandStatus::Accepted,
             payload: DeathReportReply(Some(DeathReport {
                 protection: DeathProtection {
-                    occurrence: [id; 16],
+                    occurrence: audit_cases::receipt_id(id),
                     consumed: vec!["oteryn:blessing.spiritual_shielding".into()],
                 },
                 death_type,
@@ -628,41 +634,6 @@ fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
             outbox.death_command(&mut commands).is_err(),
             "living vitals must not repeat the query for this death"
         );
-        assert!(view.acknowledge_death(&link));
-    }
-    Ok(())
-}
-
-#[test]
-fn death_report_empty_or_refused_keeps_acknowledgement_without_loss_lines() -> Result<(), String> {
-    use oteryn_session::{CommandStatus, GatedCommandResult, death_protection::DeathReportReply};
-
-    for status in [CommandStatus::Accepted, CommandStatus::Rejected] {
-        let (link, mut commands, outbox) = play_channel();
-        let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
-        outbox.death_protection_initialize(true);
-        outbox.death_report_extensions(true, false, false);
-        for health in [0, 150] {
-            outbox.vitals(Some(ActorVitals {
-                health,
-                max_health: 150,
-                ..Default::default()
-            }));
-        }
-        assert!(outbox.death_command(&mut commands).is_ok());
-        outbox.death_report_result(&GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
-            status,
-            payload: DeathReportReply(None).encode().ok_or("empty reply")?,
-        });
-        view.tick(&link).map_err(|e| format!("{e:?}"))?;
-        let notice = view.death_modal_notice().ok_or("notice")?;
-        assert!(notice.contains("Press Enter"));
-        let notice = notice.to_ascii_lowercase();
-        for field in ["experience", "skill", "item", "consumed", "death type"] {
-            assert!(!notice.contains(field), "{notice}");
-        }
         assert!(view.acknowledge_death(&link));
     }
     Ok(())
@@ -872,6 +843,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
             outbox.vitals(Some(ActorVitals {
                 health,
                 max_health: 150,
+                death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(id)),
                 ..Default::default()
             }));
         }
@@ -894,7 +866,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
             status: CommandStatus::Accepted,
             payload: DeathReportReply(Some(DeathReport {
                 protection: DeathProtection {
-                    occurrence: [id; 16],
+                    occurrence: audit_cases::receipt_id(id),
                     consumed: vec![],
                 },
                 experience_lost: 100,
@@ -941,6 +913,7 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(1)),
             ..Default::default()
         }));
     }
@@ -954,7 +927,7 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
 
     let payload = DeathReportReply(Some(DeathReport {
         protection: DeathProtection {
-            occurrence: [1; 16],
+            occurrence: audit_cases::receipt_id(1),
             consumed: vec![],
         },
         experience_lost: 100,
@@ -995,3 +968,6 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
 
 #[path = "audit_cases.rs"]
 mod audit_cases;
+
+#[path = "reply_feedback.rs"]
+mod reply_feedback;

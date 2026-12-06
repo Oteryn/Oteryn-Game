@@ -7,6 +7,7 @@ pub const COMMAND_WEEKLY_RESULTS: u32 = 6172;
 pub const COMMAND_ELITE_BOUNTY: u32 = 6174;
 pub const CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1: u32 = 578;
 pub const CAPABILITY_TASK_BOARD_MARKERS_V1: u32 = 732;
+pub const CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1: u32 = 741;
 pub const COMMAND_CLAIM_DAILY_BOUNTY_TOKEN: u32 = 6319;
 pub const ACTION_CLAIM_DAILY_BOUNTY_TOKEN: u8 = 20;
 
@@ -156,6 +157,8 @@ pub struct Bounty {
     pub current: u32,
     pub rerolls: u64,
     pub daily_reroll_at: u64,
+    /// Claim status from the committed reset snapshot. Defaults to false in legacy decoding.
+    pub daily_bounty_claimed_for_committed_reset: bool,
     pub offers: Vec<BountyOffer>,
     /// The selected offer remains available even after the generated list changes.
     pub active: Option<BountyOffer>,
@@ -453,7 +456,7 @@ fn decode_list(bytes: &[u8]) -> Result<ListSlot, Error> {
         unwanted: unwanted.ok_or(Error::Malformed)?,
     })
 }
-fn encode_bounty(board: &Bounty) -> Result<Vec<u8>, Error> {
+fn encode_bounty(board: &Bounty, include_daily_bounty_claimed: bool) -> Result<Vec<u8>, Error> {
     if board.offers.len() > MAX_BOUNTY_OFFERS || board.lists.len() > MAX_LIST_SLOTS {
         return Err(Error::LimitExceeded);
     }
@@ -490,13 +493,21 @@ fn encode_bounty(board: &Bounty) -> Result<Vec<u8>, Error> {
     if board.elite {
         push_varint_field(&mut out, 10, 1);
     }
+    if include_daily_bounty_claimed {
+        push_varint_field(
+            &mut out,
+            11,
+            u64::from(board.daily_bounty_claimed_for_committed_reset),
+        );
+    }
     Ok(out)
 }
-fn decode_bounty(bytes: &[u8]) -> Result<Bounty, Error> {
+fn decode_bounty(bytes: &[u8], include_daily_bounty_claimed: bool) -> Result<Bounty, Error> {
     let (mut state, mut difficulty, mut selected, mut current, mut rerolls, mut daily_reroll_at) =
         (None, None, None, None, None, None);
     let (mut offers, mut active, mut lists) = (Vec::new(), None, Vec::new());
     let mut elite = None;
+    let mut daily_bounty_claimed = None;
     let mut at = 0;
     while at < bytes.len() {
         match read_varint(bytes, &mut at)? {
@@ -521,11 +532,19 @@ fn decode_bounty(bytes: &[u8]) -> Result<Bounty, Error> {
                 MAX_LIST_SLOTS,
             )?,
             80 => set_once(&mut elite, bool_value(bytes, &mut at)?)?,
+            88 if include_daily_bounty_claimed => {
+                set_once(&mut daily_bounty_claimed, bool_value(bytes, &mut at)?)?;
+            }
             _ => return Err(Error::Malformed),
         }
     }
     Ok(Bounty {
         elite: elite.unwrap_or(false),
+        daily_bounty_claimed_for_committed_reset: if include_daily_bounty_claimed {
+            daily_bounty_claimed.ok_or(Error::Malformed)?
+        } else {
+            false
+        },
         state: state.ok_or(Error::Malformed)?,
         difficulty: difficulty.ok_or(Error::Malformed)?,
         selected: selected.ok_or(Error::Malformed)?,
@@ -610,6 +629,10 @@ fn decode_shop(bytes: &[u8]) -> Result<ShopOffer, Error> {
 }
 
 pub fn encode_reply(reply: &Reply) -> Result<Vec<u8>, Error> {
+    encode_base_reply(reply, false)
+}
+
+fn encode_base_reply(reply: &Reply, include_daily_bounty_claimed: bool) -> Result<Vec<u8>, Error> {
     if reply.shop.len() > MAX_SHOP_OFFERS {
         return Err(Error::LimitExceeded);
     }
@@ -632,7 +655,11 @@ pub fn encode_reply(reply: &Reply) -> Result<Vec<u8>, Error> {
         push_varint_field(&mut out, field, value);
     }
     push_message_field(&mut out, 6, &encode_weekly(&reply.weekly)?);
-    push_message_field(&mut out, 7, &encode_bounty(&reply.bounty)?);
+    push_message_field(
+        &mut out,
+        7,
+        &encode_bounty(&reply.bounty, include_daily_bounty_claimed)?,
+    );
     for path in &reply.talisman {
         push_message_field(&mut out, 8, &encode_talisman(path)?);
     }
@@ -666,7 +693,19 @@ pub struct Markers {
 }
 
 pub fn encode_reply_with_markers(reply: &Reply, markers: Markers) -> Result<Vec<u8>, Error> {
-    let mut out = encode_reply(reply)?;
+    encode_reply_with_extensions(reply, markers, false)
+}
+
+/// Encode optional reply extensions. Pass default markers when 732 was not selected.
+pub fn encode_reply_with_extensions(
+    reply: &Reply,
+    markers: Markers,
+    include_daily_bounty_claimed: bool,
+) -> Result<Vec<u8>, Error> {
+    let mut out = encode_base_reply(reply, include_daily_bounty_claimed)?;
+    if markers == Markers::default() {
+        return Ok(out);
+    }
     let named_kills = reply
         .weekly
         .kills
@@ -693,19 +732,17 @@ pub fn encode_reply_with_markers(reply: &Reply, markers: Markers) -> Result<Vec<
     {
         return Err(Error::Malformed);
     }
-    if markers != Markers::default() {
-        let [low, high] = markers.weekly_bestiary.to_le_bytes();
-        push_message_field(
-            &mut out,
-            11,
-            &[
-                low,
-                high,
-                markers.bounty_bestiary,
-                markers.bounty_rarity_bonus,
-            ],
-        );
-    }
+    let [low, high] = markers.weekly_bestiary.to_le_bytes();
+    push_message_field(
+        &mut out,
+        11,
+        &[
+            low,
+            high,
+            markers.bounty_bestiary,
+            markers.bounty_rarity_bonus,
+        ],
+    );
     if out.len() > MAX_REPLY_BYTES {
         return Err(Error::LimitExceeded);
     }
@@ -713,14 +750,19 @@ pub fn encode_reply_with_markers(reply: &Reply, markers: Markers) -> Result<Vec<
 }
 
 pub fn decode_reply(bytes: &[u8]) -> Result<Reply, Error> {
-    decode_reply_inner(bytes, false).map(|(reply, _)| reply)
+    decode_reply_with_extensions(bytes, false, false).map(|(reply, _)| reply)
 }
 
 pub fn decode_reply_with_markers(bytes: &[u8]) -> Result<(Reply, Markers), Error> {
-    decode_reply_inner(bytes, true)
+    decode_reply_with_extensions(bytes, true, false)
 }
 
-fn decode_reply_inner(bytes: &[u8], allow_markers: bool) -> Result<(Reply, Markers), Error> {
+/// Decode a full reply using the negotiated 732 and 741 selections.
+pub fn decode_reply_with_extensions(
+    bytes: &[u8],
+    allow_markers: bool,
+    include_daily_bounty_claimed: bool,
+) -> Result<(Reply, Markers), Error> {
     if bytes.len() > MAX_REPLY_BYTES {
         return Err(Error::LimitExceeded);
     }
@@ -745,7 +787,10 @@ fn decode_reply_inner(bytes: &[u8], allow_markers: bool) -> Result<(Reply, Marke
             32 => set_once(&mut bounty_points, read_varint(bytes, &mut at)?)?,
             40 => set_once(&mut soulseals, read_varint(bytes, &mut at)?)?,
             50 => set_once(&mut weekly, decode_weekly(read_bytes(bytes, &mut at)?)?)?,
-            58 => set_once(&mut bounty, decode_bounty(read_bytes(bytes, &mut at)?)?)?,
+            58 => set_once(
+                &mut bounty,
+                decode_bounty(read_bytes(bytes, &mut at)?, include_daily_bounty_claimed)?,
+            )?,
             66 => bounded_push(
                 &mut talisman,
                 decode_talisman(read_bytes(bytes, &mut at)?)?,
@@ -808,11 +853,7 @@ fn decode_reply_inner(bytes: &[u8], allow_markers: bool) -> Result<(Reply, Marke
         shop,
     };
     let markers = markers.unwrap_or_default();
-    let canonical = if allow_markers {
-        encode_reply_with_markers(&reply, markers)?
-    } else {
-        encode_reply(&reply)?
-    };
+    let canonical = encode_reply_with_extensions(&reply, markers, include_daily_bounty_claimed)?;
     if canonical != bytes {
         return Err(Error::Malformed);
     }

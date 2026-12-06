@@ -72,7 +72,13 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(wire::COMMAND_TYPE_ITEM_MOVE_INTENT, payload)
             .await?;
-        let (payload, detail) = self.item_result_payload(&result.payload)?;
+        let (payload, detail) = if self.is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1)
+            && self.is_selected(refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
+        {
+            refusal_detail::split_refusal_detail(&result.payload).map_err(SessionError::ItemView)?
+        } else {
+            self.item_result_payload(&result.payload)?
+        };
         let outcome =
             wire::decode_item_move_result_for(payload, selection(self.selected_capabilities()))
                 .map_err(SessionError::ItemView)?;
@@ -88,14 +94,7 @@ impl<S: SessionStream> Session<S> {
         payload: &'a [u8],
     ) -> Result<(&'a [u8], Option<RefusalDetail>), SessionError> {
         if self.is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1) {
-            let (payload, detail) =
-                refusal_detail::split_refusal_detail(payload).map_err(SessionError::ItemView)?;
-            if detail == Some(RefusalDetail::HouseItemMoveDenied)
-                && !self.is_selected(refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
-            {
-                return Err(SessionError::ItemView(wire::ItemViewWireError::Malformed));
-            }
-            Ok((payload, detail))
+            refusal_detail::split_standard_refusal_detail(payload).map_err(SessionError::ItemView)
         } else {
             Ok((payload, None))
         }

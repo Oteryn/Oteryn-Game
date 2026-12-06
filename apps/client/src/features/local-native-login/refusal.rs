@@ -27,6 +27,7 @@ pub fn error_text(error: GameplayEntryError) -> String {
         GameplayEntryError::PreselectedCharacterUnavailable => return error.to_string(),
         GameplayEntryError::Maintenance { .. } => tr!("Sign-in was paused for maintenance."),
         GameplayEntryError::ChannelFull => tr!("This channel is full."),
+        GameplayEntryError::PremiumRequired { .. } => return error.to_string(),
         GameplayEntryError::WorldUnavailable => {
             tr!(
                 "World is absent from the Platform directory. Check the World reference and Platform URL, then sign in again."
