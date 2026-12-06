@@ -82,7 +82,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Free runner disk for cached and new build artifacts
         if: matrix.variant != 'platform'
@@ -97,10 +97,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ inputs.revision }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ inputs.revision }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       # The protected pg-cargo-dependency-cache producer publishes these paths.
       # Restoring the much larger Game target tree costs more than building Portal.

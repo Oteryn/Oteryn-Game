@@ -78,7 +78,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         if: ${{ steps.native-prebuilt.outputs.available != 'true' }}
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Issue WorldId and qualify the committed room
         env:
