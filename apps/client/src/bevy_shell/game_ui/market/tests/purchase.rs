@@ -416,6 +416,100 @@ fn consent_rejects_removed_replaced_repriced_reduced_or_changed_side_books() -> 
     }
     Ok(())
 }
+
+#[test]
+// DEFECT L12-194: expected the reconciled book to release a lost purchase receipt without blocking personal pages.
+fn recovered_partial_fill_agrees_across_book_own_offers_and_history_observed_defect_l12_194()
+-> TestResult {
+    // audit row L12-194
+    use oteryn_client_runtime::market::{MarketResponse, market};
+    use oteryn_client_ui::market::{Intent, MarketView};
+    let (mut app, mut commands, outbox, confirm) = ready("2")?;
+    app.world_mut().trigger(Activate { entity: confirm });
+    let PlayCommand::Market(purchase) = commands.try_recv()? else {
+        return Err("purchase command".into());
+    };
+    assert_eq!(purchase.0.action, 8);
+    assert_eq!(purchase.0.amount, 2);
+    assert_eq!(purchase.0.offer, offer().offer);
+    let mut reduced = offer();
+    reduced.amount = 3;
+    replace_book(&app, &mut commands, &outbox, vec![reduced.clone()])?;
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let panel = link.market_panel();
+    assert_eq!(
+        panel
+            .rows
+            .iter()
+            .map(|row| (row.offer, row.amount))
+            .collect::<Vec<_>>(),
+        [(reduced.offer, 3)]
+    );
+    assert_eq!(panel.pending.as_ref(), Some(&purchase));
+    for intent in [Intent::OwnOffers, Intent::History] {
+        link.market_request(intent);
+        assert!(commands.try_recv().is_err());
+        assert_eq!(link.market_panel().pending.as_ref(), Some(&purchase));
+    }
+
+    let (mut reconnected, mut reconnect_commands, reconnect_outbox, _) = super::app()?;
+    book(&mut reconnected, &mut reconnect_commands, &reconnect_outbox)?;
+    replace_book(
+        &reconnected,
+        &mut reconnect_commands,
+        &reconnect_outbox,
+        vec![reduced.clone()],
+    )?;
+    let reconnect_link = &reconnected
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("reconnected play")?
+        .link;
+    assert_eq!(
+        reconnect_link.market_panel().rows,
+        std::slice::from_ref(&reduced)
+    );
+    assert!(reconnect_link.market_panel().pending.is_none());
+    let fill = market::MarketRow {
+        amount: 2,
+        ..reduced
+    };
+    for (intent, action, view, rows) in [
+        (Intent::OwnOffers, 3, MarketView::Own, vec![]),
+        (Intent::History, 4, MarketView::History, vec![fill]),
+    ] {
+        reconnect_link.market_request(intent);
+        let PlayCommand::Market(query) = reconnect_commands.try_recv()? else {
+            return Err("personal market query".into());
+        };
+        assert_eq!(query.0.action, action);
+        let reply = market::MarketReply {
+            action,
+            code: 1,
+            offer: [0; 16],
+            rows,
+        };
+        let payload = market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?;
+        reconnect_outbox.bevy_market_response(&MarketResponse {
+            status: oteryn_session::CommandStatus::Accepted,
+            reply: Some(market::decode_reply(&payload).map_err(|error| format!("{error:?}"))?),
+        });
+        let panel = reconnect_link.market_panel();
+        assert_eq!(panel.view, view);
+        assert_eq!(panel.rows, reply.rows);
+        assert!(panel.pending.is_none());
+    }
+    assert!(reconnect_commands.try_recv().is_err());
+    Ok(())
+}
 #[test]
 fn consent_rejects_pending_queries_stale_generation_disconnect_and_modal_replacement() -> TestResult
 {

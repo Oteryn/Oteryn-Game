@@ -353,6 +353,7 @@ pub(super) async fn wrap_scenario(
         position: POSITION,
     };
     let command = HouseWrapCommand {
+        reach_origin: None,
         house: context.house().clone(),
         command: 10,
         request,
@@ -407,6 +408,7 @@ pub(super) async fn wrap_scenario(
         ..request
     };
     let command = HouseWrapCommand {
+        reach_origin: None,
         house: context.house().clone(),
         command: 11,
         request,
@@ -433,6 +435,7 @@ pub(super) async fn wrap_scenario(
         "unwrap starts a full donor timer instead of restoring the packed budget"
     );
     let command = HouseWrapCommand {
+        reach_origin: None,
         house: context.house().clone(),
         command: 11,
         request,

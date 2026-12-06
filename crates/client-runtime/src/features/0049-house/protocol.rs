@@ -309,6 +309,12 @@ pub fn auction_page(body: &[u8]) -> Result<Page> {
 
 fn decode_page(body: &[u8], auction_order: bool) -> Result<Page> {
     require(body.len() <= wire::MAX_RESULT_BYTES, "Page too large")?;
+    // Catalogue refusals use HouseResult, including its revision field.
+    if let Ok((disposition, _)) = result(body)
+        && disposition == wire::HouseDisposition::Rejected as u64
+    {
+        return Err("Server refused catalogue");
+    }
     let mut r = Reader(body);
     let mut page = Page::default();
     let mut disposition = None;

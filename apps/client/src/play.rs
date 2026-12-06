@@ -163,11 +163,14 @@ pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
 pub use session_loop::Stepper;
 
 #[cfg(test)]
-mod tests;
+mod audit_c10_tests;
 
 #[cfg(test)]
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(all(test, bevy_shell))]
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {

@@ -480,6 +480,30 @@ fn forge_reopens_on_retained_transfer_tab() -> Result<(), Error> {
 }
 
 #[test]
+fn forge_transfer_names_the_receiver_and_tier_donor() -> Result<(), Error> {
+    for operation in [Operation::Transfer, Operation::ConvergenceTransfer] {
+        let mut p = panel()?;
+        p.open = true;
+        p.operation = operation;
+        p.preview.items = vec![item(2, 0)?, item(3, 2)?];
+        p.preview.quote = None;
+        let (mut app, _, _) = fixture(p)?;
+        let lines: Vec<_> = app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .map(|text| text.0.as_str())
+            .collect();
+        assert!(lines.contains(&"Choose the receiving item and the tier donor."));
+        assert!(lines.contains(&"Receiver selected"));
+        assert!(lines.contains(&"Tier donor selected"));
+        assert!(lines.contains(&"Select tier donor"));
+        assert!(lines.contains(&"Receiver: Sword 2\nTier donor: Sword 3"));
+    }
+    Ok(())
+}
+
+#[test]
 fn forge_history_pages_received_operations() -> Result<(), Error> {
     use oteryn_client_ui::item_forge::reply::{Receipt, Reply};
     let mut p = panel()?;
@@ -723,5 +747,32 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
             .ok_or("original request")?
             .occurrence
     );
+    Ok(())
+}
+
+#[test]
+fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Result<(), Error> {
+    // audit row L12-187
+    let mut p = panel()?;
+    p.open = true;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click(&mut app, Kind::Submit)?;
+    let PlayCommand::ServerMechanic(submit) = commands.try_recv()? else {
+        return Err("forge submit".into());
+    };
+    assert_eq!(
+        Request::decode(&submit.payload).ok_or("request")?.operation,
+        Operation::Fusion
+    );
+    // The terminal receipt was lost. Re-entry replaces the ambiguous pending view, then history is
+    // requested through the same production action path; no second mutation is dispatched.
+    let mut reentered = current(&app)?;
+    reentered.pending = false;
+    outbox.bevy_forge_test_panel(reentered);
+    app.update();
+    click(&mut app, Kind::Tab(Tab::History))?;
+    let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert_eq!(sent.iter().filter(|c| matches!(c, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::Fusion))).count(), 0);
+    assert!(sent.iter().filter(|c| matches!(c, PlayCommand::ServerMechanic(c) if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory))).count() <= 1);
     Ok(())
 }

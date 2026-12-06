@@ -137,6 +137,11 @@ impl HouseActionContext {
             rotation: None,
         })
     }
+    /// Crystal playerWrapableItem requires the same floor and a one-tile reach.
+    pub(in crate::durability) fn within_reach(actor: [i32; 3], tile: [i32; 3]) -> bool {
+        tile[2] == actor[2] && tile[0].abs_diff(actor[0]) <= 1 && tile[1].abs_diff(actor[1]) <= 1
+    }
+
     /// Decode the existing named-House custody format: three big-endian i32s.
     /// This representation alone grants no current House or item authority.
     pub fn decode_spatial_position(bytes: &[u8]) -> Option<[i32; 3]> {
@@ -503,8 +508,7 @@ impl DurabilityRoot {
                 HouseActionContext::decode_spatial_position(&position)
                     .ok_or(DurabilityError::InvalidStoredState)?
             } else { context.position };
-            if at[2] != context.position[2] || (i64::from(at[0]) - i64::from(context.position[0])).abs() > 1
-                || (i64::from(at[1]) - i64::from(context.position[1])).abs() > 1 {
+            if !HouseActionContext::within_reach(context.position, at) {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
             }
             let plan = match decorations::plan(&mut tx, &context, &request, native, &definition, at, placed).await? {

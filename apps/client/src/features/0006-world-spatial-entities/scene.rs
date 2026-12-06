@@ -291,32 +291,39 @@ impl Scene {
             } else {
                 2
             };
-            let visible = if entity.kind == oteryn_session::EntityKind::Npc {
+            let name_visible = if entity.kind == oteryn_session::EntityKind::Npc {
                 self.npc_names
             } else {
                 self.name_visibility[name_group]
             };
-            if self.view.contains(tile) && visible {
+            if self.view.contains(tile) {
                 let mut marker = None;
                 oteryn_client_ui::forge_creature::protocol::replace(
                     &mut marker,
                     entity.kind == oteryn_session::EntityKind::Creature && self.name_marks,
                     entry.forge_stacks,
                 );
-                let name = entity
-                    .display_name
-                    .as_ref()
-                    .and_then(|name| name.as_str().ok());
-                let mut label = name
-                    .or_else(|| marker.map(|_| tr!("Creature")))
-                    .map(|name| oteryn_client_ui::forge_creature::label(name, marker))
-                    .unwrap_or_default();
-                let icons = oteryn_client_ui::native_creature_icons::labels(entity).join(" ");
-                if !icons.is_empty() {
-                    if !label.is_empty() {
-                        label.push(' ');
+                let name = if name_visible {
+                    entity
+                        .display_name
+                        .as_ref()
+                        .and_then(|name| name.as_str().ok())
+                        .or_else(|| marker.map(|_| tr!("Creature")))
+                        .unwrap_or_default()
+                } else {
+                    ""
+                };
+                let mut label = oteryn_client_ui::forge_creature::label(name, marker);
+                if name_visible {
+                    let icons = oteryn_client_ui::native_creature_icons::labels(entity).join(" ");
+                    if !icons.is_empty() {
+                        if !label.is_empty() {
+                            label.push(' ');
+                        }
+                        label.push_str(&icons);
                     }
-                    label.push_str(&icons);
+                } else {
+                    label.truncate(label.trim_end().len());
                 }
                 if !label.is_empty() {
                     self.names.push((

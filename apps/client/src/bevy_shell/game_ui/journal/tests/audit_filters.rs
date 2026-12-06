@@ -58,6 +58,64 @@ fn castable_toggles_using_retained_filter_despite_stale_editors() -> Result {
 }
 
 #[test]
+fn spellbook_delayed_page_a_never_paints_over_filtered_page_b() -> Result {
+    // audit row L12-208
+    let (mut owner, mut commands, outbox) = host()?;
+    outbox.bevy_hud_skills_fixture()?;
+    outbox.bevy_journal_spellbook_select();
+    open_spells(&mut owner);
+    commands.try_recv()?;
+    outbox.bevy_journal_spellbook_result(&result(
+        Page {
+            page: 0,
+            total: 0,
+            entries: vec![],
+        }
+        .encode()
+        .ok_or("page")?,
+    ));
+    let key = Key {
+        generation: owner.generation(),
+        tab: Tab::Spells,
+    };
+    let mut state = State {
+        key: Some(key),
+        ..default()
+    };
+    let values = actions::Values {
+        minimum: "0".into(),
+        maximum: "0".into(),
+        ..default()
+    };
+    for expected in [30, 0] {
+        assert!(actions::perform(
+            &mut owner,
+            &mut state,
+            Action {
+                key,
+                kind: Kind::Castable
+            },
+            &values
+        ));
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("query".into());
+        };
+        let query = SpellQuery::decode(&command.payload).ok_or("query decode")?;
+        assert_eq!(query.max_level, expected);
+        outbox.bevy_journal_spellbook_result(&result(
+            Page {
+                page: 0,
+                total: 0,
+                entries: vec![],
+            }
+            .encode()
+            .ok_or("page")?,
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn castable_updates_level_editors_before_later_search() -> Result {
     let (mut owner, mut commands, outbox) = host()?;
     outbox.bevy_hud_skills_fixture()?;
@@ -344,6 +402,7 @@ fn detailed_spellbook_learned_only_filters_rows_and_selection() -> Result {
         cooldown_groups: vec![1],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     let learned = oteryn_session::spell_catalog::SpellCatalogEntry {
         cast_index: 20,

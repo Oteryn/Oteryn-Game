@@ -1,0 +1,72 @@
+[
+ {
+  "id": "L13-240",
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test supplied three bytes to an empty Store catalogue"
+ },
+ {
+  "id": "L13-241",
+  "result": "blocked",
+  "note": "no production-entry test: injected reducer results bypass session sequence and command-id admission"
+ },
+ {
+  "id": "L13-242",
+  "test": null,
+  "result": "blocked",
+  "note": "A shared Market balance payload does not exercise distinct revisioned Prey, Task Board, Forge and NPC-shop resource projections. No such cross-feature input was driven."
+ },
+ {
+  "id": "L13-243",
+  "test": null,
+  "result": "blocked",
+  "note": "The available boss chest preview and reward-identity commands do not deliver the revisioned position-keyed chest state and collection named by this scenario."
+ },
+ {
+  "id": "L13-244",
+  "result": "blocked",
+  "note": "no production-entry test: injected recovery starts a new interval without authoritative wire XP or deduplication"
+ },
+ {
+  "id": "L13-245",
+  "test": null,
+  "result": "blocked",
+  "note": "The public-chat path does not expose a separately revisioned membership event to reorder against the transcript sequence."
+ },
+ {
+  "id": "L13-248",
+  "test": null,
+  "result": "blocked",
+  "note": "The movement path has step correction and spatial state, but no independently revisioned authoritative passability projection was available for this scenario."
+ },
+ {
+  "id": "L13-251",
+  "test": null,
+  "result": "blocked",
+  "note": "World spatial entities use a unified projection; no independent entity-keyed actor-type observation revision was driven into both Battle and scene."
+ },
+ {
+  "id": "L13-253",
+  "test": null,
+  "result": "blocked",
+  "note": "Personal map pins are stored in the local profile; the case has no server baseline/add-marker identity and generation input to reorder."
+ },
+ {
+  "id": "L13-254",
+  "test": "oteryn_client::play::tests::audit_c02::newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The Cyclopedia reducer applies the delayed revision 1 after revision 2 and moves the single panel summary backward. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+ },
+ {
+  "id": "L13-255",
+  "test": "oteryn_client::play::tests::audit_c02::area_keyed_discovery_updates_only_the_visible_area_observed_defect_l13_255",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The Cyclopedia reducer stores one unkeyed summary; replies are not retained by area identity. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+ },
+ {
+  "id": "L13-256",
+  "test": "oteryn_client::play::tests::audit_c02::newer_exploring_area_remains_active_after_stale_progress_observed_defect_l13_256",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The Cyclopedia reducer applies revision 19 after revision 20 and attributes the stale progress to the active summary. The build-gate test asserts this observed behaviour; the required behaviour remains recorded as a defect."
+ }
+]

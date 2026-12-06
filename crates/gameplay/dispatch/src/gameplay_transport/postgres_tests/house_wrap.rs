@@ -31,15 +31,20 @@ const POSITION: [i32; 3] = [32310, 32804, 7];
 
 #[test]
 fn house_wrap_dispatch_postgres_roundtrip_replay_and_refusal() -> TestResult {
-    run_wrap_case(false)
+    run_wrap_case(false, false)
 }
 
 #[test]
 fn cach1_snowman_counts_each_fresh_unwrap() -> TestResult {
-    run_wrap_case(true)
+    run_wrap_case(true, false)
 }
 
-fn run_wrap_case(snowman: bool) -> TestResult {
+#[test]
+fn house_wrap_catalogue_matches_clicked_handle_postgres() -> TestResult {
+    run_wrap_case(false, true)
+}
+
+fn run_wrap_case(snowman: bool, handles: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -50,7 +55,7 @@ fn run_wrap_case(snowman: bool) -> TestResult {
                 let started = std::time::Instant::now();
                 let h =
                     Harness::create_with_admission_seed(admin, "house_wrap", true, false).await?;
-                let result = scenario(&h, false, snowman, false).await;
+                let result = scenario(&h, false, snowman, false, handles).await;
                 h.cleanup().await?;
                 result?;
                 println!(
@@ -73,7 +78,7 @@ fn srx1_house_cask_charge_checkpoint_exhaustion_and_replay_postgres()->TestResul
         run(async |admin|{
             let started=std::time::Instant::now();
             let h=Harness::create_with_admission_seed(admin,"srx1_house_cask",true,false).await?;
-            let result=scenario(&h,true,false,false).await;
+            let result=scenario(&h,true,false,false,false).await;
             h.cleanup().await?;result?;
             eprintln!("SRX1_PG House cask checkpoint/exhaustion/replay elapsed={:?}",started.elapsed());
             Ok(())
@@ -90,17 +95,37 @@ fn house_store_refuses_ordinary_items_before_platform_debit() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-store-capacity", || {
         run(async |admin| {
             let harness = Harness::create_with_admission_seed(admin, "house_store", true, false).await?;
-            let result = scenario(&harness, false, false, true).await;
+            let result = scenario(&harness, false, false, true, false).await;
             harness.cleanup().await?;
             result
         })
     })
 }
 
-async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
+async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
-    prepare_owned_session(h).await?;
+    if handles {
+        use crate::foundation::admission_authority_publication::{
+            AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
+        };
+
+        let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+        let mut runtime = super::fresh_fixture::fresh::Source::new(now)?;
+        runtime
+            .rows
+            .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+        h.root
+            .publish_runtime_readiness(
+                &h.node,
+                &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
+            )
+            .await.map_err(debug)?;
+    } else {
+        prepare_owned_session(h).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -108,15 +133,28 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         .await
         .map_err(debug)?;
     let base = Dependencies::new()?;
-    let world = wrap_bundle(base.admitted.world_id, base.admitted.channel_id)?;
+    let world = if handles {
+        super::house_wrap_fixtures::walkable_house_bundle(
+            base.admitted.world_id,
+            base.admitted.channel_id,
+        )?
+    } else {
+        wrap_bundle(base.admitted.world_id, base.admitted.channel_id)?
+    };
     let cells = world
         .movement_cells(base.room.movement_cells())
         .map_err(debug)?;
-    let (controller, _) = crate::content::native_gameplay::test_support::activated_with_loot_tables(
-        base.admitted.world_id,
-        None,
-    );
+    let (controller, native_pin) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(
+            base.admitted.world_id,
+            None,
+        );
     let active = controller.active().ok_or("active content")?;
+    if handles {
+        super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+        super::tutorial_vitals_fixture::native_asset_revisions(h, active).await?;
+    }
     let pin = ChannelContentPin::from_activation(
         base.admitted.world_id,
         1,
@@ -131,6 +169,13 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
     owner.active_generation = Some(active);
+    if handles {
+        // This fixture has a House session and no offline-training progression policy.
+        std::sync::Arc::get_mut(&mut owner.states)
+            .ok_or("isolated House fixture state")?
+            .training
+            .config = None;
+    }
     // This fixture boots the bounded command set it will carry through the real handoff.
     const OFFERS: &[crate::gameplay_transport::capabilities::OfferedCapability] = &[
         crate::gameplay_transport::capabilities::OfferedCapability {
@@ -159,16 +204,27 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
             requires: &[4, 6],
         },
     ];
+    let (required, offers): (&[u32], &[_]) = if handles {
+        (
+            &[11, 18, 30],
+            crate::gameplay_transport::world_required_capabilities::offered_for_scope(
+                true,
+                Some(active),
+            ),
+        )
+    } else {
+        (&[], OFFERS)
+    };
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-        &[],
+        required,
         crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
         1,
         "policy-1",
-        crate::gameplay_transport::store::with_store_offer(OFFERS, store),
+        crate::gameplay_transport::store::with_store_offer(offers, store),
     ).map_err(debug)?;
 
-    deps.initialize(&owner).await;
-    {
+    if !handles {
+        deps.initialize(&owner).await;
         let mut runtime = owner.runtime.lock().await;
         runtime
             .initialize_pinned_test_position(
@@ -226,23 +282,28 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         ))));
         Some(ledger)
     } else { None };
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
-    let mut admitted = deps.admitted;
-    admitted.first_entry = FirstEntryOutcome::Positioned;
-    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
-        if store {
-            &[4, 6, 49, 86, 154, 207, 508]
-        } else if cask {
-            &[4, 6, 15, 49, 86, 207]
-        } else {
-            &[4, 6, 49, 86, 207, 508]
-        },
-    )
-    .ok_or("wrap offer")?;
+    let mut admitted = if handles {
+        admit_catalogue_client(&owner).await?
+    } else {
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(deps.admitted.game_session_id)
+            .await?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            if store {
+                &[4, 6, 49, 86, 154, 207, 508]
+            } else if cask {
+                &[4, 6, 15, 49, 86, 207]
+            } else {
+                &[4, 6, 49, 86, 207, 508]
+            },
+        )
+        .ok_or("wrap offer")?;
+        admitted
+    };
     let request = wire::Request {
         action: wire::Action::Wrap,
         item: id(71),
@@ -250,13 +311,22 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         acl_revision: 1,
         position: POSITION,
     };
-    assert_eq!(
-        exchange(&owner, &mut admitted, 1, request).await?,
-        (
-            CommandStatus::Rejected,
-            wire::Reply::Refused(wire::Refusal::NotInHouse)
-        )
-    );
+    if handles {
+        let (status, refusal, _) = furniture_query(&owner, &mut admitted, 1, 0).await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(
+            wire::Reply::decode(&refusal),
+            Some(wire::Reply::Refused(wire::Refusal::NotInHouse))
+        );
+    } else {
+        assert_eq!(
+            exchange(&owner, &mut admitted, 1, request).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::NotInHouse)
+            )
+        );
+    }
     let mut body = vec![8, 1, 18, HOUSE.len() as u8];
     body.extend(HOUSE.as_bytes());
     let (inside, _) = owner
@@ -288,8 +358,10 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
 
     if cask {return house_cask(&owner,h,admitted).await;}
 
-    // Seed placed furniture and a backpack, then restore every constraint before commands.
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    // Seed placed furniture and restore every constraint before commands.
+    if !handles {
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    }
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
@@ -325,6 +397,9 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         .bind(id(75).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).bind(id(77).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     admitted.continuity.next_command_id = 1;
+    if handles {
+        return catalogue_handles(&owner, h, admitted, request).await;
+    }
     if snowman {
         return snowman_unwraps(&owner, h, &mut admitted, request).await;
     }
@@ -334,7 +409,7 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
     );
     assert_custody(h, "oteryn:item.tibia.i6371", false).await?;
     let query_command = admitted.continuity.next_command_id;
-    let (status, catalogue) = furniture_query(&owner, &mut admitted, query_command, 0).await?;
+    let (status, catalogue, _) = furniture_query(&owner, &mut admitted, query_command, 0).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(catalogue.first(), Some(&7), "native furniture catalogue must be served by the real House owner");
     let catalogue=wire::Catalogue::decode(&catalogue).ok_or("native catalogue codec")?;
@@ -438,6 +513,250 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         2
     );
     Ok(())
+}
+
+async fn admit_catalogue_client(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<AdmittedSession> {
+    use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
+    use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use oteryn_protocol_oteryn::{
+        ClientBootstrapValue, decode_server_accepted, encode_client_bootstrap,
+    };
+
+    struct FreshIds;
+    impl ConnectionIdentifiers for FreshIds {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            GameSessionId::decode(&id(90)).ok()
+        }
+
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            AuthenticatedTransportRefV1::decode(&[90; 16]).ok()
+        }
+    }
+
+    let token = RecoverySource::fresh_token(90)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&id(41)).map_err(debug)?,
+        admission_material: token.as_bytes(),
+        client_build_id: "house-wrap-click",
+        supported_capabilities: &[
+            4,
+            6,
+            11,
+            15,
+            18,
+            30,
+            49,
+            86,
+            207,
+            wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
+        ],
+    })?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let admitted = admit_frame(&mut server, &frame, owner, &FreshIds)
+        .await
+        .map_err(|error| format!("catalogue client admission: {error:?}"))?;
+    assert!(
+        matches!(admitted.first_entry, FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled),
+        "catalogue client must be playable after bootstrap: {:?}",
+        admitted.first_entry
+    );
+    let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+    let envelope = decode_wire_envelope(&bytes)?;
+    assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
+    assert!(
+        decode_server_accepted(envelope.payload())?
+            .selected_capabilities
+            .contains(&wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+    );
+    Ok(admitted)
+}
+
+async fn catalogue_handles(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    wrap: wire::Request,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_map::{self, MapOrigin};
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let exercise = async move {
+        send_wrap_command(&mut client, admitted, 1, &[3, 0, 0]).await?;
+        let mut clicked = None;
+        let catalogue = loop {
+            let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                for domain in oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?.1 {
+                    if domain.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                        let map =
+                            world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                        clicked = map
+                            .tiles
+                            .iter()
+                            .find(|tile| {
+                                [
+                                    tile.position.x,
+                                    tile.position.y,
+                                    i32::from(tile.position.floor),
+                                ] == POSITION
+                            })
+                            .and_then(|tile| {
+                                tile.items.iter().find_map(|item| match item.origin {
+                                    MapOrigin::Handle(handle) => Some(handle),
+                                    _ => None,
+                                })
+                            });
+                    }
+                }
+            }
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload())?;
+                assert_eq!(result.command_id, 1);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                break wire::Catalogue::decode_with_handles(result.payload)
+                    .ok_or("negotiated catalogue")?;
+            }
+        };
+        let (catalogue, handles) = catalogue;
+        let clicked = clicked.ok_or("clickable oven in map view")?;
+        let index = handles
+            .iter()
+            .position(|handle| *handle == Some(clicked))
+            .ok_or("clicked oven in catalogue")?;
+        let selected = catalogue.request(index).ok_or("selected oven")?;
+        assert_eq!(
+            (selected.item, selected.expected_revision, selected.action),
+            (wrap.item, wrap.expected_revision, wrap.action)
+        );
+
+        // Change only the current tile, retaining the selected instance, revision,
+        // House and ACL. Keep the same connection and its projected handle.
+        let far = [32312_i32, POSITION[1], POSITION[2]];
+        assert!(far[0].abs_diff(catalogue.position[0]) > 1);
+        relocate_furniture(h, wrap.item, far).await?;
+
+        let click = selected.encode_with_handle(clicked);
+        send_wrap_command(&mut client, admitted, 2, &click).await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 2).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::Blocked)
+            ),
+            "the clicked item moved outside the player's reach"
+        );
+        assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+        let receipts: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_house_furniture_wrap_receipts")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(receipts, 0);
+
+        relocate_furniture(h, wrap.item, POSITION).await?;
+        let foreign = catalogue
+            .entries
+            .iter()
+            .position(|entry| entry.item == id(75))
+            .and_then(|index| handles[index])
+            .ok_or("other projected item")?;
+        send_wrap_command(
+            &mut client,
+            admitted,
+            3,
+            &selected.encode_with_handle(foreign),
+        )
+        .await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 3).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::Stale)
+            )
+        );
+        send_wrap_command(&mut client, admitted, 4, &click).await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 4).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        client.shutdown().await?;
+        assert_custody(h, "oteryn:item.tibia.i6371", false).await?;
+        println!("PG_MARKER negotiated 737 refused a clicked item moved out of reach");
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+            exercise
+        )
+    })
+    .await?;
+    result
+}
+
+async fn relocate_furniture(h: &Harness, item: [u8; 16], position: [i32; 3]) -> TestResult {
+    let position: Vec<u8> = position
+        .iter()
+        .flat_map(|coordinate| coordinate.to_be_bytes())
+        .collect();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
+    )
+    .bind(id(42).as_slice())
+    .bind(HOUSE)
+    .bind(&position)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(
+        sqlx::query("UPDATE game_item_house_interior_locations SET spatial_position=$1 WHERE item_instance_id=encode($2,'hex')::uuid")
+            .bind(&position).bind(item.as_slice()).execute(&mut *tx).await?.rows_affected(),
+        1
+    );
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn send_wrap_command(
+    client: &mut tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+) -> TestResult {
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: wire::COMMAND_WRAP,
+            payload,
+        },
+    )?;
+    crate::gameplay_transport::tcp_tls::write_frame(client, &frame).await?;
+    Ok(())
+}
+
+async fn read_wrap_result(
+    client: &mut tokio::io::DuplexStream,
+    command: u64,
+) -> TestResult<(CommandStatus, wire::Reply)> {
+    loop {
+        let bytes = super::item_look_fixtures::read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload())?;
+            assert_eq!(result.command_id, command);
+            return Ok((
+                result.status,
+                wire::Reply::decode(result.payload).ok_or("wrap reply")?,
+            ));
+        }
+    }
 }
 
 async fn snowman_unwraps(
@@ -638,26 +957,56 @@ async fn exchange_checked(
 }
 
 async fn furniture_query(
-    owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &mut AdmittedSession,
-    command: u64, page: u16,
-) -> TestResult<(CommandStatus, Vec<u8>)> {
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: u64,
+    page: u16,
+) -> TestResult<(
+    CommandStatus,
+    Vec<u8>,
+    Vec<oteryn_protocol_oteryn::world_map::MapTile>,
+)> {
     let body = [3, page.to_be_bytes()[0], page.to_be_bytes()[1]];
-    let frame = encode_client_command(admitted.continuity.connection_generation,
-        &ClientCommandValue { command_id: command, command_type: wire::COMMAND_WRAP, payload: &body })?;
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: command,
+            command_type: wire::COMMAND_WRAP,
+            payload: &body,
+        },
+    )?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?; client.shutdown().await?;
+    client.write_all(&frame).await?;
+    client.shutdown().await?;
     let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
     drop(server);
-    if let ConnectionEnd::AdmittedThenDisconnected(current) | ConnectionEnd::AdmittedThenClosed(current, _) = end { *admitted = current; }
-    let mut bytes = Vec::new(); client.read_to_end(&mut bytes).await?;
+    if let ConnectionEnd::AdmittedThenDisconnected(current)
+    | ConnectionEnd::AdmittedThenClosed(current, _) = end
+    {
+        *admitted = current;
+    }
+    let mut bytes = Vec::new();
+    client.read_to_end(&mut bytes).await?;
     let mut at = 0;
+    let mut tiles = Vec::new();
     while at < bytes.len() {
-        let count = u32::from_be_bytes(bytes[at..at+4].try_into()?) as usize;
-        let envelope = decode_wire_envelope(&bytes[at+4..at+4+count])?; at += 4 + count;
+        let count = u32::from_be_bytes(bytes[at..at + 4].try_into()?) as usize;
+        let envelope = decode_wire_envelope(&bytes[at + 4..at + 4 + count])?;
+        at += 4 + count;
+        if envelope.message_type() == MessageType::SnapshotChunk {
+            use oteryn_protocol_oteryn::{decode_snapshot_chunk, world_map};
+            for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                if domain.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                    tiles = world_map::decode_world_map_snapshot(domain.payload)
+                        .map_err(debug)?
+                        .tiles;
+                }
+            }
+        }
         if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload())?;
-            return Ok((result.status, result.payload.to_vec()));
+            return Ok((result.status, result.payload.to_vec(), tiles));
         }
     }
     Err("missing furniture catalogue result".into())

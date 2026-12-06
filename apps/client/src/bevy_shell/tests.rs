@@ -673,6 +673,21 @@ fn admitted_bulletin_is_presented_without_losing_play() -> TestResult {
 }
 
 #[test]
+fn reconnect_resends_current_operator_bulletin_and_highlights_it_once() -> TestResult {
+    // audit row L13-273
+    let document =
+        r#"{"news":[{"title":"Current bulletin","body":"Reconnect notice"}],"events":[]}"#;
+    let mut host = HostOwner::new(None)?;
+    host.finish_admission(Ok(admitted_view([9; 16])?), Some(document.into()));
+    let first = host.status.matches("Reconnect notice").count();
+    host.finish_admission(Ok(admitted_view([9; 16])?), Some(document.into()));
+    assert_eq!(first, 1);
+    assert_eq!(host.status.matches("Reconnect notice").count(), 1);
+    assert!(host.bulletin.news().contains("Reconnect notice"));
+    Ok(())
+}
+
+#[test]
 fn cardinal_keypad_routes_through_gameplay_focus_gates() -> TestResult {
     use crate::input::StepDir;
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
