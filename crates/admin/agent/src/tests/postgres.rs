@@ -112,20 +112,26 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let r = request()?;
     let value = response(&r);
     let d = digest(&r.params)?;
-    let actual = store.finish(&r, &d, &value, NOW).await.map_err(code)?;
+    let actual = store
+        .finish(&r, &d, &value, NOW, store_deadline())
+        .await
+        .map_err(code)?;
     assert_eq!(actual.game_ledger_id, value.game_ledger_id);
     let mut retry = value.clone();
     retry.game_ledger_id = Some(uuid::Uuid::now_v7().to_string());
     assert_eq!(
         store
-            .finish(&r, &d, &retry, NOW)
+            .finish(&r, &d, &retry, NOW, store_deadline())
             .await
             .map_err(code)?
             .game_ledger_id,
         value.game_ledger_id
     );
     assert_eq!(
-        store.finish(&r, "changed", &value, NOW).await.err(),
+        store
+            .finish(&r, "changed", &value, NOW, store_deadline())
+            .await
+            .err(),
         Some(FinishError::Rejected(ErrorCode::AdmIdempotencyConflict))
     );
     let prior = store
@@ -154,7 +160,12 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     failure.request_id = "019a5620-0000-7000-8000-000000000003".into();
     failure.admin_operation_id = failure.request_id.clone();
     // Duplicate ledger PK forces a rollback of the idempotency insert too.
-    assert!(store.finish(&failure, &d, &value, NOW).await.is_err());
+    assert!(
+        store
+            .finish(&failure, &d, &value, NOW, store_deadline())
+            .await
+            .is_err()
+    );
     assert!(
         store
             .lookup(&failure.admin_operation_id)
@@ -186,6 +197,9 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         "ADMIN_PG_EXECUTED: PostgreSQL 18.6; isolated DB; real nonce, ledger, idempotency and role checks"
     );
     Ok(())
+}
+fn store_deadline() -> tokio::time::Instant {
+    tokio::time::Instant::now() + std::time::Duration::from_secs(10)
 }
 fn code(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
@@ -223,8 +237,8 @@ async fn restricted_role_store(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let mut other_value = value.clone();
     other_value.game_ledger_id = Some(uuid::Uuid::now_v7().to_string());
     let (a, b) = tokio::join!(
-        store.finish(&r, &d, &value, NOW),
-        other.finish(&r, &d, &other_value, NOW)
+        store.finish(&r, &d, &value, NOW, store_deadline()),
+        other.finish(&r, &d, &other_value, NOW, store_deadline())
     );
     assert_eq!(
         a.map_err(code)?.game_ledger_id,

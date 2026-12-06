@@ -42,6 +42,8 @@ CREATE VIEW admin_read.analytics_gold_custody WITH (security_barrier = true) AS
 SELECT world_id, quantity::numeric * coin_worth AS gold FROM admin_read.analytics_items WHERE coin_worth IS NOT NULL
 UNION ALL SELECT world_id, balance::numeric FROM public.game_account_bank_balances
 UNION ALL SELECT world_id, escrow_gold::numeric + held_credit_gold FROM public.game_market_offers
+UNION ALL SELECT world_id, held_gold::numeric FROM public.game_coin_market_offers WHERE held_gold > 0
+UNION ALL SELECT world_id, held_gold::numeric FROM public.game_coin_operations WHERE held_gold > 0
 UNION ALL SELECT g.world_id, b.balance::numeric FROM public.game_guild_bank_balances b JOIN public.game_guilds g USING(guild_id)
 UNION ALL SELECT c.world_id, c.amount::numeric FROM public.game_guild_disband_claims c JOIN public.game_guilds g USING(guild_id);
 
@@ -64,7 +66,7 @@ SELECT world_id, npc_key, side, item_units::numeric AS quantity, total_gold_unit
        CASE WHEN item_definition_production_key ~ '^oteryn:item[.]tibia[.]i[0-9]{1,10}$'
                   AND substring(item_definition_production_key FROM 'i([0-9]+)$')::numeric <= 4294967295
             THEN substring(item_definition_production_key FROM 'i([0-9]+)$')::bigint END AS item_type_id
-FROM public.game_npc_trades;
+FROM public.game_npc_trades WHERE side IN (1, 2);
 
 -- Explicit valuation scope: equipment, backpack, depot, inbox, their descendants,
 -- and Account/World bank assigned once to the lowest visible Character UUID.

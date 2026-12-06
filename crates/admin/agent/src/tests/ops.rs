@@ -102,8 +102,7 @@ async fn ops_metrics_executor_validates_range_step_scope_and_null_gaps() -> Resu
         let result = crate::read::execute(
             op,
             &r,
-            &agent.config,
-            &agent.policy,
+            (&agent.config, &agent.policy, &agent.signing_key),
             None,
             None,
             tokio::time::Instant::now() + std::time::Duration::from_secs(1),
@@ -115,8 +114,7 @@ async fn ops_metrics_executor_validates_range_step_scope_and_null_gaps() -> Resu
     let result = crate::read::execute(
         op,
         &r,
-        &agent.config,
-        &agent.policy,
+        (&agent.config, &agent.policy, &agent.signing_key),
         None,
         None,
         tokio::time::Instant::now() + std::time::Duration::from_secs(1),
@@ -138,8 +136,7 @@ async fn ops_metrics_executor_validates_range_step_scope_and_null_gaps() -> Resu
         crate::read::execute(
             op,
             &r,
-            &agent.config,
-            &agent.policy,
+            (&agent.config, &agent.policy, &agent.signing_key),
             None,
             None,
             tokio::time::Instant::now() + std::time::Duration::from_secs(1)
@@ -188,8 +185,7 @@ async fn ops_log_executor_bounds_redacted_lines() -> Result<(), WireError> {
     let result = crate::read::execute(
         op,
         &r,
-        &agent.config,
-        &agent.policy,
+        (&agent.config, &agent.policy, &agent.signing_key),
         None,
         None,
         tokio::time::Instant::now() + std::time::Duration::from_secs(5),
@@ -259,8 +255,7 @@ async fn ops_log_window_preserves_complete_lines_after_utf8_split_and_newline()
             crate::read::execute(
                 op,
                 &r,
-                &agent.config,
-                &agent.policy,
+                (&agent.config, &agent.policy, &agent.signing_key),
                 None,
                 None,
                 tokio::time::Instant::now() + std::time::Duration::from_secs(5),

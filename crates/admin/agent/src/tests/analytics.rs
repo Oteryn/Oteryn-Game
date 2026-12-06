@@ -332,3 +332,21 @@ fn alert_ack_below_r2_is_rejected_even_with_r0_policy() -> Result<(), WireError>
     );
     Ok(())
 }
+
+#[test]
+fn wealth_identity_depends_on_private_key_world_and_utc_epoch() -> Result<(), WireError> {
+    use crate::read::analytics::wealth_actor_id;
+    use uuid::Uuid;
+    let key = super::key();
+    let other_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    let world = Uuid::from_u128(1);
+    let character = Uuid::from_u128(2);
+    let pseudonym =
+        |key, world, at| wealth_actor_id(key, world, character, at).map_err(|e| format!("{e:?}"));
+    let id = pseudonym(&key, world, 0)?;
+    assert_eq!(id, pseudonym(&key, world, 86_399)?);
+    assert_ne!(id, pseudonym(&key, world, 86_400)?);
+    assert_ne!(id, pseudonym(&other_key, world, 0)?);
+    assert_ne!(id, pseudonym(&key, Uuid::from_u128(3), 0)?);
+    Ok(())
+}

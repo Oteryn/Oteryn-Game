@@ -103,12 +103,12 @@ fn world_ids(worlds: &[String]) -> Vec<Uuid> {
 pub(crate) async fn execute(
     op: Operation,
     request: &Request,
-    config: &Config,
-    policy: &Policy,
+    access: (&Config, &Policy, &ed25519_dalek::SigningKey),
     pool: Option<&PgPool>,
     snapshot: Option<Transaction<'static, Postgres>>,
     deadline: Instant,
 ) -> Result<OperationResult, E> {
+    let (config, policy, signing_key) = access;
     use OperationResult as R;
     check_deadline(deadline)?;
     if op == Operation::AdminPolicyGet {
@@ -166,8 +166,14 @@ pub(crate) async fn execute(
                 return Err(E::AdmInvalidParams);
             }
             R::AnalyticsQuery(
-                analytics::execute(conn.ok_or(E::AdmTargetUnavailable)?, config, world, params)
-                    .await?,
+                analytics::execute(
+                    conn.ok_or(E::AdmTargetUnavailable)?,
+                    config,
+                    world,
+                    params,
+                    signing_key,
+                )
+                .await?,
             )
         }
         Operation::OpsAlertsList => R::OpsAlertsList(

@@ -633,3 +633,62 @@ fn capped_market_returns_record_escrow_to_held_credit() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn gold_ledger_append_does_not_lock_live_account_or_character_rows() -> TestResult {
+    run("gold_ledger_lock_order", async |h| {
+        let mut closure = h.pool.begin().await?;
+        sqlx::query(
+            "SELECT account_id FROM game_character_account_guards WHERE account_id=$1 FOR UPDATE",
+        )
+        .bind(uuid(ACCOUNT))
+        .fetch_one(&mut *closure)
+        .await?;
+        let mut writer = h.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '100ms'")
+            .execute(&mut *writer)
+            .await?;
+        sqlx::query(
+            "SELECT character_id FROM game_character_roots WHERE character_id=$1 FOR UPDATE",
+        )
+        .bind(uuid(CHARACTER))
+        .fetch_one(&mut *writer)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_gold_movements(world_id,source,direction,operation_id,character_id,
+                       account_id,total_gold_units,bank_debit_gold_units)
+                     VALUES($1,'FEE','SINK',$2,$3,$4,15,0)",
+        )
+        .bind(uuid(WORLD))
+        .bind(uuid(70))
+        .bind(uuid(CHARACTER))
+        .bind(uuid(ACCOUNT))
+        .execute(&mut *writer)
+        .await?;
+        writer.rollback().await?;
+        sqlx::query(
+            "SELECT character_id FROM game_character_roots WHERE character_id=$1 FOR UPDATE",
+        )
+        .bind(uuid(CHARACTER))
+        .fetch_one(&mut *closure)
+        .await?;
+        let mut next_writer = h.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '100ms'")
+            .execute(&mut *next_writer)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_gold_movements(world_id,source,direction,operation_id,character_id,
+                       account_id,total_gold_units,bank_debit_gold_units)
+                     VALUES($1,'MARKET','TRANSFER_IN',$2,$3,$4,15,0)",
+        )
+        .bind(uuid(WORLD))
+        .bind(uuid(71))
+        .bind(uuid(CHARACTER))
+        .bind(uuid(ACCOUNT))
+        .execute(&mut *next_writer)
+        .await?;
+        next_writer.commit().await?;
+        closure.rollback().await?;
+        Ok(())
+    })
+}

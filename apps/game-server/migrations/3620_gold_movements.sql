@@ -19,8 +19,10 @@ CREATE TABLE IF NOT EXISTS game_gold_movements (
         ))
     ),
     operation_id uuid NOT NULL,
-    character_id uuid NOT NULL REFERENCES game_character_roots(character_id),
-    account_id uuid NOT NULL REFERENCES game_character_account_guards(account_id),
+    -- The owning receipts prove these historical identities. A foreign key here
+    -- would acquire live identity locks in reverse order from account closure.
+    character_id uuid NOT NULL,
+    account_id uuid NOT NULL,
     total_gold_units bigint NOT NULL CHECK (total_gold_units > 0),
     bank_debit_gold_units bigint NOT NULL CHECK (bank_debit_gold_units BETWEEN 0 AND total_gold_units),
     UNIQUE (source, operation_id, character_id, direction, movement_kind)
@@ -195,6 +197,51 @@ CREATE OR REPLACE TRIGGER game_gold_movement_market_fill
     AFTER INSERT ON game_market_history
     REFERENCING NEW TABLE AS new_market_history
     FOR EACH STATEMENT EXECUTE FUNCTION game_gold_movement_market_fill();
+
+-- Coin-market events conserve bank, custody and burn in one receipt. For a
+-- settlement payment, the seller's credit also proves the buyer's escrow debit.
+CREATE OR REPLACE FUNCTION game_gold_movement_coin_market() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    intent game_coin_operations%ROWTYPE;
+    participant uuid;
+    sale boolean;
+    observed_at timestamptz := clock_timestamp();
+BEGIN
+    SELECT * INTO STRICT intent FROM game_coin_operations
+    WHERE operation_id = NEW.operation_id AND world_id = NEW.world_id;
+    participant := CASE WHEN NEW.bank_entry IS NULL THEN intent.actor
+                        ELSE (NEW.entry->>'acting_character_id')::uuid END;
+    sale := intent.kind = 'settle' AND NEW.event_id = game_market_identity(intent.operation_id, 'sale');
+
+    -- The event ID is the immutable gold receipt. A coin operation can own
+    -- several gold receipts and its client-provided ID is scoped to its book.
+    INSERT INTO game_gold_movements
+        (world_id, occurred_at, source, direction, movement_kind, operation_id,
+         character_id, account_id, total_gold_units, bank_debit_gold_units)
+    SELECT NEW.world_id, observed_at, 'MARKET', m.direction, m.kind, NEW.event_id,
+           m.character_id, m.account_id, m.amount, m.bank_debit
+    FROM (VALUES
+        ('SINK', 'VALUE', participant, NEW.account_id, NEW.burn,
+         least(NEW.burn, greatest(-NEW.bank_delta, 0))),
+        ('TRANSFER_OUT', 'BANK_TO_ESCROW', participant, NEW.account_id,
+         NEW.escrow_delta, NEW.escrow_delta),
+        ('TRANSFER_IN', CASE WHEN sale THEN 'VALUE' ELSE 'ESCROW_TO_BANK' END,
+         participant, NEW.account_id, NEW.bank_delta, 0),
+        ('TRANSFER_OUT', 'VALUE', intent.buyer_character, intent.buyer,
+         CASE WHEN sale THEN NEW.bank_delta ELSE 0 END, 0)
+    ) AS m(direction, kind, character_id, account_id, amount, bank_debit)
+    WHERE m.amount > 0
+    ON CONFLICT (source, operation_id, character_id, direction, movement_kind) DO NOTHING;
+    RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION game_gold_movement_coin_market() FROM PUBLIC;
+
+CREATE OR REPLACE TRIGGER game_gold_movement_coin_market
+    AFTER INSERT ON game_coin_gold_events FOR EACH ROW
+    WHEN (NEW.bank_delta <> 0 OR NEW.burn <> 0)
+    EXECUTE FUNCTION game_gold_movement_coin_market();
 
 -- All receipt writers are locked by their trigger DDL before publishing coverage.
 WITH started AS MATERIALIZED (SELECT clock_timestamp() AS coverage_start)

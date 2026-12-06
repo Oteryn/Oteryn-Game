@@ -1,9 +1,13 @@
 //! ADM-01 §12.1. Current snapshots are never projected into historical buckets.
 use super::*;
+use hmac::{KeyInit, Mac, SimpleHmac};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use sqlx::{PgConnection, Row};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+pub(crate) const WEALTH_METRIC_REVISION: &str =
+    "adm-c1-current-equipment-backpack-depot-inbox-trees-bank-min-character-hmac-day-v2";
 
 pub(crate) struct Query {
     id: String,
@@ -70,11 +74,35 @@ fn stamp(at_nanos: i128) -> Result<String, E> {
         .map_err(|_| E::AdmInternal)
 }
 
+pub(crate) fn wealth_actor_id(
+    signing_key: &ed25519_dalek::SigningKey,
+    world: Uuid,
+    character: Uuid,
+    observed_at: i64,
+) -> Result<String, E> {
+    // Derive a purpose-specific secret for the observation's UTC-day epoch.
+    let mut epoch_key =
+        SimpleHmac::<Sha256>::new_from_slice(signing_key.as_bytes()).map_err(|_| E::AdmInternal)?;
+    epoch_key.update(b"oteryn/admin/analytics/top-wealth/epoch/v2\0");
+    epoch_key.update(&observed_at.div_euclid(86_400).to_be_bytes());
+    let mut mac = SimpleHmac::<Sha256>::new_from_slice(&epoch_key.finalize().into_bytes())
+        .map_err(|_| E::AdmInternal)?;
+    mac.update(world.as_bytes());
+    mac.update(character.as_bytes());
+    Ok(mac
+        .finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
 pub(super) async fn execute(
     conn: &mut PgConnection,
     config: &Config,
     world: &str,
     params: &Value,
+    signing_key: &ed25519_dalek::SigningKey,
 ) -> Result<AnalyticsQueryResult, E> {
     let world_id = uuid(world)?;
     let (now, watermark): (i64,String) = sqlx::query_as("SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint,to_char(transaction_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') LIMIT 1")
@@ -127,10 +155,10 @@ pub(super) async fn execute(
                 .into_iter()
                 .enumerate()
                 .map(|(i, (id, gold))| {
-                    let actor = Sha256::digest(format!("ADM-C1-wealth-v1:{world}:{id}").as_bytes());
-                    json!({"rank":i+1,"analytics_actor_id":actor.iter().map(|b| format!("{b:02x}")).collect::<String>(),"gold":gold})
+                    let actor = wealth_actor_id(signing_key, world_id, id, now)?;
+                    Ok(json!({"rank":i+1,"analytics_actor_id":actor,"gold":gold}))
                 })
-                .collect()
+                .collect::<Result<Vec<_>, E>>()?
         }
         "market_volume" | "market_price_series" => {
             let records: Vec<(Json<Value>, i64)> = if q.id == "market_volume" {
@@ -228,7 +256,7 @@ async fn gold_sources_sinks(
     serde_json::from_value(json!({
         "query_id": query.id,
         "filters": params,
-        "metric_revision": "adm-c2-fee-npc-market-ledger-v1",
+        "metric_revision": "adm-c2-fee-npc-item-and-coin-market-ledger-v2",
         "watermark": watermark,
         "completeness": Completeness::Partial,
         "context": context,
@@ -260,11 +288,9 @@ fn checked_rows(records: Vec<(Json<Value>, i64)>) -> Result<Vec<Value>, E> {
 }
 fn revision(id: &str) -> &'static str {
     match id {
-        "gold_supply" => "adm-c1-current-coins-bank-guild-market-v1",
+        "gold_supply" => "adm-c1-current-coins-bank-guild-item-and-coin-market-v2",
         "item_supply_by_type" => "adm-c1-current-live-plus-stash-canonical-types-v1",
-        "top_wealth" => {
-            "adm-c1-current-equipment-backpack-depot-inbox-trees-bank-min-character-sha256-v1"
-        }
+        "top_wealth" => WEALTH_METRIC_REVISION,
         "market_price_series" => "adm-c1-retained-executions-discrete-lower-median-v1",
         "market_volume" => "adm-c1-retained-executions-dedup-settlement-v1",
         _ => "adm-c1-retained-npc-actual-units-v1",

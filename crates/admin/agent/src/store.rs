@@ -1,6 +1,9 @@
-use oteryn_admin_contracts::{ErrorCode as E, Request, Response, digest, signed_bytes};
+use oteryn_admin_contracts::{ErrorCode as E, Request, Response, Target, digest, signed_bytes};
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
-use std::future::Future;
+use std::{future::Future, time::Duration};
+use tokio::time::Instant;
+
+pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
 
 pub trait NonceStore {
     /// Atomic claim, including expired-row replacement. False is a replay.
@@ -63,6 +66,7 @@ pub trait IdempotencyStore {
         replay_digest: &str,
         response: &Response,
         now: i64,
+        deadline: Instant,
     ) -> impl Future<Output = Result<Response, FinishError>> + Send;
 }
 #[derive(Clone)]
@@ -78,15 +82,7 @@ impl NonceStore for PostgresStore {
 }
 impl IdempotencyStore for PostgresStore {
     async fn finish_ack(&mut self, commit: AlertAckCommit<'_>) -> Result<Response, FinishError> {
-        let prepared = tokio::time::timeout_at(commit.deadline, self.prepare_ack(&commit))
-            .await
-            .map_err(|_| E::AdmExpired)??;
-        let (tx, response) = prepared;
-        if let Some(tx) = tx {
-            crate::read::check_deadline(commit.deadline)?;
-            commit_retained_result(tx).await?;
-        }
-        Ok(response)
+        finish_prepared(commit.deadline, self.prepare_ack(&commit)).await
     }
 
     async fn audit(
@@ -101,7 +97,16 @@ impl IdempotencyStore for PostgresStore {
             .acquire()
             .await
             .map_err(|_| E::AdmTargetUnavailable)?;
-        append_ledger(&mut connection, request, digest, response, now, &[]).await
+        append_ledger(
+            &mut connection,
+            request,
+            &request.target,
+            digest,
+            response,
+            now,
+            &[],
+        )
+        .await
     }
     async fn lookup(&mut self, operation_id: &str) -> Result<Option<(String, Response)>, E> {
         let row = sqlx::query(
@@ -127,7 +132,48 @@ impl IdempotencyStore for PostgresStore {
         replay_digest: &str,
         response: &Response,
         now: i64,
+        deadline: Instant,
     ) -> Result<Response, FinishError> {
+        finish_prepared(
+            deadline,
+            self.prepare_read_result(request, replay_digest, response, now),
+        )
+        .await
+    }
+}
+
+async fn finish_prepared(
+    deadline: Instant,
+    preparation: impl Future<Output = Result<(Option<Transaction<'static, Postgres>>, Response), E>>,
+) -> Result<Response, FinishError> {
+    let (tx, response) = tokio::time::timeout_at(deadline, preparation)
+        .await
+        .map_err(|_| E::AdmExpired)??;
+    if let Some(tx) = tx {
+        crate::read::check_deadline(deadline)?;
+        commit_retained_result(tx.commit()).await?;
+    }
+    Ok(response)
+}
+
+pub(crate) async fn commit_retained_result(
+    reply: impl Future<Output = Result<(), sqlx::Error>>,
+) -> Result<(), FinishError> {
+    // A disconnected or timed-out COMMIT can already be durable.
+    match tokio::time::timeout(DATABASE_REPLY_BUDGET, reply).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(FinishError::CommitUnknown),
+    }
+}
+
+impl PostgresStore {
+    async fn prepare_read_result(
+        &self,
+        request: &Request,
+        replay_digest: &str,
+        response: &Response,
+        now: i64,
+    ) -> Result<(Option<Transaction<'static, Postgres>>, Response), E> {
         let mut tx = self
             .pool
             .begin()
@@ -140,23 +186,27 @@ impl IdempotencyStore for PostgresStore {
             let row = sqlx::query("SELECT params_digest,result FROM admin_idempotency WHERE admin_operation_id=$1::uuid").bind(&request.admin_operation_id).fetch_one(&mut *tx).await.map_err(|_| E::AdmInternal)?;
             let prior: String = row.try_get("params_digest").map_err(|_| E::AdmInternal)?;
             if prior != replay_digest {
-                return Err(E::AdmIdempotencyConflict.into());
+                return Err(E::AdmIdempotencyConflict);
             }
             let value: serde_json::Value = row.try_get("result").map_err(|_| E::AdmInternal)?;
-            return serde_json::from_value(value).map_err(|_| E::AdmInternal.into());
+            return Ok((
+                None,
+                serde_json::from_value(value).map_err(|_| E::AdmInternal)?,
+            ));
         }
         let params_digest = digest(&request.params).map_err(|_| E::AdmInternal)?;
-        append_ledger(&mut tx, request, &params_digest, response, now, &[]).await?;
-        commit_retained_result(tx).await?;
-        Ok(response.clone())
+        append_ledger(
+            &mut tx,
+            request,
+            &request.target,
+            &params_digest,
+            response,
+            now,
+            &[],
+        )
+        .await?;
+        Ok((Some(tx), response.clone()))
     }
-}
-async fn commit_retained_result(tx: Transaction<'_, Postgres>) -> Result<(), FinishError> {
-    // A disconnected or timed-out COMMIT can already be durable.
-    tx.commit().await.map_err(|_| FinishError::CommitUnknown)
-}
-
-impl PostgresStore {
     async fn prepare_ack(
         &self,
         commit: &AlertAckCommit<'_>,
@@ -225,8 +275,8 @@ impl PostgresStore {
             .map(uuid::Uuid::parse_str)
             .transpose()
             .map_err(|_| E::AdmInvalidParams)?;
-        let existing: Option<String> = sqlx::query_scalar(
-            r#"SELECT to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+        let (effective_world, effective_node, existing): (String, Option<String>, Option<String>) = sqlx::query_as(
+            r#"SELECT world_id::text, node_id::text, to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
                FROM admin_diagnostic_alerts WHERE alert_id=$1 AND world_id=ANY($2)
                  AND (node_id IS NULL OR node_id=ANY($3)) AND ($4::uuid IS NULL OR world_id=$4)
                  AND ($5::uuid IS NULL OR node_id=$5) LIMIT 1 FOR UPDATE NOWAIT"#,
@@ -278,9 +328,15 @@ impl PostgresStore {
             return Err(E::AdmIdempotencyConflict);
         }
         let params_digest = digest(&r.params).map_err(|_| E::AdmInternal)?;
+        let resolved_target = Target {
+            world_id: Some(effective_world),
+            node_id: effective_node,
+            ..r.target.clone()
+        };
         append_ledger(
             &mut tx,
             r,
+            &resolved_target,
             &params_digest,
             &response,
             commit.now,
@@ -304,13 +360,14 @@ enum LedgerEffect<'a> {
 async fn append_ledger(
     tx: &mut PgConnection,
     r: &Request,
+    target: &Target,
     digest: &str,
     response: &Response,
     now: i64,
     effects: &[LedgerEffect<'_>],
 ) -> Result<(), E> {
     let ledger_id = response.game_ledger_id.as_deref().ok_or(E::AdmInternal)?;
-    let target = serde_json::to_value(&r.target).map_err(|_| E::AdmInternal)?;
+    let target = serde_json::to_value(target).map_err(|_| E::AdmInternal)?;
     let risk = serde_json::to_value(r.risk_class).map_err(|_| E::AdmInternal)?;
     let status = serde_json::to_value(response.status).map_err(|_| E::AdmInternal)?;
     let error = response

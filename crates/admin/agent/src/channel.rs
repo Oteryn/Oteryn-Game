@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     policy::Policy,
-    store::{FinishError, IdempotencyStore, NonceStore},
+    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore},
     verifier::{self, Decision, Evidence},
 };
 use ed25519_dalek::SigningKey;
@@ -175,7 +175,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let now = self.clock.now();
         let op = verifier::authenticate(r, &self.policy, &advertised(), now)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
-        let nonce_seen = !self.store.claim_nonce(&r.nonce, now).await?;
+        let nonce_seen =
+            !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
+                .await
+                .map_err(|_| E::AdmTargetUnavailable)??;
         let evidence = Evidence {
             nonce_seen,
             ..Evidence::default()
@@ -203,10 +206,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ))
             .map_err(|_| E::AdmInternal)?
         };
-        let replay_digest = if op == Operation::OpsAlertsAck {
-            digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
-        } else {
-            replay_digest
+        let replay_digest = match op {
+            Operation::OpsAlertsAck => {
+                digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
+            }
+            Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
+                // Pre-release retained results used publicly derived identifiers.
+                // Bind the privacy scheme before any retained response can be read back.
+                digest(&(
+                    replay_digest,
+                    crate::read::analytics::WEALTH_METRIC_REVISION,
+                ))
+                .map_err(|_| E::AdmInternal)?
+            }
+            _ => replay_digest,
         };
         if r.target
             .world_id
@@ -258,8 +271,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     let result = crate::read::execute(
                         op,
                         r,
-                        &self.config,
-                        &self.policy,
+                        (&self.config, &self.policy, &self.signing_key),
                         self.read_pool.as_ref(),
                         snapshot,
                         deadline,
@@ -290,13 +302,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 })
                 .await
         } else {
-            self.store.finish(r, &params_digest, &response, now).await
+            self.store
+                .finish(r, &params_digest, &response, now, deadline)
+                .await
         };
         if matches!(finished, Err(FinishError::CommitUnknown)) {
             // Recovery gets its own budget. The request was valid before COMMIT,
             // and an absent row can still belong to a transaction in flight.
             let retained = tokio::time::timeout(
-                Duration::from_secs(5),
+                DATABASE_REPLY_BUDGET,
                 self.store.lookup(&r.admin_operation_id),
             )
             .await;
@@ -319,12 +333,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 // If the DB itself is unavailable, report no ledger id rather than
                 // claiming an audit row that could not be persisted.
                 let params_digest = digest(&request.params).unwrap_or_default();
-                if self
-                    .store
-                    .audit(request, &params_digest, &response, self.clock.now())
-                    .await
-                    .is_err()
-                {
+                if !matches!(
+                    tokio::time::timeout(
+                        DATABASE_REPLY_BUDGET,
+                        self.store
+                            .audit(request, &params_digest, &response, self.clock.now()),
+                    )
+                    .await,
+                    Ok(Ok(()))
+                ) {
                     response.game_ledger_id = None;
                 }
                 response.signature =

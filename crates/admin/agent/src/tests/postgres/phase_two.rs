@@ -42,7 +42,11 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         },
     );
     let mut policy = base.policy;
-    for op in [Operation::AnalyticsQuery, Operation::OpsAlertsAck] {
+    for op in [
+        Operation::AdminLedgerQuery,
+        Operation::AnalyticsQuery,
+        Operation::OpsAlertsAck,
+    ] {
         policy.operations.insert(
             op.name().into(),
             OperationPolicy {
@@ -72,8 +76,7 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         let result = crate::read::execute(
             Operation::AnalyticsQuery,
             &r,
-            &config,
-            &policy,
+            (&config, &policy, &crate::tests::key()),
             Some(&read_pool),
             None,
             tokio::time::Instant::now() + std::time::Duration::from_secs(10),
@@ -104,12 +107,20 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
             }
             "npc_trade_flow" => {
                 assert_eq!(result["watermark"], format!("{date}T00:02:00.987Z"));
+                assert_eq!(result["rows"].as_array().map(Vec::len), Some(1));
                 assert_eq!(result["rows"][0]["items_bought_from_npc"], "150");
                 assert_eq!(result["rows"][0]["gold_paid_to_npc"], "300");
             }
             "top_wealth" => {
                 assert_eq!(result["rows"][0]["gold"], "54");
                 assert_eq!(result["rows"][1]["gold"], "0");
+                use sha2::{Digest, Sha256};
+                let public_id: String =
+                    Sha256::digest(format!("ADM-C1-wealth-v1:{WORLD}:{CHARACTER}"))
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect();
+                assert_ne!(result["rows"][0]["analytics_actor_id"], public_id);
                 assert!(
                     result["rows"][0]["analytics_actor_id"]
                         .as_str()
@@ -126,8 +137,7 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
                 crate::read::execute(
                     Operation::AnalyticsQuery,
                     &r,
-                    &config,
-                    &policy,
+                    (&config, &policy, &crate::tests::key()),
                     Some(&read_pool),
                     None,
                     tokio::time::Instant::now() + std::time::Duration::from_secs(10)
@@ -145,8 +155,7 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let result = crate::read::execute(
         Operation::AnalyticsQuery,
         &empty,
-        &config,
-        &policy,
+        (&config, &policy, &crate::tests::key()),
         Some(&read_pool),
         None,
         tokio::time::Instant::now() + std::time::Duration::from_secs(10),
@@ -156,10 +165,24 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let result = serde_json::to_value(result)?;
     assert_eq!(result["rows"], json!([]));
     assert!(result["watermark"].is_null());
+    empty.params = json!({"query_id":"npc_trade_flow","params":{"item_type_id":3456},
+        "from":from,"to":to,"grain":"day"});
+    let exchange_only = crate::read::execute(
+        Operation::AnalyticsQuery,
+        &empty,
+        (&config, &policy, &crate::tests::key()),
+        Some(&read_pool),
+        None,
+        tokio::time::Instant::now() + std::time::Duration::from_secs(10),
+    )
+    .await
+    .map_err(code)?;
+    let exchange_only = serde_json::to_value(exchange_only)?;
+    assert_eq!(exchange_only["rows"], json!([]));
+    assert!(exchange_only["watermark"].is_null());
     wealth_ranks_numeric_totals_before_limiting(pool, &read_pool, &config, &policy, &from, &to)
         .await?;
     gold_coverage_stays_partial_across_an_open_writer(pool, &read_pool, &config, &policy).await?;
-    read_pool.close().await;
     let agent_pool = PgPoolOptions::new()
         .max_connections(2)
         .after_connect(|conn, _| {
@@ -176,7 +199,7 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         config,
         policy,
         transport: base.transport,
-        read_pool: None,
+        read_pool: Some(read_pool),
         store: PostgresStore {
             pool: agent_pool.clone(),
         },
@@ -193,7 +216,7 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     r.reason = Some(serde_json::from_value(
         json!({"code":"OPS","text":"acknowledge test alert","ticket_ref":null}),
     )?);
-    r.target = serde_json::from_value(json!({"world_id":WORLD,"node_id":NODE}))?;
+    r.target = serde_json::from_value(json!({}))?;
     r.params = json!({"alert_id":alert});
     resign(&mut r)?;
     let first = agent.process(&r).await.map_err(code)?;
@@ -203,6 +226,36 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     validate_schema(&schema, &schema, &value);
     let state:(bool,i64,i64)=sqlx::query_as("SELECT acknowledged_at IS NOT NULL,(SELECT count(*) FROM admin_idempotency WHERE admin_operation_id=$2::uuid),(SELECT count(*) FROM admin_command_ledger WHERE admin_operation_id=$2::uuid AND status='succeeded') FROM admin_diagnostic_alerts WHERE alert_id=$1::uuid").bind(&alert).bind(&r.admin_operation_id).fetch_one(pool).await?;
     assert_eq!(state, (true, 1, 1));
+    let signed = signed_bytes(&r)?;
+    let original: Vec<u8> = sqlx::query_scalar(
+        "SELECT canonical_request FROM admin_command_ledger WHERE ledger_id=$1::uuid",
+    )
+    .bind(first.game_ledger_id.as_deref())
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(original, signed);
+    let mut ledger = request()?;
+    ledger.operation = Operation::AdminLedgerQuery.name().into();
+    ledger.target = serde_json::from_value(json!({"world_id":WORLD}))?;
+    ledger.params = json!({"from":"2026-11-05T11:00:00Z","to":"2026-11-05T13:00:00Z",
+        "operation":"ops.alerts.ack","limit":10});
+    let scoped = crate::read::execute(
+        Operation::AdminLedgerQuery,
+        &ledger,
+        (&agent.config, &agent.policy, &agent.signing_key),
+        agent.read_pool.as_ref(),
+        None,
+        tokio::time::Instant::now() + std::time::Duration::from_secs(10),
+    )
+    .await
+    .map_err(code)?;
+    let scoped = serde_json::to_value(scoped)?;
+    assert_eq!(
+        scoped["entries"][0]["ledger_id"],
+        json!(first.game_ledger_id)
+    );
+    assert_eq!(scoped["entries"][0]["target"]["world_id"], WORLD);
+    assert_eq!(scoped["entries"][0]["target"]["node_id"], NODE);
     let effects = |operation_id: String| async {
         sqlx::query_scalar::<_, Value>(
             "SELECT effects FROM admin_command_ledger WHERE admin_operation_id=$1::uuid AND status='succeeded'",
@@ -308,8 +361,7 @@ async fn wealth_ranks_numeric_totals_before_limiting(
     let result = crate::read::execute(
         Operation::AnalyticsQuery,
         &r,
-        config,
-        policy,
+        (config, policy, &crate::tests::key()),
         Some(read_pool),
         None,
         tokio::time::Instant::now() + std::time::Duration::from_secs(10),
@@ -415,8 +467,7 @@ async fn gold_coverage_stays_partial_across_an_open_writer(
         let result = crate::read::execute(
             Operation::AnalyticsQuery,
             &r,
-            config,
-            policy,
+            (config, policy, &crate::tests::key()),
             Some(read_pool),
             None,
             tokio::time::Instant::now() + std::time::Duration::from_secs(10),
@@ -434,8 +485,7 @@ async fn gold_coverage_stays_partial_across_an_open_writer(
     let result = crate::read::execute(
         Operation::AnalyticsQuery,
         &r,
-        config,
-        policy,
+        (config, policy, &crate::tests::key()),
         Some(read_pool),
         None,
         tokio::time::Instant::now() + std::time::Duration::from_secs(10),
@@ -474,6 +524,8 @@ async fn seed(pool: &sqlx::PgPool) -> Result<(), WireError> {
         SELECT id,c,'{offer}',amount,price,(extract(epoch FROM date_trunc('day',now())+interval '2 minutes 0.123456 seconds')*1000000)::bigint FROM(VALUES('{trade}'::uuid,3,10),('{trade2}'::uuid,2,20))v(id,amount,price) CROSS JOIN(VALUES('{CHARACTER}'::uuid),('{second}'::uuid)) chars(c);
         INSERT INTO game_npc_trades(transaction_id,event_id,occurrence_id,game_session_id,command_id,character_id,request_binding,world_id,channel_id,runtime_scope_ownership_generation,npc_key,catalogue_revision,offer_index,side,quantity,unit_price,total_gold_units,item_definition_family,item_definition_production_key,item_definition_revision_ref,item_instance_id,item_units,backpack_item_instance_id,burned_gold_units,minted_gold_units,line_count,occurred_at,envelope_sha256,committed_at)
         VALUES('{SESSION}','{SESSION}','{SESSION}','{SESSION}',1,'{CHARACTER}',decode(repeat('00',32),'hex'),'{WORLD}','{CHANNEL}',1,'npc.test',1,0,1,150,2,300,'Item','oteryn:item.tibia.i2854','r1','{BAG}',150,'{BAG}',300,0,2,(extract(epoch FROM date_trunc('day',now())+interval '2 minutes 0.987 seconds')*1000)::bigint,decode(repeat('00',32),'hex'),1);
+        INSERT INTO game_npc_trades(transaction_id,event_id,occurrence_id,game_session_id,command_id,character_id,request_binding,world_id,channel_id,runtime_scope_ownership_generation,npc_key,catalogue_revision,offer_index,side,quantity,unit_price,total_gold_units,item_definition_family,item_definition_production_key,item_definition_revision_ref,item_instance_id,item_units,backpack_item_instance_id,burned_gold_units,minted_gold_units,line_count,occurred_at,envelope_sha256,committed_at)
+        VALUES(uuidv7(),uuidv7(),uuidv7(),'{SESSION}',3,'{CHARACTER}',decode(repeat('00',32),'hex'),'{WORLD}','{CHANNEL}',1,'oteryn:npc.al_dee',1,0,3,1,0,0,'Item','oteryn:item.tibia.i3456','definition-r1','{BAG}',1,'{BAG}',0,0,2,(extract(epoch FROM date_trunc('day',now())+interval '3 minutes')*1000)::bigint,decode(repeat('00',32),'hex'),1);
         -- Out-of-scope data must not enter any global aggregate.
         INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id) VALUES('{ACCOUNT}','{OTHER_WORLD}',999,'{SESSION}');
         COMMIT;
