@@ -38,7 +38,7 @@ fn e2e_c14_replays_progression_and_automatic_learning() -> Result<(), Box<dyn st
         value: snapshot,
     });
     let catalog =
-        spell_catalog::replacement(&event, false).ok_or("catalog replacement event")??;
+        spell_catalog::replacement(&event, false, true).ok_or("catalog replacement event")??;
     let mut state = spell_catalog::CatalogState::default();
     state.replace(catalog);
     assert_eq!(visible(&display, state.entries()), expected);
@@ -49,7 +49,7 @@ fn e2e_c14_replays_progression_and_automatic_learning() -> Result<(), Box<dyn st
         delta.value.payload = vec![0xff];
     }
     assert!(
-        spell_catalog::replacement(&invalid, false)
+        spell_catalog::replacement(&invalid, false, true)
             .ok_or("invalid replacement event")?
             .is_err()
     );
@@ -89,6 +89,7 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         cooldown_groups: vec![1],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     }];
     let display_payload = display.encode().ok_or("display encode")?;
     let catalog_payload = wire_catalog::encode_catalog(&entries)

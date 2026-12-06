@@ -542,6 +542,7 @@ mod tests {
             mana: 100, mana_percent: false, soul: 1, learned: true, available: true,
             cooldown_groups: vec![], rune_item: None,
             needs_direction: None,
+            target_or_direction: None,
         };
         let catalog = [entry];
         assert!(select_soul_spell(&catalog, 55, 100).is_none());

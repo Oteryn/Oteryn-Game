@@ -20,6 +20,7 @@ fn named_catalogue_search_paging_and_activation_use_current_server_identity()
                 cooldown_groups: vec![2],
                 rune_item: None,
                 needs_direction: None,
+                target_or_direction: None,
             },
         )
         .collect();
@@ -174,6 +175,7 @@ fn assigned_incantation_parameters_follow_the_slot_display_setting()
         cooldown_groups: vec![],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     let plain = oteryn_session::spell_catalog::SpellCatalogEntry {
         cast_index: 72,
@@ -246,6 +248,7 @@ fn gap_0608_native_parameter_control_sends_the_typed_cast_on_activation()
         cooldown_groups: vec![],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
         &outbox,
@@ -390,9 +393,10 @@ fn exercise_native_spell_assignment() -> Result<(), Box<dyn std::error::Error>> 
             cooldown_groups: vec![],
             rune_item: None,
             needs_direction: direction,
+            target_or_direction: None,
         };
-        let payload =
-            encode_catalog_for_session(&[entry], selected).map_err(|error| format!("{error:?}"))?;
+        let payload = encode_catalog_for_session(&[entry], selected, false)
+            .map_err(|error| format!("{error:?}"))?;
         let spell = index.try_into()?;
         let facing = selected && direction == Some(true);
         let (mut session, peer) = runtime

@@ -246,6 +246,7 @@ mod tests {
             cooldown_groups: vec![1],
             rune_item: None,
             needs_direction: None,
+            target_or_direction: None,
         };
         let encode = |spell: &SpellCatalogEntry| {
             encode_catalog(std::slice::from_ref(spell)).map_err(|error| format!("{error:?}"))
