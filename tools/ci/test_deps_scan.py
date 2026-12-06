@@ -133,7 +133,27 @@ sqlx = {
         self.assertIn("| `crate49` |", report)
         self.assertIn("full output in https://example.test/run/1", report)
         self.assertIn("d" * 100 + "\n```", report)
+        notice = report.index("[truncated to fit the issue;")
+        self.assertEqual(report[notice - 5:notice], "```\n\n")
         self.assertTrue(report.endswith("```\n"))
+
+    def test_long_network_error_keeps_report_within_limit(self):
+        report = render_report(
+            [("serde", "1.0.0", "1.1.0", "minor")],
+            {"syn": ["1.0.0", "2.0.0"]},
+            ("1.80.0", "1.81.0", "minor"),
+            [("fork", "1.0.0", "1.0.1", "patch")],
+            [("serde", "HTTP Error 503: " + "x" * 70_000)],
+            "a" * 100_000,
+            "deny finding",
+        )
+        self.assertLessEqual(len(report), ISSUE_BODY_LIMIT)
+        for row in ("| `serde` | `1.0.0` | `1.1.0` | minor |",
+                    "- `syn`: `1.0.0`, `2.0.0`",
+                    "- Pinned: `1.80.0`",
+                    "- `fork` `1.0.0` → `1.0.1` (patch)",
+                    "- `RUSTSEC-2026-0386` (`tokio`):"):
+            self.assertIn(row, report)
 
     def test_report_within_limit_is_not_truncated(self):
         report = render_report([], {}, ("1.80.0", "1.80.0", "current"), [], [], "audit", "deny")

@@ -188,25 +188,38 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny, 
                  for name, current, latest, status in vendors)
     if not vendors:
         lines.append("- None.")
-    lines.extend(["", "## Network errors", ""])
-    lines.extend(f"- `{name}`: {message}" for name, message in errors)
-    if not errors:
-        lines.append("- None.")
-    lines.extend(["", "## Known accepted advisories", ""])
-    lines.extend(f"- `{advisory}` (`{crate}`): {reason}."
-                 for advisory, crate, reason in KNOWN_ADVISORIES)
-    head = "\n".join(lines)
     outputs = [("cargo audit", audit.rstrip() or "No output."),
                ("cargo deny check advisories", deny.rstrip() or "No output.")]
 
     def raw(heading, contents):
         return f"\n\n## {heading}\n\n```text\n{contents}\n```"
 
+    note = f"\n\n[truncated to fit the issue; full output in {run_url or 'the workflow run log'}]"
+    known_lines = ["", "## Known accepted advisories", ""]
+    known_lines.extend(f"- `{advisory}` (`{crate}`): {reason}."
+                       for advisory, crate, reason in KNOWN_ADVISORIES)
+
+    def report_head(error_text):
+        return "\n".join(lines + ["", "## Network errors", "", error_text] + known_lines)
+
+    error_text = "\n".join(f"- `{name}`: {message}" for name, message in errors) or "- None."
+    # Reserve the fenced output headings and their worst-case truncation notices so
+    # an unusually large HTTP error cannot consume the issue body's whole budget.
+    error_budget = max(0, ISSUE_BODY_LIMIT - len(report_head("")) - 1
+                       - sum(len(raw(heading, "")) for heading, _ in outputs)
+                       - len(note) * len(outputs))
+    if len(error_text) > error_budget:
+        marker = "\n- _Additional network error details truncated._"
+        if error_budget >= len(marker):
+            error_text = error_text[:error_budget - len(marker)].rstrip() + marker
+        else:
+            error_text = error_text[:error_budget]
+    head = report_head(error_text)
+
     report = head + "".join(raw(heading, contents) for heading, contents in outputs) + "\n"
     if len(report) <= ISSUE_BODY_LIMIT:
         return report
     # Keep every table; cut the raw tool output, which the run log holds in full.
-    note = f"\n[truncated to fit the issue; full output in {run_url or 'the workflow run log'}]"
     budget = max(0, ISSUE_BODY_LIMIT - len(head) - 1 - len(note) * len(outputs)
                  - sum(len(raw(heading, "")) for heading, _ in outputs))
     sizes = [len(contents) for _, contents in outputs]
@@ -217,7 +230,7 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny, 
     else:
         keep = [budget // 2, budget - budget // 2]
     return head + "".join(
-        raw(heading, contents[:size] + (note if size < len(contents) else ""))
+        raw(heading, contents[:size]) + (note if size < len(contents) else "")
         for (heading, contents), size in zip(outputs, keep)) + "\n"
 
 
