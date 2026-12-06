@@ -46,7 +46,10 @@ pub(super) async fn verify(
         ],
     )
     .await?;
-    assert_eq!(result.results, vec![UseDisposition::Committed]);
+    assert_eq!(
+        result.results,
+        vec![UseDisposition::Committed, UseDisposition::Committed]
+    );
     assert_eq!(harness.count("game_character_concoction_effects").await?, 1);
     let mut admitted = result.retained;
     let offered = [
