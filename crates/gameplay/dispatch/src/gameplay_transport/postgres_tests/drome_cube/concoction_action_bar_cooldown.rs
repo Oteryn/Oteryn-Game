@@ -103,6 +103,20 @@ pub(super) async fn verify(
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .initialize(
+                &runtime,
+                actor,
+                successor,
+                crate::gameplay_transport::actor_spell::tests::FACTS,
+                (0, 0),
+                owner.owner_now(),
+            )
+            .ok_or("successor spell state")?;
         actor
     };
     admitted.continuity.next_command_id = 1;
