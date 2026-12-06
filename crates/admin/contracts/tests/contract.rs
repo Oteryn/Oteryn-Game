@@ -103,6 +103,7 @@ fn check_vector_pair(
         || op.name().to_owned(),
         |query| format!("{}.{query}", op.name()),
     );
+    expected_files.insert(format!("{stem}.result.json"));
     for (suffix, valid) in [("valid", true), ("invalid", false)] {
         let file = format!("{stem}-{suffix}.json");
         let vector = parse_json(&fs::read(root.join(&file))?)?;
