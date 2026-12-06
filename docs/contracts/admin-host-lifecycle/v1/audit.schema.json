@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostAuditRecord",
+  "type": "object",
+  "properties": {
+    "audit_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "command_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostError"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "host_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "node_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "previous_digest": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "recorded_at": {
+      "$ref": "#/$defs/HostNumber"
+    },
+    "request_digest": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "requester": {
+      "$ref": "#/$defs/HostId"
+    },
+    "safe_point": {
+      "$ref": "#/$defs/HostSafePoint"
+    },
+    "seq": {
+      "$ref": "#/$defs/HostNumber"
+    },
+    "status": {
+      "$ref": "#/$defs/HostReceiptStatus"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "audit_id",
+    "command_id",
+    "request_digest",
+    "requester",
+    "host_id",
+    "node_id",
+    "seq",
+    "status",
+    "safe_point",
+    "recorded_at",
+    "previous_digest"
+  ],
+  "$defs": {
+    "HostError": {
+      "type": "string",
+      "enum": [
+        "invalid-frame",
+        "invalid-params",
+        "peer-denied",
+        "signer-untrusted",
+        "bad-signature",
+        "wrong-target",
+        "expired",
+        "ttl-exceeded",
+        "replay",
+        "out-of-order",
+        "idempotency-conflict",
+        "control-missing",
+        "preview-stale",
+        "release-untrusted",
+        "unsafe-rollback",
+        "precondition-failed",
+        "busy",
+        "target-unavailable",
+        "internal"
+      ]
+    },
+    "HostHash": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "HostNumber": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0
+    },
+    "HostReceiptStatus": {
+      "type": "string",
+      "enum": [
+        "accepted",
+        "in-progress",
+        "succeeded",
+        "failed",
+        "rejected",
+        "cancelled"
+      ]
+    },
+    "HostSafePoint": {
+      "type": "string",
+      "enum": [
+        "before-effect",
+        "after-drain",
+        "after-save",
+        "after-switch",
+        "reconciled"
+      ]
+    }
+  }
+}
