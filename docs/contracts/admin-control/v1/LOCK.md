@@ -6,7 +6,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 
 | Path | SHA-256 |
 |---|---|
-| `README.md` | `df33f0ccce5823fa77f360a33828d720d98ea7f3e01d6e91dab057b8108d340d` |
+| `README.md` | `76e79506e9ff92ca50fea60d23d7e9a8a846d42b679460a97899fe4956eae5ad` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -101,6 +101,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `vectors/phase-2/analytics.query.gold_sources_sinks-invalid.json` | `700e76a47289511fd2425458003a57f11589e60a7d4c60ffe21b7f92e2215cdc` |
 | `vectors/phase-2/analytics.query.gold_sources_sinks-valid.json` | `7ec0fdb219d11618123d554687e6b9700dfb37e4e980a5a47bd99d67a98986db` |
 | `vectors/phase-2/analytics.query.gold_sources_sinks.result.json` | `c0a7093af5dc4f33c2e97c458b474bc1a98af4bfa3630fd06c91c3bf88a93e25` |
+| `vectors/phase-2/analytics.query.gold_sources_sinks.uncovered.result.json` | `494bbcacd5e032bef9c209e9821a7dc650889137c97c5a0dea287ffa97f8be92` |
 | `vectors/phase-2/analytics.query.gold_supply-invalid.json` | `36c5a40d82b531c115858ce0d96e1279702b575b12119672c73c14fadb62b5d6` |
 | `vectors/phase-2/analytics.query.gold_supply-valid.json` | `a96b4bc6574c637a9257134c88e85c5d8cc8f4fd2161505866cfb64dda7a4e5d` |
 | `vectors/phase-2/analytics.query.gold_supply.result.json` | `35185cde2f1fc36182317bac266885d712a74c96ab0f4524175a628276d467ef` |

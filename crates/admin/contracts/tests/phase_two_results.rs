@@ -34,6 +34,27 @@ fn phase_two_result_samples_match_vectors_and_schemas() -> Result<(), WireError>
 }
 
 #[test]
+fn uncovered_gold_source_is_partial_without_rows() -> Result<(), WireError> {
+    let root = root();
+    let sample = parse_json(&fs::read(root.join(
+        "vectors/phase-2/analytics.query.gold_sources_sinks.uncovered.result.json",
+    ))?)?;
+    let wire_sample = parse_json(&fs::read(
+        root.join("vectors/phase-2/analytics.query.gold_sources_sinks.result.json"),
+    )?)?;
+    let schema = parse_json(&fs::read(
+        root.join("analytics.query.gold_sources_sinks.result.schema.json"),
+    )?)?;
+    Operation::AnalyticsQuery.validate_result(&sample)?;
+    assert!(valid(&schema, &schema, &sample));
+    assert_eq!(sample["filters"], wire_sample["filters"]);
+    assert_eq!(sample["filters"]["params"]["source"], "ADMIN");
+    assert_eq!(sample["completeness"], "PARTIAL");
+    assert_eq!(sample["rows"], json!([]));
+    Ok(())
+}
+
+#[test]
 fn contract_lock_matches_every_file() -> Result<(), WireError> {
     let root = root();
     let lock = fs::read_to_string(root.join("LOCK.md"))?;
