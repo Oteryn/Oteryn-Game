@@ -308,6 +308,7 @@ fn finish(
     {
         return;
     }
+    let state = state.as_mut();
     let (Some(play), Some(model)) = (&owner.play, &state.model) else {
         return;
     };
@@ -345,6 +346,7 @@ fn finish(
         return;
     }
     if selection == 1 {
+        state.redraw |= state.review.take().is_some();
         play.link
             .house_catalogue_next(state.activity_revision, model, &values[0], &values[1]);
         return;

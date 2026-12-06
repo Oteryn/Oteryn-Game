@@ -788,3 +788,37 @@ fn sweep_journal_quest_pages_advance_one_visible_page() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[test]
+fn pr3822_quest_next_cannot_jump_after_a_list_shrinks_and_grows() -> Result<(), Error> {
+    use oteryn_client_runtime::quest_log::{QuestListEntry, QuestState};
+    let case = Case::new();
+    let state = |count, revision| QuestState {
+        selected: true,
+        revision: Some(revision),
+        list: (1..=count)
+            .map(|quest_index| QuestListEntry {
+                quest_index,
+                completed: false,
+            })
+            .collect(),
+        ..Default::default()
+    };
+    case.outbox.quest_initialize(state(33, 1));
+    case.link.quest_set_open(true);
+    let mut app = case.app("journal")?;
+    let next = control(&mut app, "Next")?;
+    case.outbox.quest_initialize(state(32, 2));
+    press(&mut app, next, false);
+    app.update();
+    case.outbox.quest_initialize(state(33, 3));
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.contains("Page 1 / 2")),
+        "the list growing again advanced the page"
+    );
+    Ok(())
+}

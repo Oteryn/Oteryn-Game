@@ -181,12 +181,23 @@ impl PreparedRequest {
         ) {
             return None;
         }
+        Self::prepare_inbox(panel, |staged| items::request(staged, intent))
+    }
+
+    pub fn refresh_inbox_page(panel: &CyclopediaCharacterPanel, offset: u16) -> Option<Self> {
+        Self::prepare_inbox(panel, |staged| items::request_at(staged, offset, None))
+    }
+
+    fn prepare_inbox(
+        panel: &CyclopediaCharacterPanel,
+        request: impl FnOnce(&mut CyclopediaCharacterPanel) -> Option<FeatureCommand>,
+    ) -> Option<Self> {
         let mut staged = idle(panel);
         // Prepare paging against the Inbox's own confirmed summary.
         staged.items = std::mem::take(&mut staged.inbox_items);
         staged.items.search.clear();
         staged.items.location = None;
-        let command = items::request(&mut staged, intent)?;
+        let command = request(&mut staged)?;
         Some(Self::new(
             panel,
             command,

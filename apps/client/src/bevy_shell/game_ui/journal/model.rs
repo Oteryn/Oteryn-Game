@@ -83,18 +83,26 @@ pub(super) fn project(
         quest_page: None,
     }
 }
-pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> Projection {
-    let visible: Vec<_> = quest_log::quest_rows(panel)
+pub(super) const QUEST_PAGE_SIZE: usize = 32;
+
+pub(super) fn visible_quests(
+    panel: &QuestPanel,
+    hide_completed: bool,
+) -> impl Iterator<Item = &quest_log::QuestListEntry> {
+    quest_log::quest_rows(panel)
         .into_iter()
-        .filter(|entry| !hide_completed || !entry.completed)
-        .collect();
-    let pages = visible.len().div_ceil(32).max(1);
+        .filter(move |entry| !hide_completed || !entry.completed)
+}
+
+pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> Projection {
+    let visible: Vec<_> = visible_quests(panel, hide_completed).collect();
+    let pages = visible.len().div_ceil(QUEST_PAGE_SIZE).max(1);
     let page = page.min(pages - 1);
     let line = panel.journal_line();
     let rows = visible
         .iter()
-        .skip(page * 32)
-        .take(32)
+        .skip(page * QUEST_PAGE_SIZE)
+        .take(QUEST_PAGE_SIZE)
         .map(|entry| Row {
             id: RowId::Quest(entry.quest_index),
             label: format!(

@@ -712,11 +712,29 @@ fn queued_cyclopedia_history_next_captures_recent_deaths_and_offset() -> TestRes
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::RecentDeaths)),
     )?;
-    click(&mut app, Kind::Next)?;
-    assert!(commands.try_recv().is_err());
     response(&outbox, vec![]);
     assert_eq!(command(&outbox, &mut commands)?.payload, [2, 0, 0, 20]);
-    response(&outbox, vec![]);
+    let deaths = TabView::RecentDeaths(vec![(1234, "Rat".into())])
+        .encode_extended(&TabExtension {
+            vocation_id: None,
+            deaths: Some(vec![DeathDetails {
+                level: 80,
+                killer: "Rat".into(),
+                most_damage: "Rat".into(),
+                unjustified: false,
+            }]),
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    response(&outbox, deaths.clone());
+    app.update();
+
+    click(&mut app, Kind::Refresh)?;
+    let refresh = command(&outbox, &mut commands)?;
+    assert_eq!(refresh.payload, [2, 0, 0, 20]);
+    assert!(outbox.bevy_start_cyclopedia_exchange(&refresh));
+    click(&mut app, Kind::Next)?;
+    assert!(commands.try_recv().is_err());
+    response(&outbox, deaths);
     assert_eq!(command(&outbox, &mut commands)?.payload, [2, 20, 0, 20]);
     Ok(())
 }

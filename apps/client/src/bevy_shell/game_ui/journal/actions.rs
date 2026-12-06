@@ -129,11 +129,16 @@ pub(super) fn perform(
                 if state.quest_page.min(pages - 1) != shown {
                     return false;
                 }
-                state.quest_page = if next {
-                    shown.saturating_add(1).min(pages - 1)
+                let last = model::visible_quests(&quest, state.hide_completed)
+                    .count()
+                    .div_ceil(model::QUEST_PAGE_SIZE)
+                    .saturating_sub(1);
+                let target = if next {
+                    shown.saturating_add(1)
                 } else {
                     shown.saturating_sub(1)
                 };
+                state.quest_page = target.min(last);
                 return true;
             }
             if book.selected {

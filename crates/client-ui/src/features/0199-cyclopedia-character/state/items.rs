@@ -69,9 +69,6 @@ fn request_with_filters(
     intent: Intent,
     filters: Option<(&str, Option<Location>)>,
 ) -> Option<FeatureCommand> {
-    if p.target.is_some() {
-        return None;
-    }
     let offset = match intent {
         Intent::ItemsNext => {
             let page = p.items.page.as_ref()?;
@@ -90,6 +87,17 @@ fn request_with_filters(
         }
         _ => 0,
     };
+    request_at(p, offset, filters)
+}
+
+pub(super) fn request_at(
+    p: &mut CyclopediaCharacterPanel,
+    offset: u16,
+    filters: Option<(&str, Option<Location>)>,
+) -> Option<FeatureCommand> {
+    if p.target.is_some() {
+        return None;
+    }
     let payload = if p.holdings_selected {
         let (search, location) = filters.unwrap_or((&p.items.search, p.items.location));
         wire::filtered::Query {

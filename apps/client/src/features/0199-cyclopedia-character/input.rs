@@ -537,15 +537,43 @@ fn submit_inbox(
 }
 
 pub(in crate::play) fn refresh_inbox_summary_after_claim(mailbox: &mut Mailbox) {
-    if !mailbox.cyclopedia_character.selected {
+    let Some(opening) = Window::Inbox.opening(mailbox) else {
+        return;
+    };
+    let panel = &mailbox.cyclopedia_character;
+    if !panel.selected || panel.target.is_some() {
         return;
     }
+    // A queued read for this opening will already run after the claim receipt.
+    if mailbox
+        .cyclopedia_requests
+        .iter()
+        .any(|entry| entry.opening == Some(opening) && entry.target == panel.target)
+    {
+        return;
+    }
+    let summary = &panel.inbox_items;
+    let pending_offset = mailbox
+        .cyclopedia_active
+        .as_ref()
+        .filter(|active| active.entry.opening == Some(opening))
+        .and(summary.pending_offset);
+    let offset = pending_offset
+        .or_else(|| summary.page.as_ref().map(|page| page.offset))
+        .unwrap_or(0);
     if let Some(commands) = mailbox
         .cyclopedia_commands
         .as_ref()
         .and_then(|sender| sender.upgrade())
+        && let Some(prepared) = PreparedRequest::refresh_inbox_page(panel, offset)
     {
-        submit_inbox(mailbox, &commands, Intent::Items, None);
+        submit_request(
+            mailbox,
+            &commands,
+            Kind::StoreInbox(discriminant(&Intent::Items)),
+            Some(opening),
+            prepared,
+        );
     }
 }
 
