@@ -143,10 +143,17 @@ type ProfileSqlResult = (
     Option<u64>,
     Vec<crate::ai_think::profile_schedule::ProfileAbilityProposal>,
     Vec<crate::foundation::ExactActorRef>,
-    bool,
+    ProfileProgress,
 );
 
+pub(super) enum ProfileProgress {
+    Deferred,
+    MonsterPushCommitted,
+    Complete,
+}
+
 pub(super) enum ProfileTurnStop {
+    MonsterPushCommitted,
     Unavailable,
     Retry(super::HolderBusy),
     GhuloshBeam(Option<Box<crate::durability::SemanticPassReturn<Option<ProfileSqlResult>>>>),
@@ -155,6 +162,7 @@ pub(super) enum ProfileTurnStop {
 impl std::fmt::Debug for ProfileTurnStop {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
+            Self::MonsterPushCommitted => "MonsterPushCommitted",
             Self::Unavailable => "Unavailable",
             Self::Retry(_) => "Retry",
             Self::GhuloshBeam(_) => "GhuloshBeam",
@@ -332,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         native_owner_turn(room, "profile_checkout", "acquired");
-        let (next_due, proposals, native_actors, ran_profile) = {
+        let (next_due, proposals, native_actors, progress) = {
             let mut context = (
                 self,
                 &mut *runtime,
@@ -407,6 +415,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let objects = owner.door.lock().await;
                 let mut map =
                     CurrentMonsterMap::new(&mut tx, &authority, runtime, room, &objects, native);
+                map.bind_monster_push_holder(owner.holder);
                 map.bind_source_ground_steps(Arc::clone(&states.spite_steps.creatures), owner.reset_epoch)
                     .inspect_err(|_| {
                         #[cfg(test)]
@@ -438,7 +447,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // work; it does not replace a source timer deadline.
                     #[cfg(test)]
                     native_owner_turn(room, "profile_source", "work_completed");
-                    return Ok(Some((Some(now), Vec::new(), Vec::new(), false)));
+                    return Ok(Some((Some(now), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
                 }
                 if states.spite_steps.creatures.is_pending() {
                     #[cfg(test)]
@@ -493,7 +502,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         player_waiting,
                         &mut map,
                     )
-                    .await;
+                    .await.map_err(super::spell_item_durability_error)?;
+                if map.ground_push_written() {
+                    drop(map);
+                    commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
+                    return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
+                }
                 if states.spite_steps.creatures.is_pending() {
                     #[cfg(test)]
                     native_owner_turn(room, "profile_guard", "spite_after_movement");
@@ -526,7 +540,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             false,
                             &mut map,
                         )
-                        .await;
+                        .await.map_err(super::spell_item_durability_error)?;
+                    if map.ground_push_written() {
+                        drop(map);
+                        commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
+                        return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
+                    }
                     if states.spite_steps.creatures.is_pending() {
                         #[cfg(test)]
                         native_owner_turn(room, "profile_guard", "spite_after_chase");
@@ -599,15 +618,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if !map.validate_transaction(runtime).await {
                         return Err(crate::durability::DurabilityError::Unavailable);
                     }
-                    let _ground_change = super::loop_move::GroundChange(
-                        map.ground_push_written().then_some(&owner.states.loop_ground),
-                    );
                     drop(map);
                     crate::durability::quest_state::rotten_flame::capture_bak_first_think_in_transaction(
                         &mut tx, owner.holder, &claim,
                     ).await?;
                     tx.commit().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                    return Ok(Some((Some(0), Vec::new(), Vec::new(), false)));
+                    return Ok(Some((Some(0), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
                 }
                 let published_soul_war_world = owner.active_generation
                     .and_then(|active|active.qualify_published_world_context(room,runtime.content_pin()));
@@ -617,15 +633,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // The native occurrence remains reserved until the original
                     // cohort finishes. Close the Item transaction before the
                     // detached scoped read outside runtime/state guards.
-                    let pushed = map.ground_push_written();
                     drop(map);
-                    if pushed {
-                        let _ground_change = super::loop_move::GroundChange(Some(&owner.states.loop_ground));
-                        tx.commit().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    } else {
-                        drop(tx);
-                    }
-                    return Ok(Some((Some(0),Vec::new(),Vec::new(), false)));
+                    drop(tx);
+                    return Ok(Some((Some(0),Vec::new(),Vec::new(), ProfileProgress::Deferred)));
                 }
                 super::soul_war_callbacks::refresh_taints(owner.root,runtime,states,room,native,&mut map,execution_now,published_soul_war_world.as_ref())
                     .await.map_err(|()|crate::durability::DurabilityError::Unavailable)?;
@@ -660,7 +670,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     states.soul_war_callbacks.acknowledge_megalomania_flood()
                         .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    return Ok(Some((Some(now), Vec::new(), Vec::new(), false)));
+                    return Ok(Some((Some(now), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
                 }
                 let primal_due = if room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
                     && matches!(runtime.binding().runtime_scope(),crate::foundation::RuntimeScopeRefV1::Instance{..}) {
@@ -668,7 +678,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         states.primal_callbacks.prepare_normal_shared(pending.shared_batch())
                             .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                         drop(map); drop(tx);
-                        return Ok(Some((Some(0),Vec::new(),Vec::new(), false)));
+                        return Ok(Some((Some(0),Vec::new(),Vec::new(), ProfileProgress::Deferred)));
                     }
                     states.primal_callbacks.next_retained_due_us()
                 } else { None };
@@ -816,7 +826,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         player_waiting_now,
                         &mut reader.map,
                     )
-                    .await;
+                    .await.map_err(super::spell_item_durability_error)?;
+                    if reader.map.ground_push_written() {
+                        drop(reader);
+                        commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
+                        return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
+                    }
                     if states.spite_steps.creatures.is_pending() {
                         return Err(crate::durability::DurabilityError::Unavailable);
                     }
@@ -842,7 +857,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !map.validate_transaction(runtime).await {
                     return Err(crate::durability::DurabilityError::Unavailable);
                 }
-                let ground_push_written = map.ground_push_written();
                 drop(map);
                 let needs_reference_parties = native.creature_profiles().records.iter().any(|record| {
                     matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
@@ -875,12 +889,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         // Drop queues the rollback. The outer owner releases its
                         // runtime guards and lane before SQLx flushes it and pings.
                         drop(map);
-                        if ground_push_written {
-                            let _ground_change = super::loop_move::GroundChange(Some(&owner.states.loop_ground));
-                            tx.commit().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        } else {
-                            drop(tx);
-                        }
+                        drop(tx);
                         return Ok(None);
                     }
                     if !retained::resume_one_due(owner,runtime,states,attack,room,native,
@@ -901,13 +910,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chain(states.monster_spells.next_windup_due_time().map(|due| due.get()))
                     .chain(states.monster_chains.as_ref().and_then(|owner| owner.next_due_time()).map(|due| due.get()))
                     .min();
-                if ground_push_written {
-                    let _ground_change = super::loop_move::GroundChange(Some(&owner.states.loop_ground));
-                    tx.commit().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                } else {
-                    tx.rollback().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                }
-                Ok(Some((next_due, proposals, native_actors, true)))
+                tx.rollback().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                Ok(Some((next_due, proposals, native_actors, ProfileProgress::Complete)))
             })
         })
         .await;
@@ -930,8 +934,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // A due-only turn can finish while an older cancelled pass already owns
         // its Item suffix. Do not acknowledge that suffix with empty results.
-        if !ran_profile {
-            return Ok((next_due, native_actors, false));
+        match progress {
+            ProfileProgress::MonsterPushCommitted => {
+                return Err(ProfileTurnStop::MonsterPushCommitted);
+            }
+            ProfileProgress::Deferred => return Ok((next_due, native_actors, false)),
+            ProfileProgress::Complete => {}
         }
         if states.rotten_blood_callbacks.critical_scope_pending() {
             return Err(ProfileTurnStop::Unavailable);
@@ -973,4 +981,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         states.native_profile_pass.complete(&pending)?;
         Ok((next_due, native_actors, true))
     }
+}
+
+// The movement timer remains reserved until a fresh profile-cycle transaction
+// observes the committed Ground receipt. A failed commit cannot publish a step.
+async fn commit_prepared_monster_push(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    ground: &super::loop_move::LoopGroundCache,
+) -> Result<(), crate::durability::DurabilityError> {
+    let _ground_change = super::loop_move::GroundChange(Some(ground));
+    tx.commit()
+        .await
+        .map_err(crate::durability::DurabilityError::from)
 }

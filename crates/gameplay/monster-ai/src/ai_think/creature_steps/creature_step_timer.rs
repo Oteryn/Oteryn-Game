@@ -126,8 +126,12 @@ impl CreatureAiTable {
                     if !movement.push_items && !creatures {
                         return true;
                     }
+                    let Some(due_us) = entry.motion.due else {
+                        return true;
+                    };
                     preparation = Some(MonsterPushStep {
                         actor,
+                        due_us,
                         before,
                         direction,
                         next,

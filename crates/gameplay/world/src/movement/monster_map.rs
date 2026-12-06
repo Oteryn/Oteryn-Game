@@ -379,10 +379,18 @@ pub struct CurrentMonsterMap<'a, 'db> {
     read_chunks: BTreeSet<(i32, i32, i16)>,
     source_observed_seconds: Option<u64>,
     ground_push_written: bool,
+    monster_push_holder:
+        Option<&'a crate::durability::runtime_scope_assignment::NodeIncarnationProof>,
 }
 impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
     pub fn ground_push_written(&self) -> bool {
         self.ground_push_written
+    }
+    pub fn bind_monster_push_holder(
+        &mut self,
+        node: &'a crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    ) {
+        self.monster_push_holder = Some(node);
     }
     pub fn push_content(&self) -> &NativeGameplayState {
         self.content
@@ -412,6 +420,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             read_chunks: BTreeSet::new(),
             source_observed_seconds: None,
             ground_push_written: false,
+            monster_push_holder: None,
             view: MonsterMap {
                 cells: room.movement_cells().clone(),
                 valid: true,
@@ -1000,10 +1009,24 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         at: MovementLocalPosition,
     ) -> Option<Tile> {
         let items = self.read_items(runtime, at).await.ok()?;
-        self.capture_source_ground_tile(runtime, at, &items).await?;
+        self.read_tile_with_items(runtime, at, &items)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn read_tile_with_items(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        at: MovementLocalPosition,
+        items: &crate::durability::spell_items_abi::DurableTileItems,
+    ) -> Result<Option<Tile>, SpellItemError> {
+        self.capture_source_ground_tile(runtime, at, items)
+            .await
+            .ok_or(SpellItemError::Rejected("current source ground tile"))?;
         let static_owner =
             crate::native_world_read::qualified_static_owner(self.room, runtime, self.objects)
-                .ok()?;
+                .map_err(|_| SpellItemError::Rejected("current static tile owner"))?;
         // A qualified empty source cell is distinct from unavailable metadata.
         if self.room.movement_cells().spell_tiles().lookup(
             self.room.movement_cells().scope(),
@@ -1015,7 +1038,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         ) == Err(crate::content::SpellTileLookupError::Absent)
             && items.items.is_empty()
         {
-            return Some(Tile {
+            return Ok(Some(Tile {
                 admits: false,
                 admits_after_item_push: false,
                 block_path: true,
@@ -1034,7 +1057,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                     teleport: false,
                 },
                 source_placement_proven: true,
-            });
+            }));
         }
         // Immutable tiles are already bound to this map/runtime owner. Item reads above
         // belong to the held transaction, validated before each synchronous consumer.
@@ -1047,7 +1070,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                     crate::native_world_read::WorldStaticOwnerBorrow::Entry(_)
                 ) && static_owner.blocks_movement(at)
                 {
-                    return None;
+                    return Ok(None);
                 }
                 tile
             }
@@ -1061,11 +1084,13 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                     at,
                 )
                 .await
-                .ok()?;
+                .map_err(|_| SpellItemError::Rejected("current source tile unavailable"))?;
                 std::borrow::Cow::Borrowed(fact.qualified_tile())
             }
         };
-        merge_current_tile(self.room, self.content, at, &tile, &items)
+        merge_current_tile(self.room, self.content, at, &tile, items)
+            .map(Some)
+            .ok_or(SpellItemError::Rejected("current tile collision evidence"))
     }
     pub async fn read_sight(
         &mut self,

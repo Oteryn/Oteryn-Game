@@ -44,7 +44,11 @@ mod house;
 mod mail_inbox;
 pub use mail_inbox::{MailInboxRead, MailInboxView};
 mod monster_item_push;
-pub use monster_item_push::{MonsterGroundPush, push_monster_ground_items_in_transaction};
+pub use monster_item_push::{
+    MonsterGroundPush, MonsterGroundStack, MonsterGroundStep, monster_ground_item_movable,
+    monster_ground_matching_stack, monster_ground_step_committed,
+    push_monster_ground_items_in_transaction,
+};
 mod seed_drop;
 mod source_scene;
 mod subtree;

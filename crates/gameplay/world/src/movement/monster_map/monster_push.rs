@@ -3,7 +3,9 @@
 use super::*;
 use crate::content::ReferenceItemField::Known;
 use crate::durability::item_loop_move::{
-    MonsterGroundPush, push_monster_ground_items_in_transaction,
+    MonsterGroundPush, MonsterGroundStep, monster_ground_item_movable,
+    monster_ground_matching_stack, monster_ground_step_committed,
+    push_monster_ground_items_in_transaction,
 };
 use crate::durability::spell_items_abi::DurableTileItem;
 
@@ -12,6 +14,7 @@ pub struct MonsterPushStep {
     pub actor: ExactActorRef,
     pub before: MovementPositionSnapshot,
     pub direction: CardinalStep,
+    pub due_us: u64,
     pub next: MovementLocalPosition,
     pub items: bool,
     pub creatures: bool,
@@ -97,6 +100,12 @@ fn push_destination(
     })
 }
 
+enum ItemPush {
+    Clear,
+    Blocked,
+    AwaitingCommit,
+}
+
 impl CurrentMonsterMap<'_, '_> {
     pub async fn prepare_monster_push(
         &mut self,
@@ -104,18 +113,24 @@ impl CurrentMonsterMap<'_, '_> {
         step: MonsterPushStep,
         creature_directions: impl Fn(ExactActorRef) -> Option<[CardinalStep; 4]>,
         now: u64,
-    ) -> bool {
+    ) -> Result<bool, SpellItemError> {
         if !self.validate_transaction(runtime).await
             || push_destination(step.before.position(), step.direction) != Some(step.next)
             || runtime.read_actor_position(step.actor) != Ok(step.before)
             || runtime.native_callback_movement_locked(step.actor) != Ok(false)
             || runtime.native_summon_role(step.actor) != Ok(None)
         {
-            return false;
+            return Ok(false);
         }
-        if step.items && self.push_items(runtime, step).await.is_err() {
-            self.view.valid = false;
-            return false;
+        if step.items {
+            match self.push_items(runtime, step).await? {
+                ItemPush::Clear => {}
+                ItemPush::Blocked => return Ok(false),
+                ItemPush::AwaitingCommit => {
+                    self.ground_push_written = true;
+                    return Ok(true);
+                }
+            }
         }
         if step.creatures && runtime.position_occupied_by_other(step.actor, step.next) == Ok(true) {
             for direction in [
@@ -130,15 +145,36 @@ impl CurrentMonsterMap<'_, '_> {
             }
             self.push_creatures(runtime, step, creature_directions, now);
         }
-        self.view.matches(runtime) && runtime.read_actor_position(step.actor) == Ok(step.before)
+        Ok(
+            self.view.matches(runtime)
+                && runtime.read_actor_position(step.actor) == Ok(step.before),
+        )
     }
 
     async fn push_items(
         &mut self,
         runtime: &ChannelRuntimeV1,
         step: MonsterPushStep,
-    ) -> Result<(), SpellItemError> {
+    ) -> Result<ItemPush, SpellItemError> {
         let source = self.read_items(runtime, step.next).await?;
+        if !source
+            .items
+            .iter()
+            .any(|item| item.blocks_movement || item_blocks_path(self.room, item))
+        {
+            return Ok(ItemPush::Clear);
+        }
+        let key = MonsterGroundStep {
+            actor: step.actor,
+            position_revision: step.before.revision(),
+            due_us: step.due_us,
+        };
+        // The timer was left pending while its item transfer committed.
+        // On its next pass, qualify the current tile and consume the step
+        // without starting a second transfer for this occurrence.
+        if monster_ground_step_committed(self.tx, self.authority, key, &source.target).await? {
+            return Ok(ItemPush::Blocked);
+        }
         let directions = match step.direction {
             CardinalStep::East | CardinalStep::West => [CardinalStep::North, CardinalStep::South],
             CardinalStep::North | CardinalStep::South => [CardinalStep::West, CardinalStep::East],
@@ -147,88 +183,100 @@ impl CurrentMonsterMap<'_, '_> {
             CardinalStep::SouthWest => [CardinalStep::South, CardinalStep::West],
             CardinalStep::SouthEast => [CardinalStep::South, CardinalStep::East],
         };
-        let mut moved = 0;
-        let mut candidates = [None; 2];
         let destinations = directions.map(|direction| push_destination(step.next, direction));
-        let mut pushes = Vec::new();
+        let mut moved = 0;
         // Crystal inserts at the front of the down-item list and pushes from its end.
         for item in source.items.iter().rev() {
+            if moved == 20 {
+                break;
+            }
             let Some(policy) = self.content.item_policy(
                 &item.definition.production_key,
                 &item.definition.revision_ref,
             ) else {
                 continue;
             };
-            if !movable_blocker(self.room, policy, item) {
+            if !movable_blocker(self.room, policy, item)
+                || !monster_ground_item_movable(self.tx, self.authority, item).await?
+            {
                 continue;
             }
-            let mut destination = None;
-            if moved < 20 {
-                for (at, capacity) in destinations.iter().zip(&mut candidates) {
-                    let Some(at) = *at else { continue };
-                    let remaining = match *capacity {
-                        Some(remaining) => remaining,
-                        None => {
-                            self.read(runtime, at).await;
-                            let remaining = if self.view.tile(at).is_some_and(|tile| {
-                                tile.ground_clear
-                                    && !tile.source_placement.floor_change
-                                    && !tile.source_placement.teleport
-                            }) {
-                                self.read_items(runtime, at).await.map_or(0, |items| {
-                                    crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT
-                                        .saturating_sub(items.items.len())
-                                })
-                            } else {
-                                0
-                            };
-                            *capacity = Some(remaining);
-                            remaining
-                        }
-                    };
-                    if remaining > 0
-                        && (!item.blocks_movement
-                            || runtime.position_occupied_by_other(step.actor, at) == Ok(false))
-                    {
-                        destination = Some(at);
-                        *capacity = Some(if item.blocks_movement {
-                            0
-                        } else {
-                            remaining - 1
-                        });
-                        moved += 1;
-                        break;
-                    }
-                }
-            }
-            pushes.push(MonsterGroundPush { item, destination });
-        }
-        if pushes.is_empty() {
-            return Ok(());
-        }
-        let changed = push_monster_ground_items_in_transaction(
-            self.tx,
-            self.authority,
-            step.actor,
-            &source,
-            &pushes,
-        )
-        .await?;
-        if changed != 0 {
-            self.ground_push_written = true;
-            self.invalidate_push_tile(step.next);
-            self.read(runtime, step.next).await;
+            let stack_limit = match &policy.record().semantics.stack {
+                Known(stack) if stack.stackable == Known(true) => match stack.stack_max {
+                    Known(maximum) if maximum > 1 => Some(maximum),
+                    _ => None,
+                },
+                _ => None,
+            };
             for at in destinations.into_iter().flatten() {
-                if pushes.iter().any(|push| push.destination == Some(at)) {
-                    self.invalidate_push_tile(at);
-                    self.read(runtime, at).await;
+                // A failed proof or item read defers the entire step. Only a
+                // proven incompatible or absent tile is another candidate.
+                let items = self.read_items(runtime, at).await?;
+                let Some(tile) = self.read_tile_with_items(runtime, at, &items).await? else {
+                    continue;
+                };
+                if !tile.ground_clear
+                    || tile.source_placement.floor_change
+                    || tile.source_placement.teleport
+                    || (item.blocks_movement
+                        && runtime.position_occupied_by_other(step.actor, at) != Ok(false))
+                {
+                    continue;
                 }
+
+                let mut stack = None;
+                let mut fully_merged = false;
+                if let Some(maximum) = stack_limit
+                    && let Some(top) = items.items.iter().find(|item| {
+                        self.content
+                            .item_policy(
+                                &item.definition.production_key,
+                                &item.definition.revision_ref,
+                            )
+                            .is_some_and(|policy| {
+                                policy.record().attributes.always_on_top == Some(false)
+                            })
+                    })
+                    && let Some((matched, full)) =
+                        monster_ground_matching_stack(self.tx, self.authority, item, top, maximum)
+                            .await?
+                {
+                    stack = Some(matched);
+                    fully_merged = full;
+                }
+                if !fully_merged
+                    && items.items.len()
+                        >= crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT
+                {
+                    continue;
+                }
+
+                let node = self.monster_push_holder.ok_or(SpellItemError::Rejected(
+                    "monster push has no current holder",
+                ))?;
+                push_monster_ground_items_in_transaction(
+                    self.tx,
+                    self.authority,
+                    node,
+                    key,
+                    &source,
+                    &[MonsterGroundPush {
+                        item,
+                        destination: at,
+                        stack,
+                    }],
+                )
+                .await?;
+                self.invalidate_push_tile(at);
+                moved += 1;
+                break;
             }
         }
-        if changed > moved {
-            self.view.push_effect(runtime, step.next, 3);
-        }
-        Ok(())
+        Ok(if moved == 0 {
+            ItemPush::Blocked
+        } else {
+            ItemPush::AwaitingCommit
+        })
     }
 
     fn invalidate_push_tile(&mut self, at: MovementLocalPosition) {

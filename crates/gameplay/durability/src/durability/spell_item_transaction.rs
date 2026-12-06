@@ -1663,13 +1663,8 @@ LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_i
 LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id
   AND game_elemental_energy_field_source(i.item_instance_id)
 LEFT JOIN game_monster_item_push_receipts mp ON mp.transaction_id=i.last_transaction_id
-    AND mp.item_instance_id=i.item_instance_id AND mp.destination=g.spatial_position
-    AND (to_jsonb(g)-ARRAY['spatial_position','stack_ordinal','runtime_scope_ownership_generation'])
-        =(mp.before_ground-ARRAY['spatial_position','stack_ordinal','runtime_scope_ownership_generation'])
-    AND (g.runtime_scope_ownership_generation=(mp.before_ground->>'runtime_scope_ownership_generation')::numeric
-        OR EXISTS(SELECT 1 FROM game_native_map_scope_adoptions ad
-            WHERE ad.source_transaction_id=i.minted_transaction_id
-              AND ad.ownership_generation=g.runtime_scope_ownership_generation))
+    AND i.item_instance_id IN(mp.item_instance_id,mp.receiver_id)
+    AND game_monster_item_push_ground_current(i.item_instance_id)
 LEFT JOIN game_native_map_item_receipts nm ON nm.item_instance_id=i.item_instance_id
   AND nm.transaction_id=i.minted_transaction_id
   AND nm.reset_epoch=coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=g.world_id),0)
