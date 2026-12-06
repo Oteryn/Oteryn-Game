@@ -86,6 +86,7 @@ fn phase_two_signed_vectors_cover_every_schema_pair() -> Result<(), WireError> {
         }
     }
 
+    expected_files.insert("analytics.query.gold_sources_sinks.uncovered.result.json".to_owned());
     let actual_files = fs::read_dir(root)?
         .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
         .collect::<Result<BTreeSet<_>, WireError>>()?;

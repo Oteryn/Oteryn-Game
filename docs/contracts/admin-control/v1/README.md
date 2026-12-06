@@ -35,6 +35,10 @@ query. These 26 deterministic test-only samples are exact extractions of the
 full `result` objects in the corresponding `-valid.json` vectors. Contract
 tests validate each sample against its exported result schema and typed result,
 and require equality with the signed-vector sample.
+Phase-2 vector results and their exact extractions are schema/wire fixtures,
+not semantic examples of ADM-01 §12.1 completeness. The separate
+`analytics.query.gold_sources_sinks.uncovered.result.json` acceptance sample
+shows §12.1's `PARTIAL` result with no rows for the uncovered `ADMIN` source.
 
 `LOCK.md` lists SHA-256 hashes for every file in this directory tree except
 itself, sorted by relative path. Regenerate it with the command recorded there

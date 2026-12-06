@@ -3,12 +3,15 @@
 from http.client import IncompleteRead
 import io
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from deps_scan import (CratesClient, cargo_documents, classify_version, exact_pin,
-                       load_toml, lock_duplicates, parse_pins, render_report)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from deps_scan import (ISSUE_BODY_LIMIT, CratesClient, cargo_documents, classify_version,
+                       exact_pin, load_toml, lock_duplicates, parse_pins, render_report)
 
 
 class DependencyScanTests(unittest.TestCase):
@@ -121,6 +124,48 @@ sqlx = {
         for advisory, crate in (("RUSTSEC-2026-0386", "tokio"),
                                 ("RUSTSEC-2026-0459", "libsqlite3-sys")):
             self.assertIn(f"- `{advisory}` (`{crate}`):", report[section:])
+
+    def test_oversized_report_keeps_tables_and_truncates_tool_output(self):
+        dependencies = [(f"crate{i}", "1.0.0", "1.0.0", "current") for i in range(50)]
+        report = render_report(dependencies, {}, ("1.80.0", "1.80.0", "current"), [], [],
+                               "a" * 100_000, "d" * 100, "https://example.test/run/1")
+        self.assertLessEqual(len(report), ISSUE_BODY_LIMIT)
+        self.assertIn("| `crate49` |", report)
+        self.assertIn("full output in [workflow run](https://example.test/run/1)", report)
+        self.assertIn("d" * 100 + "\n```", report)
+        notice = report.index("[truncated to fit the issue;")
+        self.assertEqual(report[notice - 5:notice], "```\n\n")
+        self.assertTrue(report.endswith("```\n"))
+
+    def test_huge_duplicate_table_with_both_outputs_stays_within_limit(self):
+        duplicates = {f"crate{i}": ["1.0.0", "2.0.0"] for i in range(2100)}
+        report = render_report(
+            [], duplicates, ("1.80.0", "1.80.0", "current"), [], [],
+            "a" * 100_000, "d" * 100_000, "https://example.test/run/1",
+        )
+        self.assertLessEqual(len(report), ISSUE_BODY_LIMIT)
+
+    def test_long_network_error_keeps_report_within_limit(self):
+        report = render_report(
+            [("serde", "1.0.0", "1.1.0", "minor")],
+            {"syn": ["1.0.0", "2.0.0"]},
+            ("1.80.0", "1.81.0", "minor"),
+            [("fork", "1.0.0", "1.0.1", "patch")],
+            [("serde", "HTTP Error 503: " + "x" * 70_000)],
+            "a" * 100_000,
+            "deny finding",
+        )
+        self.assertLessEqual(len(report), ISSUE_BODY_LIMIT)
+        for row in ("| `serde` | `1.0.0` | `1.1.0` | minor |",
+                    "- `syn`: `1.0.0`, `2.0.0`",
+                    "- Pinned: `1.80.0`",
+                    "- `fork` `1.0.0` → `1.0.1` (patch)",
+                    "- `RUSTSEC-2026-0386` (`tokio`):"):
+            self.assertIn(row, report)
+
+    def test_report_within_limit_is_not_truncated(self):
+        report = render_report([], {}, ("1.80.0", "1.80.0", "current"), [], [], "audit", "deny")
+        self.assertNotIn("truncated", report)
 
 
 if __name__ == "__main__":
