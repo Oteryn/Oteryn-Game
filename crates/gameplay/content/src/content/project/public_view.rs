@@ -168,7 +168,7 @@ impl PublicContentView {
         self.catalog_input(source_revision, generated_at, false)
     }
 
-    /// Emit the opt-in profile for offline compatibility under export contract §15.
+    /// Emit the opt-in profile for offline compatibility under export contract §16.
     pub fn preproduction_input(&self, source_revision: &str, generated_at: &str) -> Value {
         self.catalog_input(source_revision, generated_at, true)
     }
