@@ -15,6 +15,18 @@ impl FreshAdmissionStore {
         generation: u64,
         check: &CurrentCapabilityCheck,
     ) -> Result<bool> {
+        Ok(self
+            .current_runtime_policy(tx, scope, generation)
+            .await?
+            .is_some_and(|policy| check(scope, generation, &policy)))
+    }
+
+    pub(super) async fn current_runtime_policy(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        scope: RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<Option<String>> {
         let runtime = self
             .guards
             .load_locked(tx, &AdmissionAuthorityGuardKeyV1::Runtime(scope))
@@ -24,12 +36,11 @@ impl FreshAdmissionStore {
             ready: true,
             world_policy_revision,
             ..
-        }) = runtime.as_ref().map(|row| &row.state)
+        }) = runtime.map(|row| row.state)
         else {
-            return Ok(false);
+            return Ok(None);
         };
-        Ok(*ownership_generation == generation
-            && check(scope, *ownership_generation, world_policy_revision))
+        Ok((ownership_generation == generation).then_some(world_policy_revision))
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -279,16 +290,15 @@ impl FreshAdmissionStore {
         &self,
         request: &FreshAdmissionCommitRequestV1,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
-        self.commit_revalidated(request, None).await
+        self.commit_revalidated::<bool>(request, None).await
     }
 
     /// Commit with an optional owner revalidation that runs inside the commit
-    /// transaction, after relation locks and exact-replay reconciliation. A
-    /// `false` result rejects the attempt as stale authority.
-    pub async fn commit_revalidated(
+    /// transaction, after relation locks and exact-replay reconciliation.
+    pub async fn commit_revalidated<D: Into<FreshAdmissionDecision> + Send + 'static>(
         &self,
         request: &FreshAdmissionCommitRequestV1,
-        revalidate: Option<OwnerRevalidation>,
+        revalidate: Option<OwnerRevalidation<D>>,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
         let store = (*self).clone();
         let request = (*request).clone();
@@ -315,10 +325,16 @@ impl FreshAdmissionStore {
         let service_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle IN(3,4))")
             .bind(checked(b.initial_commit())?.character_id().as_bytes().as_slice()).fetch_one(&mut *tx).await?;
         if service_blocked { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }
-        if let Some(revalidate) = revalidate
-            && !revalidate(&mut tx).await?
-        {
-            return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
+        if let Some(revalidate) = revalidate {
+            match revalidate(&mut tx).await?.into() {
+                FreshAdmissionDecision::Allowed => {}
+                FreshAdmissionDecision::StaleAuthority => {
+                    return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
+                }
+                FreshAdmissionDecision::PremiumRequired(trigger) => {
+                    return Ok(FreshAdmissionDurableOutcomeV1::RejectedPremiumRequired(trigger));
+                }
+            }
         }
         if store.receipt_locked(&mut tx, &replay).await?.is_some() {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedReplayConflict);

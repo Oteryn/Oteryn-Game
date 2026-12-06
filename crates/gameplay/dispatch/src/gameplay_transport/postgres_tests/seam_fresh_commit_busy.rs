@@ -124,7 +124,7 @@ fn seam_fresh_commit_reconciliation_waits_for_busy_root_postgres() -> TestResult
             let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
             let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let mut reconcile = std::pin::pin!(owner.reconcile_fresh(
-                session, controller.transport, controller.account_id,
+                session, controller.transport,
                 async || store.reconcile(request.operation()).await,
             ));
             // Keep the actual holder occupied past the old five-read/800 ms window.

@@ -17,6 +17,8 @@ tokio::task_local! {
 pub(super) struct FreshCommitStartBarrier {
     pub(super) ready: tokio::sync::Notify,
     pub(super) proceed: tokio::sync::Notify,
+    pub(super) unavailable_once: std::sync::atomic::AtomicBool,
+    pub(super) after_premium_refusal: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     pub(super) prepared: std::sync::Mutex<
         Option<(
             crate::durability::fresh_admission_composition::FreshAdmissionComposition,

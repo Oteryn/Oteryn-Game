@@ -1,6 +1,7 @@
 //! PREMCHAN: existing Premium owner, refusal cleanup and the production admitted dispatcher.
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::durability::fresh_admission::FreshAdmissionDecision;
 use crate::durability::premium_fence::{EntitlementState, PremiumEvidence};
 use crate::foundation::{GameSessionId, MessageType};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -213,15 +214,16 @@ fn premchan_scenario() -> TestResult {
         assert!(owner.premium_gate(account).await.premium_current());
         let current_check = owner.channel_entry_check(account, Arc::new(|_, _, _| true));
         let scope = crate::foundation::RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id);
-        assert!(current_check(scope, 1, "policy-1"));
-        assert!(!owner
-            .channel_entry_check(account, Arc::new(|_, _, _| false))(
-            scope, 1, "policy-1"
-        ));
+        assert_eq!(current_check.decide(scope, 1, "policy-1"), FreshAdmissionDecision::Allowed);
+        assert_eq!(
+            owner.channel_entry_check(account, Arc::new(|_, _, _| false)).decide(scope, 1, "policy-1"),
+            FreshAdmissionDecision::StaleAuthority,
+        );
+        let premium_required = FreshAdmissionDecision::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel);
         let mut expired = evidence(now, EntitlementState::Active);
         expired.effective_until_us = now - 2_000_000;
         consumer.prove_for_test(expired);
-        assert!(!current_check(scope, 1, "policy-1"));
+        assert_eq!(current_check.decide(scope, 1, "policy-1"), premium_required);
         assert!(matches!(
             owner.begin_premium_channel_entry(account, pending).await,
             Err(AdmissionRefusal::PremiumRequired(
@@ -229,7 +231,7 @@ fn premchan_scenario() -> TestResult {
             ))
         ));
         consumer.prove_for_test(evidence(now, EntitlementState::Revoked));
-        assert!(!current_check(scope, 1, "policy-1"));
+        assert_eq!(current_check.decide(scope, 1, "policy-1"), premium_required);
         assert!(matches!(
             owner.begin_premium_channel_entry(account, pending).await,
             Err(AdmissionRefusal::PremiumRequired(
@@ -238,7 +240,7 @@ fn premchan_scenario() -> TestResult {
         ));
         consumer.prove_for_test(evidence(now, EntitlementState::Active));
         *clock.0.lock().map_err(debug)? = None;
-        assert!(!current_check(scope, 1, "policy-1"));
+        assert_eq!(current_check.decide(scope, 1, "policy-1"), premium_required);
         assert!(matches!(
             owner.begin_premium_channel_entry(account, pending).await,
             Err(AdmissionRefusal::PremiumRequired(
@@ -271,15 +273,24 @@ fn premchan_scenario() -> TestResult {
 }
 
 #[test]
-fn premchan_same_grant_second_socket_checks_expired_premium_before_replay() -> TestResult {
+fn premchan_locked_commit_refusal_survives_premium_renewal() -> TestResult {
+    premchan_replay_scenario(false)
+}
+
+#[test]
+fn premchan_locked_reconciliation_refusal_survives_premium_renewal() -> TestResult {
+    premchan_replay_scenario(true)
+}
+
+fn premchan_replay_scenario(reconcile: bool) -> TestResult {
+    let name = if reconcile { "premchan_reconcile" } else { "premchan_commit" };
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "premchan-replay",
+        name,
         256 << 20,
-        || {
-            run(async |admin| {
-                let h = Harness::create_with_admission_seed(admin, "premchan_replay", true, false)
-                    .await?;
-                let result = premchan_wire_replay(&h).await;
+        move || {
+            run(async move |admin| {
+                let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
+                let result = premchan_wire_replay(&h, reconcile).await;
                 let cleanup = h.cleanup().await;
                 result.and(cleanup)
             })
@@ -287,7 +298,7 @@ fn premchan_same_grant_second_socket_checks_expired_premium_before_replay() -> T
     )
 }
 
-async fn premchan_wire_replay(h: &Harness) -> TestResult {
+async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
     use super::house_transfer_fixtures::RecoverySource;
     use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, FoundationProtocolError};
     use crate::durability::fresh_admission::FreshReconciliation;
@@ -295,7 +306,8 @@ async fn premchan_wire_replay(h: &Harness) -> TestResult {
     use crate::gameplay_transport::composed_admission::{
         FRESH_COMMIT_START_BARRIER, FreshCommitStartBarrier,
     };
-    use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use crate::gameplay_transport::connection::{ConnectionIdentifiers, LogoutReply, admit_frame};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use oteryn_protocol_oteryn::premium_refusal::{
         CAPABILITY_PREMIUM_REFUSAL_V1, decode_premium_refusal,
     };
@@ -334,8 +346,11 @@ async fn premchan_wire_replay(h: &Harness) -> TestResult {
         Ok(())
     }
 
-    let source = RecoverySource::start(h).await?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let _admission_clock = super::preadmission_fixtures::FrozenAdmissionClock::install(
+        h, i64::try_from(now.as_secs())?,
+    ).await?;
+    let source = RecoverySource::start_at(h, Some(now.as_secs())).await?;
     let mut runtime = super::fresh_fixture::fresh::Source::new(i64::try_from(now.as_secs())?)?;
     use crate::foundation::admission_authority_publication::{
         AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -395,9 +410,10 @@ async fn premchan_wire_replay(h: &Harness) -> TestResult {
 
     // Missing Premium on the real composed owner must reach the client even on the first use.
     let before = counts(h).await?;
-    let denied_frame = bootstrap(&RecoverySource::fresh_token(90)?)?;
+    let grant = super::preadmission_fixtures::race_grant(now.as_secs())?;
+    let frame = bootstrap(&grant)?;
     let (mut server, client) = tokio::io::duplex(1 << 16);
-    let denied = admit_frame(&mut server, &denied_frame, &owner, &Identifiers(90)).await;
+    let denied = admit_frame(&mut server, &frame, &owner, &Identifiers(90)).await;
     drop(server);
     assert_premium_wire_reply(client).await?;
     assert!(matches!(
@@ -410,78 +426,21 @@ async fn premchan_wire_replay(h: &Harness) -> TestResult {
 
     let mut active = evidence(now_us, EntitlementState::Active);
     active.effective_until_us = now_us + 5_000_000;
-    consumer.prove_for_test(active);
-    let grant = RecoverySource::fresh_token(91)?;
-    let frame = bootstrap(&grant)?;
+    consumer.prove_for_test(active.clone());
     let (mut server, mut client) = tokio::io::duplex(1 << 16);
-    let (mut second_server, second_client) = tokio::io::duplex(1 << 16);
     let first_scope = Arc::new(FreshCommitStartBarrier::default());
     first_scope.proceed.notify_one();
-    let barrier = Arc::new(FreshCommitStartBarrier::default());
-    let second_ids = Identifiers(92);
-    let second = FRESH_COMMIT_START_BARRIER.scope(
-        barrier.clone(),
-        admit_frame(&mut second_server, &frame, &owner, &second_ids),
-    );
-    let (admitted, denied) = tokio::time::timeout(Duration::from_secs(15), async {
-        let mut second = std::pin::pin!(second);
-        tokio::select! {
-            result = &mut second => Err(format!("second socket closed before its commit check: {result:?}")),
-            () = barrier.ready.notified() => {
-                // Both sockets began admission with Premium. Commit the first while the
-                // second waits after its early checks, then expire Premium before it commits.
-                let admitted = FRESH_COMMIT_START_BARRIER
-                    .scope(
-                        first_scope.clone(),
-                        admit_frame(&mut server, &frame, &owner, &Identifiers(91)),
-                    )
-                    .await
-                    .map_err(|end| format!("first socket was refused: {end:?}"))?;
-                *clock.0.lock().map_err(|_| "premium clock lock")? =
-                    TrustedNow::new(now_us + 10_000_000, 1_000_000);
-                barrier.proceed.notify_one();
-                Ok((admitted, second.await))
-            }
-        }
-    }).await??;
+    let admitted = FRESH_COMMIT_START_BARRIER
+        .scope(first_scope.clone(), admit_frame(&mut server, &frame, &owner, &Identifiers(91)))
+        .await
+        .map_err(debug)?;
     let accepted = oteryn_session::read_frame(&mut client).await?;
     assert_eq!(
         decode_wire_envelope(&accepted)?.message_type(),
         MessageType::ServerAccepted
     );
-    drop(second_server);
-    assert_premium_wire_reply(second_client).await?;
-    assert!(matches!(
-        denied,
-        Err(ConnectionEnd::AdmissionRefused(
-            AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel)
-        ))
-    ));
-    let committed = counts(h).await?;
-    assert_eq!(committed.0, before.0 + 1);
-
-    let check = owner.channel_entry_check(id(40), Arc::new(|_, _, _| true));
-    let (conflicting_composition, conflicting_request) =
-        barrier
-            .prepared
-            .lock()
-            .map_err(|_| "conflicting operation lock")?
-            .clone()
-            .ok_or("conflicting operation")?;
-    assert_eq!(
-        h.root
-            .reconcile_composed_fresh_admission(
-                &character,
-                &h.node,
-                &conflicting_composition,
-                &conflicting_request,
-                check.clone(),
-            )
-            .await?,
-        FreshReconciliation::RejectedStaleAuthority
-    );
-
-    // Expiry can reject a new socket without invalidating the first socket's receipt.
+    // An exact retry still returns the historical receipt when current checks would fail.
+    let check = owner.channel_entry_check(id(40), Arc::new(|_, _, _| false));
     let (composition, request) = first_scope
         .prepared
         .lock()
@@ -489,7 +448,7 @@ async fn premchan_wire_replay(h: &Harness) -> TestResult {
         .clone()
         .ok_or("committed operation")?;
     let replay = h.root
-        .commit_composed_fresh_admission(&character, &h.node, &composition, &request, check.clone())
+        .commit_composed_fresh_admission_checked(&character, &h.node, &composition, &request, check.clone())
         .await?;
     let FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt) = replay else {
         return Err(format!("exact commit retry returned {replay:?}").into());
@@ -502,7 +461,65 @@ async fn premchan_wire_replay(h: &Harness) -> TestResult {
         return Err(format!("exact reconciliation returned {reconciled:?}").into());
     };
     assert_eq!(snapshot.receipt, receipt);
+
+    // Logout before composing the replay so its guards are current and the locked Premium
+    // predicate runs. The grant clock stays fixed while the independent Premium clock expires.
+    assert_eq!(
+        owner.logout_session(admitted).await,
+        LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
+    );
+    let committed = counts(h).await?;
+    assert_eq!(committed.0, before.0 + 1);
+    consumer.prove_for_test(active);
+    let expired_at = now_us + 10_000_000;
+    let mut renewed = evidence(expired_at, EntitlementState::Active);
+    renewed.authority_revision += 1;
+    let locked_refusals = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(FreshCommitStartBarrier {
+        unavailable_once: AtomicBool::new(reconcile),
+        after_premium_refusal: Some(Arc::new({
+            let consumer = consumer.clone();
+            let locked_refusals = locked_refusals.clone();
+            move || {
+                locked_refusals.fetch_add(1, Ordering::Relaxed);
+                consumer.prove_for_test(renewed.clone());
+                assert_eq!(
+                    consumer.class(id(40), TrustedNow::new(expired_at, 1_000_000)),
+                    crate::premium::PremiumClass::CurrentAuthority,
+                    "the refreshed entitlement is current before dispatch handles the refusal",
+                );
+            }
+        })),
+        ..FreshCommitStartBarrier::default()
+    });
+    let (mut second_server, second_client) = tokio::io::duplex(1 << 16);
+    let second_ids = Identifiers(92);
+    let second = FRESH_COMMIT_START_BARRIER.scope(
+        barrier.clone(),
+        admit_frame(&mut second_server, &frame, &owner, &second_ids),
+    );
+    let denied = tokio::time::timeout(Duration::from_secs(15), async {
+        let mut second = std::pin::pin!(second);
+        tokio::select! {
+            result = &mut second => Err(format!("replay closed before its locked check: {result:?}")),
+            () = barrier.ready.notified() => {
+                *clock.0.lock().map_err(|_| "premium clock lock")? =
+                    TrustedNow::new(expired_at, 1_000_000);
+                barrier.proceed.notify_one();
+                Ok(second.await)
+            }
+        }
+    }).await??;
+    assert_eq!(locked_refusals.load(Ordering::Relaxed), 1, "the locked Premium predicate decided once");
+    assert!(!barrier.unavailable_once.load(Ordering::Relaxed));
+    drop(second_server);
+    assert_premium_wire_reply(second_client).await?;
+    assert!(matches!(
+        denied,
+        Err(ConnectionEnd::AdmissionRefused(
+            AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel)
+        ))
+    ));
     assert_eq!(counts(h).await?, committed);
-    owner.release_premium(id(40), admitted.game_session_id);
     Ok(())
 }

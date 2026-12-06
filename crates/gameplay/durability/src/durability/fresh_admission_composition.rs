@@ -30,7 +30,8 @@ use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::fresh_admission::{
-    CurrentCapabilityCheck, FreshAdmissionStore, FreshReconciliation, OwnerRevalidation,
+    CurrentCapabilityCheck, FreshAdmissionCheck, FreshAdmissionDecision, FreshAdmissionStore,
+    FreshReconciliation, OwnerRevalidation,
 };
 use super::native_admission_source::fence_custody;
 use super::runtime_scope_assignment::{
@@ -768,8 +769,23 @@ impl DurabilityRoot {
         request: &FreshAdmissionCommitRequestV1,
         capabilities: CurrentCapabilityCheck,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
+        self.commit_composed_fresh_admission_checked(
+            character, holder, composition, request, capabilities.into(),
+        )
+        .await
+    }
+
+    /// Commit with a locked admission predicate that can return a specific refusal.
+    pub async fn commit_composed_fresh_admission_checked(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        composition: &FreshAdmissionComposition,
+        request: &FreshAdmissionCommitRequestV1,
+        check: FreshAdmissionCheck,
+    ) -> Result<FreshAdmissionDurableOutcomeV1> {
         let revalidate =
-            self.fresh_admission_revalidation(character, holder, composition, request, capabilities)?;
+            self.fresh_admission_revalidation(character, holder, composition, request, check)?;
         FreshAdmissionStore::from_root(self.clone())
             .commit_revalidated(request, Some(revalidate))
             .await
@@ -783,10 +799,10 @@ impl DurabilityRoot {
         holder: &NodeIncarnationProof,
         composition: &FreshAdmissionComposition,
         request: &FreshAdmissionCommitRequestV1,
-        capabilities: CurrentCapabilityCheck,
+        check: FreshAdmissionCheck,
     ) -> Result<FreshReconciliation> {
         let revalidate =
-            self.fresh_admission_revalidation(character, holder, composition, request, capabilities)?;
+            self.fresh_admission_revalidation(character, holder, composition, request, check)?;
         FreshAdmissionStore::from_root(self.clone())
             .reconcile_revalidated(request.operation(), Some(revalidate))
             .await
@@ -798,8 +814,8 @@ impl DurabilityRoot {
         holder: &NodeIncarnationProof,
         composition: &FreshAdmissionComposition,
         request: &FreshAdmissionCommitRequestV1,
-        capabilities: CurrentCapabilityCheck,
-    ) -> Result<OwnerRevalidation> {
+        check: FreshAdmissionCheck,
+    ) -> Result<OwnerRevalidation<FreshAdmissionDecision>> {
         let recovery = character
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -813,7 +829,7 @@ impl DurabilityRoot {
         Ok(Box::new(move |tx| {
             Box::pin(async move {
                 if !bound {
-                    return Ok(false);
+                    return Ok(FreshAdmissionDecision::StaleAuthority);
                 }
                 match resolve_current(tx, &store, &recovery, &holder, expected.subject.clone())
                     .await
@@ -823,18 +839,16 @@ impl DurabilityRoot {
                         // assignment and runtime owners, never copied from `expected`.
                         let facts = &current.current.facts;
                         if current != expected {
-                            return Ok(false);
+                            return Ok(FreshAdmissionDecision::StaleAuthority);
                         }
-                        capability_store
-                            .check_current_runtime_capabilities(
-                                tx,
-                                RuntimeScopeRefV1::channel(facts.world_id, facts.channel_id),
-                                facts.scope_ownership_generation,
-                                &capabilities,
-                            )
-                            .await
+                        let scope = RuntimeScopeRefV1::channel(facts.world_id, facts.channel_id);
+                        let generation = facts.scope_ownership_generation;
+                        let Some(policy) = capability_store.current_runtime_policy(tx, scope, generation).await? else {
+                            return Ok(FreshAdmissionDecision::StaleAuthority);
+                        };
+                        Ok(check.decide(scope, generation, &policy))
                     }
-                    Err(DurabilityError::Unavailable) => Ok(false),
+                    Err(DurabilityError::Unavailable) => Ok(FreshAdmissionDecision::StaleAuthority),
                     Err(error) => Err(error),
                 }
             })

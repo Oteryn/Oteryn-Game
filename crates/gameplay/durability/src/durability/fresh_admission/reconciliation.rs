@@ -9,7 +9,7 @@ impl FreshAdmissionStore {
     pub(super) async fn reconcile_revalidated(
         &self,
         original: &FreshAdmissionOperationV1,
-        revalidate: Option<OwnerRevalidation>,
+        revalidate: Option<OwnerRevalidation<FreshAdmissionDecision>>,
     ) -> Result<FreshReconciliation> {
         let store = self.clone();
         let original = original.clone();
@@ -62,7 +62,8 @@ impl FreshAdmissionStore {
                         FreshReconciliation::Committed(snapshot) => Some(snapshot.current_session),
                         FreshReconciliation::Absent
                         | FreshReconciliation::Conflict
-                        | FreshReconciliation::RejectedStaleAuthority => None,
+                        | FreshReconciliation::RejectedStaleAuthority
+                        | FreshReconciliation::RejectedPremiumRequired(_) => None,
                     };
                     super::admission_journal::commit_pass_read(tx, deadline).await?;
                     Ok(current)
@@ -75,7 +76,7 @@ impl FreshAdmissionStore {
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         original: &FreshAdmissionOperationV1,
-        revalidate: OwnerRevalidation,
+        revalidate: OwnerRevalidation<FreshAdmissionDecision>,
     ) -> Result<FreshReconciliation> {
         if let Some(receipt) = self.exact_retry_receipt_locked(tx, original).await? {
             let snapshot = self
@@ -83,10 +84,13 @@ impl FreshAdmissionStore {
                 .await?;
             return Ok(FreshReconciliation::Committed(Box::new(snapshot)));
         }
-        if !revalidate(tx).await? {
-            return Ok(FreshReconciliation::RejectedStaleAuthority);
+        match revalidate(tx).await? {
+            FreshAdmissionDecision::Allowed => self.reconcile_locked(tx, original).await,
+            FreshAdmissionDecision::StaleAuthority => Ok(FreshReconciliation::RejectedStaleAuthority),
+            FreshAdmissionDecision::PremiumRequired(trigger) => {
+                Ok(FreshReconciliation::RejectedPremiumRequired(trigger))
+            }
         }
-        self.reconcile_locked(tx, original).await
     }
 
     async fn reconcile_locked(
