@@ -2,7 +2,9 @@
 //! stale-revision Save, with the current Wheel and Atelier frames and any available resource
 //! frame from the optional balance read. The consumer is `apply_result` in
 //! `crates/client-ui/src/features/0148-wheel-allocation/protocol.rs`.
-use super::client_row_wheel::{capture_operation, readmit_if_needed};
+use super::client_row_wheel::{
+    WHEEL_QUERY, WheelCapture, capture_capabilities, readmit_if_needed, send_wheel,
+};
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{Session, SessionStream};
@@ -10,39 +12,43 @@ use oteryn_protocol_oteryn::wheel;
 
 const CORE_SLOT: usize = 20;
 
-fn capture(name: &str, bytes: &[u8]) {
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
+        return Ok(());
     };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P06_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
-    }
+    std::fs::write(Path::new(&root).join(name), bytes)
+        .map_err(|error| verdict::context(format!("could not capture {name}: {error}"), error))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture_journey(
-        async || connect_world(clients, 0x28).await,
+        async |supported: &[u32]| connect_character_with_capabilities(clients, 0x28, 1, supported).await,
         DevClientSession::session_mut,
         &capture,
+        &evidence,
     )
     .await
 }
 
 pub(super) async fn capture_journey<C, S: SessionStream>(
-    mut connect: impl AsyncFnMut() -> TestResult<C>,
+    mut admit: impl AsyncFnMut(&[u32]) -> TestResult<C>,
     session_mut: impl Fn(&mut C) -> &mut Session<S>,
-    capture: &impl Fn(&str, &[u8]),
+    capture: &impl Fn(&str, &[u8]) -> TestResult,
+    diagnostic: &impl Fn(&str),
 ) -> TestResult<String> {
+    let supported = capture_capabilities();
+    let mut connect = async || admit(&supported).await;
+    let frames = WheelCapture { row: "p06", write: capture, diagnostic };
     let mut client = connect().await?;
     let session = session_mut(&mut client);
     if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Wheel capability 148".into());
     }
-    let query = capture_operation(session, "p06", "query", &[8, 0], Some(capture)).await?;
-    query.resources?;
-    let initial = query.current;
-    if initial.refused || !query.has_atelier {
-        return Err(format!("query refused or without Atelier frame: {initial:?}").into());
+    let query = send_wheel(session, "query", WHEEL_QUERY).await?;
+    let initial = frames.followups(session, "query", &query).await?;
+    frames.resources(session, "query", true).await?;
+    if initial.refused {
+        return Err(format!("query refused: {initial:?}").into());
     }
     let mut points = [0; 36];
     points[CORE_SLOT] = 25;
@@ -58,11 +64,11 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
     })
     .map_err(|error| format!("save encoder: {error:?}"))?;
     client = readmit_if_needed(client, &session_mut, &mut connect).await?;
-    let stale = capture_operation(session_mut(&mut client), "p06", "stale", &payload, Some(capture))
-        .await?;
-    stale.resources?;
-    let after = stale.current;
-    let receipt = wheel::decode_wheel_reply(&stale.receipt)
+    let session = session_mut(&mut client);
+    let stale = send_wheel(session, "stale", &payload).await?;
+    let after = frames.followups(session, "stale", &stale).await?;
+    frames.resources(session, "stale", true).await?;
+    let receipt = wheel::decode_wheel_reply(&stale)
         .map_err(|error| format!("stale receipt: {error:?}"))?;
     if !receipt.refused || after != initial {
         return Err(format!("stale save was not refused unchanged: {receipt:?} {after:?}").into());
@@ -75,7 +81,7 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
         receipt.refused,
         after.revision
     );
-    capture("p06-expected.txt", expected.as_bytes());
+    capture("p06-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 

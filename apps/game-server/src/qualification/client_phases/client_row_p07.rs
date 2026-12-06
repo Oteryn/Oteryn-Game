@@ -1,6 +1,7 @@
 //! P07 client replay capture: the real Atelier current-state frames (gems, quotes, resource
 //! balances) and a stale-revision Reveal refusal. The consumer is `apply_result` in
 //! `crates/client-ui/src/features/0148-wheel-allocation/protocol.rs`.
+use super::client_row_wheel::capture_capabilities;
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::wheel_allocation::{self, WheelCommand, WheelResponse};
@@ -125,15 +126,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         )),
         Err(_) => evidence("e2e_all scenario=P07.client status=FAIL evidence=timeout"),
     }
-}
-
-fn capture_capabilities() -> Vec<u32> {
-    // This capture and its replayer consume the v1 Atelier query and receipts.
-    oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
-        .iter()
-        .copied()
-        .filter(|&capability| capability != atelier::v2::CAPABILITY_GEM_ATELIER_V2)
-        .collect()
 }
 
 #[test]
