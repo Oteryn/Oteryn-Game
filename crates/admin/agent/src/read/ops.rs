@@ -164,36 +164,32 @@ pub(crate) fn redact(raw: &str, allowed: &[String]) -> Option<DiagnosticLine> {
     if raw.len() > 8192 {
         return None;
     }
-    let lower = raw.to_ascii_lowercase();
-    if [
-        "bearer",
-        "authorization",
-        "seed",
-        "mnemonic",
-        "private_key",
-        "private-key",
-    ]
-    .iter()
-    .any(|word| lower.contains(word))
-    {
+    if contains_sensitive_text(raw) {
         return None;
     }
-    let input: Value = serde_json::from_str(raw).ok()?;
-    // Check decoded values as well: JSON escapes must not bypass the deny rules.
-    let decoded = input.to_string().to_ascii_lowercase();
-    if [
-        "bearer",
-        "authorization",
-        "seed",
-        "mnemonic",
-        "private_key",
-        "private-key",
-    ]
-    .iter()
-    .any(|word| decoded.contains(word))
-    {
-        return None;
-    }
+    let input: Value = if raw.trim_start().starts_with('{') {
+        let input: Value = serde_json::from_str(raw).ok()?;
+        // JSON escapes must pass the same checks after decoding.
+        if contains_sensitive_text(&input.to_string()) {
+            return None;
+        }
+        input
+    } else {
+        let native = oteryn_error_codes::parse_line(raw).ok()?;
+        if native
+            .detail
+            .as_deref()
+            .is_some_and(contains_sensitive_text)
+        {
+            return None;
+        }
+        json!({
+            "process": native.process, "ts": native.ts, "level": native.level.as_str(),
+            "module": native.module, "event": native.event, "build": native.build,
+            "code": native.code.map(|code| format!("E{code:04}")), "wire": native.wire,
+            "world": native.world, "channel": native.channel,
+        })
+    };
     let mut safe = serde_json::Map::new();
     for key in [
         "process", "ts", "level", "module", "event", "build", "code", "wire", "world", "channel",
@@ -211,6 +207,20 @@ pub(crate) fn redact(raw: &str, allowed: &[String]) -> Option<DiagnosticLine> {
         }
     }
     serde_json::from_value(Value::Object(safe)).ok()
+}
+
+fn contains_sensitive_text(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    [
+        "bearer",
+        "authorization",
+        "seed",
+        "mnemonic",
+        "private_key",
+        "private-key",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
 }
 
 type Samples = Arc<Mutex<BTreeMap<(String, String), Ring>>>;
@@ -385,7 +395,7 @@ pub(super) async fn logs(
     static LOG_READER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     let permit = LOG_READER.try_acquire().map_err(|_| E::AdmBusy)?;
     let path = source.path.clone();
-    let (bytes, offset) = tokio::task::spawn_blocking(move || {
+    let (bytes, first) = tokio::task::spawn_blocking(move || {
         use std::io::{Read, Seek};
         let _permit = permit;
         if !std::fs::metadata(&path)
@@ -397,17 +407,31 @@ pub(super) async fn logs(
         let mut file = std::fs::File::open(path).map_err(|_| E::AdmTargetUnavailable)?;
         let len = file.metadata().map_err(|_| E::AdmTargetUnavailable)?.len();
         let offset = len.saturating_sub(LOG_BYTES);
-        file.seek(std::io::SeekFrom::Start(offset))
-            .map_err(|_| E::AdmTargetUnavailable)?;
+        let mut partial = false;
+        if offset > 0 {
+            file.seek(std::io::SeekFrom::Start(offset - 1))
+                .map_err(|_| E::AdmTargetUnavailable)?;
+            let mut previous = [0];
+            file.read_exact(&mut previous)
+                .map_err(|_| E::AdmTargetUnavailable)?;
+            partial = previous[0] != b'\n';
+        }
         let mut bytes = Vec::new();
         file.take(LOG_BYTES)
             .read_to_end(&mut bytes)
             .map_err(|_| E::AdmTargetUnavailable)?;
-        Ok::<_, E>((bytes, offset))
+        let first = if partial {
+            bytes
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map_or(bytes.len(), |i| i + 1)
+        } else {
+            0
+        };
+        Ok::<_, E>((bytes, first))
     })
     .await
     .map_err(|_| E::AdmInternal)??;
-    let text = std::str::from_utf8(&bytes).map_err(|_| E::AdmTargetUnavailable)?;
     let limit = usize::try_from(number(&params.limit)?).map_err(|_| E::AdmInvalidParams)?;
     let level = params
         .level
@@ -415,7 +439,11 @@ pub(super) async fn logs(
         .transpose()
         .map_err(|_| E::AdmInternal)?;
     let mut lines = VecDeque::new();
-    for raw in text.lines().skip(usize::from(offset > 0)) {
+    for raw in bytes[first..]
+        .split(|&byte| byte == b'\n')
+        .filter_map(|line| std::str::from_utf8(line).ok())
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+    {
         let Some(line) = redact(raw, &source.tokens) else {
             continue;
         };

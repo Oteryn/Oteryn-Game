@@ -13,6 +13,8 @@ use std::{
 pub struct MemoryStore {
     nonces: BTreeMap<String, i64>,
     results: BTreeMap<String, (String, Response)>,
+    delay_ack_reply: bool,
+    rejected_audits: usize,
 }
 impl NonceStore for MemoryStore {
     async fn claim_nonce(&mut self, nonce: &str, now: i64) -> Result<bool, E> {
@@ -24,7 +26,27 @@ impl NonceStore for MemoryStore {
     }
 }
 impl IdempotencyStore for MemoryStore {
+    async fn finish_ack(
+        &mut self,
+        commit: crate::store::AlertAckCommit<'_>,
+    ) -> Result<Response, E> {
+        if !self.delay_ack_reply {
+            return Err(E::AdmTargetUnavailable);
+        }
+        let response = self
+            .finish(
+                commit.request,
+                commit.replay_digest,
+                commit.response,
+                commit.now,
+            )
+            .await?;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        Ok(response)
+    }
+
     async fn audit(&mut self, _: &Request, _: &str, _: &Response, _: i64) -> Result<(), E> {
+        self.rejected_audits += 1;
         Ok(())
     }
 
@@ -340,5 +362,41 @@ async fn retained_read_result_is_bound_to_operation_and_target() -> Result<(), W
         response.error.map(|e| e.code),
         Some(E::AdmIdempotencyConflict)
     );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn committed_alert_ack_reply_survives_request_deadline() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.store.delay_ack_reply = true;
+    let op = Operation::OpsAlertsAck;
+    a.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: ["w-antica".into()].into(),
+        },
+    );
+    let mut r = request()?;
+    r.kind = Kind::Command;
+    r.operation = op.name().into();
+    r.risk_class = RiskClass::R2;
+    r.actor.permission = op.permission().into();
+    r.reason = Some(serde_json::from_value(
+        json!({"code":"OPS","text":"ack","ticket_ref":null}),
+    )?);
+    r.expires_at = "2026-11-05T12:00:01Z".into();
+    r.target = serde_json::from_value(json!({"world_id":"w-antica","node_id":"node-1"}))?;
+    r.params = json!({"alert_id":uuid::Uuid::now_v7().to_string()});
+    resign(&mut r)?;
+    a.deliver(json!([r])).await.map_err(|e| format!("{e:?}"))?;
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    let delivered: Response =
+        serde_json::from_value(calls.first().ok_or("no delivery")?.1.clone())?;
+    assert_eq!(a.store.results.len(), 1);
+    assert_eq!(delivered.status, Status::Succeeded);
+    assert_eq!(a.store.rejected_audits, 0);
+    verify_signature(&delivered, &delivered.signature, &key().verifying_key())?;
     Ok(())
 }

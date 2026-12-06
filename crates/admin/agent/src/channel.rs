@@ -243,8 +243,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 Decision::Execute { params_digest } => {
                     if op == Operation::OpsAlertsAck {
-                        let worlds =
-                            crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
                         let provisional = self.response(
                             r,
                             Ok(OperationResult::OpsAlertsAck(AlertAckResult {
@@ -255,19 +253,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                                 acknowledged_at: self.clock_text()?,
                             })),
                         )?;
-                        let response = self
-                            .store
-                            .finish_ack(crate::store::AlertAckCommit {
-                                request: r,
-                                replay_digest: &params_digest,
-                                response: &provisional,
-                                worlds: &worlds,
-                                nodes: &self.config.nodes,
-                                signing_key: &self.signing_key,
-                                now,
-                            })
-                            .await?;
-                        return Ok((response, None));
+                        return Ok((provisional, Some(params_digest)));
                     }
                     let result = crate::read::execute(
                         op,
@@ -287,6 +273,23 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         crate::read::check_deadline(deadline)?;
         let (response, retain) = execution.map_err(|_| E::AdmExpired)??;
         if let Some(params_digest) = retain {
+            if op == Operation::OpsAlertsAck {
+                let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
+                // The store applies the request deadline only before sending COMMIT.
+                return self
+                    .store
+                    .finish_ack(crate::store::AlertAckCommit {
+                        request: r,
+                        replay_digest: &params_digest,
+                        response: &response,
+                        worlds: &worlds,
+                        nodes: &self.config.nodes,
+                        signing_key: &self.signing_key,
+                        now,
+                        deadline,
+                    })
+                    .await;
+            }
             return self.store.finish(r, &params_digest, &response, now).await;
         }
         Ok(response)

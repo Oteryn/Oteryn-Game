@@ -10,12 +10,20 @@ CREATE TABLE IF NOT EXISTS game_gold_movements (
     occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     source text NOT NULL REFERENCES game_gold_movement_coverage(source),
     direction text NOT NULL CHECK (direction IN ('SOURCE', 'SINK', 'TRANSFER_IN', 'TRANSFER_OUT')),
+    movement_kind text NOT NULL DEFAULT 'VALUE' CHECK (
+        (movement_kind = 'VALUE')
+        OR (source = 'MARKET' AND (
+            (movement_kind = 'BANK_TO_ESCROW' AND direction = 'TRANSFER_OUT')
+            OR (movement_kind IN ('ESCROW_TO_BANK', 'ESCROW_TO_HELD', 'HELD_TO_BANK')
+                AND direction = 'TRANSFER_IN')
+        ))
+    ),
     operation_id uuid NOT NULL,
     character_id uuid NOT NULL REFERENCES game_character_roots(character_id),
     account_id uuid NOT NULL REFERENCES game_character_account_guards(account_id),
     total_gold_units bigint NOT NULL CHECK (total_gold_units > 0),
     bank_debit_gold_units bigint NOT NULL CHECK (bank_debit_gold_units BETWEEN 0 AND total_gold_units),
-    UNIQUE (source, operation_id, character_id, direction)
+    UNIQUE (source, operation_id, character_id, direction, movement_kind)
 );
 
 CREATE INDEX IF NOT EXISTS game_gold_movements_world_page
@@ -63,7 +71,7 @@ BEGIN
     VALUES (NEW.world_id, 'FEE', 'SINK', NEW.transaction_id, NEW.character_id, payer,
             NEW.burned_gold_units - NEW.change_gold_units + NEW.bank_debit_gold_units,
             NEW.bank_debit_gold_units)
-    ON CONFLICT (source, operation_id, character_id, direction) DO NOTHING;
+    ON CONFLICT (source, operation_id, character_id, direction, movement_kind) DO NOTHING;
     RETURN NULL;
 END;
 $$;
@@ -87,7 +95,7 @@ BEGIN
     VALUES (NEW.world_id, 'NPC_TRADE', CASE NEW.side WHEN 1 THEN 'SINK' ELSE 'SOURCE' END,
             NEW.transaction_id, NEW.character_id, trader, NEW.total_gold_units,
             NEW.bank_debit_gold_units)
-    ON CONFLICT (source, operation_id, character_id, direction) DO NOTHING;
+    ON CONFLICT (source, operation_id, character_id, direction, movement_kind) DO NOTHING;
     RETURN NULL;
 END;
 $$;
@@ -98,23 +106,43 @@ CREATE OR REPLACE TRIGGER game_gold_movement_npc_trade
     WHEN (NEW.side IN (1, 2) AND NEW.total_gold_units > 0)
     EXECUTE FUNCTION game_gold_movement_npc_trade();
 
-CREATE OR REPLACE FUNCTION game_gold_movement_market_fee() RETURNS trigger
+CREATE OR REPLACE FUNCTION game_gold_movement_market_settlement() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    owner_character uuid;
+    observed_at timestamptz := clock_timestamp();
 BEGIN
+    -- Jobs have no actor. The immutable offer terms bind their owner.
+    SELECT character_id INTO STRICT owner_character FROM game_market_offers
+    WHERE offer_id = NEW.offer_id AND world_id = NEW.world_id;
     INSERT INTO game_gold_movements
-        (world_id, source, direction, operation_id, character_id, account_id,
-         total_gold_units, bank_debit_gold_units)
-    VALUES (NEW.world_id, 'MARKET', 'SINK', NEW.transaction_id, NEW.actor, NEW.account_id,
-            NEW.fee, NEW.fee)
-    ON CONFLICT (source, operation_id, character_id, direction) DO NOTHING;
+        (world_id, occurred_at, source, direction, movement_kind, operation_id, character_id,
+         account_id, total_gold_units, bank_debit_gold_units)
+    SELECT NEW.world_id, observed_at, 'MARKET', m.direction, m.kind, NEW.transaction_id,
+           owner_character, NEW.account_id, m.amount, m.bank_debit
+    FROM (VALUES
+        ('SINK', 'VALUE', NEW.fee, NEW.fee),
+        ('TRANSFER_OUT', 'BANK_TO_ESCROW',
+         CASE WHEN NEW.kind = 1 THEN NEW.escrow_delta ELSE 0 END,
+         CASE WHEN NEW.kind = 1 THEN NEW.escrow_delta ELSE 0 END),
+        ('TRANSFER_IN', 'ESCROW_TO_BANK',
+         CASE WHEN NEW.kind IN (3, 4) AND NEW.held_delta = 0 THEN -NEW.escrow_delta ELSE 0 END, 0),
+        ('TRANSFER_IN', 'ESCROW_TO_HELD',
+         CASE WHEN NEW.kind IN (3, 4) AND NEW.held_delta > 0 THEN -NEW.escrow_delta ELSE 0 END, 0),
+        ('TRANSFER_IN', 'HELD_TO_BANK',
+         CASE WHEN NEW.kind = 6 THEN -NEW.held_delta ELSE 0 END, 0)
+    ) AS m(direction, kind, amount, bank_debit)
+    WHERE m.amount > 0
+    ON CONFLICT (source, operation_id, character_id, direction, movement_kind) DO NOTHING;
     RETURN NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION game_gold_movement_market_fee() FROM PUBLIC;
+REVOKE ALL ON FUNCTION game_gold_movement_market_settlement() FROM PUBLIC;
 
-CREATE OR REPLACE TRIGGER game_gold_movement_market_fee
-    AFTER INSERT ON game_market_settlements FOR EACH ROW WHEN (NEW.fee > 0)
-    EXECUTE FUNCTION game_gold_movement_market_fee();
+CREATE OR REPLACE TRIGGER game_gold_movement_market_settlement
+    AFTER INSERT ON game_market_settlements FOR EACH ROW
+    WHEN (NEW.kind IN (1, 3, 4, 6) AND (NEW.fee <> 0 OR NEW.escrow_delta <> 0 OR NEW.held_delta <> 0))
+    EXECUTE FUNCTION game_gold_movement_market_settlement();
 
 -- Both command fills and automatic matches write history after the item lines.
 -- The item recipient is the buyer even when gold is paid from escrow or held.
@@ -124,29 +152,40 @@ DECLARE
     observed_at timestamptz := clock_timestamp();
 BEGIN
     WITH fills AS (
-        SELECT s.world_id, h.transaction_id, h.character_id,
+        SELECT s.world_id, h.transaction_id, h.character_id, r.account_id,
                h.amount * h.price AS total_gold_units,
                EXISTS (
                    SELECT 1 FROM game_market_item_lines i
                    WHERE i.transaction_id = h.transaction_id AND i.destination_character = h.character_id
                ) AS buyer,
-               s.kind = 2 AND s.escrow_delta = 0 AS pays_from_bank
+               s.kind = 2 AND s.escrow_delta = 0 AS pays_from_bank,
+               CASE WHEN s.kind = 5 THEN -s.escrow_delta - h.amount * h.price ELSE 0 END AS escrow_return
         FROM new_market_history h
         JOIN game_market_settlements s USING (transaction_id)
+        LEFT JOIN game_character_roots r ON r.character_id = h.character_id AND r.world_id = s.world_id
         WHERE s.kind IN (2, 5)
     )
     INSERT INTO game_gold_movements
-        (world_id, occurred_at, source, direction, operation_id, character_id, account_id,
-         total_gold_units, bank_debit_gold_units)
+        (world_id, occurred_at, source, direction, movement_kind, operation_id, character_id,
+         account_id, total_gold_units, bank_debit_gold_units)
     SELECT f.world_id, observed_at, 'MARKET',
-           CASE WHEN f.buyer THEN 'TRANSFER_OUT' ELSE 'TRANSFER_IN' END,
-           f.transaction_id, f.character_id,
-           (SELECT r.account_id FROM game_character_roots r
-            WHERE r.character_id = f.character_id AND r.world_id = f.world_id),
-           f.total_gold_units,
+           CASE WHEN f.buyer THEN 'TRANSFER_OUT' ELSE 'TRANSFER_IN' END, 'VALUE',
+           f.transaction_id, f.character_id, f.account_id, f.total_gold_units,
            CASE WHEN f.buyer AND f.pays_from_bank THEN f.total_gold_units ELSE 0 END
     FROM fills f
-    ON CONFLICT (source, operation_id, character_id, direction) DO NOTHING;
+    UNION ALL
+    -- A crossing can return the price improvement, or fold it and the
+    -- unfilled escrow into held credit if the buyer's bank cannot accept it.
+    SELECT f.world_id, observed_at, 'MARKET', 'TRANSFER_IN',
+           CASE WHEN EXISTS (
+               SELECT 1 FROM game_account_bank_entries b
+               WHERE b.market_transaction_id = f.transaction_id AND b.account_id = f.account_id
+                 AND b.market_kind = 'MARKET_ESCROW_RETURN'
+           ) THEN 'ESCROW_TO_BANK' ELSE 'ESCROW_TO_HELD' END,
+           f.transaction_id, f.character_id, f.account_id, f.escrow_return, 0
+    FROM fills f
+    WHERE f.buyer AND f.escrow_return > 0
+    ON CONFLICT (source, operation_id, character_id, direction, movement_kind) DO NOTHING;
     RETURN NULL;
 END;
 $$;
@@ -158,10 +197,11 @@ CREATE OR REPLACE TRIGGER game_gold_movement_market_fill
     FOR EACH STATEMENT EXECUTE FUNCTION game_gold_movement_market_fill();
 
 -- All receipt writers are locked by their trigger DDL before publishing coverage.
+WITH started AS MATERIALIZED (SELECT clock_timestamp() AS coverage_start)
 INSERT INTO game_gold_movement_coverage (source, coverage_start)
-VALUES ('FEE', statement_timestamp()),
-       ('MARKET', statement_timestamp()),
-       ('NPC_TRADE', statement_timestamp())
+SELECT source, started.coverage_start
+FROM (VALUES ('FEE'), ('MARKET'), ('NPC_TRADE')) AS writers(source)
+CROSS JOIN started
 ON CONFLICT (source) DO NOTHING;
 
 -- Raw export is restricted to control. A null cursor pair starts the export.

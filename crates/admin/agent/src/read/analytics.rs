@@ -63,8 +63,8 @@ pub(crate) fn validate(params: &Value, now: i64) -> Result<Query, E> {
     })
 }
 
-fn stamp(at: i64) -> Result<String, E> {
-    OffsetDateTime::from_unix_timestamp(at)
+fn stamp(at_nanos: i128) -> Result<String, E> {
+    OffsetDateTime::from_unix_timestamp_nanos(at_nanos)
         .map_err(|_| E::AdmInternal)?
         .format(&Rfc3339)
         .map_err(|_| E::AdmInternal)
@@ -121,7 +121,7 @@ pub(super) async fn execute(
             rows
         }
         "top_wealth" => {
-            let records: Vec<(Uuid,String)> = sqlx::query_as("SELECT character_id,gold::text FROM admin_read.analytics_wealth WHERE world_id=$1 ORDER BY gold DESC,character_id LIMIT $2")
+            let records: Vec<(Uuid,String)> = sqlx::query_as("SELECT character_id,gold::text FROM admin_read.analytics_wealth w WHERE world_id=$1 ORDER BY w.gold DESC,character_id LIMIT $2")
                 .bind(world_id).bind(q.limit).fetch_all(&mut *conn).await.map_err(db_error)?;
             records
                 .into_iter()
@@ -153,13 +153,20 @@ pub(super) async fn execute(
         Some(watermark)
     } else {
         let source: Option<i64> = if q.id == "npc_trade_flow" {
-            sqlx::query_scalar("SELECT floor(max(occurred_at)::numeric/1000)::bigint FROM admin_read.analytics_npc WHERE world_id=$1 AND occurred_at<extract(epoch FROM $2::text::timestamptz)*1000 AND ($3::bigint IS NULL OR item_type_id=$3) AND ($4::text IS NULL OR npc_key=$4) LIMIT 1")
+            sqlx::query_scalar("SELECT max(occurred_at) FROM admin_read.analytics_npc WHERE world_id=$1 AND occurred_at<extract(epoch FROM $2::text::timestamptz)*1000 AND ($3::bigint IS NULL OR item_type_id=$3) AND ($4::text IS NULL OR npc_key=$4) LIMIT 1")
                 .bind(world_id).bind(&q.to).bind(q.item).bind(&q.npc).fetch_one(&mut *conn).await.map_err(db_error)?
         } else {
-            sqlx::query_scalar("SELECT floor(max(occurred_at_us)::numeric/1000000)::bigint FROM admin_read.analytics_market WHERE world_id=$1 AND occurred_at_us<extract(epoch FROM $2::text::timestamptz)*1000000 AND ($3::bigint IS NULL OR item_type_id=$3) LIMIT 1")
+            sqlx::query_scalar("SELECT max(occurred_at_us) FROM admin_read.analytics_market WHERE world_id=$1 AND occurred_at_us<extract(epoch FROM $2::text::timestamptz)*1000000 AND ($3::bigint IS NULL OR item_type_id=$3) LIMIT 1")
                 .bind(world_id).bind(&q.to).bind(q.item).fetch_one(&mut *conn).await.map_err(db_error)?
         };
-        source.map(stamp).transpose()?
+        let nanos_per_unit = if q.id == "npc_trade_flow" {
+            1_000_000
+        } else {
+            1_000
+        };
+        source
+            .map(|at| stamp(i128::from(at) * nanos_per_unit))
+            .transpose()?
     };
     build_result(&q.id, params, watermark, context, rows)
 }
@@ -171,24 +178,17 @@ async fn gold_sources_sinks(
     params: &Value,
     context: EconomyContext,
 ) -> Result<AnalyticsQueryResult, E> {
-    let (complete, watermark): (bool, Option<String>) = sqlx::query_as(
-        r#"SELECT EXISTS (
-               SELECT 1 FROM admin_read.analytics_gold_movement_coverage c
-               WHERE c.source = $4 AND c.coverage_start <= $2::text::timestamptz
-                 AND $3::text::timestamptz <= transaction_timestamp()
-           ), (
-               SELECT to_char(m.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-               FROM admin_read.analytics_gold_movements m
-               WHERE m.world_id = $1 AND m.occurred_at < $3::text::timestamptz
-                 AND ($4::text IS NULL OR m.source = $4)
-               ORDER BY m.occurred_at DESC, m.id DESC LIMIT 1
-           )"#,
+    let watermark: Option<String> = sqlx::query_scalar(
+        r#"SELECT to_char(m.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+           FROM admin_read.analytics_gold_movements m
+           WHERE m.world_id = $1 AND m.occurred_at < $2::text::timestamptz
+             AND ($3::text IS NULL OR m.source = $3)
+           ORDER BY m.occurred_at DESC, m.id DESC LIMIT 1"#,
     )
     .bind(world)
-    .bind(&query.from)
     .bind(&query.to)
     .bind(&query.source)
-    .fetch_one(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db_error)?;
 
@@ -223,18 +223,14 @@ async fn gold_sources_sinks(
         return Err(E::AdmLimitExceeded);
     }
 
-    // An unfiltered request also covers sources with no writer yet.
-    let completeness = if complete {
-        Completeness::ProvenCompleteForDeclaredDurableScope
-    } else {
-        Completeness::Partial
-    };
+    // Receipt timestamps precede commit. A read snapshot has no committed-through
+    // boundary for this source, even when the requested window is past installation.
     serde_json::from_value(json!({
         "query_id": query.id,
         "filters": params,
         "metric_revision": "adm-c2-fee-npc-market-ledger-v1",
         "watermark": watermark,
-        "completeness": completeness,
+        "completeness": Completeness::Partial,
         "context": context,
         "rows": rows,
     }))

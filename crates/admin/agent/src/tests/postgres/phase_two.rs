@@ -86,20 +86,24 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         validate_schema(&schema, &schema, &result);
         assert_eq!(result["completeness"], "PARTIAL");
         assert_eq!(result["context"]["ruleset_revision"], "rules-test");
+        let date = from.get(..10).ok_or("missing UTC date")?;
         match id {
             "gold_supply" => assert_eq!(result["rows"][0]["gold"], "97"), // 4 coins+50 bank+20 escrow+10 guild+13 claim
             "item_supply_by_type" => assert_eq!(result["rows"][0]["quantity"], "11"), // 4 live+7 virtual, locations do not multiply
             "market_volume" => {
+                assert_eq!(result["watermark"], format!("{date}T00:02:00.123456Z"));
                 assert_eq!(result["rows"][0]["trade_count"], "2");
                 assert_eq!(result["rows"][0]["quantity"], "5");
                 assert_eq!(result["rows"][0]["gold_volume"], "70");
             }
             "market_price_series" => {
+                assert_eq!(result["watermark"], format!("{date}T00:02:00.123456Z"));
                 assert_eq!(result["rows"][0]["min_unit_price_gold"], "10");
                 assert_eq!(result["rows"][0]["median_unit_price_gold"], "10");
                 assert_eq!(result["rows"][0]["max_unit_price_gold"], "20");
             }
             "npc_trade_flow" => {
+                assert_eq!(result["watermark"], format!("{date}T00:02:00.987Z"));
                 assert_eq!(result["rows"][0]["items_bought_from_npc"], "150");
                 assert_eq!(result["rows"][0]["gold_paid_to_npc"], "300");
             }
@@ -152,7 +156,9 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let result = serde_json::to_value(result)?;
     assert_eq!(result["rows"], json!([]));
     assert!(result["watermark"].is_null());
-    assert_gold_coverage(pool, &read_pool, &config, &policy).await?;
+    wealth_ranks_numeric_totals_before_limiting(pool, &read_pool, &config, &policy, &from, &to)
+        .await?;
+    gold_coverage_stays_partial_across_an_open_writer(pool, &read_pool, &config, &policy).await?;
     read_pool.close().await;
     let agent_pool = PgPoolOptions::new()
         .max_connections(2)
@@ -197,6 +203,20 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     validate_schema(&schema, &schema, &value);
     let state:(bool,i64,i64)=sqlx::query_as("SELECT acknowledged_at IS NOT NULL,(SELECT count(*) FROM admin_idempotency WHERE admin_operation_id=$2::uuid),(SELECT count(*) FROM admin_command_ledger WHERE admin_operation_id=$2::uuid AND status='succeeded') FROM admin_diagnostic_alerts WHERE alert_id=$1::uuid").bind(&alert).bind(&r.admin_operation_id).fetch_one(pool).await?;
     assert_eq!(state, (true, 1, 1));
+    let effects = |operation_id: String| async {
+        sqlx::query_scalar::<_, Value>(
+            "SELECT effects FROM admin_command_ledger WHERE admin_operation_id=$1::uuid AND status='succeeded'",
+        )
+        .bind(operation_id)
+        .fetch_one(pool)
+        .await
+    };
+    assert_eq!(
+        effects(r.admin_operation_id.clone()).await?,
+        json!([{
+            "kind":"alert_acknowledged", "alert_id":alert, "acknowledged_at":value["acknowledged_at"]
+        }])
+    );
     r.request_id = uuid::Uuid::now_v7().to_string();
     r.nonce = URL_SAFE_NO_PAD.encode(uuid::Uuid::now_v7().as_bytes());
     resign(&mut r)?;
@@ -221,6 +241,7 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         serde_json::to_value(second.result)?,
         serde_json::to_value(&first.result)?
     );
+    assert_eq!(effects(r.admin_operation_id.clone()).await?, json!([]));
     // Force the real ledger append to fail after UPDATE+idempotency reservation.
     // All three must roll back; the process rejection audit can still fail safely.
     let rollback_alert = uuid::Uuid::now_v7().to_string();
@@ -261,7 +282,47 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     Ok(())
 }
 
-async fn assert_gold_coverage(
+async fn wealth_ranks_numeric_totals_before_limiting(
+    pool: &sqlx::PgPool,
+    read_pool: &sqlx::PgPool,
+    config: &crate::config::Config,
+    policy: &crate::policy::Policy,
+    from: &str,
+    to: &str,
+) -> Result<(), WireError> {
+    pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(r"
+        BEGIN; SET LOCAL session_replication_role=replica;
+        UPDATE game_account_bank_balances SET balance=96 WHERE account_id='{ACCOUNT}' AND world_id='{WORLD}';
+        INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,
+            profile_revision,ruleset_revision,content_revision,starter_template_revision,name)
+        VALUES(uuidv7(),'{ITEM}','{WORLD}',1,1,'p','r','c','s','Wealth Comparator');
+        INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id)
+        VALUES('{ITEM}','{WORLD}',90,'{BAG}');
+        COMMIT;
+    ")))).await?;
+    let mut r = request()?;
+    r.operation = Operation::AnalyticsQuery.name().into();
+    r.target = serde_json::from_value(json!({"world_id":WORLD}))?;
+    r.params =
+        json!({"query_id":"top_wealth","params":{"limit":1},"from":from,"to":to,"grain":"day"});
+    let result = crate::read::execute(
+        Operation::AnalyticsQuery,
+        &r,
+        config,
+        policy,
+        Some(read_pool),
+        None,
+        tokio::time::Instant::now() + std::time::Duration::from_secs(10),
+    )
+    .await
+    .map_err(code)?;
+    let result = serde_json::to_value(result)?;
+    assert_eq!(result["rows"].as_array().map(Vec::len), Some(1));
+    assert_eq!(result["rows"][0]["gold"], "100");
+    Ok(())
+}
+
+async fn gold_coverage_stays_partial_across_an_open_writer(
     pool: &sqlx::PgPool,
     read_pool: &sqlx::PgPool,
     config: &crate::config::Config,
@@ -287,6 +348,17 @@ async fn assert_gold_coverage(
     "
     ))))
     .await?;
+    let mut writer = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO game_gold_movements(world_id,occurred_at,source,direction,operation_id,
+            character_id,account_id,total_gold_units,bank_debit_gold_units)
+         VALUES($1::uuid,'2026-01-01T02:50:00Z','NPC_TRADE','SINK',uuidv7(),$2::uuid,$3::uuid,7,0)",
+    )
+    .bind(WORLD)
+    .bind(CHARACTER)
+    .bind(ACCOUNT)
+    .execute(&mut *writer)
+    .await?;
     let expected_row = json!({
         "bucket_start":"2026-01-01T02:00:00.000000Z",
         "source":"NPC_TRADE","minted_gold":"15","burned_gold":"35"
@@ -299,7 +371,7 @@ async fn assert_gold_coverage(
             Some("NPC_TRADE"),
             "2026-01-01T02:00:00Z",
             "2026-01-01T03:00:00Z",
-            "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
+            "PARTIAL",
             json!([expected_row.clone()]),
             Some("2026-01-01T02:40:00.000000Z"),
         ),
@@ -357,6 +429,23 @@ async fn assert_gold_coverage(
         assert_eq!(result["rows"], rows);
         assert_eq!(result["watermark"], json!(watermark));
     }
+    writer.commit().await?;
+    r.params["params"]["source"] = json!("NPC_TRADE");
+    let result = crate::read::execute(
+        Operation::AnalyticsQuery,
+        &r,
+        config,
+        policy,
+        Some(read_pool),
+        None,
+        tokio::time::Instant::now() + std::time::Duration::from_secs(10),
+    )
+    .await
+    .map_err(code)?;
+    let result = serde_json::to_value(result)?;
+    assert_eq!(result["completeness"], "PARTIAL");
+    assert_eq!(result["rows"][0]["burned_gold"], "42");
+    assert_eq!(result["watermark"], "2026-01-01T02:50:00.000000Z");
     Ok(())
 }
 
@@ -380,11 +469,11 @@ async fn seed(pool: &sqlx::PgPool) -> Result<(), WireError> {
         INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold)
         VALUES('{offer}','{WORLD}','oteryn:item.tibia.i2854','r1',1,'{ACCOUNT}','{CHARACTER}',10,2,2,1,2592000000001,1,20,0);
         INSERT INTO game_market_settlements(transaction_id,offer_id,world_id,account_id,kind,fee,escrow_delta,moved_units,occurred_at_us)
-        SELECT id,'{offer}','{WORLD}','{ACCOUNT}',kind,0,0,amount,(extract(epoch FROM now())*1000000)::bigint FROM(VALUES('{trade}'::uuid,2,3),('{trade2}'::uuid,5,2))v(id,kind,amount);
+        SELECT id,'{offer}','{WORLD}','{ACCOUNT}',kind,0,0,amount,(extract(epoch FROM date_trunc('day',now())+interval '2 minutes 0.123456 seconds')*1000000)::bigint FROM(VALUES('{trade}'::uuid,2,3),('{trade2}'::uuid,5,2))v(id,kind,amount);
         INSERT INTO game_market_history(transaction_id,character_id,offer_id,amount,price,occurred_at_us)
-        SELECT id,c,'{offer}',amount,price,(extract(epoch FROM now())*1000000)::bigint FROM(VALUES('{trade}'::uuid,3,10),('{trade2}'::uuid,2,20))v(id,amount,price) CROSS JOIN(VALUES('{CHARACTER}'::uuid),('{second}'::uuid)) chars(c);
+        SELECT id,c,'{offer}',amount,price,(extract(epoch FROM date_trunc('day',now())+interval '2 minutes 0.123456 seconds')*1000000)::bigint FROM(VALUES('{trade}'::uuid,3,10),('{trade2}'::uuid,2,20))v(id,amount,price) CROSS JOIN(VALUES('{CHARACTER}'::uuid),('{second}'::uuid)) chars(c);
         INSERT INTO game_npc_trades(transaction_id,event_id,occurrence_id,game_session_id,command_id,character_id,request_binding,world_id,channel_id,runtime_scope_ownership_generation,npc_key,catalogue_revision,offer_index,side,quantity,unit_price,total_gold_units,item_definition_family,item_definition_production_key,item_definition_revision_ref,item_instance_id,item_units,backpack_item_instance_id,burned_gold_units,minted_gold_units,line_count,occurred_at,envelope_sha256,committed_at)
-        VALUES('{SESSION}','{SESSION}','{SESSION}','{SESSION}',1,'{CHARACTER}',decode(repeat('00',32),'hex'),'{WORLD}','{CHANNEL}',1,'npc.test',1,0,1,150,2,300,'Item','oteryn:item.tibia.i2854','r1','{BAG}',150,'{BAG}',300,0,2,(extract(epoch FROM now())*1000)::bigint,decode(repeat('00',32),'hex'),1);
+        VALUES('{SESSION}','{SESSION}','{SESSION}','{SESSION}',1,'{CHARACTER}',decode(repeat('00',32),'hex'),'{WORLD}','{CHANNEL}',1,'npc.test',1,0,1,150,2,300,'Item','oteryn:item.tibia.i2854','r1','{BAG}',150,'{BAG}',300,0,2,(extract(epoch FROM date_trunc('day',now())+interval '2 minutes 0.987 seconds')*1000)::bigint,decode(repeat('00',32),'hex'),1);
         -- Out-of-scope data must not enter any global aggregate.
         INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id) VALUES('{ACCOUNT}','{OTHER_WORLD}',999,'{SESSION}');
         COMMIT;

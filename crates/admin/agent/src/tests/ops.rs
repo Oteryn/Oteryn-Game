@@ -2,6 +2,8 @@ use crate::read::ops::{DiagnosticsConfig, Ring, parse_prometheus, redact};
 use oteryn_admin_contracts::WireError;
 use serde_json::json;
 
+static LOG_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[test]
 fn ops_ring_bounds_eviction_and_gaps() {
     let mut ring = Ring::default();
@@ -152,6 +154,7 @@ async fn ops_metrics_executor_validates_range_step_scope_and_null_gaps() -> Resu
 #[tokio::test]
 async fn ops_log_executor_bounds_redacted_lines() -> Result<(), WireError> {
     use oteryn_admin_contracts::Operation;
+    let _guard = LOG_TEST_LOCK.lock().await;
     let path = std::env::temp_dir().join(format!("admin-ops-{}.log", uuid::Uuid::now_v7()));
     let mut agent = super::channel::agent()?;
     agent.config.diagnostics = serde_json::from_value(json!({"logs":[{
@@ -203,5 +206,73 @@ async fn ops_log_executor_bounds_redacted_lines() -> Result<(), WireError> {
             .flatten()
             .all(|line| line.get("message").is_none())
     );
+    Ok(())
+}
+
+#[test]
+fn ops_redacts_native_scoped_diagnostic_lines() -> Result<(), WireError> {
+    let allowed = ["oteryn-game-server", "runtime_status", "w-antica", "ch-1"].map(String::from);
+    let native = "oteryn-game-server ts=1000 level=info module=runtime_status event=runtime_status world=w-antica channel=ch-1 detail=\"discard this\"";
+    let safe = serde_json::to_value(redact(native, &allowed).ok_or("native line missing")?)?;
+    assert_eq!(safe["world"], "w-antica");
+    assert_eq!(safe["channel"], "ch-1");
+    assert_eq!(safe["ts"], 1000);
+    assert!(safe.get("detail").is_none());
+    assert!(redact(&native.replace("discard this", "Authorization"), &allowed).is_none());
+    assert!(redact(&native.replace("ch-1", "outside"), &allowed).is_none());
+    oteryn_admin_contracts::Operation::OpsLogsTail.validate_result(&json!({"lines":[safe]}))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn ops_log_window_preserves_complete_lines_after_utf8_split_and_newline()
+-> Result<(), WireError> {
+    use oteryn_admin_contracts::Operation;
+    let _guard = LOG_TEST_LOCK.lock().await;
+    let path = std::env::temp_dir().join(format!("admin-log-window-{}.log", uuid::Uuid::now_v7()));
+    let mut agent = super::channel::agent()?;
+    agent.config.diagnostics = serde_json::from_value(json!({"logs":[{
+        "node_id":"node-1","world_id":"w-antica","path":path,
+        "tokens":["server","runtime","ready","w-antica"]
+    }]}))?;
+    let op = Operation::OpsLogsTail;
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: ["w-antica".into()].into(),
+        },
+    );
+    let mut r = super::request()?;
+    r.operation = op.name().into();
+    r.target.node_id = Some("node-1".into());
+    r.params = json!({"limit":5,"from":"2026-11-05T11:00:00Z","to":"2026-11-05T13:00:00Z"});
+    let expected = json!({"process":"server","ts":super::NOW as u64 * 1000,"level":"info",
+        "module":"runtime","event":"ready","world":"w-antica"});
+    let record = format!("{expected}\n");
+    let mut results = Vec::new();
+    for (prefix, overlap) in [("earlier\n", 0), ("é\n", 2)] {
+        let filler = "x".repeat(1024 * 1024 - record.len() - overlap);
+        std::fs::write(&path, format!("{prefix}{record}{filler}"))?;
+        results.push(
+            crate::read::execute(
+                op,
+                &r,
+                &agent.config,
+                &agent.policy,
+                None,
+                None,
+                tokio::time::Instant::now() + std::time::Duration::from_secs(5),
+            )
+            .await,
+        );
+    }
+    std::fs::remove_file(path)?;
+    for result in results {
+        let result = serde_json::to_value(result.map_err(|e| format!("{e:?}"))?)?;
+        assert_eq!(result["lines"].as_array().map(Vec::len), Some(1));
+        assert_eq!(result["lines"][0]["event"], "ready");
+    }
     Ok(())
 }
