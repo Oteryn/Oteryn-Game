@@ -6,10 +6,7 @@ use crate::{
 };
 use bevy::{asset::AssetPlugin, input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_runtime::{
-    cyclopedia_character::{
-        Badge, CharacterTab, DeathDetails, GeneralStats, TabExtension, TabView, badge_visibility,
-        profile,
-    },
+    cyclopedia_character::{CharacterTab, DeathDetails, GeneralStats, TabExtension, TabView},
     raw_feature::{CommandStatus, GatedCommandResult},
 };
 type TestResult = Result<(), Box<dyn std::error::Error>>;

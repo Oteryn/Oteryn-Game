@@ -300,9 +300,6 @@ pub(super) fn render(
             );
         }
     }
-    if tab == Tab::Badges && panel.badges.is_some() {
-        badge_filters(commands, skin, content, control, panel);
-    }
     let rows = commands
         .spawn((
             ScrollArea,
@@ -581,47 +578,4 @@ fn model_badges(
         .into_iter()
         .filter(|row| row.earned)
         .collect()
-}
-
-fn badge_filters(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    control: Control,
-    panel: &CyclopediaCharacterPanel,
-) {
-    let filters = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(4.),
-            row_gap: px(4.),
-            flex_shrink: 0.,
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(filters);
-    for (filter, label) in [
-        (BadgeFilter::All, "All"),
-        (BadgeFilter::Earned, "Earned"),
-        (BadgeFilter::Locked, "Locked"),
-        (BadgeFilter::Public, "Public"),
-        (BadgeFilter::HiddenPublic, "Hidden"),
-    ] {
-        let needs_visibility = matches!(filter, BadgeFilter::Public | BadgeFilter::HiddenPublic);
-        let button = sized_button(
-            commands,
-            skin,
-            filters,
-            Control {
-                kind: Kind::BadgeFilter(filter),
-                ..control
-            },
-            label,
-            panel.pending || !panel.selected || (needs_visibility && !panel.badge_visibility_known),
-            88.,
-        );
-        if filter == panel.badge_filter {
-            commands.entity(button).insert(Checked);
-        }
-    }
 }

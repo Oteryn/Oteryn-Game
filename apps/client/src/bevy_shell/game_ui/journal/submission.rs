@@ -47,17 +47,6 @@ pub(super) fn finish(
     fields: Query<(Entity, &Field, &EditableText)>,
     guard: ModalGuard,
 ) {
-    if state.feedback == actions::WAITING_FOR_VOCATION
-        && state
-            .key
-            .is_some_and(|key| key.generation == owner.generation())
-        && let Some(play) = &owner.play
-    {
-        let panel = play.link.cyclopedia_character_panel();
-        if !panel.own_vocation_pending {
-            state.feedback = panel.own_vocation_error.unwrap_or_default().into();
-        }
-    }
     let Some(pending) = state.pending.take() else {
         return;
     };

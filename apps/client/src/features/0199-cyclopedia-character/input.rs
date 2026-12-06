@@ -1,15 +1,8 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
-#[cfg(bevy_shell)]
-use oteryn_client_ui::cyclopedia_character::BadgeFilter;
 use oteryn_client_ui::cyclopedia_character::{Intent, request};
 use oteryn_input_actions::NormalizedInputEvent;
 impl PlayLink {
-    #[cfg(bevy_shell)]
-    pub(crate) fn cyclopedia_badge_filter(&self, filter: BadgeFilter) {
-        lock(&self.mailbox).cyclopedia_character.badge_filter = filter;
-    }
-
     /// True when a command was sent; false when the builder refused (for example, while pending).
     pub fn cyclopedia_character_request(&self, intent: Intent) -> bool {
         let mut mailbox = lock(&self.mailbox);

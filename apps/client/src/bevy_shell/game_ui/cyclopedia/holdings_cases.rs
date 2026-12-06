@@ -1,6 +1,6 @@
 #[test]
 fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::EquippedItem;
+    use oteryn_client_runtime::cyclopedia_character::{Badge, EquippedItem, profile};
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     response(&outbox, vec![]);
@@ -38,6 +38,7 @@ fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -
 
 #[test]
 fn cyclopedia_badges_tab_queries_visibility_and_toggles_an_earned_badge() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::{Badge, badge_visibility};
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     response(&outbox, vec![]);
@@ -99,6 +100,7 @@ fn cyclopedia_badges_tab_queries_visibility_and_toggles_an_earned_badge() -> Tes
 
 #[test]
 fn cyclopedia_profile_refusal_removes_previously_confirmed_details() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::{Badge, profile};
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;
     response(&outbox, vec![]);
@@ -588,51 +590,5 @@ fn holdings_search_can_acquire_focus() -> TestResult {
     let world = app.world_mut();
     let field = world.query_filtered::<Entity, With<cyclopedia::HoldingsSearch>>().single(world)?;
     crate::bevy_shell::ui::assert_editor_acquires_focus(world, field);
-    Ok(())
-}
-
-#[test]
-fn cyclopedia_badge_filters_follow_confirmed_earned_and_visibility() -> TestResult {
-    let (mut app, mut commands, outbox) = fixture()?;
-    command(&mut commands)?;
-    response(&outbox, vec![]);
-    app.update();
-    click(&mut app, Kind::Tab(Tab::Badges))?;
-    command(&mut commands)?;
-    let [public, hidden, locked, ..] = Badge::ALL;
-    response(
-        &outbox,
-        badge_visibility::Reply {
-            earned: vec![public, hidden],
-            hidden: vec![hidden],
-        }
-        .encode()
-        .map_err(|_| "badge reply encode")?,
-    );
-    app.update();
-    let rows = [
-        format!("{} — Earned; public", public.name()),
-        format!("{} — Earned; hidden publicly", hidden.name()),
-        format!("{} — Locked", locked.name()),
-    ];
-    for (label, expected) in [
-        ("Earned", [true, true, false]),
-        ("Locked", [false, false, true]),
-        ("Public", [true, false, false]),
-        ("Hidden", [false, true, false]),
-        ("All", [true, true, true]),
-    ] {
-        let button = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
-            .ok_or_else(|| format!("missing {label} badge filter"))?;
-        app.world_mut().trigger(Activate { entity: button });
-        app.update();
-        let displayed = texts(&mut app);
-        assert_eq!(rows.each_ref().map(|row| displayed.contains(row)), expected);
-        assert!(commands.try_recv().is_err());
-    }
     Ok(())
 }

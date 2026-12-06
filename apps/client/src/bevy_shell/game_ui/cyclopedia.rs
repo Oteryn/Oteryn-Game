@@ -12,9 +12,7 @@ use super::{
 };
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_runtime::cyclopedia_character::CharacterTab;
-use oteryn_client_ui::cyclopedia_character::{
-    AugmentIntent, BadgeFilter, CyclopediaCharacterPanel, Intent,
-};
+use oteryn_client_ui::cyclopedia_character::{AugmentIntent, CyclopediaCharacterPanel, Intent};
 const WINDOW: &str = "0199-cyclopedia-character-open";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -158,7 +156,6 @@ pub(super) struct Control {
 pub(super) enum Kind {
     /// Toggles the public visibility of one of the player's own earned badges.
     BadgeVisibility(u8),
-    BadgeFilter(BadgeFilter),
     Encyclopedia,
     Wheel,
     XpBoost,
@@ -379,12 +376,6 @@ fn perform(
     if play.view.gameplay_input_blocked(&play.link) || panel.pending || !panel.selected {
         return;
     }
-    if let Kind::BadgeFilter(filter) = control.kind
-        && state.tab == Tab::Badges
-    {
-        play.link.cyclopedia_badge_filter(filter);
-        return;
-    }
     if let Kind::BadgeVisibility(badge) = control.kind {
         play.link
             .cyclopedia_character_request(Intent::SetBadgeVisibility {
@@ -475,7 +466,6 @@ fn perform(
             intent
         }
         Kind::BadgeVisibility(_)
-        | Kind::BadgeFilter(_)
         | Kind::Close
         | Kind::XpBoost
         | Kind::Wheel
