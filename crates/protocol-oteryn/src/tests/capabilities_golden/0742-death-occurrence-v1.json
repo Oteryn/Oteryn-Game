@@ -1,0 +1,15 @@
+{
+  "id": 742,
+  "name": "DEATH_OCCURRENCE_V1",
+  "constant": "actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1",
+  "requires": [],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

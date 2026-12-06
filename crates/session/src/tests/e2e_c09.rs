@@ -19,6 +19,7 @@ fn parse_expected(text: &str) -> Result<ActorVitals, BoxError> {
         soul: *soul,
         harmony: *harmony,
         serene: *serene != 0,
+        death_occurrence_id: None,
     })
 }
 
@@ -89,6 +90,7 @@ fn e2e_c09_food_regeneration_replay() -> Result<(), BoxError> {
                 soul: 100,
                 harmony: 0,
                 serene: false,
+                death_occurrence_id: None,
             };
             let regenerated = ActorVitals {
                 health: 92,

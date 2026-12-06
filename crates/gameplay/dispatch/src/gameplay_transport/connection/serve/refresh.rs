@@ -39,13 +39,15 @@ where
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
     cooldowns::refresh(stream, authority, session).await?;
-    let Some((to, value)) = current
-        .filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        })
-        .or(changed.filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        }))
+    let publishable = |(revision, vitals): &(u64, ActorVitals)| {
+        *revision > session.admitted.continuity.vitals_revision
+            && vitals_delta_publishable(vitals, session.death_occurrence_selected())
+    };
+    let Some((to, value)) = changed
+        .filter(|(_, vitals)| vitals.death_occurrence_id.is_some())
+        .filter(publishable)
+        .or(current.filter(publishable))
+        .or(changed.filter(publishable))
     else {
         return Ok(());
     };
@@ -63,6 +65,7 @@ where
         session.admitted.continuity.vitals_revision,
         to,
         &value,
+        session.death_occurrence_selected(),
     ) else {
         return Err(ServeEnd::Disconnected);
     };

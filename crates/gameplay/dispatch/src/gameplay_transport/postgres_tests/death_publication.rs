@@ -1,19 +1,53 @@
 //! P12c.client: the live connection sees the lethal vitals before its temple respawn.
 use super::full_world_support::{TestResult, world_scenario};
+use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
 use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
-use crate::gameplay_transport::tcp_tls::read_frame;
-use oteryn_protocol_oteryn::actor_spell::{STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals};
-use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use oteryn_protocol_oteryn::actor_spell::{
+    CAPABILITY_DEATH_OCCURRENCE_V1, STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals_delta,
+};
+use oteryn_protocol_oteryn::death_protection::{
+    COMMAND_TYPE_DEATH_PROTECTION_QUERY, COMMAND_TYPE_DEATH_REPORT_QUERY, DeathProtectionReply,
+    DeathReportReply,
+};
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_state_delta,
+    decode_wire_envelope, encode_client_command,
+};
 
 #[test]
 fn lethal_vitals_reach_the_session_before_temple_respawn() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("death-publication", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("death-publication", || scenario(false))
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn committed_death_occurrence_reaches_the_client() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("death-occurrence", || scenario(true))
+}
+
+#[test]
+fn tibiadrome_defeat_occurrence_reaches_the_client() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    use super::reaudit_arena_lifecycle_fixtures::{Physical, physical_context};
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "drome-death-occurrence",
+        256 << 20,
+        || physical_context(0, true, false, Physical::DeathOccurrence),
+    )
+}
+
+// Captured from the staging transport's lethal ActorVitals delta.
+const LEGACY_LETHAL_PAYLOAD: &[u8] = &[0x10, 0xb9, 0x01, 0x18, 0x5a, 0x20, 0x5a, 0x28, 0x64];
+
+fn scenario(with_occurrence: bool) -> TestResult {
     world_scenario!(
         "death_publication",
         |h,
@@ -32,6 +66,18 @@ fn scenario() -> TestResult {
          owner,
          fence,
          admitted| {
+            let mut supported = vec![199, 382, 503, 584];
+            if with_occurrence {
+                supported.push(CAPABILITY_DEATH_OCCURRENCE_V1);
+            }
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+                    .ok_or("capability selection")?;
+            assert_eq!(
+                admitted.continuity.selected_capabilities.as_slice(),
+                supported
+            );
+            let pool = &h.pool;
             let death_cell = step_west(&mut owner, actor, session).await?;
             let temple = owner.home_temple(session).await.ok_or("home temple")?;
             assert_ne!(death_cell, temple);
@@ -68,6 +114,7 @@ fn scenario() -> TestResult {
                     assert!(states.player_death(&runtime, actor, session).is_some());
                 }
                 let mut death_revision = None;
+                let mut event_id = None;
                 loop {
                     let frame = read_frame(&mut client).await?;
                     let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -82,16 +129,38 @@ fn scenario() -> TestResult {
                         envelope.connection_generation(),
                         admitted.continuity.connection_generation
                     );
-                    let vitals = decode_actor_vitals(delta.payload).map_err(debug)?;
+                    let vitals =
+                        decode_actor_vitals_delta(delta.payload, with_occurrence).map_err(debug)?;
                     assert!(vitals.max_health > 0);
                     if let Some(revision) = death_revision {
                         assert_eq!(delta.base_revision, revision);
                         assert_eq!(vitals.health, vitals.max_health);
+                        assert_eq!(vitals.death_occurrence_id, None);
+                        if let Some(occurrence) = event_id {
+                            check_receipt_queries(&mut client, admitted, occurrence).await?;
+                        }
                         assert_eq!(position(observing_owner, actor).await?, temple);
                         return Ok(());
                     }
                     assert_eq!(vitals.health, 0, "the first vitals delta must show death");
                     assert_eq!(position(observing_owner, actor).await?, death_cell);
+                    if with_occurrence {
+                        let occurrence = vitals
+                            .death_occurrence_id
+                            .ok_or("negotiated death occurrence")?;
+                        let stored: Vec<u8> = sqlx::query_scalar(
+                            "SELECT uuid_send(death_occurrence_id) FROM game_character_death_receipts WHERE character_id = encode($1, 'hex')::uuid",
+                        )
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .fetch_one(pool)
+                        .await?;
+                        assert_eq!(occurrence.as_slice(), stored);
+                        event_id = Some(occurrence);
+                    } else {
+                        assert_eq!(vitals.death_occurrence_id, None);
+                        assert_eq!(delta.payload, LEGACY_LETHAL_PAYLOAD);
+                    }
+                    eprintln!("DEATH_PUBLICATION_EXECUTED with_occurrence={with_occurrence}");
                     death_revision = Some(delta.new_revision);
                 }
             };
@@ -109,4 +178,51 @@ fn scenario() -> TestResult {
             observed
         }
     )
+}
+
+async fn check_receipt_queries(
+    client: &mut tokio::io::DuplexStream,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    occurrence: [u8; 16],
+) -> TestResult {
+    use super::full_world_support::debug;
+
+    let first_id = admitted.continuity.next_command_id;
+    for (command_id, command_type) in [
+        (first_id, COMMAND_TYPE_DEATH_PROTECTION_QUERY),
+        (first_id + 1, COMMAND_TYPE_DEATH_REPORT_QUERY),
+    ] {
+        let request = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type,
+                payload: &[],
+            },
+        )
+        .map_err(debug)?;
+        write_frame(client, &request).await?;
+        loop {
+            let wire = read_frame(client).await?;
+            let envelope = decode_wire_envelope(&wire).map_err(debug)?;
+            if envelope.message_type() != MessageType::CommandResult {
+                continue;
+            }
+            let reply = decode_command_result(envelope.payload()).map_err(debug)?;
+            assert_eq!(reply.command_id, command_id);
+            assert_eq!(reply.status, CommandStatus::Accepted);
+            let protection = if command_type == COMMAND_TYPE_DEATH_PROTECTION_QUERY {
+                DeathProtectionReply::decode(reply.payload).and_then(|reply| reply.0)
+            } else {
+                DeathReportReply::decode(reply.payload)
+                    .and_then(|reply| reply.0)
+                    .map(|report| report.protection)
+            }
+            .ok_or("committed death receipt from routed query")?;
+            assert_eq!(protection.occurrence, occurrence);
+            break;
+        }
+    }
+    eprintln!("DEATH_OCCURRENCE_RECEIPT_QUERIES_EXECUTED 664 6331");
+    Ok(())
 }

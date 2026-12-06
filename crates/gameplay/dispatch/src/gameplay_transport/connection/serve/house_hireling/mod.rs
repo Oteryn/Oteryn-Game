@@ -628,6 +628,10 @@ impl State {
                 admitted.continuity.vitals_revision,
                 to,
                 &value,
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1),
             )
             .ok_or(ServeEnd::Disconnected)?;
             admitted.continuity.server_sequence = sequence;

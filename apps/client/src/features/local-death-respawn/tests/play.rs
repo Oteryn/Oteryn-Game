@@ -30,6 +30,7 @@ fn native_enter_acknowledges_respawn_through_normal_input_route()
 fn death_blocks_input_and_respawn_does_not_replay_pending_actions() -> Result<(), String> {
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    let occurrence = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
     let event = |health| {
         SessionEvent::ActorVitals(AppliedDelta {
             server_sequence: 1,
@@ -38,12 +39,14 @@ fn death_blocks_input_and_respawn_does_not_replay_pending_actions() -> Result<()
             value: ActorVitals {
                 health,
                 max_health: 150,
+                death_occurrence_id: (health == 0).then_some(occurrence),
                 ..Default::default()
             },
         })
     };
     view.arrow(StepDir::North);
     outbox.push(vec![event(0)]);
+    assert_eq!(link.actor_vitals().and_then(|v| v.death_occurrence_id), Some(occurrence));
     assert_eq!(view.tick(&link), Ok(()));
     assert!(view.hud_status().contains("You are dead"));
     link.request_combat(crate::combat_input::CombatCommand::Attack(

@@ -1647,18 +1647,30 @@ struct UseCapabilities {
     rune_use: bool,
 }
 
+fn vitals_delta_publishable(value: &ActorVitals, death_occurrence_selected: bool) -> bool {
+    !death_occurrence_selected
+        || value.health != 0
+        || value.max_health == 0
+        || value.death_occurrence_id.is_some()
+}
+
 fn vitals_delta(
     generation: u64,
     sequence: u64,
     from: u64,
     to: u64,
     value: &ActorVitals,
+    death_occurrence_selected: bool,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
     if from == 0 || to <= from {
         return None;
     }
-    let payload = encode_actor_vitals(value).ok()?;
+    let payload = oteryn_protocol_oteryn::actor_spell::encode_actor_vitals_delta(
+        value,
+        death_occurrence_selected,
+    )
+    .ok()?;
     let delta = encode_state_delta(
         generation,
         delta_sequence,

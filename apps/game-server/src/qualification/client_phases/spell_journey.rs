@@ -390,6 +390,7 @@ mod tests {
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let spoken = ChatOutcome {
             command_id: 1,
