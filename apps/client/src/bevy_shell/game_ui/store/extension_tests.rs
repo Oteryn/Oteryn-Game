@@ -133,6 +133,14 @@ async fn respond(peer: &mut DuplexStream, command: u64, payload: &[u8]) -> Resul
     Ok(())
 }
 
+async fn refuse(app: &mut App, peer: &mut DuplexStream, request: u64) -> ResultTest {
+    let frame = protocol::encode_command_result(1, request, request, CommandStatus::Rejected, b"")?;
+    write_frame(peer, &frame).await?;
+    until(|| link(app).is_ok_and(|link| !link.store_panel().pending)).await?;
+    app.update();
+    Ok(())
+}
+
 fn click_caption(app: &mut App, title: &str) -> ResultTest {
     let entity = app
         .world_mut()
@@ -284,35 +292,94 @@ fn cyclo5_store_refused_market_shortcut_search_stays_in_requested_catalogue() ->
                 click(&mut app, Kind::Close)?;
                 assert!(!link(&app)?.store_panel().open);
 
-                let play = link(&app)?;
-                play.market_set_open(true);
-                assert!(play.market_open_potions());
-                let potions = browse::Query {
+                let potions_query = browse::Query {
                     category: "consumables".into(),
                     search: "potion".into(),
                     sort: 0,
                     cursor: String::new(),
+                };
+                let potions = potions_query
+                    .encode()
+                    .map_err(|error| format!("{error:?}"))?;
+                for page_home in [true, false] {
+                    let play = link(&app)?;
+                    play.market_set_open(true);
+                    assert!(play.market_open_potions());
+                    let request = receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
+                    app.update();
+                    refuse(&mut app, &mut peer, request).await?;
+                    let shown = link(&app)?.store_panel().browser;
+                    assert!(shown.recent);
+                    assert_eq!(shown.page.as_ref(), Some(&home_page));
+                    assert_eq!(app.world().resource::<State>().fields[3], "potion");
+
+                    if page_home {
+                        click(&mut app, Kind::Page(1))?;
+                        let next = browse::Query {
+                            category: "featured".into(),
+                            search: String::new(),
+                            sort: 0,
+                            cursor: home_page.next.clone(),
+                        }
+                        .encode()
+                        .map_err(|error| format!("{error:?}"))?;
+                        let request =
+                            receive(&mut peer, browse::COMMAND_TYPE_RECENT, &next).await?;
+                        respond(&mut peer, request, &encoded).await?;
+                        until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
+                        app.update();
+                        click(&mut app, Kind::Search)?;
+                        let search = browse::Query {
+                            category: "featured".into(),
+                            search: "potion".into(),
+                            sort: 0,
+                            cursor: String::new(),
+                        }
+                        .encode()
+                        .map_err(|error| format!("{error:?}"))?;
+                        let request =
+                            receive(&mut peer, browse::COMMAND_TYPE_RECENT, &search).await?;
+                        respond(&mut peer, request, &encoded).await?;
+                        until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
+                        app.update();
+                        click(&mut app, Kind::Close)?;
+                    }
                 }
-                .encode()
-                .map_err(|error| format!("{error:?}"))?;
-                let request = receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
-                app.update();
-                let refusal = protocol::encode_command_result(
-                    1,
-                    request,
-                    request,
-                    CommandStatus::Rejected,
-                    b"",
-                )?;
-                write_frame(&mut peer, &refusal).await?;
+
+                click(&mut app, Kind::Search)?;
+                let retry = receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
+                let mut potions_page = page(250);
+                potions_page.categories.push(browse::Category {
+                    key: potions_query.category.clone(),
+                    parent: String::new(),
+                    title: "Consumables".into(),
+                });
+                potions_page.products[0].category = potions_query.category.clone();
+                potions_page.products[0].offer.title = "Potion from server".into();
+                potions_page.next = "potions-next".into();
+                let encoded = potions_page
+                    .encode()
+                    .map_err(|error| format!("Potions fixture page: {error:?}"))?;
+                respond(&mut peer, retry, &encoded).await?;
                 until(|| link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
                 app.update();
                 let shown = link(&app)?.store_panel().browser;
-                assert!(shown.recent);
-                assert_eq!(shown.page, Some(home_page));
-                assert_eq!(app.world().resource::<State>().fields[3], "potion");
-                click(&mut app, Kind::Search)?;
-                receive(&mut peer, browse::COMMAND_TYPE, &potions).await?;
+                let mut installed = store::Browser::default();
+                installed.category.clone_from(&potions_query.category);
+                installed.search.clone_from(&potions_query.search);
+                installed.page = Some(potions_page.clone());
+                assert_eq!(
+                    shown, installed,
+                    "the accepted retry leaves only the Potions page"
+                );
+                click(&mut app, Kind::Page(1))?;
+                let next = browse::Query {
+                    cursor: potions_page.next,
+                    ..potions_query
+                }
+                .encode()
+                .map_err(|error| format!("{error:?}"))?;
+                receive(&mut peer, browse::COMMAND_TYPE, &next).await?;
                 Ok(())
             })
     })

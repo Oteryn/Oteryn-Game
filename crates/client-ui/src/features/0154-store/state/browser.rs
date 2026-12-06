@@ -50,6 +50,12 @@ impl Default for Browser {
     }
 }
 
+impl Browser {
+    pub(super) fn clear_refused_browse(&mut self) {
+        self.refused_browse = None;
+    }
+}
+
 impl StorePanel {
     /// Search text for the editor when opening a filtered product view.
     pub fn browse_search_draft(&self) -> &str {
@@ -242,9 +248,6 @@ fn browse_page(
         },
     )?;
     // Keep the displayed page, query and cursor history together until the reply decodes.
-    if reset {
-        panel.browser.refused_browse = None;
-    }
     panel.browser.pending_browse = Some(PendingBrowse {
         request: BrowseRequest { query, recent },
         cursors,
@@ -299,6 +302,7 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
                 panel.catalogue = None;
             }
             let browser = &mut panel.browser;
+            browser.clear_refused_browse();
             if let Some(PendingBrowse {
                 request: BrowseRequest { query, recent },
                 cursors,

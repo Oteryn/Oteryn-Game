@@ -189,6 +189,14 @@ pub fn request(
     } else {
         store::decode_inbox_query(&command.payload)
     };
+    if matches!(
+        command.command_type,
+        COMMAND_TYPE_STORE_CATALOGUE_PAGE
+            | store::browse::COMMAND_TYPE
+            | store::browse::COMMAND_TYPE_RECENT
+    ) {
+        panel.browser.clear_refused_browse();
+    }
     panel.feedback = None;
     Some(command)
 }
@@ -233,6 +241,7 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             .map(|balance| panel.cosmetic_tokens = Some(balance)),
         COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             store::decode_catalogue_page(&result.payload).map(|v| {
+                panel.browser.clear_refused_browse();
                 if panel.catalogue_category == super::browser::BLESSINGS_CATEGORY
                     && panel.browser.category == super::browser::BLESSINGS_CATEGORY
                 {
