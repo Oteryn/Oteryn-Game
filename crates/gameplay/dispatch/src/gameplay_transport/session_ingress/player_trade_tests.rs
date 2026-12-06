@@ -75,7 +75,8 @@ fn player_trade_first_accept_waits_for_terminal_preflight_and_unknown_swap_recov
     assert!(commands.resumable(&admitted));
     admitted.continuity.connection_generation = 2;
     let mut stream = SessionCommandStream::open(Some(&commands), &admitted).ok_or("resume")?;
-    let CommandAction::Replay(frame) = stream.begin(2, 2, 2, false).map_err(|_| "replay")? else {
+    let CommandAction::Replay(frame, _) = stream.begin(2, 2, 2, false).map_err(|_| "replay")?
+    else {
         return Err("must replay original second accept".into());
     };
     let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
@@ -120,7 +121,7 @@ fn player_trade_first_accept_waits_for_terminal_preflight_and_unknown_swap_recov
     admitted.continuity.connection_generation = 3;
     let mut stream =
         SessionCommandStream::open(Some(&commands), &admitted).ok_or("resume refusal")?;
-    let CommandAction::Replay(frame) =
+    let CommandAction::Replay(frame, _) =
         stream.begin(3, 3, 4, false).map_err(|_| "replay refusal")?
     else {
         return Err("must replay original refusal".into());

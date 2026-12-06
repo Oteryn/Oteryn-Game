@@ -121,7 +121,7 @@ fn house_podium_dispatch_malformed_query_closes_connection() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
+fn house_podium_dispatch_unavailable_target_sequences_rejection() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -130,7 +130,7 @@ fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
+fn house_podium_dispatch_busy_guard_sequences_rejection() -> TestResult {
     postgres_case(
         "house_podium_guard_busy",
         Case::GuardBusy(wire::COMMAND_QUERY),
@@ -138,7 +138,7 @@ fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_projection_result() -> TestResult {
+fn house_podium_dispatch_busy_guard_sequences_projection_rejection() -> TestResult {
     postgres_case(
         "house_podium_projection_guard_busy",
         Case::GuardBusy(wire::COMMAND_PROJECTION),
@@ -517,7 +517,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 ConnectionEnd::AdmittedThenDisconnected(_)
             ));
             assert!(!result.protocol_error);
-            assert!(result.replies.is_empty());
+            assert_eq!(result.replies, [(command, CommandStatus::Rejected, Vec::new())]);
+            assert_eq!(result.steps, 0);
+            assert_eq!(admitted.continuity.next_command_id, command + 1);
             if matches!(case, Case::GuardBusyResume) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;

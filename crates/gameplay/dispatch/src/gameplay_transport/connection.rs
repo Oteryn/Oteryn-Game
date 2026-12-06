@@ -138,7 +138,7 @@ pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
     }
 }
 
-mod serve;
+pub(crate) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 #[cfg(test)]

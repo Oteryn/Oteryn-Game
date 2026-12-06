@@ -5,7 +5,7 @@ use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
 };
 use oteryn_protocol_oteryn::{
-    chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
+    chat::COMMAND_TYPE_CHAT_INTENT,
     forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
 };
 
@@ -71,7 +71,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let budget = decode_wire_envelope(&input.frame)
+    let deadline = decode_wire_envelope(&input.frame)
         .ok()
         .and_then(|envelope| envelope.client_command(session.generation).ok())
         .and_then(|command| match command.command_type {
@@ -83,17 +83,32 @@ where
                 Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
             }
             _ => None,
-        });
-    if let Some(budget) = budget {
-        let deadline = input.received_at + budget;
-        return crate::gameplay_transport::within_operation(
-            deadline,
-            Box::pin(execute_inner(stream, authority, session, input, replayed)),
-        )
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?;
+        })
+        .map(|budget| input.received_at + budget);
+    let execution = start_execute_inner(stream, authority, session, input, replayed);
+    if let Some(deadline) = deadline {
+        return crate::gameplay_transport::within_operation(deadline, execution)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
     }
-    Box::pin(execute_inner(stream, authority, session, input, replayed)).await
+    execution.await
+}
+
+// Drop the construction frame before polling the future that owns the
+// pre-dispatch hooks and command execution.
+#[inline(never)]
+fn start_execute_inner<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    input: inbound::Input,
+    replayed: Option<Option<Dispatch>>,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(execute_inner(stream, authority, session, input, replayed))
 }
 
 // Construct the generated route off the command poll frame and pass only
@@ -115,32 +130,6 @@ where
         command,
         route::execute(stream, authority, session, command, outcome),
     ))
-}
-
-async fn reconcile_bank(
-    authority: &impl FreshAdmissionAuthority,
-    session: &mut ServeState,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<Option<NpcTalkOutcome>, ServeEnd> {
-    let outcome = authority
-        .resume_npc_bank(
-            session.actor,
-            UseCommand {
-                game_session_id: session.admitted.game_session_id,
-                command_id: command.command_id,
-                item_fence: session.admitted.item_fence,
-            },
-        )
-        .await;
-    if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
-        operator_event(&format!(
-            "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
-            command.command_type, command.command_id,
-        ));
-        return Err(ServeEnd::Disconnected);
-    }
-    session.reconcile_original_bank = false;
-    Ok(outcome)
 }
 
 async fn execute_inner<S, A>(
@@ -200,17 +189,10 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
-    // Charge network commands, including replays, but never the server's delayed step.
-    // A full window backpressures reads for at most one second. The bounded held-frame
-    // queue and frame reader remain the only buffering; no work reaches the owner yet.
-    let limited = if buffered_original {
-        false
-    } else {
-        session.integrity.admit().await
-    };
-    match session.commands.begin(
-        command.command_id,
-        session.generation,
+    use crate::gameplay_transport::session_ingress::CommandAction;
+    let retry_bank = match session.commands.begin_command(
+        command,
+        &session.admitted,
         session.sequence,
         buffered_original,
     ) {
@@ -226,80 +208,152 @@ where
             };
             return Err(ServeEnd::Closed(error));
         }
-        Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
-            session.sequence += 1; // begin checked the successor before encoding the replay.
+        Ok(CommandAction::Replay(frame, binding)) => {
+            if !buffered_original {
+                session.integrity.admit().await;
+            }
             session.admitted.continuity.server_sequence = session.sequence;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::Disconnected);
+            let result = outbound::replay(
+                stream,
+                authority,
+                &mut session.admitted,
+                command.command_id,
+                frame,
+                &binding,
+            )
+            .await;
+            session.sequence = session.admitted.continuity.server_sequence;
+            return result;
+        }
+        Ok(CommandAction::Pending) => {
+            if !buffered_original {
+                session.integrity.admit().await;
             }
             return Ok(());
         }
-        Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
-        Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
-    }
-    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
-        session
-            .commands
-            .mark_chat(command.command_id)
-            .ok_or(ServeEnd::Disconnected)?;
-    }
+        Ok(CommandAction::RetryBank) => true,
+        Ok(CommandAction::Execute) => false,
+    };
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    if forge_world_open
+    if !retry_bank
+        && forge_world_open
         && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
             || ForgeWorldOpenRequest::decode(command.payload).is_none())
     {
+        if !buffered_original {
+            session.integrity.admit().await;
+        }
+        // Ingress has already handled retained and pending IDs. This refusal consumes
+        // the first new ID on resume, so Bank reconciliation cannot move to its successor.
         session.reconcile_original_bank = false;
         return refuse_forge_before_input(stream, authority, session, command).await;
     }
-    let selected_hotkey = command.command_type
-        == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type);
-    // A covered replacement cannot claim a retained Bank command's ID. Reconcile
-    // before its read-only probe, leaving ordinary command admission in place.
-    let (early_bank, bank_permit) =
-        if session.reconcile_original_bank && receipt_selected(session, command.command_type) {
-            let Some(permit) = authority
-                .enter_input(session.admitted.game_session_id)
-                .await
-            else {
-                return Err(ServeEnd::Disconnected);
-            };
-            let outcome = reconcile_bank(authority, session, command).await?;
-            let bank_permit = outcome.is_some().then_some(permit);
-            (outcome, bank_permit)
-        } else {
-            (None, None)
-        };
-    let replayed = if early_bank.is_some() || session.reconcile_original_bank {
-        None
-    } else if let Some(replayed) = replayed {
-        replayed
-    } else {
-        routing::receipt::replay(authority, &session.admitted, command).await
-    };
-    if let Some(mut dispatch) = replayed {
-        session.sequence = session
-            .sequence
-            .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
-        session.admitted.continuity.server_sequence = session.sequence;
-        let result = result::encode(session, command, &mut dispatch)?;
-        session
-            .commands
-            .terminalize_with(command.command_id, &result, || {
-                authority
-                    .player_trade_terminalized(session.admitted.game_session_id, command.command_id)
-            })
-            .ok_or(ServeEnd::Disconnected)?;
-        session.admitted.continuity.next_command_id = session.commands.next_command_id();
-        return outbound::write_frame(stream, &result)
+    // Resolve the original Bank operation before probing a replacement's receipt.
+    let mut bank_permit = if session.reconcile_original_bank {
+        authority
+            .enter_input(session.admitted.game_session_id)
             .await
-            .map_err(|_| ServeEnd::Disconnected);
+    } else {
+        None
+    };
+    let retained_bank = if session.reconcile_original_bank {
+        let bank = if bank_permit.is_some() {
+            authority
+                .resume_npc_bank(
+                    session.actor,
+                    UseCommand {
+                        game_session_id: session.admitted.game_session_id,
+                        command_id: command.command_id,
+                        item_fence: session.admitted.item_fence,
+                    },
+                )
+                .await
+        } else {
+            None
+        };
+        if bank_permit.is_none() || bank.as_ref().is_some_and(|outcome| outcome.unknown) {
+            drop(bank_permit);
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
+            ));
+            let payload =
+                result::unavailable_payload(command.command_type, session.selected_capabilities)?;
+            return reject(
+                stream,
+                session,
+                command.command_id,
+                &payload,
+                outbound::RejectionRetention::PendingBank,
+            )
+            .await;
+        }
+        session.reconcile_original_bank = false;
+        if bank.is_some() {
+            session
+                .commands
+                .bind_reconciled_bank(command.command_id)
+                .ok_or(ServeEnd::Disconnected)?;
+        }
+        bank
+    } else {
+        None
+    };
+    if retained_bank.is_none() {
+        drop(bank_permit.take());
+        let replayed = match replayed {
+            Some(replayed) => replayed,
+            None => routing::receipt::replay(authority, &session.admitted, command).await,
+        };
+        if let Some(mut dispatch) = replayed {
+            if !buffered_original {
+                session.integrity.admit().await;
+            }
+            session.sequence = session
+                .sequence
+                .checked_add(1)
+                .ok_or(ServeEnd::Disconnected)?;
+            session.admitted.continuity.server_sequence = session.sequence;
+            let result = result::encode(session, command, &mut dispatch)?;
+            session
+                .commands
+                .terminalize_with(command.command_id, &result, || {
+                    authority.player_trade_terminalized(
+                        session.admitted.game_session_id,
+                        command.command_id,
+                    )
+                })
+                .ok_or(ServeEnd::Disconnected)?;
+            session.admitted.continuity.next_command_id = session.commands.next_command_id();
+            return outbound::write_frame(stream, &result)
+                .await
+                .map_err(|_| ServeEnd::Disconnected);
+        }
     }
-    if limited && early_bank.is_none() && !session.reconcile_original_bank {
+    // Charge the network command after the original or durable receipt probe.
+    // The server's delayed step is never charged a second time.
+    let limited = !buffered_original && session.integrity.admit().await;
+    let command_selected = session
+        .selected_capabilities
+        .command_selected(command.command_type);
+    if !command_selected && retained_bank.is_none() {
+        let payload =
+            result::unavailable_payload(command.command_type, session.selected_capabilities)?;
+        return reject(
+            stream,
+            session,
+            command.command_id,
+            &payload,
+            outbound::RejectionRetention::Terminal,
+        )
+        .await;
+    }
+    let selected_hotkey = command_selected
+        && command.command_type == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
+    // A retained unknown Bank operation must reconcile its original outcome. Rejecting it
+    // here could hide committed money work. A replay above always keeps its retained result.
+    if limited && retained_bank.is_none() {
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
@@ -330,106 +384,85 @@ where
         )
         .await;
     }
-    // Read/coalesce only before the input permit and before any equipment writer starts.
-    let replaced = if early_bank.is_some() {
-        false
-    } else {
-        super::hotkey_equip::replaced(
+    // Coalesce before obtaining the input permit. A retained original Bank lookup
+    // never runs the replacement's coalescing or input effects.
+    let replaced = retained_bank.is_none()
+        && super::hotkey_equip::replaced(
             stream,
             authority,
             session,
             command,
             tokio::time::Instant::now().saturating_duration_since(received_at),
         )
-        .await?
+        .await?;
+    let mut input_permit = if retained_bank.is_some() {
+        bank_permit
+    } else {
+        authority
+            .enter_input(session.admitted.game_session_id)
+            .await
     };
-    let mut input_permit = match bank_permit {
-        Some(permit) => Some(permit),
-        None => {
-            authority
-                .enter_input(session.admitted.game_session_id)
-                .await
+    if retained_bank.is_none() {
+        let input_unavailable = input_permit.is_none();
+        let guard = if input_unavailable || retry_bank || !command_selected {
+            GuardOutcome::Unavailable
+        } else {
+            guards(authority, &mut session.admitted, command).await
+        };
+        // The Forge client decodes its Busy status from an accepted domain reply.
+        if forge_world_open && (input_unavailable || guard == GuardOutcome::Busy) {
+            drop(input_permit);
+            return refuse_forge_before_input(stream, authority, session, command).await;
         }
-    };
-    let guard_deferred = early_bank.is_none()
-        && input_permit.is_some()
-        && !guards(authority, &mut session.admitted, command).await?;
-    if guard_deferred && !session.reconcile_original_bank {
-        drop(input_permit.take());
+        if guard != GuardOutcome::Ready
+            || !training_ready(authority, session.admitted, command).await
+        {
+            drop(input_permit);
+            if selected_hotkey && input_unavailable {
+                RejectionStage::InputUnavailable.log(command.command_id);
+            }
+            let payload =
+                result::unavailable_payload(command.command_type, session.selected_capabilities)?;
+            return reject(
+                stream,
+                session,
+                command.command_id,
+                &payload,
+                outbound::RejectionRetention::Terminal,
+            )
+            .await;
+        }
+        if command.command_type
+            == oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+        {
+            return super::house_transfer::execute(
+                stream,
+                authority,
+                session,
+                command,
+                input_permit,
+            )
+            .await;
+        }
     }
-
+    if command.command_type == COMMAND_TYPE_CHAT_INTENT && retained_bank.is_none() {
+        session
+            .commands
+            .mark_chat(command.command_id)
+            .ok_or(ServeEnd::Disconnected)?;
+    }
     // Count a newly received action once, never its retained replay or delayed step.
     let activity_at = authority.gameplay_idle_now();
     let gameplay_activity = !buffered_original
+        && retained_bank.is_none()
         && super::super::gameplay_idle::meaningful(
             command,
             session.selected_capabilities.as_slice(),
         );
-    // Unknown command types and malformed payloads have no effect. The result payload
-    // belongs to the command type, so an unregistered type gets none. USE_INTENT (command
-    // type 2, USE-WIRE-V1 #162 5868482467) is dispatched under the same FND-02 CommandId
-    // session ingress above for every command. A reserved CommandId never becomes a
-    // second operation, including across a same-GameSession connection replacement.
-    // Spell retries likewise never cast or pay a second time (SPELL-D3).
-    // ACCOUNT_ACHIEVEMENTS_QUERY (command type 10, display contract D223-D228) is a read of
-    // the session's own account: the admitted controller's, never the payload's; a session
-    // without a controller binding has none and is REJECTED.
-
-    // LOGOUT-RL-01: a second logout read before the first one's result.
-    let second_logout = false;
-    // A read that failed while a logout ran: the peer is gone once the result is written.
-    let lost_while_logging_out = false;
-    // CAP-NEG-1: a command type owned by a capability the session did not select is refused
-    // like an unregistered one, before any decode or authority call.
-    // OPS-SAVE-2: the permit is held while the command runs, not while its result is
-    // written, so the shutdown snapshot waits for the effect only.
-    if input_permit.is_some()
-        && early_bank.is_none()
-        && !guard_deferred
-        && command.command_type
-            == oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        return super::house_transfer::execute(stream, authority, session, command, input_permit)
-            .await;
-    }
-    let retained_bank = if session.reconcile_original_bank {
-        if input_permit.is_none() {
-            // The original operation remains pending when authority cannot reconcile it.
-            return Err(ServeEnd::Disconnected);
-        }
-        reconcile_bank(authority, session, command).await?
-    } else {
-        early_bank
-    };
-    if guard_deferred && retained_bank.is_none() {
-        drop(input_permit.take());
-    }
-    let npc_relocation = None;
-    use oteryn_protocol_oteryn::loop_training::{
-        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
-    };
-    let training_action = command.command_type != COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE
-        || (session
-            .selected_capabilities
-            .command_selected(command.command_type)
-            && decode_offline_training_skill(command.payload).is_ok());
-    if input_permit.is_some()
-        && retained_bank.is_none()
-        && !guard_deferred
-        && training_action
-        && !authority
-            .training_activity(session.admitted, command.command_type)
-            .await
-    {
-        return Err(ServeEnd::Disconnected);
-    }
     let mut outcome = CommandOutcome {
-        second_logout,
-        lost_while_logging_out,
-        npc_relocation,
+        second_logout: false,
+        lost_while_logging_out: false,
+        npc_relocation: None,
         training_logged_out: false,
     };
     let mut before_use =
@@ -476,19 +509,6 @@ where
             },
             outcome.inventory_changed,
         )
-    } else if forge_world_open && input_permit.is_none() {
-        routing::forge_world_open::refusal(session.admitted, command.payload)
-    } else if input_permit.is_none()
-        || !session
-            .admitted
-            .continuity
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        if selected_hotkey {
-            RejectionStage::InputUnavailable.log(command.command_id);
-        }
-        Dispatch::Unregistered
     } else if replaced {
         RejectionStage::Superseded.log(command.command_id);
         Dispatch::ItemMove(
@@ -660,37 +680,7 @@ where
     session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
-    // Encode typed guard refusals without running their post-dispatch effects.
-    let result = if guard_deferred
-        && matches!(dispatch, Dispatch::Unregistered)
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        let mut refusal = match command.command_type {
-            COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
-                ChatIntentResult {
-                    disposition: ChatDisposition::Rejected,
-                    wait_seconds: 0,
-                },
-                None,
-            ),
-            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
-                Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
-            }
-            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
-            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
-                Dispatch::Reply(
-                    crate::foundation::CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                )
-            }
-            _ => Dispatch::Unregistered,
-        };
-        result::encode(session, command, &mut refusal)?
-    } else {
-        result::encode(session, command, &mut dispatch)?
-    };
+    let result = result::encode(session, command, &mut dispatch)?;
     outbound::finish(
         stream,
         authority,
@@ -713,6 +703,42 @@ where
         .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
+}
+
+async fn reject(
+    stream: &mut (impl AsyncWrite + Unpin),
+    session: &mut ServeState,
+    command_id: u64,
+    payload: &[u8],
+    retention: outbound::RejectionRetention,
+) -> Result<(), ServeEnd> {
+    session.admitted.continuity.server_sequence = session.sequence;
+    let result = outbound::reject_parked_or_unavailable(
+        stream,
+        &mut session.admitted,
+        &mut session.commands,
+        command_id,
+        payload,
+        retention,
+    )
+    .await;
+    session.sequence = session.admitted.continuity.server_sequence;
+    result
+}
+
+pub(super) async fn training_ready(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> bool {
+    use oteryn_protocol_oteryn::loop_training::{
+        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
+    };
+    (command.command_type == COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE
+        && decode_offline_training_skill(command.payload).is_err())
+        || authority
+            .training_activity(admitted, command.command_type)
+            .await
 }
 
 async fn refuse_forge_before_input(
@@ -804,12 +830,19 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
     Ok(())
 }
 
-/// Keep holder contention distinct from lost authority in both command loops.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GuardOutcome {
+    Ready,
+    Busy,
+    Unavailable,
+}
+
+/// Prove the input's current transfer ownership before dispatch.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
+) -> GuardOutcome {
     use crate::gameplay_transport::charm_progression::observe_guard;
 
     let house_input = match admitted.continuity.house_input_pending {
@@ -839,22 +872,18 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
-        return Ok(true);
+        return GuardOutcome::Ready;
     };
-    let kind = match error {
-        crate::durability::DurabilityError::RootUnavailable => "holder_busy",
-        crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
-        _ => {
-            operator_event(&format!(
-                "event=command_guard_failed guard={guard} command_type={} command_id={}",
-                command.command_type, command.command_id,
-            ));
-            return Err(ServeEnd::Disconnected);
+    let (kind, outcome) = match error {
+        crate::durability::DurabilityError::RootUnavailable => ("holder_busy", GuardOutcome::Busy),
+        crate::durability::DurabilityError::RootPassDeadlineExceeded => {
+            ("deadline", GuardOutcome::Busy)
         }
+        _ => ("unavailable", GuardOutcome::Unavailable),
     };
     operator_event(&format!(
-        "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
+        "event=command_guard_refused guard={guard} kind={kind} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
-    Ok(false)
+    outcome
 }

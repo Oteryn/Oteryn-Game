@@ -130,7 +130,7 @@ pub(super) async fn recover_source_use(
     assert!(commands.resumable(admitted));
     let mut resumed = SessionCommandStream::open(Some(commands), admitted)
         .ok_or("reopen after retained source recovery")?;
-    let CommandAction::Replay(frame) = resumed
+    let CommandAction::Replay(frame, _) = resumed
         .begin(command_id, generation, sequence + 1, false)
         .map_err(debug)?
     else {

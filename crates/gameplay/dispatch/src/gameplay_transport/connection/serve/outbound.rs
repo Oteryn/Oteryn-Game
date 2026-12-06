@@ -59,6 +59,112 @@ pub(super) fn movement_effect_visible(
     }
 }
 
+async fn authorize_retained_command(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
+    frame: &[u8],
+) -> bool {
+    if !binding.matches(&admitted) {
+        return false;
+    }
+    let Some(badges) = binding.badges_in_reply(frame) else {
+        return false;
+    };
+    authority
+        .reauthorize_retained_reply(admitted, binding.target, &badges)
+        .await
+}
+
+pub(super) async fn replay(
+    stream: &mut (impl AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    frame: Vec<u8>,
+    binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
+) -> Result<(), ServeEnd> {
+    admitted.continuity.server_sequence += 1; // Ingress checked the successor.
+    let frame = if authorize_retained_command(authority, *admitted, binding, &frame).await {
+        frame
+    } else {
+        use oteryn_protocol_oteryn::character_info::{
+            CAPABILITY_CHARACTER_INFO_REFUSAL_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoRefusal,
+        };
+        let selected = admitted.continuity.selected_capabilities;
+        let payload = if binding.command_type == COMMAND_TYPE_CHARACTER_INFO
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_CHARACTER_INFO_REFUSAL_V1)
+        {
+            vec![CharacterInfoRefusal::AuthorizationDenied as u8]
+        } else {
+            super::result::unavailable_payload(binding.command_type, selected)?
+        };
+        oteryn_protocol_oteryn::encode_command_result(
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            command_id,
+            CommandStatus::Rejected,
+            &payload,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?
+    };
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RejectionRetention {
+    Terminal,
+    PendingBank,
+}
+
+/// Publish a sequenced rejection for a command that could not reach its owner.
+/// A Bank lookup with an unknown outcome keeps its original reservation.
+pub(crate) async fn reject_parked_or_unavailable(
+    stream: &mut (impl AsyncWrite + Unpin),
+    admitted: &mut AdmittedSession,
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    command_id: u64,
+    payload: &[u8],
+    retention: RejectionRetention,
+) -> Result<(), ServeEnd> {
+    let sequence = admitted
+        .continuity
+        .server_sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let result = oteryn_protocol_oteryn::encode_command_result(
+        admitted.continuity.connection_generation,
+        sequence,
+        command_id,
+        CommandStatus::Rejected,
+        payload,
+    )
+    .map_err(|_| ServeEnd::Disconnected)?;
+    match retention {
+        RejectionRetention::Terminal => {
+            commands
+                .terminalize(command_id, &result)
+                .ok_or(ServeEnd::Disconnected)?;
+            admitted.continuity.next_command_id = commands.next_command_id();
+        }
+        RejectionRetention::PendingBank => {
+            commands
+                .park_bank(command_id, sequence)
+                .ok_or(ServeEnd::Disconnected)?;
+            admitted.continuity.next_command_id = command_id;
+        }
+    }
+    admitted.continuity.server_sequence = sequence;
+    write_frame(stream, &result)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
 pub(super) async fn finish<S, A>(
     stream: &mut S,
     authority: &A,

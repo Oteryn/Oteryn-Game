@@ -59,7 +59,7 @@ fn activity_recovery_never_erases_command_or_result_truth() -> Result<(), Box<dy
     let mut resumed = SessionCommandStream::open(Some(&owner), &admitted).ok_or("resume")?;
     assert!(matches!(
         resumed.begin(1, 2, 1, false),
-        Ok(CommandAction::Replay(_))
+        Ok(CommandAction::Replay(..))
     ));
     Ok(())
 }
@@ -246,7 +246,7 @@ fn session_ingress_reserves_terminalizes_evicts_and_recovers()
     let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("recover")?;
     assert!(matches!(
         stream.begin(1, 2, 9, false),
-        Ok(CommandAction::Replay(_))
+        Ok(CommandAction::Replay(..))
     ));
     assert!(matches!(
         stream.begin(2, 2, 10, false),
@@ -260,7 +260,7 @@ fn session_ingress_reserves_terminalizes_evicts_and_recovers()
     ));
     assert!(matches!(
         stream.begin(2, 2, 11, false),
-        Ok(CommandAction::Replay(_))
+        Ok(CommandAction::Replay(..))
     ));
     drop(stream);
     admitted.continuity.next_command_id = 3;
@@ -456,7 +456,7 @@ fn session_ingress_npc_recovery_requires_the_original_inactive_reservation()
         admitted.continuity.connection_generation = 2;
         let mut resumed =
             SessionCommandStream::open(Some(&owner), &admitted).ok_or("resumed stream")?;
-        let CommandAction::Replay(frame) = resumed
+        let CommandAction::Replay(frame, _) = resumed
             .begin(1, 2, 1, false)
             .map_err(|_| "original replay")?
         else {

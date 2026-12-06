@@ -22,7 +22,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
         let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
         if super::super::character_progression::assert_item_only_fence(&mut tx,&fence,&node).await?.is_err() {return Ok(Err(CharacterAuthorityError::Rejected));}
-        let allowed:bool=sqlx::query_scalar(VISIBLE_SQL).bind(fence.character_id.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+        let allowed:bool=character_visible(&mut tx, fence.character_id, target).await?;
         if !allowed {return Ok(Err(CharacterAuthorityError::Rejected));}
         let Some(row)=sqlx::query("SELECT offence,offence_augments,sample_revision,offence_augments_revision FROM game_character_cyclopedia_combat WHERE character_id=encode($1,'hex')::uuid").bind(target.as_bytes().as_slice()).fetch_optional(&mut *tx).await? else {return Ok(Err(CharacterAuthorityError::Rejected));};
         let bytes:Vec<u8>=row.try_get("offence")?;let Ok(stats)=CombatStats::decode(&bytes) else {return Ok(Err(CharacterAuthorityError::Rejected));};

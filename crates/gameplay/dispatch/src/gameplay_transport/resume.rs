@@ -1370,6 +1370,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if reset_cooldowns {
             self.kooldown_aid_notice(session_id);
         }
+        if let Ok(generation) = ConnectionGeneration::new(successor) {
+            self.states
+                .command_ingress
+                .rebind_retained_reply_after_resume(session_id, predecessor, generation);
+        }
         self.forget_lost(session_id, predecessor);
         Ok(())
     }

@@ -1,0 +1,18 @@
+{
+  "mechanic": "0738-cyclopedia-character-achievement-filter",
+  "kind": "handlers",
+  "id": "0738-cyclopedia-character-achievement-filter-query",
+  "status": "unsupported",
+  "commands": [
+    6478
+  ],
+  "direction": "client_to_server",
+  "reason": "Native Character achievement filter controls are outside the server slice.",
+  "not_applicable": {
+    "state": "The response uses the existing rich Character achievement page.",
+    "protocol": "The native client has no sender for command 6478.",
+    "view": "The existing Character achievement view displays the rich page.",
+    "input": "Completion filter controls belong to the client lane.",
+    "settings": "Completion is selected per request."
+  }
+}

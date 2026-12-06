@@ -128,7 +128,7 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
 }
 
 #[test]
-fn unresolved_original_bank_work_never_sequences_a_replacement_command()
+fn unresolved_original_bank_work_rejects_without_dispatching_replacement()
 -> Result<(), Box<dyn Error>> {
     run(async {
         let authority = RetainedBankOutcomeFixture {
@@ -149,7 +149,12 @@ fn unresolved_original_bank_work_never_sequences_a_replacement_command()
             )],
         )
         .await?;
-        assert_eq!(frames, baseline_at(RESUMED_GENERATION));
+        let mut expected = baseline_at(RESUMED_GENERATION);
+        expected.push(encode_command_result(
+            RESUMED_GENERATION, 1, 1, CommandStatus::Rejected,
+            &oteryn_protocol_oteryn::world_spatial::encode_step_outcome(&[], StepDisposition::Rejected, 0),
+        )?);
+        assert_eq!(frames, expected);
         assert_eq!(*authority.replacement_steps.borrow(), 0);
         assert!(
             matches!(end,ConnectionEnd::AdmittedThenDisconnected(admitted) if admitted.continuity.next_command_id==1)
@@ -159,7 +164,7 @@ fn unresolved_original_bank_work_never_sequences_a_replacement_command()
 }
 
 #[test]
-fn closed_input_gate_holds_unclassified_original_bank_command() -> Result<(), Box<dyn Error>> {
+fn closed_input_gate_rejects_unclassified_original_bank_command() -> Result<(), Box<dyn Error>> {
     run(async {
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::new(Vec::new()),
@@ -179,7 +184,12 @@ fn closed_input_gate_holds_unclassified_original_bank_command() -> Result<(), Bo
             )],
         )
         .await?;
-        assert_eq!(frames, baseline_at(RESUMED_GENERATION));
+        let mut expected = baseline_at(RESUMED_GENERATION);
+        expected.push(encode_command_result(
+            RESUMED_GENERATION, 1, 1, CommandStatus::Rejected,
+            &oteryn_protocol_oteryn::world_spatial::encode_step_outcome(&[], StepDisposition::Rejected, 0),
+        )?);
+        assert_eq!(frames, expected);
         assert!(authority.commands.borrow().is_empty());
         assert_eq!(*authority.replacement_steps.borrow(), 0);
         assert!(
