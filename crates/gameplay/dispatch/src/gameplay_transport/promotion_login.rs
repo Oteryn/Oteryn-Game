@@ -12,7 +12,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::DurabilityError;
         use crate::durability::character_progression::CharacterProgressionError;
         let budget = AdmissionRetryBudget::for_root(&session, self.root);
-        let promoted = budget
+        let promoted = match budget
             .retry_command_guard(async || {
                 let fence = self
                     .current_quest_fence_durable(session)
@@ -28,7 +28,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
             })
             .await
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
+        {
+            Ok(promoted) => promoted,
+            Err(error) if checkout_outcome(&error).is_some() => {
+                // Admission already committed. Keep the session when the holder
+                // stays busy through the bounded promotion snapshot read.
+                operator_event("event=promotion_login_snapshot_unavailable reason=busy_holder");
+                return Ok(());
+            }
+            Err(_) => return Err(AdmissionRefusal::Unavailable),
+        };
         let account = self
             .states
             .premium_sessions
