@@ -1330,7 +1330,7 @@ async fn assert_contended_inbox_resume(
     let fence = admitted.item_fence.ok_or("original Inbox fence")?;
     let ingress = &owner.states.command_ingress;
     let (pending, wire, _) = ingress
-        .pending_use_receipt(admitted.game_session_id)
+        .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
         .flatten()
         .ok_or("pending Inbox move")?;
     assert_eq!(pending, reference);

@@ -16,7 +16,8 @@ use crate::combat_pickup::PickupContentError;
 use crate::durability::DurabilityError;
 use crate::durability::item_transfer::{CommittedItemTransfer, TransferShape};
 use crate::foundation::{
-    ChannelId, CommandStatus, GameSessionId, WorldId, encode_command_result, encode_state_delta,
+    ChannelId, CommandStatus, GameSessionId, WorldId, decode_wire_envelope, encode_command_result,
+    encode_state_delta,
 };
 use oteryn_protocol_oteryn::container_tree::{
     CAPABILITY_CONTAINER_TREE_V1, CAPABILITY_CONTAINER_TREE_V1_REQUIRES,
@@ -807,7 +808,7 @@ fn unknown_transfer_disconnects_but_unreadable_backpack_preserves_commit() -> Te
             );
         assert_eq!(
             step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::IssuedUnknown
         );
         let authority = MoveAuthority::new(
             Replay::Nothing,
@@ -1416,7 +1417,7 @@ fn a_refused_loop_move_answers_its_outcome_without_deltas() -> TestResult {
                 (LoopMoveResult::Refused(Refusal::Overweight), Some(outcome)) => {
                     ItemMoveStep::Refused(outcome, RefusalDetail::NotEnoughCapacity)
                 }
-                (_, outcome) => outcome.map_or(ItemMoveStep::Disconnect, result),
+                (_, outcome) => outcome.map_or(ItemMoveStep::IssuedUnknown, result),
             };
             assert_eq!(
                 step(&authority, &mut view, &payload, selection).await,
@@ -1518,7 +1519,7 @@ fn unknown_equipment_move_disconnects_but_unreadable_slots_preserve_commit() -> 
                 EQUIP
             )
             .await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::IssuedUnknown
         );
         let authority = MoveAuthority::new(Replay::Nothing, Vec::new()).equipping(
             shown,
@@ -1763,7 +1764,7 @@ fn a_command_that_committed_before_a_reconnect_answers_moved_with_its_stale_hand
 }
 
 #[test]
-fn an_unknown_outcome_ends_the_connection_before_the_command_id_advances() -> TestResult {
+fn an_unreadable_receipt_returns_a_sequenced_refusal() -> TestResult {
     run(async {
         let carried = ItemViewContinuity {
             open_corpse: Some(corpse(7)),
@@ -1786,10 +1787,17 @@ fn an_unknown_outcome_ends_the_connection_before_the_command_id_advances() -> Te
             )?],
         )
         .await?;
-        assert_eq!(ended(end)?.next_command_id, 1);
-        // Only the snapshot was written.
-        let (_, snapshot) = serve(&authority, session(carried)?, &[]).await?;
-        assert_eq!(frames, snapshot);
+        assert_eq!(ended(end)?.next_command_id, 2);
+        let frame = decode_wire_envelope(frames.last().ok_or("sequenced refusal")?)?;
+        let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+        assert_eq!(result.command_id, 1);
+        assert_eq!(result.status, CommandStatus::Rejected);
+        assert_eq!(
+            oteryn_protocol_oteryn::item_view::decode_item_move_result(result.payload)
+                .map_err(fault)?,
+            ItemMoveOutcome::Rejected,
+        );
+        assert!(authority.takes.borrow().is_empty());
         Ok(())
     })
 }

@@ -53,11 +53,18 @@ pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     InboxWithdrawal([u8; 16]),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ItemMoveIdentity {
+    command_type: u32,
+    fence: Option<CurrentCharacterItemFence>,
+}
+
 pub(in crate::gameplay_transport) struct PendingUseReceipt {
     pub command: CommandRef,
     pub wire: Vec<u8>,
     pub receipt: Option<UseReceipt>,
     pub awaiting_receipt: bool,
+    item_move: Option<ItemMoveIdentity>,
 }
 
 #[derive(Clone, Copy)]
@@ -145,6 +152,34 @@ impl SessionCommands {
         command: CommandRef,
         wire: &[u8],
     ) -> Option<()> {
+        self.bind_use(command, wire, None)
+    }
+
+    /// Bind the original wire and a recovery owner together before an item writer can run.
+    pub(in crate::gameplay_transport) fn bind_item_move(
+        &self,
+        admitted: &super::AdmittedSession,
+        view: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Option<()> {
+        self.bind_use(
+            CommandRef::new(
+                admitted.game_session_id,
+                CommandId::new(view.command_id).ok()?,
+            ),
+            view.payload,
+            Some(ItemMoveIdentity {
+                command_type: view.command_type,
+                fence: admitted.item_fence,
+            }),
+        )
+    }
+
+    fn bind_use(
+        &self,
+        command: CommandRef,
+        wire: &[u8],
+        item_move: Option<ItemMoveIdentity>,
+    ) -> Option<()> {
         let commands = self.0.lock().ok()?;
         let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
         let pending = state.pending_delivery?;
@@ -153,13 +188,18 @@ impl SessionCommands {
         }
         // Autowalk dispatches the same reserved command again after reaching the target.
         if let Some(original) = &state.pending_use {
-            return (original.command == command && original.wire == wire).then_some(());
+            return (original.command == command
+                && original.wire == wire
+                && original.item_move == item_move)
+                .then_some(());
         }
         state.pending_use = Some(PendingUseReceipt {
             command,
             wire: wire.to_vec(),
-            receipt: None,
+            receipt: item_move
+                .map(|_| UseReceipt::ItemMutation(std::sync::Arc::new(ItemMutationReceipt::Move))),
             awaiting_receipt: false,
+            item_move,
         });
         Some(())
     }
@@ -224,6 +264,7 @@ impl SessionCommands {
     pub(in crate::gameplay_transport) fn pending_use_receipt(
         &self,
         session: GameSessionId,
+        original_fence: Option<CurrentCharacterItemFence>,
     ) -> Option<Option<(CommandRef, Vec<u8>, UseReceipt)>> {
         let commands = self.0.lock().ok()?;
         let Some(entry) = commands.get(&session) else {
@@ -240,6 +281,9 @@ impl SessionCommands {
         if state.active
             || state.ingress.outstanding() != 1
             || pending.command != CommandRef::new(session, id)
+            || pending.item_move.is_some_and(|item_move| {
+                original_fence.is_none() || item_move.fence != original_fence
+            })
         {
             return None;
         }

@@ -8,7 +8,9 @@ use super::super::{
     UseCommand, item_move,
 };
 use super::Dispatch;
-use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::{
+    ClientCommandView, container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
+};
 
 async fn retry_sql_until(deadline: tokio::time::Instant) -> bool {
     let due = tokio::time::Instant::now() + transport::HOLDER_RETRY_FLOOR;
@@ -37,7 +39,7 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     };
     let deadline = transport::item_command_retry_deadline();
     loop {
-        let Some(step) = item_move::replay(authority, actor, command, view).await else {
+        let Some(step) = Box::pin(item_move::replay(authority, actor, command, view)).await else {
             return Ok(None);
         };
         if matches!(step, ItemMoveStep::RetryReceiptSql) && retry_sql_until(deadline).await {
@@ -50,6 +52,16 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     }
 }
 
+pub(super) fn bind_recovery(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> bool {
+    authority.session_commands().is_none_or(|ledger| {
+        ledger.bind_item_move(admitted, command).is_some()
+    })
+}
+
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -59,18 +71,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     container_views: &mut Option<ContainerViewState>,
     selected_capabilities: SelectedCapabilities,
 ) -> Option<Dispatch> {
-    if let Some(ledger) = authority.session_commands() {
-        let reference = crate::foundation::CommandRef::new(
-            admitted.game_session_id,
-            crate::foundation::CommandId::new(command.command_id).ok()?,
-        );
-        ledger.remember_use_wire(reference, command.payload)?;
-        ledger.set_use_receipt(
-            reference,
-            Some(transport::session_ingress::UseReceipt::ItemMutation(
-                std::sync::Arc::new(transport::session_ingress::ItemMutationReceipt::Move),
-            )),
-        );
+    if !bind_recovery(authority, admitted, command) {
+        return Some(Dispatch::WakeUnavailable);
     }
     Some({
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
@@ -114,7 +116,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let sql_retry_until = transport::item_command_retry_deadline();
                 let mut holder_budget = None;
                 let step = loop {
-                    let result = item_move::item_move_with_house_capacity(
+                    let result = Box::pin(item_move::item_move_with_house_capacity(
                     authority,
                     actor,
                     UseCommand {
@@ -125,9 +127,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     command.payload,
                     selection,
                     stack_count,
-                    selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
+                    selected_capabilities.contains(CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
                     view,
-                )
+                ))
                 .await;
                     match result {
                         ItemMoveStep::HolderBusy(busy) => {
@@ -187,7 +189,7 @@ async fn finish<A: FreshAdmissionAuthority>(
         ItemMoveStep::RetryReceiptSql | ItemMoveStep::ReceiptUnavailable => {
             Dispatch::ItemMoveReadUnavailable
         }
-        ItemMoveStep::Disconnect => {
+        ItemMoveStep::IssuedUnknown => {
             transport::advance_write(transport::WriteState::Unresolved);
             Dispatch::WakeUnavailable
         }

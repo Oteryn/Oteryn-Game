@@ -52,6 +52,8 @@ enum FailedReceiptReader {
 #[derive(Default)]
 struct MoveOwner {
     failed_receipt_reader: Option<FailedReceiptReader>,
+    hotkey_read_failed: bool,
+    hotkey_ack_lost: bool,
     receipt_read_failures: Cell<u32>,
     park_committed_move: bool,
     holder: Option<crate::durability::DurabilityRoot>,
@@ -168,7 +170,7 @@ impl FreshAdmissionAuthority for MoveOwner {
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
         self.guard_reads.set(self.guard_reads.get() + 1);
-        if self.guard_busy.get() {
+        if self.guard_busy.get() || (self.hotkey_ack_lost && self.guard_reads.get() == 1) {
             crate::gameplay_transport::park_command(
                 crate::gameplay_transport::HolderBusy::for_test(),
             );
@@ -226,6 +228,17 @@ impl FreshAdmissionAuthority for MoveOwner {
         crate::durability::HolderBusy,
     > {
         self.hotkey_calls.set(self.hotkey_calls.get() + 1);
+        if self.hotkey_ack_lost {
+            crate::gameplay_transport::advance_write(
+                crate::gameplay_transport::WriteState::Unresolved,
+            );
+            return Ok(None);
+        }
+        if self.hotkey_read_failed {
+            self.receipt_read_failures
+                .set(self.receipt_read_failures.get() + 1);
+            return Ok(None);
+        }
         if self.hotkey_busy.get() {
             return Err(crate::durability::HolderBusy::for_test());
         }
@@ -505,6 +518,217 @@ fn corpse_pickup_busy_guard_and_projection_retry() -> TestResult {
         })?
         .join()
         .map_err(|_| "corpse retry test thread panicked")?
+}
+
+#[test]
+fn fresh_item_receipt_read_failure_sequences_refusal_and_keeps_serving() -> TestResult {
+    for (reader, hotkey) in [
+        (Some(FailedReceiptReader::Equipment), false),
+        (Some(FailedReceiptReader::Loop), false),
+        (None, true),
+    ] {
+        item_receipt_serve_test(move || async move {
+            use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
+
+            let authority = MoveOwner {
+                failed_receipt_reader: reader,
+                hotkey_read_failed: hotkey,
+                ..MoveOwner::default()
+            };
+            let admitted = item_receipt_session()?;
+            let mut client = tokio::io::duplex(1 << 20);
+            let command = if hotkey {
+                command_frame(1, COMMAND_TYPE_HOTKEY_EQUIP, &1u32.to_be_bytes())?
+            } else {
+                // Receipt lookup precedes resolution of the supplied handle.
+                let wire = encode_item_move_intent(&ItemMoveIntent {
+                    source: std::num::NonZeroU64::MIN,
+                    destination: ItemMoveDestination::MainBackpack,
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                command_frame(1, COMMAND_TYPE_ITEM_MOVE_INTENT, &wire)?
+            };
+            let drive = async {
+                write_frame(&mut client.1, &command).await?;
+                let (id, status, _, payload) = expired_command_result(&mut client.1).await?;
+                assert_eq!((id, status), (1, CommandStatus::Rejected));
+                assert_eq!(
+                    oteryn_protocol_oteryn::item_view::decode_item_move_result(&payload)
+                        .map_err(|error| format!("{error:?}"))?,
+                    ItemMoveOutcome::Rejected,
+                );
+                write_frame(&mut client.1, &command_frame(2, u32::MAX, &[])?).await?;
+                let (id, status, _, _) = expired_command_result(&mut client.1).await?;
+                assert_eq!((id, status), (2, CommandStatus::Rejected));
+                tokio::io::AsyncWriteExt::shutdown(&mut client.1).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (end, drove) = tokio::join!(
+                serve_receipt_commands(client.0, admitted, &authority),
+                drive
+            );
+            drove?;
+            let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+                return Err("receipt refusal did not leave the transport in control".into());
+            };
+            assert_eq!(ended.continuity.next_command_id, 3);
+            assert!(authority.commands.resumable(&ended));
+            assert_eq!(authority.receipt_read_failures.get(), 1);
+            assert!(!authority.moved.get());
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn woken_hotkey_with_unknown_ack_retains_original_for_receipt_recovery() -> TestResult {
+    item_receipt_serve_test(|| async {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
+        use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
+
+        let authority = MoveOwner {
+            hotkey_ack_lost: true,
+            ..MoveOwner::default()
+        };
+        let mut admitted = item_receipt_session()?;
+        let fence = CurrentCharacterItemFence {
+            character_id: crate::domain::CharacterId::from_bytes(uuid_v7(0x55))?,
+            game_session_id: admitted.game_session_id,
+            connection_generation: crate::foundation::ConnectionGeneration::new(1)
+                .map_err(|error| format!("{error:?}"))?,
+            character_lease_generation: 1,
+            runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(
+                admitted.world_id,
+                admitted.channel_id,
+            ),
+            scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1)
+                .map_err(|error| format!("{error:?}"))?,
+        };
+        admitted.item_fence = Some(fence);
+        let (server, mut client) = tokio::io::duplex(1 << 20);
+        let wire = 1u32.to_be_bytes();
+        let frame = command_frame(1, COMMAND_TYPE_HOTKEY_EQUIP, &wire)?;
+        let drive = async {
+            write_frame(&mut client, &frame).await?;
+            while let Ok(raw) = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await {
+                let envelope = decode_wire_envelope(&raw)?;
+                assert_ne!(envelope.message_type(), MessageType::CommandResult);
+            }
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+        };
+        let (end, drove) =
+            tokio::join!(serve_receipt_commands(server, admitted, &authority), drive);
+        drove?;
+        let ConnectionEnd::AdmittedThenDisconnected(mut lost) = end else {
+            return Err("issued hotkey must enter receipt recovery".into());
+        };
+        assert!(
+            authority.guard_reads.get() >= 2,
+            "the original must wake from the guard park"
+        );
+        assert_eq!(authority.hotkey_calls.get(), 1);
+        let reference = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        assert!(authority.commands.pending_reconciliation(reference));
+        let pending = authority
+            .commands
+            .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+            .flatten()
+            .ok_or("issued hotkey lost its pending receipt binding")?;
+        assert_eq!(pending.0, reference);
+        assert_eq!(pending.1, wire);
+        assert!(
+            authority
+                .commands
+                .pending_use_receipt(admitted.game_session_id, None)
+                .is_none()
+        );
+        assert!(
+            authority
+                .commands
+                .pending_use_receipt(
+                    admitted.game_session_id,
+                    Some(CurrentCharacterItemFence {
+                        character_lease_generation: 2,
+                        ..fence
+                    }),
+                )
+                .is_none()
+        );
+        let UseReceipt::ItemMutation(receipt) = pending.2 else {
+            return Err("issued hotkey retained the wrong receipt owner".into());
+        };
+        assert!(matches!(*receipt, ItemMutationReceipt::Move));
+        authority
+            .commands
+            .complete_item_move(reference, ItemMoveOutcome::Moved)
+            .ok_or("finish the proved owner receipt")?;
+        authority
+            .commands
+            .recover_trade_continuity(&mut lost)
+            .ok_or("recover hotkey continuity")?;
+        assert!(authority.commands.resumable(&lost));
+
+        let (server, mut client) = tokio::io::duplex(1 << 20);
+        let replay = async {
+            write_frame(&mut client, &frame).await?;
+            let (id, status, _, payload) = expired_command_result(&mut client).await?;
+            assert_eq!((id, status), (1, CommandStatus::DuplicateReplay));
+            assert_eq!(
+                oteryn_protocol_oteryn::hotkey_equip::decode_reply(&payload)
+                    .map_err(|error| format!("{error:?}"))?,
+                ItemMoveOutcome::Moved,
+            );
+            tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+        };
+        let (_, replayed) = tokio::join!(serve_receipt_commands(server, lost, &authority), replay);
+        replayed?;
+        assert_eq!(authority.hotkey_calls.get(), 1);
+        Ok(())
+    })
+}
+
+fn item_receipt_session() -> TestResult<AdmittedSession> {
+    let mut admitted = admitted(false)?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 12, 14, 179])
+            .ok_or("item receipt capabilities")?;
+    Ok(admitted)
+}
+
+async fn serve_receipt_commands(
+    mut server: tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    authority: &MoveOwner,
+) -> ConnectionEnd {
+    crate::gameplay_transport::connection::serve_admitted(
+        &mut server,
+        admitted,
+        authority,
+        IDLE_LIVENESS,
+    )
+    .await
+}
+
+fn item_receipt_serve_test<F>(test: impl FnOnce() -> F + Send + 'static) -> TestResult
+where
+    F: Future<Output = TestResult>,
+{
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(std::time::Duration::from_secs(5), test()).await?
+                })
+        })?
+        .join()
+        .map_err(|_| "receipt serve test thread panicked")?
 }
 
 #[test]

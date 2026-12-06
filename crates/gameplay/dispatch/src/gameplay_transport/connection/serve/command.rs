@@ -764,7 +764,6 @@ where
         command,
         dispatch,
         crate::gameplay_transport::current_write(),
-        woken,
         session.item_view.as_mut(),
     )?;
     check_pending_use_receipt(authority, session.admitted.game_session_id, command, woken)?;

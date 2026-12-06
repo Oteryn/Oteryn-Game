@@ -149,7 +149,7 @@ pub(super) fn run<F: Future<Output = Result<(), Box<dyn Error>>>>(
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(test)
+        .block_on(Box::pin(test))
 }
 
 pub(super) fn error_frame(error: FoundationProtocolError, generation: u64) -> Vec<u8> {

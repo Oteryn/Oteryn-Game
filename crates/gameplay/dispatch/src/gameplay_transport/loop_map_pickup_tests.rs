@@ -13,11 +13,13 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
         "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>{Dispatch::ItemMoveReadUnavailable}"
     ));
     assert!(compact.contains(
-        "ItemMoveStep::Disconnect=>{transport::advance_write(transport::WriteState::Unresolved);Dispatch::WakeUnavailable}"
+        "ItemMoveStep::IssuedUnknown=>{transport::advance_write(transport::WriteState::Unresolved);Dispatch::WakeUnavailable}"
     ));
     let exit = include_str!("connection/serve/wake_exit.rs");
-    assert!(exit.contains("WriteState::Absent => {}"));
-    assert!(exit.contains("WriteState::Committed | WriteState::Unresolved =>"));
+    assert!(
+        exit.contains("CommandExitState::NotIssued | CommandExitState::ReceiptReadFailed => {}")
+    );
+    assert!(exit.contains("CommandExitState::Committed | CommandExitState::IssuedUnknown =>"));
     assert!(exit.contains("ServeEnd::CommandRecovery(\"command_receipt_unresolved\")"));
 }
 
@@ -32,7 +34,7 @@ fn non_mint_command_9_only_parks_for_holder_contention() {
         "ItemMoveStep::RetryPrecommitSql|ItemMoveStep::RetryReceiptSqlifretry_sql_until(sql_retry_until).await"
     ));
     assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::Retry"));
-    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql|ItemMoveStep::Disconnect"));
+    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql|ItemMoveStep::IssuedUnknown"));
 }
 
 #[test]
@@ -1033,7 +1035,7 @@ fn scenario_after_mint(
                         &owner, deps.actor, command, &payload, SELECTION, false, &mut items
                     )
                     .await,
-                    ItemMoveStep::Disconnect
+                    ItemMoveStep::IssuedUnknown
                 );
                 assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
                 // Rebuild the cache, just as after process loss: the base stays hidden and the one
@@ -1273,7 +1275,7 @@ async fn rollback_ground_drop_at_commit(
             Ok(())
         })
         .await?;
-    assert_eq!(result, ItemMoveStep::Disconnect);
+    assert_eq!(result, ItemMoveStep::IssuedUnknown);
     assert!(
         !armed.load(Ordering::Acquire),
         "the drop reached the COMMIT transport fault"

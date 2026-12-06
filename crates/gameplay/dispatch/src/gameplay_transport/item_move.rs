@@ -208,7 +208,7 @@ pub(super) enum ItemMoveStep {
     /// A receipt read failed before this attempt issued a mutation.
     ReceiptUnavailable,
     /// A mutation may have issued without a known outcome.
-    Disconnect,
+    IssuedUnknown,
 }
 
 /// The admission result for a corpse entry after the wire-level precheck.
@@ -403,7 +403,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
     command: UseCommand,
     view: &mut SessionItemView,
 ) -> Option<ItemMoveStep> {
-    match authority.committed_item_move(actor, command).await {
+    match Box::pin(authority.committed_item_move(actor, command)).await {
         Ok(Some(_)) => return Some(committed(authority, actor, command, view).await),
         Ok(None) => {}
         Err(ItemTransferError::Unavailable(error)) => {
@@ -417,7 +417,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
         }
         Err(_) => return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new())),
     }
-    match authority.committed_equipment_move(actor, command).await {
+    match Box::pin(authority.committed_equipment_move(actor, command)).await {
         Some(EquipmentMoveReplay::Moved) => {
             return Some(committed(authority, actor, command, view).await);
         }
@@ -427,7 +427,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
         }
         None => return Some(ItemMoveStep::ReceiptUnavailable),
     }
-    match authority.committed_loop_move(actor, command).await {
+    match Box::pin(authority.committed_loop_move(actor, command)).await {
         Some(LoopMoveReplay::Moved) => {
             return Some(committed(authority, actor, command, view).await);
         }
@@ -540,7 +540,7 @@ async fn execute_move<A: FreshAdmissionAuthority>(
     match authority.move_equipment(actor, command, request).await {
         EquipmentMoveResult::Committed => committed(authority, actor, command, view).await,
         EquipmentMoveResult::Busy(busy) => ItemMoveStep::HolderBusy(busy),
-        EquipmentMoveResult::Unknown => ItemMoveStep::Disconnect,
+        EquipmentMoveResult::Unknown => ItemMoveStep::IssuedUnknown,
         EquipmentMoveResult::Refused(refusal) => {
             ItemMoveStep::Result(admitted(equipment_outcome(refusal), selection), Vec::new())
         }
@@ -618,7 +618,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         // that could not obtain current proof. Keep its negotiated wire shape.
         LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
         LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
-        LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
+        LoopMoveResult::Unknown => ItemMoveStep::IssuedUnknown,
         LoopMoveResult::Retry => retry_sql_step(),
         LoopMoveResult::Refused(refusal) => refused(
             admitted(loop_outcome(refusal), selection),
@@ -666,7 +666,7 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
         .await;
     if let Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(error))) = &result {
         return super::checkout_outcome(error)
-            .map_or(ItemMoveStep::Disconnect, ItemMoveStep::HolderBusy);
+            .map_or(ItemMoveStep::IssuedUnknown, ItemMoveStep::HolderBusy);
     }
     match outcome_of(&result) {
         ItemMoveOutcome::Moved => committed(authority, actor, command, view).await,

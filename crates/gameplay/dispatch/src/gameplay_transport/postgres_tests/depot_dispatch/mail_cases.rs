@@ -655,7 +655,7 @@ async fn recover_mailbox_post(
     let (pending, pending_wire, UseReceipt::ItemMutation(marker)) = owner
         .states
         .command_ingress
-        .pending_use_receipt(lost.game_session_id)
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
         .flatten()
         .ok_or("original Mail reservation")?
     else {

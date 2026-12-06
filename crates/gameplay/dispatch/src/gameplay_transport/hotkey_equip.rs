@@ -310,14 +310,14 @@ async fn execute_inner(
     }
     // Foundation binds command id, type and payload before this route. Replay must precede
     // lookup: the selected item has already left its original location after a commit.
-    match equipment_move::committed_equipment_move(owner, actor, command).await.ok_or(HotkeyError::Unavailable)? {
+    match Box::pin(equipment_move::committed_equipment_move(owner, actor, command)).await.ok_or(HotkeyError::Unavailable)? {
         EquipmentMoveReplay::Moved => return Ok(ItemMoveOutcome::Moved),
         EquipmentMoveReplay::Conflicting => {
             return Ok(RejectionStage::EquipmentReplayConflict.outcome(command));
         }
         EquipmentMoveReplay::Absent => {}
     }
-    match super::loop_move::committed_loop_move(owner, command).await.ok_or(HotkeyError::Unavailable)? {
+    match Box::pin(super::loop_move::committed_loop_move(owner, command)).await.ok_or(HotkeyError::Unavailable)? {
         LoopMoveReplay::Moved => return Ok(ItemMoveOutcome::Moved),
         LoopMoveReplay::Conflicting => {
             return Ok(RejectionStage::ContainerReplayConflict.outcome(command));

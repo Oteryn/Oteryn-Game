@@ -857,7 +857,7 @@ fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(),
                 assert!(
                     authority
                         .commands
-                        .pending_use_receipt(lost.game_session_id)
+                        .pending_use_receipt(lost.game_session_id, lost.item_fence)
                         .flatten()
                         .is_some()
                 );

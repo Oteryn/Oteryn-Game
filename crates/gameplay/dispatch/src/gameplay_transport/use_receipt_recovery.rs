@@ -287,7 +287,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// its pending quest collection. Recovery does not grant control.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
         let ingress = &self.states.command_ingress;
-        let Some((reference, wire, receipt)) = ingress.pending_use_receipt(lost.game_session_id)?
+        let Some((reference, wire, receipt)) =
+            ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)?
         else {
             return Some(());
         };

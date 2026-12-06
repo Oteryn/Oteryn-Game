@@ -17,7 +17,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
     views: &mut Option<ContainerViewState>,
-) -> Result<Option<Dispatch>, crate::durability::HolderBusy> {
+) -> Result<Dispatch, crate::durability::HolderBusy> {
     let tiered = admitted
         .continuity
         .selected_capabilities
@@ -28,20 +28,23 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }) = TieredRequest::decode_selected(tiered, command.payload)
     else {
         RejectionStage::Payload.log(command.command_id);
-        return Ok(Some(Dispatch::ItemMove(
+        return Ok(Dispatch::ItemMove(
             ItemMoveOutcome::Rejected,
             Vec::new(),
             None,
-        )));
+        ));
     };
     let (Some(view), Some(views)) = (item_view.as_mut(), views.as_mut()) else {
         RejectionStage::ItemView.log(command.command_id);
-        return Ok(Some(Dispatch::ItemMove(
+        return Ok(Dispatch::ItemMove(
             ItemMoveOutcome::Rejected,
             Vec::new(),
             None,
-        )));
+        ));
     };
+    if !super::item_move::bind_recovery(authority, admitted, command) {
+        return Ok(Dispatch::WakeUnavailable);
+    }
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: command.command_id,
@@ -63,7 +66,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         authority.hotkey_equip(actor, command, request).await?
     };
     let Some(outcome) = outcome else {
-        return Ok(Some(Dispatch::ItemMoveReadUnavailable));
+        return Ok(Dispatch::ItemMoveReadUnavailable);
     };
     let mut deltas = Vec::new();
     if outcome == ItemMoveOutcome::Moved {
@@ -73,5 +76,5 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         );
     }
     admitted.continuity.item_view = view.continuity();
-    Ok(Some(Dispatch::ItemMove(outcome, deltas, None)))
+    Ok(Dispatch::ItemMove(outcome, deltas, None))
 }

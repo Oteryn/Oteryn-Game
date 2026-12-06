@@ -779,7 +779,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     command,
                     dispatch,
                     write,
-                    park.is_some(),
                     services.items.as_mut(),
                 )?;
                 integrity.observe(&dispatch);
@@ -1014,7 +1013,6 @@ impl PodiumWalk {
                         command,
                         dispatch.unwrap_or(Dispatch::WakeUnavailable),
                         crate::gameplay_transport::WriteState::Absent,
-                        true,
                         None,
                     )?
                 }

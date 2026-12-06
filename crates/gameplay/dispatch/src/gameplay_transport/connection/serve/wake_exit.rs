@@ -12,6 +12,23 @@ use oteryn_protocol_oteryn::{
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
 };
 
+pub(crate) enum CommandExitState {
+    NotIssued,
+    ReceiptReadFailed,
+    IssuedUnknown,
+    Committed,
+}
+
+impl From<WriteState> for CommandExitState {
+    fn from(write: WriteState) -> Self {
+        match write {
+            WriteState::Absent => Self::NotIssued,
+            WriteState::Unresolved => Self::IssuedUnknown,
+            WriteState::Committed => Self::Committed,
+        }
+    }
+}
+
 pub(crate) enum ParkedCommandExit {
     Reply(CommandStatus, Vec<u8>),
     Step(StepOutcome),
@@ -25,16 +42,16 @@ pub(crate) enum ParkedCommandExit {
 pub(crate) fn reject_parked_command(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-    write: WriteState,
+    state: impl Into<CommandExitState>,
     channel_step_expiry: bool,
 ) -> Result<ParkedCommandExit, &'static str> {
     use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY};
     let selected = admitted.continuity.selected_capabilities;
     let command_type = command.command_type;
-    match write {
+    match state.into() {
         // A receipt or an acknowledged writer establishes Moved before
         // projection and other post-commit work can time out.
-        WriteState::Committed
+        CommandExitState::Committed
             if matches!(
                 command_type,
                 COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP
@@ -42,11 +59,11 @@ pub(crate) fn reject_parked_command(
         {
             return Ok(ParkedCommandExit::Moved);
         }
-        WriteState::Committed | WriteState::Unresolved => {
+        CommandExitState::Committed | CommandExitState::IssuedUnknown => {
             // The protocol has no terminal status for an uncertain write.
             return Ok(ParkedCommandExit::RecoverReceipt);
         }
-        WriteState::Absent => {}
+        CommandExitState::NotIssued | CommandExitState::ReceiptReadFailed => {}
     }
     if !selected.command_selected(command_type) && command_type != COMMAND_TYPE_HOUSE_TRANSFER {
         return Ok(ParkedCommandExit::Reply(
@@ -124,11 +141,11 @@ pub(crate) fn reject_parked_command(
 pub(super) fn resolve(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-    write: WriteState,
+    state: impl Into<CommandExitState>,
     channel_step_expiry: bool,
     item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
-    let exit = super::reject_parked_command(admitted, command, write, channel_step_expiry)
+    let exit = super::reject_parked_command(admitted, command, state, channel_step_expiry)
         .map_err(ServeEnd::ControlLost)?;
     Ok(match exit {
         ParkedCommandExit::Reply(status, payload) => Dispatch::Reply(status, payload),
@@ -153,19 +170,14 @@ pub(super) fn finish(
     command: ClientCommandView<'_>,
     result: Dispatch,
     write: WriteState,
-    woken: bool,
     item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
-    match result {
-        Dispatch::ItemMoveReadUnavailable if !woken && write == WriteState::Absent => {
-            // A newly routed frame may be a resend after loss. Leave its receipt
-            // recoverable until we can prove absence. A parked read has the live
-            // command's write state and can be sequenced as a refusal.
-            Err(ServeEnd::CommandRecovery("item_move_receipt_unavailable"))
+    let state = match result {
+        Dispatch::ItemMoveReadUnavailable if write == WriteState::Absent => {
+            CommandExitState::ReceiptReadFailed
         }
-        Dispatch::WakeUnavailable | Dispatch::ItemMoveReadUnavailable => {
-            resolve(admitted, command, write, false, item_view)
-        }
-        result => Ok(result),
-    }
+        Dispatch::WakeUnavailable | Dispatch::ItemMoveReadUnavailable => write.into(),
+        result => return Ok(result),
+    };
+    resolve(admitted, command, state, false, item_view)
 }
