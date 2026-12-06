@@ -12,7 +12,8 @@ use crate::durability::house_scope_handoff::{HouseEntryRefusal, HouseId};
 use crate::durability::house_transfer::{HouseTransferOutcome, HouseTransferRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
-    CharacterLease, LocalPosition, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+    CharacterLease, CommandId, CommandRef, LocalPosition, RuntimeScopeRefV1,
+    ScopeOwnershipGeneration,
 };
 use oteryn_protocol_oteryn::house_transfer::{
     self as wire, HouseTransferAck, HouseTransferRefusal as Refusal,
@@ -60,7 +61,14 @@ pub(super) struct HouseCheckoutBarrier {
 }
 
 #[cfg(test)]
+pub(super) struct HouseTransferLostResponses {
+    pub commit: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub source_read: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(test)]
 tokio::task_local! {
+    pub(super) static HOUSE_TRANSFER_LOST_RESPONSES: HouseTransferLostResponses;
     pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
     pub(super) static HOUSE_TRANSFER_COMMIT_UNKNOWN: std::cell::Cell<bool>;
 }
@@ -388,6 +396,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then(|| runtime.read_actor_position(actor))
             .transpose()
             .ok()?;
+        let reference = CommandRef::new(session, CommandId::new(command).ok()?);
+        let ingress = &self.states.command_ingress;
+        if super::unresolved_write().is_some() {
+            ingress.remember_use_wire(reference, body)?;
+        }
         let id = runtime.mint_transition_fence().ok()?;
         let transition = crate::foundation::ChannelRuntimeV1::transition_fence(id);
         if intent.exit {
@@ -402,6 +415,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .fence_player_writes(actor, session, transition)
                 .ok()?;
         }
+        ingress.set_use_receipt(
+            reference,
+            Some(super::session_ingress::UseReceipt::HouseTransfer {
+                fence,
+                transition: id,
+                transfer,
+            }),
+        );
         drop((attack, spells, runtime, lane));
         #[cfg(test)]
         let barrier = HOUSE_CHECKOUT_BARRIER.try_with(Clone::clone).ok();
@@ -425,15 +446,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         crate::durability::DurabilityError::CommitOutcomeUnknown,
                     ));
                 }
-                let attempt = self
-                    .root
-                    .commit_house_transfer(
-                        self.character,
-                        self.holder,
-                        request.clone(),
-                        capabilities.current_check(),
-                    )
-                    .await;
+                let attempt = self.root.commit_house_transfer(
+                    self.character,
+                    self.holder,
+                    request.clone(),
+                    capabilities.current_check(),
+                );
+                #[cfg(test)]
+                let attempt = async {
+                    if let Ok(armed) =
+                        HOUSE_TRANSFER_LOST_RESPONSES.try_with(|fault| fault.commit.clone())
+                    {
+                        crate::durability::with_commit_transport_loss(armed, attempt).await
+                    } else {
+                        attempt.await
+                    }
+                };
+                let attempt = attempt.await;
                 #[cfg(test)]
                 if attempt
                     .as_ref()
@@ -464,12 +493,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     super::record_unresolved();
                 }
                 let store = FreshAdmissionStore::from_root(self.root.clone());
-                let (source, _) = super::AdmissionRetryBudget::for_command(self.root)
+                let readback = super::AdmissionRetryBudget::for_command(self.root)
                     .retry_command_guard(async || {
-                        store.current_session_at(admitted.game_session_id).await
+                        let read = store.current_session_at(admitted.game_session_id);
+                        #[cfg(test)]
+                        if let Ok(armed) = HOUSE_TRANSFER_LOST_RESPONSES
+                            .try_with(|fault| fault.source_read.clone())
+                        {
+                            self.root.await_ready().await?;
+                            return crate::durability::with_commit_transport_loss(armed, read)
+                                .await;
+                        }
+                        read.await
                     })
-                    .await
-                    .ok()?;
+                    .await;
+                let (source, _) = match readback {
+                    Ok(source) => source,
+                    Err(error) => {
+                        super::report_checkout_failure(&error);
+                        return None;
+                    }
+                };
                 if source.session_state() != crate::foundation::GameSessionState::Active
                     || super::item_fence_of(source) != Some(fence)
                     || source.current_transport() != Some(controller.transport)
@@ -1416,7 +1460,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
         .ok_or(Unavailable)?;
-        self.states.command_ingress.admit(destination);
+        let ingress = &self.states.command_ingress;
+        if let Ok(id) = CommandId::new(recovered.command) {
+            let payload =
+                wire::encode_house_transfer_ack(&recovered.ack).map_err(|_| Unavailable)?;
+            // A live source lost its result before the handoff could publish.
+            // Cold recovery may have no local source ledger.
+            let _ = ingress.complete_house_transfer(
+                CommandRef::new(recovered.source, id),
+                recovered.ack.transfer,
+                false,
+                &payload,
+            );
+        }
+        ingress.admit(destination);
         self.states.gameplay_idle_presence.observe(admitted);
         self.states.gameplay_idle_presence.forget(recovered.source);
         Ok(admitted)

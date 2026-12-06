@@ -9,7 +9,8 @@ use super::house_transfer_fixtures::{
 use crate::foundation::{GameSessionId, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
 use crate::gameplay_transport::house_transfer::{
-    HOUSE_CHECKOUT_BARRIER, HOUSE_TRANSFER_COMMIT_UNKNOWN, HouseCheckoutBarrier,
+    HOUSE_CHECKOUT_BARRIER, HOUSE_TRANSFER_COMMIT_UNKNOWN, HOUSE_TRANSFER_LOST_RESPONSES,
+    HouseCheckoutBarrier, HouseTransferLostResponses,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::house_transfer::{self as wire, COMMAND_TYPE_HOUSE_TRANSFER};
@@ -44,11 +45,20 @@ fn house_transfer_commit_unknown_with_current_source_sequences_unavailable_postg
     scenario(admin, EntryCase::CommitUnknown)
 }
 
+#[test]
+fn house_transfer_rolled_back_with_unreadable_source_settles_on_resume_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, EntryCase::RolledBack)
+}
+
 #[derive(Clone, Copy)]
 enum EntryCase {
     BusyHolder,
     NoAccess,
     CommitUnknown,
+    RolledBack,
 }
 
 fn scenario(admin: String, case: EntryCase) -> TestResult {
@@ -108,6 +118,9 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
     .fetch_optional(&h.pool)
     .await?;
     assert_eq!(role.as_deref(), is_owner.then_some("OWNER"));
+    if matches!(case, EntryCase::RolledBack) {
+        return Box::pin(resume_rolled_back_entry(h, &owner, admitted)).await;
+    }
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let barrier = Arc::new(HouseCheckoutBarrier::default());
@@ -119,7 +132,7 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
                     .scope(Arc::clone(&barrier), serve)
                     .await
             }
-            EntryCase::NoAccess => serve.await,
+            EntryCase::NoAccess | EntryCase::RolledBack => serve.await,
             EntryCase::CommitUnknown => {
                 HOUSE_TRANSFER_COMMIT_UNKNOWN
                     .scope(std::cell::Cell::new(true), serve)
@@ -237,6 +250,120 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
     Ok(())
 }
 
+async fn resume_rolled_back_entry(
+    h: &Harness,
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let commit = Arc::new(AtomicBool::new(true));
+    let source_read = Arc::new(AtomicBool::new(true));
+    let payload = entry_intent();
+    let command = CommandRef::new(admitted.game_session_id, CommandId::new(1).map_err(debug)?);
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = HOUSE_TRANSFER_LOST_RESPONSES
+            .scope(
+                HouseTransferLostResponses {
+                    commit: Arc::clone(&commit),
+                    source_read: Arc::clone(&source_read),
+                },
+                Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)),
+            )
+            .await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        read_message(&mut client, MessageType::SnapshotCommit).await?;
+        let frame = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: command.command_id().get(),
+                command_type: COMMAND_TYPE_HOUSE_TRANSFER,
+                payload: &payload,
+            },
+        )?;
+        write_frame(&mut client, &frame).await?;
+        match read_message(&mut client, MessageType::CommandResult).await {
+            Err(error)
+                if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|error| error.kind() == std::io::ErrorKind::UnexpectedEof) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(error),
+            Ok(_) => Err("House transfer sequenced a result before its readback recovered".into()),
+        }
+    };
+    let (end, result) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("House transfer ended with {end:?}").into());
+    };
+    assert!(!commit.load(Ordering::Acquire), "transfer reached COMMIT");
+    assert!(
+        !source_read.load(Ordering::Acquire),
+        "source readback reached its read boundary"
+    );
+    assert!(owner.states.command_ingress.pending_reconciliation(command));
+    h.root.await_ready().await?;
+    assert!(
+        h.root
+            .house_transfer_recovery(lost.game_session_id)
+            .await?
+            .is_none()
+    );
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let (successor, reply) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        command,
+        COMMAND_TYPE_HOUSE_TRANSFER,
+        &payload,
+        lost.continuity.server_sequence,
+    )
+    .await?;
+    assert_eq!(
+        successor.continuity.next_command_id,
+        command.command_id().get() + 1
+    );
+    assert_eq!(
+        wire::decode_house_transfer_refusal(&reply),
+        Some(wire::HouseTransferRefusal::Unavailable)
+    );
+    assert!(!owner.states.command_ingress.pending_reconciliation(command));
+    let actor = successor.runtime_actor.ok_or("resumed actor")?;
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .unfenced_player_lease(actor, successor.game_session_id)
+            .map_err(debug)?
+            .is_some()
+    );
+    Ok(())
+}
+
+fn entry_intent() -> Vec<u8> {
+    let mut payload = vec![8, 1, 18, HOUSE.len() as u8];
+    payload.extend_from_slice(HOUSE.as_bytes());
+    payload
+}
+
 async fn read_message(client: &mut DuplexStream, kind: MessageType) -> TestResult<Vec<u8>> {
     loop {
         let frame = read_frame(client).await?;
@@ -251,8 +378,7 @@ async fn entry_status(
     generation: u64,
     id: u64,
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    let mut payload = vec![8, 1, 18, HOUSE.len() as u8];
-    payload.extend_from_slice(HOUSE.as_bytes());
+    let payload = entry_intent();
     let frame = encode_client_command(
         generation,
         &ClientCommandValue {

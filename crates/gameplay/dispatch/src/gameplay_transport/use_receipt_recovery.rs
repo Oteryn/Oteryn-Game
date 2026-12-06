@@ -134,7 +134,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let outcome = match super::loop_move::committed_loop_move(self, command).await {
                     ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => {
-                        super::quest_collections::finish_replayed_move(
+                        if super::quest_collections::finish_replayed_move(
                             self,
                             lost.runtime_actor?,
                             command,
@@ -142,11 +142,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             false,
                         )
                         .await
-                        .ok()?;
+                        .is_err()
+                        {
+                            return None;
+                        }
                         ItemMoveOutcome::Moved
                     }
                     ReceiptOutcome::Committed(outcome) => outcome,
-                    // MINT put the item on Ground. A successful absence read settles the pickup.
+                    // Only a successful custody read can prove the original move absent.
                     ReceiptOutcome::NotIssued => ItemMoveOutcome::Rejected,
                     ReceiptOutcome::ReceiptReadFailed(_) | ReceiptOutcome::IssuedUnknown(_) => {
                         return None;
@@ -366,8 +369,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Recover the original command in its retained loss scope. Live admission
     /// verifies replacement authority first, since a proven Move can finish
     /// its pending quest collection. Recovery does not grant control.
-    /// A failed receipt read here is IssuedUnknown. Returning None preserves
-    /// the original reservation and receipt so a successor can retry recovery.
+    /// Returning None preserves the original reservation and receipt so a successor
+    /// can retry an unreadable receipt without treating the failed read as absence.
     pub(super) async fn recover_pending_use_receipt(&self, lost: &AdmittedSession) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let Some((reference, wire, receipt)) =
@@ -378,6 +381,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = lost.item_fence?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
+        }
+        if let UseReceipt::HouseTransfer {
+            fence: original,
+            transition,
+            transfer,
+        } = receipt
+        {
+            if original != fence {
+                return None;
+            }
+            let read = self
+                .root
+                .read_house_transfer_receipt(self.character, reference, transfer)
+                .await;
+            return match read {
+                Ok(Some(payload)) => {
+                    ingress.complete_house_transfer(reference, transfer, false, &payload)
+                }
+                Ok(None) => {
+                    let actor = lost.runtime_actor?;
+                    let _lane = self.optional_spell_lane_permit().await?;
+                    let mut runtime = self.runtime.lock().await;
+                    if let Err(error) = super::TransitionFence::Transition(transition).lift(
+                        &mut runtime,
+                        actor,
+                        lost.game_session_id,
+                    ) {
+                        super::operator_event(&format!(
+                            "event=house_transfer_recovery_fence_failed error={error:?}"
+                        ));
+                        return None;
+                    }
+                    ingress.complete_house_transfer(
+                        reference,
+                        transfer,
+                        true,
+                        &oteryn_protocol_oteryn::house_transfer::HouseTransferRefusal::Unavailable
+                            .encode(),
+                    )
+                }
+                Err(error) => {
+                    super::report_checkout_failure(&error);
+                    None
+                }
+            };
         }
         use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
         let rotation = match &receipt {
@@ -476,7 +524,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_) => return None,
+            UseReceipt::ItemMutation(_) | UseReceipt::HouseTransfer { .. } => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?

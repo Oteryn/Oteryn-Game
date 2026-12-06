@@ -359,6 +359,26 @@ impl SessionCommands {
         self.complete_reconciled(command, rejected, &payload)
     }
 
+    pub(super) fn complete_house_transfer(
+        &self,
+        command: crate::foundation::CommandRef,
+        transfer: [u8; 16],
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::HouseTransfer { transfer: retained, .. })
+                if retained == transfer)
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
     pub(super) fn complete_house_wrap(
         &self,
         command: crate::foundation::CommandRef,

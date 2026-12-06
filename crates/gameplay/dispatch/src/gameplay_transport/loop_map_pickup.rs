@@ -20,6 +20,8 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static EXPIRE_MAP_PICKUP_AFTER_MINT: ();
     pub(in crate::gameplay_transport) static MAP_MINT_ACK_LOST:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    pub(in crate::gameplay_transport) static MAP_MINT_RECEIPT_BUSY:
+        std::sync::Arc<tokio::sync::Notify>;
 }
 
 pub(super) async fn move_map_item(
@@ -114,14 +116,13 @@ pub(super) async fn move_map_item(
         Ok(prepared) => prepared,
         Err(result) => return result,
     };
-    let remember_pickup_mint = |command| {
-        if tracks_command && !matches!(request.target, LoopTarget::Ground(_)) {
-            admission.mark_item_mutation(
-                command,
-                super::super::session_ingress::ItemMutationReceipt::MapPickup,
-            );
-        }
-    };
+    if tracks_command {
+        // The MINT or atomic map drop can commit before the writer sees a receipt.
+        admission.mark_item_mutation(
+            mint.command,
+            super::super::session_ingress::ItemMutationReceipt::MapPickup,
+        );
+    }
     // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
     // Once committed, this command must resume that write rather than be terminalized as a
     // precommit rejection because a later read happens to fail.
@@ -134,7 +135,6 @@ pub(super) async fn move_map_item(
         super::super::CheckoutOutcome::Acquired(receipt) => {
             if tracks_command && receipt.is_some() {
                 // The MINT alone only proves materialization. Custody still needs its receipt.
-                remember_pickup_mint(mint.command);
                 super::super::record_unresolved();
             }
             receipt
@@ -174,7 +174,6 @@ pub(super) async fn move_map_item(
         {
             super::super::CheckoutOutcome::Acquired(Some(_)) => {
                 if tracks_command {
-                    remember_pickup_mint(mint.command);
                     super::super::record_unresolved();
                 }
             }
@@ -450,7 +449,6 @@ pub(super) async fn move_map_item(
     let minted = match committed {
         super::super::CheckoutOutcome::Acquired(Some(minted)) => {
             // The requested pickup is outstanding until the Ground-to-container move commits.
-            remember_pickup_mint(candidate.request().command);
             super::super::record_unresolved();
             let _ = pickup::settle_origin(
                 &mut overlay,
@@ -470,6 +468,8 @@ pub(super) async fn move_map_item(
             return LoopMoveResult::Unknown;
         }
         super::super::CheckoutOutcome::Busy(busy) => {
+            #[cfg(test)]
+            let _ = MAP_MINT_RECEIPT_BUSY.try_with(|busy| busy.notify_one());
             let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
             return LoopMoveResult::HolderBusy(busy);
         }

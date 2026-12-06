@@ -40,7 +40,7 @@ const MOVE_SELECTION: ItemMoveSelection = ItemMoveSelection {
 fn autowalk_real_session_use_move_cancel_and_stale_on_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(false, false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "autowalk e2e panicked")?
         .map_err(Into::into)
@@ -50,7 +50,7 @@ fn autowalk_real_session_use_move_cancel_and_stale_on_postgres() -> TestResult {
 fn target_move_real_dispatch_walk_turn_follow_and_cancel_on_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(true, false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(true, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "target move e2e panicked")?
         .map_err(Into::into)
@@ -60,10 +60,33 @@ fn target_move_real_dispatch_walk_turn_follow_and_cancel_on_postgres() -> TestRe
 fn map_pickup_expiry_after_mint_leaves_the_move_pending() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(false, true).map_err(|error| error.to_string()))?
+        .spawn(|| {
+            scenario(false, Some(PickupExpiry::AfterMint)).map_err(|error| error.to_string())
+        })?
         .join()
         .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
         .map_err(Into::into)
+}
+
+#[test]
+fn map_pickup_lost_mint_ack_with_busy_receipt_settles_on_resume_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            scenario(false, Some(PickupExpiry::MintAckLost)).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "map pickup recovery panicked")?
+        .map_err(Into::into)
+}
+
+#[derive(Clone, Copy)]
+enum PickupExpiry {
+    AfterMint,
+    MintAckLost,
 }
 
 #[test]
@@ -155,10 +178,10 @@ fn snowbunny_transaction_scenario() -> TestResult {
     })
 }
 
-fn scenario(target_move: bool, expire_pickup: bool) -> TestResult {
+fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
-        let recovery = if expire_pickup {
+        let recovery = if expire_pickup.is_some() {
             let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
@@ -330,7 +353,7 @@ fn scenario(target_move: bool, expire_pickup: bool) -> TestResult {
             )
             .ok_or("target selection")?;
         }
-        if expire_pickup {
+        if let Some(expiry) = expire_pickup {
             owner
                 .runtime
                 .lock()
@@ -343,7 +366,7 @@ fn scenario(target_move: bool, expire_pickup: bool) -> TestResult {
                 .map_err(debug)?;
             deps.initialize(&owner).await;
             place(&owner, admitted, at(1, 4)).await?;
-            let result = expire_map_pickup_after_mint(&h, &owner, admitted).await;
+            let result = expire_map_pickup_after_mint(&h, &owner, admitted, expiry).await;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -500,26 +523,42 @@ async fn expire_map_pickup_after_mint(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    expiry: PickupExpiry,
 ) -> TestResult {
     use crate::gameplay_transport::connection::ControlLossResult;
-    use crate::gameplay_transport::loop_move::map_pickup::EXPIRE_MAP_PICKUP_AFTER_MINT;
+    use crate::gameplay_transport::loop_move::map_pickup::{
+        EXPIRE_MAP_PICKUP_AFTER_MINT, MAP_MINT_ACK_LOST, MAP_MINT_RECEIPT_BUSY,
+    };
+    use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+    use std::{cell::RefCell, sync::Arc};
+    use tokio::sync::Notify;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let receipt_busy = Arc::new(Notify::new());
     let server_flow = async {
-        let end = EXPIRE_MAP_PICKUP_AFTER_MINT
-            .scope(
-                (),
-                DurabilityRoot::with_holder_owner(serve_admitted(
-                    &mut server,
-                    admitted,
-                    owner,
-                    IDLE_LIVENESS,
-                )),
-            )
-            .await;
+        let serve = DurabilityRoot::with_holder_owner(serve_admitted(
+            &mut server,
+            admitted,
+            owner,
+            IDLE_LIVENESS,
+        ));
+        let end = match expiry {
+            PickupExpiry::AfterMint => EXPIRE_MAP_PICKUP_AFTER_MINT.scope((), serve).await,
+            PickupExpiry::MintAckLost => {
+                MAP_MINT_RECEIPT_BUSY
+                    .scope(
+                        Arc::clone(&receipt_busy),
+                        MAP_MINT_ACK_LOST.scope(RefCell::new(Some(Arc::clone(&barrier))), serve),
+                    )
+                    .await
+            }
+        };
         drop(server);
         end
     };
+    let client_barrier = &barrier;
+    let client_receipt_busy = &receipt_busy;
     let client_flow = async move {
         let mut coin = None;
         loop {
@@ -566,6 +605,19 @@ async fn expire_map_pickup_after_mint(
             &payload,
         )
         .await?;
+        if matches!(expiry, PickupExpiry::MintAckLost) {
+            tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
+            let holder =
+                tokio::time::timeout(COMMAND_HOLDER_WINDOW, owner.root.issue_ready_semantic_pass())
+                    .await??;
+            let release_at = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+            client_barrier.1.notify_one();
+            tokio::time::timeout_at(release_at, client_receipt_busy.notified()).await?;
+            // Starting after MINT, a full command window outlasts the original deadline.
+            // Return the holder before waiting for EOF or starting the replacement.
+            tokio::time::sleep_until(release_at).await;
+            holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
         let command_result = loop {
             let frame = match read(&mut client).await {
                 Ok(frame) => frame,
