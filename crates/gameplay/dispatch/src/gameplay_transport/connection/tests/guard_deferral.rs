@@ -384,10 +384,11 @@ fn guard_case(
                         );
                         assert!(authority.movement.steps.borrow().is_empty());
                         if forge {
+                            assert!(authority.failure.get().is_none(), "guard must consume the injected failure");
                             let reference = crate::foundation::CommandRef::new(
                                 admitted.game_session_id, crate::foundation::CommandId::new(1)?,
                             );
-                            assert!(authority.commands.pending(reference));
+                            assert!(authority.commands.pending_reconciliation(reference));
                         }
                     }
                 }
