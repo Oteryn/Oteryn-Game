@@ -1,0 +1,14 @@
+{
+  "id": 737,
+  "name": "HOUSE_WRAP_CATALOGUE_HANDLES_V1",
+  "owner_decision": "L09-0207",
+  "owner": "Game house owner",
+  "requires": [
+    18,
+    207
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES: requires the House wrap catalogue and the world map item view."
+}
