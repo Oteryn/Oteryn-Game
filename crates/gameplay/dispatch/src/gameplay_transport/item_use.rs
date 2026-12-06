@@ -1482,7 +1482,7 @@ fn fluid_source_subtype(id: u32) -> Option<u8> {
     }
 }
 
-/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` drink effects.
+/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` resource restores.
 fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
     let (resource, min, max) = match fluid {
         10 => (ReferenceRestoreResource::Mana, 50, 150),
@@ -1492,6 +1492,7 @@ fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
     Some(ReferencePotionRestore { resource, min, max })
 }
 
+/// Crystal `data-global/scripts/actions/other/fluids.lua:1-10,120-129`.
 fn drink_effect(fluid: u8) -> DrinkEffect {
     let condition = match fluid {
         2 | 3 | 13 | 16 => ConditionDefinition::new(
@@ -1502,16 +1503,16 @@ fn drink_effect(fluid: u8) -> DrinkEffect {
                 duration_ms: 60_000,
             },
         ),
-        6 => ConditionDefinition::new(
+        6 => ConditionDefinition::new_damage_schedule(
             "crystal:fluid.poison",
             1,
-            crate::domain::condition::ConditionValues::DamageOverTime {
-                element: crate::domain::condition::DotElement::Poison,
-                total_min: 50,
-                total_max: 120,
-                per_tick: 5,
-                interval_ms: 4_000,
+            crate::domain::condition::DotElement::Poison,
+            oteryn_gameplay_foundation::foundation::condition::DamageSchedule::Decreasing {
                 delayed: true,
+                minimum: 50,
+                maximum: 120,
+                initial: Some(5),
+                interval_ms: 4_000,
             },
         ),
         _ => None,
@@ -1536,6 +1537,17 @@ fn apply_drink_condition(
     };
     let mut next = current.clone();
     let mut conditions = current.owned_conditions().clone();
+    if matches!(
+        definition.values(),
+        crate::domain::condition::ConditionValues::DamageSchedule {
+            element: crate::domain::condition::DotElement::Poison,
+        }
+    ) {
+        // Crystal fluids.lua sets FORCEUPDATE on poison from the vessel.
+        conditions.dispel_key(crate::domain::condition::ConflictKey::Element(
+            crate::domain::condition::DotElement::Poison,
+        ));
+    }
     let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
     if conditions
         .apply(
@@ -1560,6 +1572,7 @@ fn apply_drink_condition(
         && next
             .apply_batch_conditions(current.owned_conditions(), &conditions)
             .is_ok()
+        && next.advance_batch_revision().is_ok()
     {
         let _ = states.commit(runtime, actor, session, next);
     }
