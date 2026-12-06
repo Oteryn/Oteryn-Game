@@ -10,6 +10,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) {
         self.refresh_quest_session(admitted.game_session_id, true)
             .await;
+        let _ = Box::pin(super::super::quest_collections::settle_owed_collects(
+            self,
+            admitted.game_session_id,
+        ))
+        .await;
         self.admit_wheel_session(admitted.game_session_id).await;
     }
 
@@ -48,6 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (session, terrain) = due[index];
             self.background_unit("quest-refresh", index + 1, async {
                 self.refresh_quest_session(session, false).await;
+                let _ = super::super::quest_collections::settle_owed_collects(self, session).await;
                 if let Some(controller) = terrain {
                     self.retry_recovered_terrain_use(controller).await;
                 }

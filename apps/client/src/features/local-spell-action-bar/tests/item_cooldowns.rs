@@ -392,3 +392,30 @@ fn item_cooldown_result_selects_the_spell_fallback()
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn item_cooldown_refusal_and_malformed_reply_reach_action_bar_hint()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::CommandStatus;
+
+    for (status, expected) in [
+        (CommandStatus::Rejected, "Item cooldown query was refused. No action sent."),
+        (CommandStatus::Accepted, "Invalid item cooldown reply. No action sent."),
+    ] {
+        let (link, mut commands, outbox, mut view, _) = fixture()?;
+        view.cast(NonZeroU32::MIN);
+        view.tick(&link).map_err(|_| "query tick")?;
+        assert!(matches!(
+            commands.try_recv()?,
+            crate::combat_input::PlayCommand::Feature(_)
+        ));
+        let mut reply = result(0)?;
+        reply.status = status;
+        reply.payload.clear();
+        outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &reply);
+        assert_eq!(link.spell_parameter_feedback().as_deref(), Some(expected));
+        view.tick(&link).map_err(|_| "result tick")?;
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}

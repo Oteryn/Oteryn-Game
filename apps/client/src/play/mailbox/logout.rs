@@ -93,6 +93,10 @@ impl Outbox {
 }
 
 impl PlayLink {
+    pub(in crate::play) fn logout_pending(&self) -> bool {
+        lock(&self.mailbox).logout_requested.is_some()
+    }
+
     pub fn request_logout(&self) {
         self.send_logout_with(
             #[cfg(bevy_shell)]

@@ -173,3 +173,33 @@ fn e2e_s11_ranking_page_replays_into_the_highscores_panel() -> Result<(), BoxErr
     );
     Ok(())
 }
+
+#[test]
+fn world_request_respects_the_selected_world_type() -> Result<(), Box<dyn std::error::Error>> {
+    use super::{Action, HighscoresPanel};
+    use oteryn_client_runtime::highscores::catalogue::{Entry, WorldId, WorldType};
+
+    let world = WorldId::decode(&[1, 1, 1, 1, 1, 1, 0x71, 1, 0x81, 1, 1, 1, 1, 1, 1, 1])
+        .map_err(|e| format!("{e:?}"))?;
+    let mut panel = HighscoresPanel {
+        selected: true,
+        catalogue_selected: true,
+        catalogue_loaded: true,
+        world_type: Some(WorldType::Open),
+        admitted_world: Some(world),
+        catalogue: vec![Entry {
+            world,
+            world_type: WorldType::Optional,
+        }],
+        ..Default::default()
+    };
+
+    assert!(super::request(&mut panel, Action::World(Some(world))).is_none());
+    assert!(super::request(&mut panel, Action::World(None)).is_none());
+    assert!(!panel.pending);
+    assert_eq!(panel.world_type, Some(WorldType::Open));
+
+    panel.world_type = Some(WorldType::Optional);
+    assert!(super::request(&mut panel, Action::World(Some(world))).is_some());
+    Ok(())
+}

@@ -113,6 +113,10 @@ fn quest_container_chests_full_backpack_writes_no_pending_claim() -> TestResult 
     execute(Case::Full, "W15B_CONTAINER_FULL")
 }
 #[test]
+fn full_backpack_chest_refusal_schedules_no_collect_retry_postgres() -> TestResult {
+    execute(Case::FullNoCollectRetry, "FULL_BACKPACK_NO_COLLECT_RETRY")
+}
+#[test]
 fn quest_container_chests_capacity_counts_every_child_before_reservation() -> TestResult {
     execute(Case::Weight, "W15B_CONTAINER_WEIGHT")
 }

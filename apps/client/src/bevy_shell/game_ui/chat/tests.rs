@@ -600,20 +600,9 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
     Ok(())
 }
 
-#[test]
-fn transcript_rows_are_selectable_and_offer_sender_actions()
--> Result<(), Box<dyn std::error::Error>> {
+fn message_menu_fixture() -> Result<bevy::prelude::App, Box<dyn std::error::Error>> {
     use super::*;
-    use bevy::{
-        asset::AssetPlugin,
-        picking::{
-            backend::HitData,
-            events::Pointer,
-            pointer::{Location, PointerButton, PointerId},
-        },
-        text::TextReadWriteMode,
-        ui_widgets::Activate,
-    };
+    use bevy::asset::AssetPlugin;
     let (link, _, outbox) = play_channel();
     crate::play::feature_0007_chat::protocol::bevy_chat_fixture(
         &outbox,
@@ -629,15 +618,18 @@ fn transcript_rows_are_selectable_and_offer_sender_actions()
         link,
     });
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-        .init_asset::<Image>()
-        .init_asset::<Font>()
-        .insert_non_send(owner)
-        .init_resource::<InputFocus>()
-        .add_systems(
-            Startup,
-            (crate::bevy_shell::ui::setup, super::super::setup).chain(),
-        );
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::text::TextPlugin,
+    ))
+    .init_asset::<Image>()
+    .insert_non_send(owner)
+    .init_resource::<InputFocus>()
+    .add_systems(
+        Startup,
+        (crate::bevy_shell::ui::setup, super::super::setup).chain(),
+    );
     app.add_message::<bevy::input::keyboard::KeyboardInput>();
     install(&mut app);
     app.update();
@@ -645,6 +637,23 @@ fn transcript_rows_are_selectable_and_offer_sender_actions()
         .query_filtered::<&mut Node, With<super::super::GameRoot>>()
         .single_mut(app.world_mut())?
         .display = Display::Flex;
+    Ok(app)
+}
+
+#[test]
+fn transcript_rows_are_selectable_and_offer_sender_actions()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::*;
+    use bevy::{
+        picking::{
+            backend::HitData,
+            events::Pointer,
+            pointer::{Location, PointerButton, PointerId},
+        },
+        text::TextReadWriteMode,
+        ui_widgets::Activate,
+    };
+    let mut app = message_menu_fixture()?;
     app.insert_resource(UiScale(1.5));
     let action = |app: &mut App, label: &str| -> Result<(), Box<dyn std::error::Error>> {
         let row = app
@@ -851,3 +860,6 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
     );
     Ok(())
 }
+
+#[path = "tests/export.rs"]
+mod export;

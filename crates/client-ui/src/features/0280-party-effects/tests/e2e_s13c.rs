@@ -95,3 +95,19 @@ fn e2e_s13c_party_spell_condition_shows_on_both_members() -> Result<(), String> 
     }
     Ok(())
 }
+
+#[test]
+fn party_spell_expiry_disappears_from_panel_text() -> Result<(), &'static str> {
+    let mut panel = PartyEffectsPanel {
+        selected: true,
+        ..Default::default()
+    };
+    assert!(request(&mut panel).is_some());
+    assert!(panel.finish(true, &inline(0, 1)?));
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_millis(1) {
+        std::thread::yield_now();
+    }
+    assert!(!panel_text(&panel).contains("Train Party"));
+    Ok(())
+}

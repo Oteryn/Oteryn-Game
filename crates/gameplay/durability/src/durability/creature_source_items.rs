@@ -8,6 +8,8 @@ mod cloak_blood;
 pub use cloak_blood::CloakBloodCallback;
 mod cloak_blood_step;
 pub use cloak_blood_step::{CloakBloodPlayerStep, CloakBloodStepReceipt, cloak_blood_percentage};
+mod megalomania_flood;
+pub use megalomania_flood::MegalomaniaFloodCleanup;
 mod primal_pod;
 mod scoped_global;
 mod source_step;

@@ -16,7 +16,15 @@ pub fn apply(panel: &mut Panel, command: &FeatureCommand, result: &GatedCommandR
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = tr!("The server refused the training request").into();
+        panel.feedback = if result.status == CommandStatus::Rejected
+            && command.kind != wire::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS
+            && training_result(&result.payload) == Some(wire::TrainingResult::REFUSED)
+        {
+            tr!("The server refused the training request")
+        } else {
+            tr!("The server refused the request")
+        }
+        .into();
         return false;
     }
     if command.kind == wire::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS {

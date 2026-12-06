@@ -86,6 +86,18 @@ fn srx1_native_furniture_catalogue_wrap_unwrap_and_stale_refusal()->Result<(),Er
             link.house_furniture_request(Intent::Apply);complete(&link,&script).await?;
             assert!(link.house_furniture_panel().feedback.contains("access changed"));
             assert!(link.house_furniture_panel().catalogue.is_none());
+            queue(
+                &script,
+                wire::encode_catalogue_query(0).ok_or("catalogue query")?,
+                CommandStatus::Rejected,
+                Vec::new(),
+            );
+            link.house_furniture_request(Intent::Refresh);
+            complete(&link, &script).await?;
+            assert_eq!(
+                link.house_furniture_panel().feedback,
+                "The server refused the request"
+            );
             queue(&script,vec![3,0,0],CommandStatus::Accepted,vec![7,0]);
             link.house_furniture_request(Intent::Refresh);complete(&link,&script).await?;
             assert_eq!(link.house_furniture_panel().feedback,"Invalid furniture catalogue");

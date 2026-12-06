@@ -322,6 +322,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn coin_operation_detail_shows_reconciliation_error() -> Result<(), String> {
+        let mut panel = CoinPanel::default();
+        let payload = wire::encode_reply(
+            &serde_json::json!({
+                "result": "ok",
+                "operation": "01900000-0000-7000-8000-000000000001",
+                "kind": "settle",
+                "amount": 25,
+                "price": 100,
+                "pending": true,
+                "error": "coin settlement temporarily unavailable"
+            })
+            .to_string(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        coin_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload,
+            },
+        );
+        let text = coin_text(&panel);
+        assert!(text.contains("pending reconciliation"));
+        assert!(text.contains("coin settlement temporarily unavailable"));
+        Ok(())
+    }
+
+    #[test]
     fn market_review_shows_2026_10_placement_fee() {
         for (action, price, fee) in [(2, 25, 25), (3, 2_500_001, 2_500_000)] {
             let mut p = CoinPanel::default();

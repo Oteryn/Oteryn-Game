@@ -43,6 +43,7 @@ impl Panel {
             self.feedback = tr!("The server refused the request").into();
             return;
         }
+        let mut success_feedback = tr!("House updated");
         let result = if acl_read {
             house::decode_house_acl_snapshot(&reply.payload)
                 .map_err(|_| "Invalid house ACL reply")
@@ -100,11 +101,18 @@ impl Panel {
             })
         } else {
             house::result(&reply.payload).and_then(|(d, revision)| {
-                if d != 1 && d != 11 {
+                if d == 11 {
+                    success_feedback = "No changes were made to your guildhall bid";
+                } else if d != 1 {
                     return Err(match d {
                         3 => tr!("The server refused the action: catalogue changed; refresh before retrying"),
+                        4 => "The bid was refused: only the guild leader can bid",
+                        5 => "The bid was refused: your guild is inactive",
+                        6 => "The bid was refused: your guild already owns a guildhall",
+                        7 => "The bid was refused: your guild is already bidding on a guildhall",
                         8 => tr!("The server refused the action: insufficient funds"),
                         9 => tr!("The server refused the action: balance limit reached"),
+                        10 => "The bid was refused: guild leadership changed; refresh before retrying",
                         _ => tr!("The server refused the action"),
                     });
                 }
@@ -124,7 +132,7 @@ impl Panel {
             if acl_read {
                 "Access list loaded; edit members and confirm the matching action".into()
             } else {
-                tr!("House updated").into()
+                success_feedback.into()
             }
         });
     }

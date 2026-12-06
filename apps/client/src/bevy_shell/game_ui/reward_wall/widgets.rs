@@ -3,7 +3,7 @@ use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
 use oteryn_client_ui::daily_reward::{
-    CYCLE_DAYS, cycle_day, daily_reward::details::Tier, details_text,
+    CYCLE_DAYS, cycle_day, daily_reward::details::Tier, details_text, streak_bonus_text,
 };
 use oteryn_client_ui_bevy as source;
 pub(super) fn build(
@@ -111,12 +111,20 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(window).add_child(body);
+    if !history
+        && help.is_none()
+        && let Some(wall) = panel.wall
+    {
+        label(commands, skin, body, &streak_bonus_text(wall.streak));
+    }
     if let Some(kind) = help {
         label(commands, skin, body, &help_text(panel, kind));
     } else if history {
-        if panel.details.is_some() {
-            label(commands, skin, body, &details_text(panel));
-        } else {
+        let text = details_text(panel);
+        if !text.is_empty() {
+            label(commands, skin, body, &text);
+        }
+        if panel.details.is_none() {
             label(
                 commands,
                 skin,

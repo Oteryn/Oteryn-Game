@@ -517,7 +517,21 @@ fn inscription_read_keeps_typed_text_and_asks_for_the_dropped_write_again() -> R
 }
 
 #[test]
-fn inscription_read_at_the_form_byte_bound_fills_the_editor_and_beyond_blocks_write() -> Result<(), Error> {
+fn inscription_read_displays_four_thousand_unicode_scalars() -> Result<(), Error> {
+    let (link, mut incoming, outbox) = writing_window(true);
+    link.mail_write_item(7.try_into()?);
+    let read = sent_feature(&mut incoming)?;
+    let text = "🐢".repeat(4000);
+    outbox.properties_result(&read, &inscription_reply(&text)?);
+    assert!(link.mail_panel().fields[2] == text, "the full inscription is displayed");
+
+    link.mail_request(Intent::Write);
+    assert!(incoming.try_recv().is_err(), "the write wire limit still applies");
+    Ok(())
+}
+
+#[test]
+fn inscription_display_and_mail_write_have_separate_byte_limits() -> Result<(), Error> {
     let (link, mut incoming, outbox) = writing_window(true);
     link.mail_write_item(7.try_into()?);
     let read = sent_feature(&mut incoming)?;
@@ -530,13 +544,22 @@ fn inscription_read_at_the_form_byte_bound_fills_the_editor_and_beyond_blocks_wr
     let (link, mut incoming, outbox) = writing_window(true);
     link.mail_write_item(8.try_into()?);
     let read = sent_feature(&mut incoming)?;
-    outbox.properties_result(&read, &inscription_reply(&"ż".repeat(3999))?);
-    assert!(link.mail_panel().fields[2].is_empty());
-    assert_eq!(link.mail_panel().feedback, "The letter text is too long");
+    let beyond_write_limit = "ż".repeat(3999);
+    outbox.properties_result(&read, &inscription_reply(&beyond_write_limit)?);
+    assert_eq!(link.mail_panel().fields[2], beyond_write_limit);
+    link.mail_request(Intent::Write);
+    assert!(incoming.try_recv().is_err(), "over-limit text never reaches the write command");
+    assert_eq!(
+        link.mail_panel().feedback,
+        "A form field exceeds its UTF-8 byte limit or contains invalid text"
+    );
     link.mail_edit(2, "replacement".into());
     link.mail_request(Intent::Write);
-    assert!(incoming.try_recv().is_err(), "an unshown text is never replaced");
-    assert_eq!(link.mail_panel().feedback, "The letter text is too long");
+    let write = sent_feature(&mut incoming)?;
+    assert_eq!(
+        wire::decode_intent(&write.payload).checked()?,
+        wire::MailIntent::WriteText { item_handle: 8, text: "replacement".into() }
+    );
     Ok(())
 }
 

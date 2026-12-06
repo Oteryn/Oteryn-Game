@@ -204,6 +204,9 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
     let coin_history = std::mem::take(&mut panel.coin_history.pending);
     let inbox_query = std::mem::take(&mut panel.inbox_query_pending);
+    if panel.pending_action == store::cosmetic_tokens::BALANCE {
+        panel.cosmetic_tokens = None;
+    }
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -357,6 +360,41 @@ pub fn confirmation_quote(panel: &StorePanel) -> Option<StoreCataloguePage> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    #[test]
+    fn store_failed_token_balance_refresh_clears_spendable_balance() -> Result<(), &'static str> {
+        for (status, payload) in [
+            (CommandStatus::Rejected, Vec::new()),
+            (CommandStatus::Accepted, vec![1]),
+        ] {
+            let mut panel = StorePanel {
+                selected: true,
+                token_supported: true,
+                cosmetic_tokens: Some(870),
+                ..Default::default()
+            };
+            crate::store_cosmetic_tokens::request(
+                &mut panel,
+                store::cosmetic_tokens::BALANCE,
+                Vec::new(),
+            )
+            .ok_or("token balance request")?;
+            apply_result(
+                &mut panel,
+                &ServerMechanicResponse {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status,
+                    payload,
+                },
+            );
+            assert!(!panel.pending);
+            assert!(panel.feedback.is_some());
+            assert_eq!(panel.cosmetic_tokens, None);
+            assert!(!super::super::panel_text(&panel).contains("Cosmetic Tokens (this character)"));
+        }
+        Ok(())
+    }
+
     #[test]
     fn store_hireling_without_identity_requests_server_choice_before_purchase() {
         let mut id = [1; 16];

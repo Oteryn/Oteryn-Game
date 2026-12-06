@@ -107,3 +107,50 @@ fn own_guild_rank_name_resolves_by_one_based_level() -> Result<(), Box<dyn std::
     assert_eq!(displayed, ["Leader", "Member"]);
     Ok(())
 }
+
+#[test]
+fn guild_semantic_refusals_show_the_server_reason() {
+    use oteryn_client_runtime::guild::CommandStatus;
+
+    for (code, reason) in [
+        (2, "You cannot perform this guild action"),
+        (3, "You are already in a guild"),
+        (4, "The guild is full"),
+        (5, "You have not been invited to this guild"),
+        (6, "The guild has reached its invitation limit"),
+        (7, "The guild is disbanding"),
+        (8, "The guild deadline has passed"),
+        (9, "That guild name is already taken"),
+        (10, "This account already holds a guild position"),
+        (11, "Premium Time is required for this guild action"),
+        (
+            12,
+            "Characters on the starter island cannot hold this guild position",
+        ),
+        (13, "The guild has changed. Refresh and try again"),
+        (14, "Enter a valid guild name"),
+    ] {
+        let mut panel = GuildPanel {
+            selected: true,
+            ..GuildPanel::default()
+        };
+        assert!(request(&mut panel, Intent::Found("Knights".into())).is_some());
+        apply_result(
+            &mut panel,
+            &GuildReply::Intent {
+                status: CommandStatus::Accepted,
+                result: Some(guild::GuildIntentResult {
+                    code,
+                    guild: [1; 16],
+                    revision: None,
+                }),
+            },
+        );
+        assert!(!panel.pending);
+        assert!(
+            panel_text(&panel).ends_with(reason),
+            "code {code}: {:?}",
+            panel.feedback
+        );
+    }
+}

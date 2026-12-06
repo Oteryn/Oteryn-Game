@@ -274,10 +274,9 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         wait_for(&host, |panel| panel.state.refusal.is_some()).await?;
         let confirmed_panel = panel(&host)?;
         assert_eq!(confirmed_panel.state.log.tracked, log.tracked);
-        assert!(
-            model::quests(&confirmed_panel, 0, false)
-                .status
-                .contains("Check your tracker limit")
+        assert_eq!(
+            model::quests(&confirmed_panel, 0, false).status,
+            "Quest request refused; refresh the list"
         );
 
         assert!(perform(

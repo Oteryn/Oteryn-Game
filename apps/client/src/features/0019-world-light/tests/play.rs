@@ -154,6 +154,118 @@ fn local_player_gets_minimum_light_without_reported_personal_light() -> Result<(
 }
 
 #[test]
+fn global_underground_floor_gets_minimum_personal_light_in_daylight()
+-> Result<(), oteryn_renderer::BatchError> {
+    use oteryn_session::{
+        EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity,
+    };
+
+    let floor = oteryn_session::world_map::SURFACE_FLOOR + 1;
+    let mut view = PlayView::new(TileCoord::new(0, 0), floor, &[])?;
+    let identity = [1; 16];
+    view.apply_pushed(&Pushed {
+        own_identity: Some(identity),
+        world_clock: Some(WorldClock {
+            tibian_minute: 720,
+            light_level: 200,
+            light_color: 215,
+        }),
+        appearances: Some(vec![VisibleAppearance {
+            entity: WorldSpatialEntity {
+                entity: EntityRef {
+                    identity,
+                    generation: 1,
+                },
+                kind: EntityKind::Player,
+                position: ActorPosition { x: 0, y: 0, floor },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+                motion: None,
+                display_name: None,
+            },
+            light: None,
+            look: None,
+            forge_stacks: None,
+        }]),
+        ..Pushed::default()
+    })?;
+    let lights = &view.scene().sprites().lighting.sources;
+    assert_eq!(lights.len(), 1);
+    assert_eq!(
+        lights[0].radius,
+        3.0 * view.scene().view().tile_px() as f32
+    );
+    Ok(())
+}
+
+#[test]
+fn visible_upper_floor_actor_light_uses_projected_tile()
+-> Result<(), oteryn_renderer::BatchError> {
+    use oteryn_session::{
+        EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity,
+    };
+
+    let floor = oteryn_session::world_map::SURFACE_FLOOR;
+    let SessionEvent::WorldMapSnapshot(delta) = signed_map_event(floor) else {
+        return Err(oteryn_renderer::BatchError::InvalidView);
+    };
+    let mut map = delta.value;
+    let at = map.header.origin;
+    let upper = ActorPosition {
+        x: at.x + 1,
+        y: at.y + 1,
+        floor: floor - 1,
+    };
+    let mut upper_tile = map.tiles[0].clone();
+    upper_tile.position = upper;
+    map.tiles.push(upper_tile);
+    map.header.first_visible_floor = upper.floor;
+    let mut view = PlayView::new(TileCoord::new(at.x, at.y), floor, &[])?;
+    view.apply_pushed(&Pushed {
+        map: Some(Box::new(map.clone())),
+        appearances: Some(vec![VisibleAppearance {
+            entity: WorldSpatialEntity {
+                entity: EntityRef {
+                    identity: [2; 16],
+                    generation: 1,
+                },
+                kind: EntityKind::Player,
+                position: upper,
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+                motion: None,
+                display_name: None,
+            },
+            light: Some((8, 215)),
+            look: None,
+            forge_stacks: None,
+        }]),
+        ..Pushed::default()
+    })?;
+
+    let scene = view.scene();
+    let [x, y] = scene.view().tile_to_screen(TileCoord::new(at.x, at.y));
+    let half_tile = scene.view().tile_px() as f32 / 2.0;
+    let lights = &scene.sprites().lighting.sources;
+    assert_eq!(lights.len(), 1);
+    assert_eq!(lights[0].position, [x + half_tile, y + half_tile]);
+
+    map.header.first_visible_floor = floor;
+    view.apply_pushed(&Pushed {
+        map: Some(Box::new(map)),
+        ..Pushed::default()
+    })?;
+    assert!(view.scene().sprites().lighting.sources.is_empty());
+    Ok(())
+}
+
+#[test]
 fn roofless_underground_tile_at_native_floor_minus_8_uses_indoor_ambient() -> TestResult<()> {
     use wire::world_clock::{
         CAPABILITY_WORLD_LIGHT_V1, STATE_DOMAIN_WORLD_CLOCK, encode_world_clock,

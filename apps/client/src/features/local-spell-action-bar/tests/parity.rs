@@ -291,11 +291,11 @@ fn spell_aim_modes_and_diagonal_cursor_use_real_play_queue()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
-        needs_direction: None,
+        needs_direction: Some(true),
     };
     outbox.spell_catalog_initialize(
         true,
-        Some(encode_catalog(&[entry]).map_err(|e| format!("{e:?}"))?),
+        Some(encode_catalog_for_session(&[entry], true).map_err(|e| format!("{e:?}"))?),
     )?;
     let actor = WorldSpatialEntity {
         motion: None,

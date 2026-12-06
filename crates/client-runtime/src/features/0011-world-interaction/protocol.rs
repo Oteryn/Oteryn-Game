@@ -250,7 +250,15 @@ fn decode_response(
                 ItemLookSelection { extended: true },
             ) {
                 Ok(item_look::ItemLookResult::Text(text)) => text,
-                Ok(item_look::ItemLookResult::Refused(_)) => "Look refused".into(),
+                Ok(item_look::ItemLookResult::Refused(reason)) => match reason {
+                    item_look::ItemLookRefusal::NotAvailable => "Look: target unavailable",
+                    item_look::ItemLookRefusal::NotVisible => "Look: target is not visible",
+                    item_look::ItemLookRefusal::NotReachable => "Look: target is out of reach",
+                    item_look::ItemLookRefusal::RateLimited => {
+                        "Look: please wait before looking again"
+                    }
+                }
+                .into(),
                 Err(_) => "Look: unknown result".into(),
             },
         );
@@ -437,6 +445,45 @@ fn refusal_message(payload: &[u8], selected: bool) -> Option<&'static str> {
 #[cfg(test)]
 mod refusal_tests {
     use super::*;
+    #[test]
+    fn look_response_presents_each_server_refusal() -> Result<(), SessionError> {
+        use item_look::ItemLookRefusal;
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Look,
+            selection: None,
+        };
+        for (reason, message) in [
+            (ItemLookRefusal::NotAvailable, "Look: target unavailable"),
+            (ItemLookRefusal::NotVisible, "Look: target is not visible"),
+            (
+                ItemLookRefusal::NotReachable,
+                "Look: target is out of reach",
+            ),
+            (
+                ItemLookRefusal::RateLimited,
+                "Look: please wait before looking again",
+            ),
+        ] {
+            let payload = item_look::encode_item_look_result_for(
+                &item_look::ItemLookResult::Refused(reason),
+                ItemLookSelection { extended: true },
+            )
+            .map_err(|_| SessionError::SessionUnusable)?;
+            let result = GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload,
+            };
+            assert_eq!(
+                decode_response(&command, "Look", &result, &[28]),
+                Response::Feedback(message.into())
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn use_flow_presents_every_negotiated_refusal_detail() {
         for detail in oteryn_session::refusal_detail::RefusalDetail::ALL {

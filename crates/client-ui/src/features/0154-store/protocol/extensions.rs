@@ -67,11 +67,26 @@ pub(super) fn apply(panel: &mut StorePanel, result: &ServerMechanicResponse) -> 
         browse::COMMAND_TYPE_BANNERS => {
             panel.pending = false;
             panel.home_banners_pending = false;
-            panel.home_banners = accepted(result)
-                .then(|| browse::Banners::decode(&result.payload).ok())
-                .flatten();
-            if panel.home_banners.is_none() && panel.feedback.is_none() {
-                panel.feedback = Some("Store banners are unavailable".into());
+            let banners = match result.status {
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    browse::Banners::decode(&result.payload)
+                        .map_err(|_| "Invalid Store banners reply")
+                }
+                CommandStatus::Rejected => Err("The server refused the Store banners request"),
+                CommandStatus::DuplicateOutcomeExpired => {
+                    Err("The Store banners reply expired. Reopen Store Home to try again.")
+                }
+            };
+            match banners {
+                Ok(banners) => panel.home_banners = Some(banners),
+                Err(message) => {
+                    panel.home_banners = None;
+                    let feedback = panel.feedback.get_or_insert_default();
+                    if !feedback.is_empty() {
+                        feedback.push('\n');
+                    }
+                    feedback.push_str(message);
+                }
             }
         }
         store::COMMAND_TYPE_NAME_INPUT => {

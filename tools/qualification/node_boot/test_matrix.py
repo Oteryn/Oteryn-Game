@@ -78,6 +78,36 @@ class CoverageTests(unittest.TestCase):
             with self.assertRaises(matrix.PlanError):
                 matrix.plan("reference", repeat=bad)
 
+    def test_every_offered_repeat_plans_within_the_shard_limit(self):
+        custom = {
+            "groups": ";".join(g for g in self.groups if g != "rows"),
+            "rows": "all",
+            "basic": True,
+        }
+        for set_name in matrix.SETS:
+            for repeat in "12345":
+                variants = ({}, {"spells": True}, {"game_platform": True},
+                            {"spells": True, "game_platform": True})
+                for optional in variants:
+                    kwargs = {**custom, **optional} if set_name == "custom" else optional
+                    shards = matrix.plan(set_name, repeat=repeat, **kwargs)
+                    self.assertLessEqual(len(shards), matrix.MAX_SHARDS)
+                kwargs = custom if set_name == "custom" else {}
+                shards = matrix.plan(set_name, repeat=repeat, **kwargs)
+                self.assertLessEqual(len(shards), matrix.MAX_SHARDS)
+                self.assertEqual(len(shards) % int(repeat), 0)
+                for copy in range(1, int(repeat) + 1):
+                    suffix = "" if copy == 1 else f"-r{copy}"
+                    rows = [i for s in shards
+                            if "OTERYN_E2E_ROW_BATCH" in s["env"]
+                            and (copy == 1 and not re.search(r"-r[2-5]$", s["name"])
+                                 or copy > 1 and s["name"].endswith(suffix))
+                            for i in selected_rows(s, self.indices)]
+                    expected = (self.indices if set_name in ("full", "custom") else
+                                [i for i in self.indices if set_name == "pr" and i < 15])
+                    self.assertEqual(sorted(rows), expected,
+                                     f"{set_name} repeat={repeat} copy={copy}")
+
     def test_reference_is_one_unchanged_machine(self):
         self.assertEqual(matrix.plan("reference"), [matrix.shard(
             "reference", "node_boot", matrix.pinned_sha(ROOT, matrix.NODE_BOOT_RUN, "PLATFORM_SHA"), True, {})])

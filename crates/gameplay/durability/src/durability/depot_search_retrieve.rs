@@ -4,6 +4,7 @@
 //! the items found by `requestDepotSearchItem` (:10763, ContainerIterator, nested included)
 //! move until the inventory has no room, and what does not fit stays.
 use super::*;
+use crate::durability::quest_state::collect_outcome::{CollectReceipt, RecoverableCollectReceipt, decide};
 use crate::durability::store::{StoreClaimSource, claim_source_in_transaction};
 use crate::domain::premium::PremiumGate;
 
@@ -46,7 +47,7 @@ enum Retrieval {
     MailRoot([u8; 16]),
 }
 
-fn mail_receipt_binding(mut item: [u8; 16]) -> Option<[u8; 16]> {
+pub(in crate::durability) fn mail_receipt_binding(mut item: [u8; 16]) -> Option<[u8; 16]> {
     if item[6] >> 4 != 7 {
         return None;
     }
@@ -198,6 +199,10 @@ impl DurabilityRoot {
                 }
                 let retrieved = u32::try_from(row.try_get::<i64,_>("retrieved")?).map_err(|_| DurabilityError::InvalidStoredState)?;
                 let found: bool = row.try_get("found")?;
+                if found && retrieved > 0 && mail && let Some(item) = exact_item {
+                    decide(&mut tx, &fence, command,
+                        CollectReceipt::Recovered(RecoverableCollectReceipt::InboxWithdrawal(item))).await?;
+                }
                 return finish_retrieval(tx, deadline, found, retrieved, delivery).await.map(Ok);
             }
             let attempt: LoopResult<(bool, u32)> = async {

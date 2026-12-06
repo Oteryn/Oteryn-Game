@@ -102,9 +102,12 @@ impl PlayLink {
             && !m.world_input_blocked()
             && !m.server_modal.is_active()
             && !self.commands.is_closed()
-            && diagram::needs_query(&m.wheel)
         {
-            wheel_presentation::query(&mut m, &self.commands);
+            if let Some(command) = super::due_gift_status(&mut m.wheel, std::time::Instant::now()) {
+                send_presentation(&mut m.wheel, &self.commands, Some(command));
+            } else if diagram::needs_query(&m.wheel) {
+                wheel_presentation::query(&mut m, &self.commands);
+            }
         }
     }
 

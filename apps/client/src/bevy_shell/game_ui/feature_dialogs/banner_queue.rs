@@ -1,6 +1,9 @@
 //! Session-local FIFO for confirmed progression and unlock banners.
 use super::*;
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    time::Duration,
+};
 
 // OTClient infobanner.lua: FADE_IN_MS, DEFAULT_HOLD_MS and FADE_OUT_MS.
 const FADE_IN: Duration = Duration::from_millis(400);
@@ -12,6 +15,7 @@ struct Banner;
 #[derive(Resource, Default)]
 struct Queue {
     generation: Option<u64>,
+    learned_spells: Option<BTreeSet<u32>>,
     pending: VecDeque<String>,
     current: Option<(String, Duration)>,
 }
@@ -48,7 +52,7 @@ fn spawn_banner(commands: &mut Commands, font: Handle<Font>) {
         .insert((Pickable::default(), TextLayout::default()))
         .observe(click);
 }
-fn feed(owner: NonSend<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {
+fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {
     let generation = owner.play.as_ref().map(|_| owner.generation());
     if queue.generation != generation {
         *queue = Queue {
@@ -57,9 +61,28 @@ fn feed(owner: NonSend<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {
         };
     }
     if let Some(play) = &owner.play {
-        let notices = play.link.take_achievement_banners();
-        if !owner.settings.preferences.game_window.banner || !play.view.screen_message_controls().0
-        {
+        let mut notices = play.link.take_achievement_banners();
+        let banners_enabled =
+            owner.settings.preferences.game_window.banner && play.view.screen_message_controls().0;
+        let spells = play.link.spell_catalog_panel();
+        if spells.selected {
+            let initial_catalogue = queue.learned_spells.is_none();
+            let learned = queue.learned_spells.get_or_insert_default();
+            let mut unlocked = false;
+            for spell in spells.catalog.entries() {
+                if spell.learned && learned.insert(spell.cast_index) && !initial_catalogue {
+                    notices.push_back(format!("Unlocked spell: {}", spell.name));
+                    unlocked = true;
+                }
+            }
+            let preferences = &owner.settings.preferences.screenshots;
+            if unlocked && preferences.on_achievement && !preferences.automatic_disabled {
+                owner.settings.request_screenshot();
+            }
+        } else {
+            queue.learned_spells = None;
+        }
+        if !banners_enabled {
             queue.pending.clear();
             queue.current = None;
             return;
@@ -197,6 +220,76 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn confirmed_spell_learning_reaches_banner_and_capture() -> Result {
+        use oteryn_session::{
+            GatedSnapshot,
+            spell_catalog::{STATE_DOMAIN_ACTOR_SPELL_CATALOG, SpellCatalogEntry, encode_catalog},
+        };
+        let (mut app, outbox) = app()?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .screenshots
+            .on_achievement = true;
+        let mut spell = SpellCatalogEntry {
+            cast_index: 1,
+            name: "Light Healing".into(),
+            words: "exura".into(),
+            level: 8,
+            mana: 20,
+            mana_percent: false,
+            soul: 0,
+            learned: false,
+            available: false,
+            cooldown_groups: vec![1],
+            rune_item: None,
+            needs_direction: None,
+        };
+        let encode = |spell: &SpellCatalogEntry| {
+            encode_catalog(std::slice::from_ref(spell)).map_err(|error| format!("{error:?}"))
+        };
+        crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
+            &outbox,
+            encode(&spell)?,
+        )?;
+        app.update();
+        assert!(text(&mut app).is_empty());
+
+        spell.learned = true;
+        for revision in [2, 3] {
+            outbox.push(vec![SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+                server_sequence: revision,
+                base_revision: revision - 1,
+                new_revision: revision,
+                value: GatedSnapshot {
+                    domain_id: STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+                    revision,
+                    snapshot_type: 1,
+                    payload: encode(&spell)?,
+                },
+            })]);
+            app.update();
+            if revision == 2 {
+                assert_eq!(text(&mut app), "Unlocked spell: Light Healing");
+                let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                assert!(owner.settings.manual_capture_requested());
+                owner.settings.cancel_screenshot();
+            } else {
+                assert!(
+                    !app.world()
+                        .non_send::<HostOwner>()
+                        .settings
+                        .manual_capture_requested()
+                );
+                advance(&mut app, 3700);
+                assert!(text(&mut app).is_empty());
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn confirmed_quest_completion_reaches_banner() -> Result {
         use oteryn_client_runtime::quest_log::{

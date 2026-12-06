@@ -23,8 +23,8 @@ use oteryn_protocol_oteryn::world_spatial::{self, StepDirection, WorldSpatialObs
 use oteryn_protocol_oteryn::{CharacterId, FoundationProtocolError};
 /// Default support sent by this harness, shared with the native session.
 pub use oteryn_session::CLIENT_SUPPORTED_CAPABILITIES;
-pub use oteryn_session::SessionError;
 use oteryn_session::{Admission, Session};
+pub use oteryn_session::{AdmissionError, SessionError};
 pub use oteryn_session::{
     AppliedDelta, CastOutcome, CharacterInventory, ChatDisposition, ChatIntent, ChatLine, ChatLog,
     ChatOutcome, ChatRoom, ChatRoomSet, ChatSpeaker, ChatSpeechMode, ChatWireError, CommandOutcome,
@@ -235,7 +235,33 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
-    connect_session_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES).await
+    connect_session_attempt(request)
+        .await
+        .map_err(ConnectSessionError::into_source)
+}
+
+/// Connects and admits like [`connect_session`], retaining the accepted session id if the join
+/// snapshot fails after `ServerAccepted`.
+pub async fn connect_session_attempt(
+    request: JoinRequest<'_>,
+) -> Result<DevClientSession, ConnectSessionError> {
+    connect_session_with_capabilities_attempt(request, CLIENT_SUPPORTED_CAPABILITIES).await
+}
+
+#[derive(Debug)]
+pub struct ConnectSessionError {
+    accepted_session: Option<[u8; 16]>,
+    source: DevClientError,
+}
+
+impl ConnectSessionError {
+    pub fn accepted_session(&self) -> Option<[u8; 16]> {
+        self.accepted_session
+    }
+
+    pub fn into_source(self) -> DevClientError {
+        self.source
+    }
 }
 
 /// Admit a session with an explicit supported set for qualification.
@@ -243,6 +269,15 @@ pub async fn connect_session_with_capabilities(
     request: JoinRequest<'_>,
     supported_capabilities: &[u32],
 ) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_capabilities_attempt(request, supported_capabilities)
+        .await
+        .map_err(ConnectSessionError::into_source)
+}
+
+async fn connect_session_with_capabilities_attempt(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+) -> Result<DevClientSession, ConnectSessionError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -251,8 +286,11 @@ pub async fn connect_session_with_capabilities(
         deadline: request.deadline,
     })
     .await
-    .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::admit(
+    .map_err(|error| ConnectSessionError {
+        accepted_session: None,
+        source: contextualize_transport(error, started),
+    })?;
+    let session = Session::admit_with_acceptance(
         stream,
         Admission {
             appearance_items: None,
@@ -266,8 +304,13 @@ pub async fn connect_session_with_capabilities(
     )
     .await
     .map_err(|error| {
-        let last_frame = join_last_frame(&error);
-        contextualize_session(error, "join_snapshot", started, last_frame)
+        let accepted_session = error.accepted_session();
+        let source = error.into_source();
+        let last_frame = join_last_frame(&source);
+        ConnectSessionError {
+            accepted_session,
+            source: contextualize_session(source, "join_snapshot", started, last_frame),
+        }
     })?;
     Ok(DevClientSession { session, started })
 }

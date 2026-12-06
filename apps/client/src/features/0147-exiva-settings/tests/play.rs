@@ -10,6 +10,7 @@ use std::time::Duration;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 struct Peer {
     list: PlayerList,
+    refuse_refresh: bool,
     commands: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 impl Stepper for Peer {
@@ -35,7 +36,11 @@ impl Stepper for Peer {
         }
         Ok(GatedCommandResult {
             command_id: 1,
-            status: oteryn_session::CommandStatus::Accepted,
+            status: if self.refuse_refresh && payload == [5] {
+                oteryn_session::CommandStatus::Rejected
+            } else {
+                oteryn_session::CommandStatus::Accepted
+            },
             server_sequence: 1,
             payload: if payload == [5] {
                 self.list.encode().ok_or(SessionError::SessionUnusable)?
@@ -92,6 +97,7 @@ fn exiva_native_input_runs_edits_and_server_refresh_through_the_session_queue() 
                         players: vec![],
                     },
                     commands: Arc::clone(&commands),
+                    refuse_refresh: false,
                 };
                 let (link, incoming, outbox) = play_channel();
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
@@ -123,4 +129,47 @@ fn exiva_native_input_runs_edits_and_server_refresh_through_the_session_queue() 
         })?
         .join()
         .map_err(|_| "Exiva UI test thread panicked")?
+}
+
+#[test]
+fn exiva_form_rejects_overlong_name_without_sending_prefix() {
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.exiva_initialize(true);
+    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+    mailbox.exiva.list = Some(PlayerList {
+        modes: 0,
+        players: vec![],
+    });
+    drop(mailbox);
+    let form = crate::play::feature_0147_exiva_settings::view::form(&link);
+    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+    (form.submit)(&mut mailbox, &link.commands, 1, vec!["A".repeat(30)]);
+    assert!(incoming.try_recv().is_err());
+    assert!(!mailbox.exiva.pending);
+    assert_eq!(mailbox.exiva.error, Some("Enter a valid character name"));
+}
+
+#[test]
+fn exiva_edit_acknowledged_when_list_refresh_is_refused() -> Result<(), Error> {
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    runtime.block_on(async {
+        let original = PlayerList { modes: 2, players: vec![] };
+        let mut peer = Peer {
+            list: original.clone(),
+            commands: Arc::default(),
+            refuse_refresh: false,
+        };
+        let (link, _incoming, outbox) = play_channel();
+        outbox.exiva_initialize(true);
+        outbox.exiva_run(&mut peer, &[5]).await?;
+        link.exiva_request(vec![6, b'A', b'l']);
+        peer.refuse_refresh = true;
+        outbox.exiva_run(&mut peer, &[6, b'A', b'l']).await?;
+        assert_eq!(peer.list.players.len(), 1);
+        let panel = link.exiva_panel();
+        assert!(!panel.pending);
+        assert!(panel.list.is_none());
+        assert_eq!(panel.error, Some("Exiva settings saved; refresh the list"));
+        Ok(())
+     })?
 }

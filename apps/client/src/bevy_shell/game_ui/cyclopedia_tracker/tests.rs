@@ -148,6 +148,57 @@ fn shows(app: &mut App, wanted: &str) -> bool {
 }
 
 #[test]
+fn full_bestiary_tracker_blocks_add_until_a_slot_opens() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bestiary_tracker")?;
+    assert_eq!(command(&mut commands)?.kind, 383);
+    let mut snapshot = tracker(false, &[]);
+    snapshot.entries = (0..50)
+        .map(|index| TrackerEntry {
+            creature_key: format!("oteryn:creature.test_{index}"),
+            kill_count: 0,
+            thresholds: [5, 25, 250],
+            completed: true,
+        })
+        .collect();
+    reply(&mut app, &outbox, &snapshot)?;
+    click(&mut app, false, &Action::HideCompleted(true))?;
+    let field = app
+        .world_mut()
+        .query_filtered::<Entity, With<KeyField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(field)
+        .insert(EditableText::new("oteryn:creature.wolf"));
+
+    click(&mut app, false, &Action::Track)?;
+    assert!(commands.try_recv().is_err());
+    assert!(shows(&mut app, "Bestiary Tracker is full (50 creatures)"));
+
+    click(&mut app, false, &Action::HideCompleted(false))?;
+    assert_eq!(
+        snapshot.entries.remove(0).creature_key,
+        "oteryn:creature.test_0"
+    );
+    click(
+        &mut app,
+        false,
+        &Action::Stop("oteryn:creature.test_0".into()),
+    )?;
+    assert_eq!(
+        command(&mut commands)?.payload,
+        change(TrackerAction::Remove, "oteryn:creature.test_0")?
+    );
+    reply(&mut app, &outbox, &snapshot)?;
+    click(&mut app, false, &Action::Track)?;
+    assert_eq!(
+        command(&mut commands)?.payload,
+        change(TrackerAction::Add, "oteryn:creature.wolf")?
+    );
+    Ok(())
+}
+
+#[test]
 fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     toolbar(&mut app, "bestiary_tracker")?;

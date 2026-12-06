@@ -10,7 +10,7 @@ mod view;
 pub use input::open_key;
 pub use protocol::{Intent, apply_result, request, request_details};
 pub use state::DailyRewardPanel;
-pub use view::{CYCLE_DAYS, cycle_day, panel_text, streak_bonus_percent};
+pub use view::{CYCLE_DAYS, cycle_day, panel_text, streak_bonus_percent, streak_bonus_text};
 #[cfg(test)]
 #[path = "tests/state.rs"]
 mod tests;

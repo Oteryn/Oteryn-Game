@@ -68,10 +68,29 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
-    if !accepted(result) {
+    // The approach route refuses a query with no payload. A replay can carry that same reply.
+    let approach_refused = command.kind == wire::COMMAND_QUERY
+        && result.payload.is_empty()
+        && matches!(
+            result.status,
+            oteryn_session::CommandStatus::Rejected | oteryn_session::CommandStatus::DuplicateReplay
+        );
+    if approach_refused || !accepted(result) {
         panel.artwork = None;
         panel.revision = None;
-        panel.feedback = tr!("The server refused the podium request").into();
+        if matches!(command.kind, wire::COMMAND_QUERY | wire::COMMAND_PROJECTION) {
+            panel.summary.clear();
+            panel.projection.clear();
+            panel.loaded_item.clear();
+            panel.fields[1..].fill(String::new());
+            panel.flags = wire::DisplayFlags::default();
+        }
+        panel.feedback = if approach_refused {
+            tr!("No path to that tile")
+        } else {
+            tr!("The server refused the podium request")
+        }
+        .into();
         return;
     }
     if command.kind == wire::preview::COMMAND_PREVIEW {

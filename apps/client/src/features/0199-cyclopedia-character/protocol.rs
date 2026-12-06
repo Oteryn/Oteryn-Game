@@ -101,6 +101,12 @@ impl Outbox {
     pub(crate) fn bevy_blessings_details_initialize(&self) {
         self.blessings_details_initialize(true);
     }
+    pub(crate) fn bevy_blessing_holdings_initialize(&self) {
+        self.blessing_holdings_initialize(true);
+    }
+    pub(crate) fn bevy_blessing_holdings_result(&self, result: &GatedCommandResult) {
+        self.blessing_holdings_result(result);
+    }
     pub(crate) fn bevy_cyclopedia_result(&self, result: &GatedCommandResult) {
         self.cyclopedia_character_result(result);
     }

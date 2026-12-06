@@ -54,6 +54,13 @@ pub(in crate::play) fn enqueue(
     if mailbox.wheel.pending.is_some() {
         return;
     }
+    let refresh_reshape = intent == Intent::Reshape
+        && mailbox.wheel.reshape_needs_refresh(std::time::Instant::now());
+    let intent = if refresh_reshape {
+        Intent::Refresh
+    } else {
+        intent
+    };
     let occurrence = if matches!(intent, Intent::Refresh | Intent::Retry) {
         [0; 16]
     } else if let Some(id) = occurrence() {
@@ -69,12 +76,35 @@ pub(in crate::play) fn enqueue(
         oteryn_client_ui::wheel_allocation::gems::stage(&mut mailbox.wheel, intent, occurrence);
         return;
     }
-    if let Some(command) = request(&mut mailbox.wheel, intent, occurrence)
-        && commands.send(PlayCommand::Wheel(command)).is_err()
-    {
-        mailbox.wheel.pending = None;
-        mailbox.wheel.feedback = Some(tr!("The session has ended"));
+    if let Some(command) = request(&mut mailbox.wheel, intent, occurrence) {
+        if commands.send(PlayCommand::Wheel(command)).is_err() {
+            mailbox.wheel.pending = None;
+            mailbox.wheel.feedback = Some(tr!("The session has ended"));
+        } else if refresh_reshape {
+            mailbox.wheel.feedback =
+                Some("Refreshing reshape requirements. Select Reshape modifier again after the refresh.");
+        }
     }
+}
+
+#[cfg(any(bevy_shell, test))]
+pub(in crate::play) fn due_gift_status(
+    panel: &mut oteryn_client_ui::wheel_allocation::WheelPanel,
+    now: std::time::Instant,
+) -> Option<oteryn_client_ui::wheel_allocation::WheelCommand> {
+    if !panel.open
+        || panel.gems.review.is_some()
+        || panel.gems.pending.is_some()
+        || panel.diagram.pending.is_some()
+        || panel.retry.is_some()
+        || !panel.gift_status_refresh_at.is_some_and(|due| now >= due)
+    {
+        return None;
+    }
+    let feedback = panel.feedback;
+    let command = oteryn_client_ui::wheel_allocation::gift_status_query(panel)?;
+    panel.feedback = feedback;
+    Some(command)
 }
 
 fn occurrence() -> Option<[u8; 16]> {

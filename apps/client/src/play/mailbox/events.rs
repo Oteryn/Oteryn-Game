@@ -126,12 +126,21 @@ impl Mailbox {
                 .filter(|event| matches!(event, SessionEvent::PartyMembershipNotice(_)))
                 .count(),
         );
-        if let Some(index) = events
+        let ambient_stop = events
             .iter()
             .rposition(|event| matches!(event, SessionEvent::ActivityScope(_)))
-        {
-            events.drain(..index);
-        }
+            .and_then(|index| {
+                events.drain(..index).rfind(|event| {
+                    matches!(
+                        event,
+                        SessionEvent::Presentation(delta)
+                            if matches!(delta.value.as_slice(), [oteryn_session::PresentationEvent {
+                                kind: oteryn_session::PresentationEventKind::AmbientSound { cue_id: 0 },
+                                ..
+                            }])
+                    )
+                })
+            });
         // A full replacement puts its snapshot events before the domain records.
         // The join MOTD shares the replacement sequence and does not advance a revision.
         let replacement = events.iter().enumerate().rev().find_map(|(index, event)| {
@@ -156,6 +165,11 @@ impl Mailbox {
                     }
                 })
                 .for_each(drop);
+        }
+        if let Some(stop) = ambient_stop {
+            // The scope event clears the source projection. Apply its ambient stop
+            // just after the barrier so any destination ambient cue can replace it.
+            events.insert(1, stop);
         }
         self.console_events(&events);
         self.activity_scope_events(&events);

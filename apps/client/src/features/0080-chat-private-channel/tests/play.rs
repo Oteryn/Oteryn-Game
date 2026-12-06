@@ -477,3 +477,36 @@ fn participant_notice_marks_an_unselected_private_channel_unread() {
     crate::play::session_stepper::publish(&mut peer, &outbox, &mut held);
     assert!(!link.chat_panel().console.tab_unread(Some(&tab)));
 }
+
+#[test]
+fn private_channel_join_and_create_refusals_reach_the_chat_transcript() -> Result<(), Error> {
+    use oteryn_client_ui::chat::ChannelEntry;
+    for (entry, disposition, expected) in [
+        (ChannelEntry::Own(100), ChatDisposition::NotInvited, "You are not invited to this channel"),
+        (ChannelEntry::CreateOwn, ChatDisposition::NotAllowed, "Premium is required to create a private channel"),
+    ] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.chat_initialize(true);
+        {
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            mailbox.chat_private.selected = true;
+            mailbox.chat_private.channel = Some(100);
+        }
+        link.chat_open_entry(&entry);
+        let crate::combat_input::PlayCommand::ChatPublic(intent) = commands.try_recv()? else {
+            return Err("missing private channel command".into());
+        };
+        assert!(outbox.chat_private_result(
+            &intent,
+            &ChatOutcome {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                disposition,
+                wait_seconds: 0,
+                result_server_sequence: 1,
+            },
+        ));
+        assert!(oteryn_client_ui::chat::panel_text(&link.chat_panel()).contains(expected));
+    }
+    Ok(())
+}

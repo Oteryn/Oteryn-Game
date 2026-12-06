@@ -6,6 +6,8 @@ use super::{
 };
 use crate::content::NativeEntryStart;
 use crate::content::channel_content_pin::ChannelContentPin;
+use crate::domain::charm::{BestiaryRaceKey, CharmKey, CharmStage};
+use crate::durability::charm_state::{CharacterCharmState, CombatCharmState};
 use crate::foundation::{
     CharacterId, CharacterLease, CommandStatus, GameSessionId, MovementLocalPosition, WorldId,
 };
@@ -18,7 +20,7 @@ use crate::gameplay_transport::kill_reward::{
 };
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use oteryn_gameplay_items::loot_plan::{LootPlanDeathKey, plan_creature_loot};
+use oteryn_gameplay_items::loot_plan::{LootPlanDeathKey, LootTableDefinition, plan_creature_loot};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
 use oteryn_protocol_oteryn::quick_loot::{
@@ -31,12 +33,44 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+const INQUISITOR: &str = "inquisitor";
+const INQUISITOR_PRODUCT: &str = "oteryn:item.tibia.i54359";
+const SHARED_PRODUCT: &str = "oteryn:item.tibia.i54362";
+const INQUISITOR_CONTAINER: &str = "oteryn:item.tibia.i35848";
+const INQUISITOR_OTHER: &str = "oteryn:item.tibia.i54599";
+const GUT_STAGE_THREE_HUNDREDTHS: u32 = 1_200;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GutCase {
+    Unassigned,
+    Assigned,
+}
+
 #[test]
 fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
+    run_radiant_cases(&[
+        ("acolyte", None),
+        (INQUISITOR, None),
+        ("paragon", None),
+        ("templar", None),
+        ("warden", None),
+        ("zealot", None),
+    ])
+}
+
+#[test]
+fn summer_population_radiant_inquisitor_gut_widens_native_product_loot() -> TestResult {
+    run_radiant_cases(&[
+        (INQUISITOR, Some(GutCase::Unassigned)),
+        (INQUISITOR, Some(GutCase::Assigned)),
+    ])
+}
+
+fn run_radiant_cases(cases: &'static [(&'static str, Option<GutCase>)]) -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async move |admin| {
         use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
         let _normal_rates = test_clock::set(Schedule::default(), 0);
         let world = WorldId::decode(&id(42)).map_err(debug)?;
@@ -57,14 +91,7 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
             oteryn_gameplay_quests::quest::task_board::extend(lowered.catalogue())
                 .map_err(debug)?,
         );
-        for name in [
-            "acolyte",
-            "inquisitor",
-            "paragon",
-            "templar",
-            "warden",
-            "zealot",
-        ] {
+        for &(name, gut) in cases {
             let key = format!("oteryn:creature.radiant_{name}");
             // The first authored Templar point has a provisional decoration.
             // Use the next authored point so the two-cell combat crop resolves.
@@ -170,22 +197,42 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 .bind(frame.as_slice()).execute(&h.pool).await?;
             let reward = native.reward_table().row(&key).map_err(debug)?;
             let loot_ref = reward.loot_table_ref.as_ref().ok_or("pinned loot table")?;
-            // Allocate a deterministic occurrence with a positive roll, preserving the
-            // activated drop probabilities. The respawn reuses the first free slot.
+            let gut_table = gut
+                .map(|_| inquisitor_gut_table(&reward.loot_table))
+                .transpose()?;
+            let expected_table = match gut {
+                Some(GutCase::Assigned) => gut_table.as_ref().ok_or("Gut expectation")?,
+                _ => &reward.loot_table,
+            };
+            // Both Gut cases use the same loot draw. The control rolls a native container
+            // and stage-three Gut adds the Inquisitor's creature product on that draw.
+            // The respawn reuses the first free actor slot.
+            let draw_key = |generation| {
+                LootPlanDeathKey::new(id(42), id(43), 1, actor.actor_local_id() + 1, generation)
+            };
             let generation = (2..=20_000)
                 .find(|generation| {
-                    plan_creature_loot(
-                        LootPlanDeathKey::new(
-                            id(42),
-                            id(43),
-                            1,
-                            actor.actor_local_id() + 1,
-                            *generation,
-                        ),
-                        loot_ref,
-                        &reward.loot_table,
-                    )
-                    .is_ok_and(|plan| !plan.entries.is_empty())
+                    let death = draw_key(*generation);
+                    let Ok(base) = plan_creature_loot(death, loot_ref, &reward.loot_table) else {
+                        return false;
+                    };
+                    let Some(gut_table) = &gut_table else {
+                        return !base.entries.is_empty();
+                    };
+                    plan_creature_loot(death, loot_ref, gut_table).is_ok_and(|boosted| {
+                        base.entries
+                            .iter()
+                            .any(|entry| entry.item.production_key == INQUISITOR_CONTAINER)
+                            && !base
+                                .entries
+                                .iter()
+                                .any(|entry| entry.item.production_key == INQUISITOR_PRODUCT)
+                            && boosted
+                                .entries
+                                .iter()
+                                .any(|entry| entry.item.production_key == INQUISITOR_PRODUCT)
+                            && boosted.entries.len() == base.entries.len() + 1
+                    })
                 })
                 .ok_or("positive pinned loot occurrence")?;
             let (point, initial) = {
@@ -296,6 +343,24 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 "{key} progression admission"
             );
             owner.refresh_quest_session(session, true).await;
+            if gut == Some(GutCase::Assigned) {
+                let key = CharmKey::new("oteryn:charm.gut").map_err(debug)?;
+                let race = reward.race.as_ref().ok_or("pinned Radiant race")?;
+                let state = CharacterCharmState {
+                    unlocks: [(key.clone(), CharmStage::new(3).map_err(debug)?)].into(),
+                    assignments: [(key, BestiaryRaceKey::new(race.key()).map_err(debug)?)].into(),
+                };
+                let runtime = deps.runtime.lock().await;
+                assert!(owner.states.spell_states.lock().await.install_charm_state(
+                    &runtime,
+                    actor,
+                    session,
+                    CombatCharmState::new(
+                        crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?,
+                        state,
+                    ),
+                ));
+            }
             {
                 let runtime = deps.runtime.lock().await;
                 let mut attacks = owner.states.attack.try_lock().map_err(debug)?;
@@ -333,22 +398,29 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                     return Err(format!("{key} did not die to the attack owner").into());
                 };
                 let entry = taken.entry().ok_or("captured kill")?;
+                if gut.is_some() {
+                    let captured = entry.row.as_ref().ok_or("captured Radiant reward")?;
+                    assert_eq!(
+                        &captured.loot_table, expected_table,
+                        "the native kill freezes the exact creature-product modifier"
+                    );
+                }
                 let replay = (entry.facts, entry.target, entry.activity_observed_at);
                 taken.requeue();
                 replay
             };
             let death = facts.death;
-            let plan = plan_creature_loot(
-                LootPlanDeathKey::new(
-                    *death.world_id().as_bytes(),
-                    *death.channel_id().ok_or("Channel death")?.as_bytes(),
-                    death.scope_ownership_generation().get(),
-                    death.actor_local_id(),
-                    death.actor_local_generation(),
-                ),
-                loot_ref,
-                &reward.loot_table,
-            )?;
+            let actual_death = LootPlanDeathKey::new(
+                *death.world_id().as_bytes(),
+                *death.channel_id().ok_or("Channel death")?.as_bytes(),
+                death.scope_ownership_generation().get(),
+                death.actor_local_id(),
+                death.actor_local_generation(),
+            );
+            if gut.is_some() {
+                assert_eq!(actual_death, draw_key(generation), "paired Gut loot draw");
+            }
+            let plan = plan_creature_loot(actual_death, loot_ref, expected_table)?;
             assert!(!plan.entries.is_empty(), "{key} exercises loot minting");
             let expected = plan
                 .entries
@@ -370,14 +442,17 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 if replay {
                     let mut runtime = deps.runtime.lock().await;
                     let attack = owner.states.attack.try_lock().map_err(debug)?;
+                    let spell_states = gut
+                        .map(|_| owner.states.spell_states.try_lock().map_err(debug))
+                        .transpose()?;
                     record_creature_kill(
                         &mut runtime,
                         KillSink {
-                            prey: None,
+                            prey: spell_states.as_deref(),
                             activity: &[],
                             queue: attack.kills(),
                             rewards: native.reward_table(),
-                            charms: None,
+                            charms: gut.map(|_| owner.imported_charms),
                         },
                         target,
                         facts.principal,
@@ -461,6 +536,7 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
                 &h,
                 settled_corpse.ok_or("settled Radiant corpse")?,
                 expected.len(),
+                &key,
             )
             .await?;
             let carried = collected
@@ -489,12 +565,35 @@ fn summer_population_radiant_spawn_kill_claim_each() -> TestResult {
     })
 }
 
+fn inquisitor_gut_table(base: &LootTableDefinition) -> TestResult<LootTableDefinition> {
+    let mut boosted = base.clone();
+    assert_eq!(boosted.entries.len(), 4, "pinned Inquisitor loot entries");
+    for entry in &mut boosted.entries {
+        let product = match entry.item.production_key.as_str() {
+            INQUISITOR_PRODUCT | SHARED_PRODUCT => true,
+            INQUISITOR_CONTAINER | INQUISITOR_OTHER => false,
+            item => return Err(format!("unexpected Inquisitor loot item: {item}").into()),
+        };
+        assert_eq!(
+            entry.details.creature_product, product,
+            "native loot classification for {}",
+            entry.item.production_key
+        );
+        assert_eq!(entry.details.gut_bonus_hundredths, 0, "base table");
+        if product {
+            entry.details.gut_bonus_hundredths = GUT_STAGE_THREE_HUNDREDTHS;
+        }
+    }
+    Ok(boosted)
+}
+
 async fn loot_radiant_corpse(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     h: &Harness,
     corpse: [u8; 16],
     planned_entries: usize,
+    creature: &str,
 ) -> TestResult<Vec<(String, String, String, i64)>> {
     let (current, _) = super::FreshAdmissionStore::from_root(h.root.clone())
         .current_session_at(admitted.game_session_id)
@@ -538,7 +637,18 @@ async fn loot_radiant_corpse(
     };
     let result = decode_quick_loot_result(reply).map_err(debug)?;
     assert_eq!(result.items.len(), planned_entries);
-    assert!(result.items.iter().all(|item| item.accepted));
+    if result.items.iter().any(|item| !item.accepted) {
+        let rejected: Vec<String> = sqlx::query_scalar(
+            "SELECT i.definition_production_key
+             FROM game_item_corpse_container_entries e JOIN game_item_instances i USING(item_instance_id)
+             WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY e.placement_ordinal LIMIT $2",
+        )
+        .bind(corpse.as_slice())
+        .bind(i64::try_from(planned_entries)?)
+        .fetch_all(&h.pool)
+        .await?;
+        return Err(format!("{creature}: Quick Loot refused corpse entries {rejected:?}").into());
+    }
     assert_eq!(
         owner.quick_loot(admitted, command, request).await,
         Some((CommandStatus::Accepted, result)),

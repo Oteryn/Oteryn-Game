@@ -24,6 +24,9 @@ struct Choice {
     confirming: bool,
 }
 
+#[derive(Component)]
+struct RetryOffer(u64);
+
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(Update, project.after(super::super::project));
@@ -65,7 +68,8 @@ fn project(
     let backpack = play.link.main_backpack_handle();
     let restored =
         panel.background_poll_refused && backpack.is_some() && backpack != state.polled_backpack;
-    let refresh = panel.needs_background_poll()
+    let refresh = (panel.needs_background_poll()
+        && (!panel.background_poll_refused || backpack.is_some()))
         || ((state.hint_pending || restored) && !panel.observation.is_some_and(|o| o.offered));
     if panel.selected
         && refresh
@@ -192,6 +196,21 @@ fn project(
             .id();
         commands.entity(root).add_child(feedback);
     }
+    if can_retry_offer(&panel) {
+        let retry = commands
+            .spawn((
+                source::button(skins.buttons.clone(), 220.),
+                Name::new("Retry vocation offer"),
+                RetryOffer(owner.generation()),
+            ))
+            .observe(retry_offer)
+            .id();
+        let caption = commands
+            .spawn(source::button_caption("Retry", skins.font.clone()))
+            .id();
+        commands.entity(retry).add_child(caption);
+        commands.entity(root).add_child(retry);
+    }
     if panel.pending {
         let waiting = commands
             .spawn(source::text(
@@ -203,6 +222,30 @@ fn project(
     }
     state.panel = Some(root);
 }
+fn can_retry_offer(panel: &VocationPanel) -> bool {
+    panel.selected
+        && !panel.pending
+        && panel.observation.is_none()
+        && panel.background_poll_refused
+        && panel.background_poll_retried
+}
+
+fn retry_offer(
+    event: On<Activate>,
+    buttons: Query<&RetryOffer>,
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+) {
+    if guard.allows(event.entity)
+        && let Ok(retry) = buttons.get(event.entity)
+        && retry.0 == owner.generation()
+        && let Some(play) = &owner.play
+        && can_retry_offer(&play.link.tutorial_vocation_panel())
+    {
+        play.link.tutorial_vocation_request(None);
+    }
+}
+
 fn activate(
     event: On<Activate>,
     buttons: Query<&Choice>,
@@ -301,6 +344,96 @@ mod tests {
             5
         );
         assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn tutorial_vocation_retry_recovers_after_two_offer_refusals()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, mut rx, outbox) = crate::play::play_channel();
+        outbox.bevy_tutorial_vocation_initialize();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            link,
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(owner)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_secs(2),
+            ))
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        rx.try_recv()?;
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        });
+        crate::play::PlayLink::bevy_items_fixture(
+            &outbox,
+            Some(oteryn_session::CharacterInventory {
+                main_backpack: Some(oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: 1.try_into()?,
+                    item_definition_ref: 1.try_into()?,
+                    count: 1.try_into()?,
+                    sub_type: 0,
+                }),
+                ..Default::default()
+            }),
+            None,
+            false,
+            false,
+        );
+        app.update();
+        rx.try_recv()?;
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        });
+        app.update();
+        assert!(
+            rx.try_recv().is_err(),
+            "second refusal should wait for player action"
+        );
+        let retry = app
+            .world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == "Retry vocation offer").then_some(entity))
+            .ok_or("failed vocation panel lacks a retry action")?;
+        app.world_mut().trigger(Activate { entity: retry });
+        let crate::combat_input::PlayCommand::Feature(command) = rx.try_recv()? else {
+            return Err("expected vocation offer query".into());
+        };
+        assert_eq!(
+            command.kind,
+            oteryn_session::tutorial_vocation::COMMAND_TYPE_TUTORIAL_VOCATION
+        );
+        assert!(command.payload.is_empty());
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 3,
+            server_sequence: 3,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../crates/client-ui/src/features/0504-tutorial-vocation/fixtures/offer.bin"
+            ))
+            .to_vec(),
+        });
+        app.update();
+        assert_eq!(
+            app.world_mut().query::<&Choice>().iter(app.world()).count(),
+            5
+        );
         Ok(())
     }
 
