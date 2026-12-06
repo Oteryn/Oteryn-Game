@@ -152,7 +152,73 @@
       "notes": "Canonical Game contract and bounded reference producer merged through PR #57. Current native capability fixture remains unsupported/unknown and grants no content completeness, absence, publication or production activation authority.",
       "canonical_contract_revision": 1,
       "source_pull_request": 57,
-      "merged_at": "2026-08-22T20:27:22Z"
+      "merged_at": "2026-08-22T20:27:22Z",
+      "authenticated_publication_profile": "docs/contracts/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1.md#12-authenticated-publication-profile",
+      "acceptance_record": "docs/architecture/reviews/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1_ACCEPTANCE_2026-12-06.md"
+    },
+    {
+      "coordination_id": "OTERYN-GAME-PLATFORM-CLIENT-DIRECTORY-V1",
+      "contract_name": "oteryn.game-platform-client-directory",
+      "status": "PENDING_CANONICAL_MERGE",
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/architecture/reviews/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1_ACCEPTANCE_2026-12-06.md",
+      "schema_version": "1.0.0",
+      "pending_pull_request": 3832,
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "accepted_response_schema": {
+        "root": {
+          "epoch": "unsigned integer",
+          "worlds": "array<DirectoryWorld>"
+        },
+        "world": {
+          "id": "DirectoryWorldRef string",
+          "name": "bounded display-name string",
+          "channels": "array<DirectoryChannel>",
+          "characters": "array<DirectoryCharacter>"
+        },
+        "channel": {
+          "id": "DirectoryChannelRef string",
+          "name": "bounded display-name string",
+          "pvp_type": "OPTIONAL_PVP | OPEN_PVP",
+          "region": "bounded region string"
+        },
+        "character": {
+          "id": "DirectoryCharacterRef string",
+          "name": "bounded display-name string"
+        }
+      },
+      "result_semantics": {
+        "available": 200,
+        "registry_unavailable": 503,
+        "not_found": "NOT_USED"
+      },
+      "fixtures_path": "docs/contracts/fixtures/client-directory-v1",
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "open_gaps": [
+        "Platform #1473 requests channel state and endpoint, but the pinned Game parser requires pvp_type and region and rejects endpoint as a forbidden gameplay field.",
+        "Platform #1473 names DirectoryCharacter members character_ref and display_name and permits omission, but the pinned Game parser requires a characters array and parses id and name.",
+        "Platform #1473 requires a 503 body but does not define its members; no unavailable response JSON is locked until Platform supplies that wire."
+      ],
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "PENDING_CANONICAL_MERGE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "status": "PINNED_PARSER_FIXTURE_ACCEPTANCE_ONLY"
+        }
+      ],
+      "rollout_order": [
+        "merge a canonical response schema compatible with the Game parser",
+        "add a defined 503 fail-closed body fixture",
+        "prove the pinned native client parses the accepted fixture and proceeds to OAuth",
+        "production requires separate explicit authority"
+      ]
     },
     {
       "coordination_id": "OTV2-20260929-N4P-NATIVE-GATEWAY-LOGIN",

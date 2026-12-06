@@ -27,6 +27,16 @@
       "file": "directory-unknown-pvp-type.json",
       "bytes": 221,
       "sha256": "499ee5b3add993a1a80d44162d7e7c7265940e0804de716cf08ba1e138a00111"
+    },
+    {
+      "file": "directory-three-channels.json",
+      "bytes": 354,
+      "sha256": "99e2d67a3750d103450b116504ffb591aa41b8e835ef1ed34c2f458aea8f578b"
+    },
+    {
+      "file": "directory-empty.json",
+      "bytes": 24,
+      "sha256": "70006df50c99dc9f4bae05fc758ae1540b4b8fd130eb46bcf3b36f99bb3d2ae7"
     }
   ],
   "cases": [
@@ -99,6 +109,34 @@
       },
       "response": "directory-unknown-pvp-type.json",
       "client_outcome": "reject:InvalidPayload"
+    },
+    {
+      "case": "directory-three-channels",
+      "setup": "anonymous testing/pre-production directory with one world and the three requested channel names, encoded in the schema parsed by the pinned Game consumer",
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "headers": {},
+      "request": null,
+      "status": 200,
+      "response_headers": {
+        "content-type": "application/json"
+      },
+      "response": "directory-three-channels.json",
+      "client_outcome": "accept"
+    },
+    {
+      "case": "directory-empty",
+      "setup": "registry is available and contains no worlds",
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "headers": {},
+      "request": null,
+      "status": 200,
+      "response_headers": {
+        "content-type": "application/json"
+      },
+      "response": "directory-empty.json",
+      "client_outcome": "accept"
     }
   ]
 }
