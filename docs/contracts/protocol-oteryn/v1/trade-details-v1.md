@@ -66,8 +66,9 @@ existing wire format. Packed BUY can return `INSUFFICIENT_FUNDS` (7) or
 
 Packed BUY uses one server-resolved 20-slot Shopping Bag (21411) per group
 of up to 20 purchased stacks and charges 20 gold per bag on top of the quoted
-total in the same fenced transaction. The existing transaction line and audit
-bounds apply. The server checks the slots, weight and carried-tree space of
+total in the same fenced transaction. A packed purchase supports up to 40
+bought stacks and budgets separately for two bags and the complete payment.
+The server checks the slots, weight and carried-tree space of
 the bags and goods together with the payment. SELL_ALL with
 equipment enabled includes matching eligible items from equipment slots as
 well as the existing direct-backpack sale scope. It leaves the main backpack,

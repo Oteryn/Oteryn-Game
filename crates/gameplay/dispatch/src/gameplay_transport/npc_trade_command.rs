@@ -143,6 +143,12 @@ fn packed_receipt_disposition(
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Inject a failed in-place receipt probe after the real writer returns an ambiguous result.
+    pub(super) static FAIL_PACKED_RECONCILIATION: ();
+}
+
 pub(super) async fn recover_packed_trade(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     lost: &super::connection::AdmittedSession,
@@ -631,6 +637,10 @@ pub(super) async fn trade(
             Err(Box::new(NpcTradeStep::Retryable))
         }
         (Mode::Packed, Err(NpcTradeError::Unavailable(_))) => {
+            #[cfg(test)]
+            if FAIL_PACKED_RECONCILIATION.try_with(|()| ()).is_ok() {
+                return Err(Box::new(NpcTradeStep::Unknown));
+            }
             // A retired holder can only be replenished outside the spell lane.
             // The receipt read is fenced by the same occurrence lock as the write.
             drop(permit);

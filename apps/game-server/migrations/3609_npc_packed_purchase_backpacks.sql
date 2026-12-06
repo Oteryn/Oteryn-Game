@@ -1,12 +1,21 @@
 -- Keep the first container identity and retain the price of historical one-bag receipts.
 ALTER TABLE game_npc_trades
  ADD COLUMN shopping_bag_count SMALLINT CHECK (shopping_bag_count IS NULL OR
-   (shopping_bag_item_id IS NOT NULL AND shopping_bag_count BETWEEN 1 AND 3)),
+   (shopping_bag_item_id IS NOT NULL AND shopping_bag_count BETWEEN 1 AND 2)),
+ DROP CONSTRAINT game_npc_trades_line_count_check,
+ ADD CONSTRAINT game_npc_trades_line_count_check CHECK (line_count BETWEEN 1 AND
+   CASE WHEN shopping_bag_count IS NOT NULL THEN 62 ELSE 42 END),
  DROP CONSTRAINT game_npc_trade_price_with_packaging,
  ADD CONSTRAINT game_npc_trade_price_with_packaging CHECK (
    total_gold_units = unit_price * quantity + CASE WHEN shopping_bag_item_id IS NULL THEN 0
      ELSE 20 * coalesce(shopping_bag_count, 1) END
  );
+
+-- Packed lines reserve 40 bought stacks, 20 coin burns and 2 change mints.
+-- The parent trade and consistency guard cap the count of ordinary trade lines.
+ALTER TABLE game_npc_trade_lines
+ DROP CONSTRAINT game_npc_trade_lines_line_ordinal_check,
+ ADD CONSTRAINT game_npc_trade_lines_line_ordinal_check CHECK (line_ordinal BETWEEN 1 AND 62);
 
 -- A paid container occupies one of the consecutive direct slots starting at the first item MINT.
 CREATE FUNCTION game_npc_packed_purchase_bags(p_transaction UUID)
@@ -66,8 +75,16 @@ $proof$;
 
 -- Extend the existing guard chain. The normal coin, item line, audit and bank proofs still run.
 DO $migration$
-DECLARE head RECORD; body TEXT;
+DECLARE head RECORD; body TEXT; packed_limit TEXT;
 BEGIN
+ SELECT pg_get_constraintdef(oid) INTO STRICT body FROM pg_constraint
+ WHERE conrelid='game_npc_trades'::regclass AND conname='game_npc_trades_conservation';
+ packed_limit := replace(body, 'THEN 42', 'THEN CASE WHEN shopping_bag_count IS NOT NULL THEN 62 ELSE 42 END');
+ IF body = packed_limit THEN
+   RAISE EXCEPTION 'missing bulk purchase conservation limit';
+ END IF;
+ ALTER TABLE game_npc_trades DROP CONSTRAINT game_npc_trades_conservation;
+ EXECUTE 'ALTER TABLE game_npc_trades ADD CONSTRAINT game_npc_trades_conservation ' || packed_limit;
  EXECUTE format('ALTER FUNCTION game_npc_packed_purchase_bags(uuid) SET search_path=pg_catalog,%I,pg_temp',current_schema());
  EXECUTE format('ALTER FUNCTION game_npc_packed_purchase_current(uuid) SET search_path=pg_catalog,%I,pg_temp',current_schema());
  FOR head IN SELECT * FROM (VALUES
@@ -86,7 +103,7 @@ BEGIN
       SELECT 1 FROM game_npc_packed_purchase_bags(NEW.transaction_id) b WHERE b.item_instance_id=i.item_instance_id))'),
    ('game_npc_trade_consistency_guard',
     'item_kind_lines NOT BETWEEN 1 AND 20',
-    'item_kind_lines NOT BETWEEN 1 AND CASE WHEN NEW.shopping_bag_count IS NOT NULL THEN 42 ELSE 20 END')
+    'item_kind_lines NOT BETWEEN 1 AND CASE WHEN NEW.shopping_bag_count IS NOT NULL THEN 40 ELSE 20 END')
  ) AS replacements(function_name, needle, replacement) LOOP
    SELECT pg_get_functiondef(format('%I()',head.function_name)::regprocedure) INTO STRICT body;
    IF position(head.needle IN body)=0 THEN

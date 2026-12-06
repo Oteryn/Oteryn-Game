@@ -179,7 +179,7 @@ pub(super) fn quote_window(
 ) -> Option<oteryn_protocol_oteryn::npc_service::NpcTradeWindow> {
     use crate::content::ReferenceItemField::Known;
     use oteryn_protocol_oteryn::trade_details::{
-        NPC_SHOPPING_BAG_PRICE, NPC_SHOPPING_BAG_SLOTS, NpcPackedQuote, NpcQuoteDetails,
+        NPC_SHOPPING_BAG_PRICE, NpcPackedQuote, NpcQuoteDetails,
     };
     let mut enriched = window.clone();
     enriched.details.clear();
@@ -193,6 +193,9 @@ pub(super) fn quote_window(
             .states
             .npc_conversations
             .hireling_quote(session, npc)
+    });
+    let npc_key = window.open.and_then(|(npc, _)| {
+        admission.states.npc_conversations.window_npc_key(session, npc)
     });
     for offer in &window.offers {
         let identity = std::num::NonZeroU32::new(offer.item_definition_ref)
@@ -233,8 +236,9 @@ pub(super) fn quote_window(
         };
         let packed = if offer.side == NpcTradeSide::Buy && !hireling {
             std::num::NonZeroU32::new(stack_maximum).map(|stack_maximum| {
-                // Two bags leave at most 40 purchased stacks within the bulk audit budget.
-                let max_stacks = 2 * NPC_SHOPPING_BAG_SLOTS;
+                use oteryn_gameplay_economy::npc_trade::{NPC_PACKED_STACKS_MAX, annual_single_purchase};
+                let max_stacks = u32::try_from(NPC_PACKED_STACKS_MAX).unwrap_or_default();
+                let single_purchase = npc_key.as_deref().is_some_and(|npc| annual_single_purchase(npc, key));
                 let mut quote = NpcPackedQuote {
                     maximum_quantity: if stackable || offer.count == 1 {
                         (stack_maximum.get() * max_stacks / offer.count).min(price_maximum)
@@ -243,6 +247,9 @@ pub(super) fn quote_window(
                     },
                     stack_maximum,
                 };
+                if single_purchase {
+                    quote.maximum_quantity = quote.maximum_quantity.min(1);
+                }
                 let price = u64::from(offer.unit_price) * u64::from(quote.maximum_quantity);
                 let fee = quote.bags(u64::from(quote.maximum_quantity) * u64::from(offer.count))
                     * NPC_SHOPPING_BAG_PRICE;

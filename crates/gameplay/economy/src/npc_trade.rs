@@ -15,6 +15,18 @@ pub const NPC_TRADE_QUANTITY_MAX: u32 = 100;
 /// Global stackable shop transaction ceiling; individual stacks keep their own limit.
 pub const NPC_TRADE_BULK_QUANTITY_MAX: u32 = 10_000;
 
+/// The packed shop quotes at most two full bags of purchased stacks.
+pub const NPC_PACKED_STACKS_MAX: usize = 2 * BACKPACK_ENTRIES_MAX;
+
+/// The yearly Valentine offers allow one item per purchase.
+pub fn annual_single_purchase(npc: &str, item: &str) -> bool {
+    npc == "oteryn:npc.valentina"
+        && matches!(
+            item,
+            "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953"
+        )
+}
+
 /// Number of 20-slot shopping bags required to hold these individually minted stacks.
 pub const fn packed_backpacks(stacks: usize) -> usize {
     stacks.div_ceil(BACKPACK_ENTRIES_MAX)

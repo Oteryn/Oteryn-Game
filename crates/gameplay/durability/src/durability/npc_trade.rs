@@ -480,7 +480,13 @@ fn validate_sell_bound(
             let units = if request.shopping_bag.is_some() {
                 let (maximum, stackable) =
                     stack_maximum(request.item.stack).map_err(|_| NpcTradeError::InvalidInput)?;
-                shop_options::item_units(request, maximum, stackable)?
+                let units = shop_options::item_units(request, maximum, stackable)?;
+                if usize::try_from(units.div_ceil(maximum))
+                    .map_or(true, |stacks| stacks > rules::NPC_PACKED_STACKS_MAX)
+                {
+                    return Err(NpcTradeError::CapacityExceeded);
+                }
+                units
             } else if bulk {
                 let (maximum, stackable) =
                     stack_maximum(request.item.stack).map_err(|_| NpcTradeError::InvalidInput)?;
@@ -1104,9 +1110,9 @@ impl DurabilityRoot {
                     // The character fence serializes buyers. Use the existing committed trade
                     // receipt so retries and purchases before this gate share the same limit.
                     if request.cause.side == NpcTradeSide::Buy
-                        && request.cause.npc_key == "oteryn:npc.valentina"
-                        && matches!(request.item.definition.production_key.as_str(),
-                            "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953")
+                        && rules::annual_single_purchase(
+                            &request.cause.npc_key, &request.item.definition.production_key,
+                        )
                     {
                         let bought: bool = sqlx::query_scalar(
                             "SELECT EXISTS(SELECT 1 FROM game_npc_trades
