@@ -138,7 +138,11 @@ fn scenario() -> TestResult {
         .await?;
         assert_eq!(
             (saved.0, saved.1, saved.2),
-            (released_position.x, released_position.y, released_position.floor)
+            (
+                released_position.x,
+                released_position.y,
+                released_position.floor
+            )
         );
         assert_eq!(saved.3, i64::try_from(released_generation)?);
         let release_count: i64 = sqlx::query_scalar(
