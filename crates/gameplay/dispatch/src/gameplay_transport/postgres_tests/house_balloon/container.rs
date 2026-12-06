@@ -1064,11 +1064,18 @@ pub(super) async fn wire_move(
         } else {
             item::ItemMoveOutcome::Rejected
         };
+        use oteryn_protocol_oteryn::refusal_detail::{
+            CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_item_move_refusal_detail,
+        };
+        let (base, detail) = split_item_move_refusal_detail(&reply).map_err(debug)?;
+        assert_eq!(item::decode_item_move_result(base).map_err(debug)?, expected);
         assert_eq!(
-            item::decode_item_move_result(&reply).map_err(debug)?,
-            expected
+            detail,
+            (expected == item::ItemMoveOutcome::Rejected
+                && admitted.continuity.selected_capabilities.contains(CAPABILITY_REFUSAL_DETAIL_V1))
+                .then_some(RefusalDetail::NotPossible)
         );
-        eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG {fault:?}: {expected:?}");
+        eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG {check:?} {fault:?}: {expected:?}");
     }
     if stale {
         let parent: Vec<u8> = sqlx::query_scalar(

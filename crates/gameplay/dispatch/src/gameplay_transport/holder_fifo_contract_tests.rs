@@ -30,7 +30,23 @@ fn house_move_checkout_and_receipt_failures_have_distinct_exits() {
     );
 
     let serve = include_str!("connection/serve/house_transfer.rs");
-    assert!(serve.contains("Some(Dispatch::Retry(_)) => Self::NotIssued"));
+    assert!(!serve.contains("Some(Dispatch::Retry(_)) => Self::NotIssued"));
+    assert!(serve.contains("Some(dispatch) => Self::Routed(dispatch)"));
+    let (_, retry) = serve
+        .split_once("if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch")
+        .unwrap_or_default();
+    let (retry, _) = retry
+        .split_once("integrity.observe(&dispatch)")
+        .unwrap_or_default();
+    assert!(retry.contains("queue.buffer("));
+    assert!(retry.contains("ItemMutationReceipt::UnissuedMove"));
+    let item_move = include_str!("item_move.rs");
+    assert_eq!(
+        item_move
+            .matches("Err(busy) => return ItemMoveStep::HolderBusy(busy)")
+            .count(),
+        2
+    );
     assert!(serve.contains("None => Self::IssuedUnknown"));
     assert!(serve.contains("Self::IssuedUnknown => Err(ServeEnd::Disconnected)"));
 
@@ -49,7 +65,7 @@ fn house_move_probe_parks_and_conflicts_keep_the_original_owner_evidence() {
         .unwrap_or_default();
     assert!(preflight.contains("item_move::decode_move("));
     assert!(probe.contains("Ok(Some(LoopMoveReplay::Conflicting)) => return None"));
-    assert!(probe.contains("ItemMutationReceipt::UnissuedMove"));
+    assert!(probe.contains("return Some(Dispatch::Retry(busy))"));
 
     let recovery = include_str!("use_receipt_recovery.rs");
     assert!(recovery.contains("ItemMutationReceipt::UnissuedMove =>"));

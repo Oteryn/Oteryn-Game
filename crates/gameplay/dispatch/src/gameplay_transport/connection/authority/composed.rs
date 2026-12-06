@@ -1010,6 +1010,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         equipment_move::committed_equipment_move(self, actor, command).await
     }
 
+    async fn probe_equipment_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+    ) -> Result<Option<item_move::EquipmentMoveReplay>, crate::gameplay_transport::HolderBusy> {
+        equipment_move::probe_equipment_move_receipt(self, actor, command).await
+    }
+
     async fn move_equipment(
         &self,
         actor: ExactActorRef,
@@ -1094,16 +1102,30 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<item_move::LoopMoveReplay> {
-        let replay = loop_move::committed_loop_move(self, command).await;
+        match self.probe_loop_move_receipt(actor, command).await {
+            Ok(replay) => replay,
+            Err(busy) => {
+                crate::gameplay_transport::park_command(busy);
+                None
+            }
+        }
+    }
+
+    async fn probe_loop_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+    ) -> Result<Option<item_move::LoopMoveReplay>, crate::gameplay_transport::HolderBusy> {
+        let replay = loop_move::probe_loop_move_receipt(self, command).await?;
         if replay == Some(item_move::LoopMoveReplay::Moved)
             && !quest_collections::finish_replayed_move(
                 self, actor, command,
                 crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::LoopMove,
             ).await
         {
-            return None;
+            return Ok(None);
         }
-        replay
+        Ok(replay)
     }
 
     async fn committed_house_loop_move(

@@ -388,22 +388,26 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         }
         Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
     }
-    match authority.committed_equipment_move(actor, command).await {
-        Some(EquipmentMoveReplay::Moved) => return moved(authority, actor, command, view).await,
-        Some(EquipmentMoveReplay::Absent) => {}
-        Some(EquipmentMoveReplay::Conflicting) => {
+    match authority.probe_equipment_move_receipt(actor, command).await {
+        Ok(Some(EquipmentMoveReplay::Moved)) => {
+            return moved(authority, actor, command, view).await;
+        }
+        Ok(Some(EquipmentMoveReplay::Absent)) => {}
+        Ok(Some(EquipmentMoveReplay::Conflicting)) => {
             return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
         }
-        None => return ItemMoveStep::Disconnect,
+        Ok(None) => return ItemMoveStep::Disconnect,
+        Err(busy) => return ItemMoveStep::HolderBusy(busy),
     }
     if !house_probe_complete {
-        match authority.committed_loop_move(actor, command).await {
-            Some(LoopMoveReplay::Moved) => return moved(authority, actor, command, view).await,
-            Some(LoopMoveReplay::Absent) => {}
-            Some(LoopMoveReplay::Conflicting) => {
+        match authority.probe_loop_move_receipt(actor, command).await {
+            Ok(Some(LoopMoveReplay::Moved)) => return moved(authority, actor, command, view).await,
+            Ok(Some(LoopMoveReplay::Absent)) => {}
+            Ok(Some(LoopMoveReplay::Conflicting)) => {
                 return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
             }
-            None => return ItemMoveStep::Disconnect,
+            Ok(None) => return ItemMoveStep::Disconnect,
+            Err(busy) => return ItemMoveStep::HolderBusy(busy),
         }
     }
     let Some(source) = view.resolve(intent.source) else {

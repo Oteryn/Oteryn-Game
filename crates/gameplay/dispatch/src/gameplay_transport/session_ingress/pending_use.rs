@@ -29,7 +29,7 @@ pub(in crate::gameplay_transport) enum RotationReply {
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
-    /// The original command parked at the House receipt checkout before its writer ran.
+    /// The original House move parked before its writer ran.
     UnissuedMove,
     HouseMove(crate::durability::house_scope_handoff::HouseId),
     MailboxPost {

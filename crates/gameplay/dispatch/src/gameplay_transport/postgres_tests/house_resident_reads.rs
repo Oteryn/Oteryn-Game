@@ -87,3 +87,22 @@ fn house_resident_equipment_lost_commit_ack_recovers_postgres() -> TestResult {
     use crate::gameplay_transport::equipment_move::HouseEquipmentFault;
     run_case(Case::ResidentEquip(Some(HouseEquipmentFault::AckLoss)))
 }
+
+
+#[test]
+fn house_resident_unequip_post_commit_publication_busy_recovers_postgres() -> TestResult {
+    use crate::gameplay_transport::equipment_move::HouseEquipmentFault;
+    run_case(Case::ResidentEquip(Some(HouseEquipmentFault::UnequipPublicationBusy)))
+}
+
+#[test]
+fn house_resident_equipment_receipt_busy_retries_on_same_socket_postgres() -> TestResult {
+    use crate::gameplay_transport::equipment_move::HouseEquipmentFault;
+    run_case(Case::ResidentEquip(Some(HouseEquipmentFault::ReceiptBusy)))
+}
+
+#[test]
+fn house_resident_equipment_receipt_busy_eof_resumes_postgres() -> TestResult {
+    use crate::gameplay_transport::equipment_move::HouseEquipmentFault;
+    run_case(Case::ResidentEquip(Some(HouseEquipmentFault::ReceiptBusyEof)))
+}

@@ -254,8 +254,8 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { None }
     }
-    /// Holder unavailability/deadline refuses this command; every other error
-    /// means the admitted authority was lost and still closes the connection.
+    /// A busy holder can defer dispatch. The serve loop distinguishes holder
+    /// contention and deadlines from loss of the admitted authority.
     fn activity_transfer_input(
         &self,
         _admitted: AdmittedSession,
@@ -1092,6 +1092,15 @@ pub trait FreshAdmissionAuthority {
         async { Some(EquipmentMoveReplay::Absent) }
     }
 
+    fn probe_equipment_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = Result<Option<EquipmentMoveReplay>, crate::gameplay_transport::HolderBusy>>
+    {
+        async move { Ok(self.committed_equipment_move(actor, command).await) }
+    }
+
     /// EQUIP-WIRE-1 (ITEM-MOVE-WIRE-1 §4): one equip or unequip through the equipment owner,
     /// keyed by this command 9's CommandRef. The connection has checked that the source is shown
     /// where the move needs it and that the destination slot is shown free; the owner decides the
@@ -1200,6 +1209,15 @@ pub trait FreshAdmissionAuthority {
         _command: UseCommand,
     ) -> impl Future<Output = Option<LoopMoveReplay>> {
         async { Some(LoopMoveReplay::Absent) }
+    }
+
+    fn probe_loop_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = Result<Option<LoopMoveReplay>, crate::gameplay_transport::HolderBusy>>
+    {
+        async move { Ok(self.committed_loop_move(actor, command).await) }
     }
 
     /// The exact receipt probe for a named-House command. An authority outside

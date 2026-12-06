@@ -1094,35 +1094,50 @@ pub(super) async fn committed_loop_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
 ) -> Option<LoopMoveReplay> {
-    let Some(fence) = command.item_fence else {
-        return Some(LoopMoveReplay::Absent);
-    };
-    let command_id = CommandId::new(command.command_id).ok()?;
-    let command = CommandRef::new(command.game_session_id, command_id);
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    let (replay, corpse) = match read_loop_move_receipt(admission, &budget, fence, command).await {
-        Ok(receipt) => receipt?,
+    match probe_loop_move_receipt(admission, command).await {
+        Ok(replay) => replay,
         Err(busy) => {
             super::park_command(busy);
-            return None;
+            None
         }
+    }
+}
+
+/// A checkout exhausted before learning the receipt verdict is retryable.
+/// Publication failure after finding a committed receipt leaves the ordinal pending.
+pub(super) async fn probe_loop_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+) -> Result<Option<LoopMoveReplay>, super::HolderBusy> {
+    let Some(fence) = command.item_fence else {
+        return Ok(Some(LoopMoveReplay::Absent));
+    };
+    let Ok(command_id) = CommandId::new(command.command_id) else {
+        return Ok(None);
+    };
+    let command = CommandRef::new(command.game_session_id, command_id);
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let Some((replay, corpse)) = read_loop_move_receipt(admission, &budget, fence, command).await?
+    else {
+        return Ok(None);
     };
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
     {
-        return None;
+        return Ok(None);
     }
     if let Some(item) = corpse {
         match retry_corpse_custody_publication(admission, &budget, fence, item).await {
-            Ok(published) => published?,
+            Ok(Some(())) => {}
+            Ok(None) => return Ok(None),
             Err(busy) => {
                 super::park_command(busy);
-                return None;
+                return Ok(None);
             }
         }
     }
-    Some(replay)
+    Ok(Some(replay))
 }
 
 async fn read_loop_move_receipt(

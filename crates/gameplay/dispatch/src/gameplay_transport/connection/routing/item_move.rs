@@ -65,14 +65,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         Ok(None) => false,
         Err(error) => {
             if let Some(busy) = transport::checkout_outcome(&error) {
-                if let Some(ledger) = authority.session_commands() {
-                    ledger.set_use_receipt(
-                        reference,
-                        Some(UseReceipt::ItemMutation(std::sync::Arc::new(
-                            ItemMutationReceipt::UnissuedMove,
-                        ))),
-                    );
-                }
                 return Some(Dispatch::Retry(busy));
             }
             // A failed read cannot establish that the ordinal is unused.
