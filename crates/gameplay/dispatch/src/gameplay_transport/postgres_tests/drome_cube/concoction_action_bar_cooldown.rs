@@ -60,7 +60,7 @@ pub(super) async fn action_bar(
         ],
     )
     .await?;
-    assert_eq!(results, vec![UseDisposition::Committed]);
+    assert_eq!(results, [UseDisposition::Committed; 2]);
     assert_eq!(harness.count("game_character_concoction_effects").await?, 1);
     admitted = retained;
     let offered = [
