@@ -60,6 +60,7 @@ mod depot_containers;
 mod domain_dispatch;
 mod entities;
 mod error;
+pub use error::AdmissionError;
 mod events;
 mod framing;
 mod pvp_expert;
@@ -384,6 +385,7 @@ pub struct GatedDelta {
 #[derive(Debug)]
 pub struct Session<S> {
     bulletin: Option<String>,
+    admission_connection_trace: Option<[u8; 16]>,
     stream: S,
     deadline: Duration,
     last_received: tokio::time::Instant,

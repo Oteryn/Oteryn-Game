@@ -1,6 +1,9 @@
 //! Session-local FIFO for confirmed progression and unlock banners.
 use super::*;
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    time::Duration,
+};
 
 // OTClient infobanner.lua: FADE_IN_MS, DEFAULT_HOLD_MS and FADE_OUT_MS.
 const FADE_IN: Duration = Duration::from_millis(400);
@@ -12,6 +15,7 @@ struct Banner;
 #[derive(Resource, Default)]
 struct Queue {
     generation: Option<u64>,
+    learned_spells: Option<BTreeSet<u32>>,
     pending: VecDeque<String>,
     current: Option<(String, Duration)>,
 }
@@ -48,7 +52,7 @@ fn spawn_banner(commands: &mut Commands, font: Handle<Font>) {
         .insert((Pickable::default(), TextLayout::default()))
         .observe(click);
 }
-fn feed(owner: NonSend<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {
+fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {
     let generation = owner.play.as_ref().map(|_| owner.generation());
     if queue.generation != generation {
         *queue = Queue {
@@ -57,9 +61,28 @@ fn feed(owner: NonSend<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {
         };
     }
     if let Some(play) = &owner.play {
-        let notices = play.link.take_achievement_banners();
-        if !owner.settings.preferences.game_window.banner || !play.view.screen_message_controls().0
-        {
+        let mut notices = play.link.take_achievement_banners();
+        let banners_enabled =
+            owner.settings.preferences.game_window.banner && play.view.screen_message_controls().0;
+        let spells = play.link.spell_catalog_panel();
+        if spells.selected {
+            let initial_catalogue = queue.learned_spells.is_none();
+            let learned = queue.learned_spells.get_or_insert_default();
+            let mut unlocked = false;
+            for spell in spells.catalog.entries() {
+                if spell.learned && learned.insert(spell.cast_index) && !initial_catalogue {
+                    notices.push_back(format!("Unlocked spell: {}", spell.name));
+                    unlocked = true;
+                }
+            }
+            let preferences = &owner.settings.preferences.screenshots;
+            if unlocked && preferences.on_achievement && !preferences.automatic_disabled {
+                owner.settings.request_screenshot();
+            }
+        } else {
+            queue.learned_spells = None;
+        }
+        if !banners_enabled {
             queue.pending.clear();
             queue.current = None;
             return;
@@ -198,6 +221,76 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn confirmed_spell_learning_reaches_banner_and_capture() -> Result {
+        use oteryn_session::{
+            GatedSnapshot,
+            spell_catalog::{STATE_DOMAIN_ACTOR_SPELL_CATALOG, SpellCatalogEntry, encode_catalog},
+        };
+        let (mut app, outbox) = app()?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .screenshots
+            .on_achievement = true;
+        let mut spell = SpellCatalogEntry {
+            cast_index: 1,
+            name: "Light Healing".into(),
+            words: "exura".into(),
+            level: 8,
+            mana: 20,
+            mana_percent: false,
+            soul: 0,
+            learned: false,
+            available: false,
+            cooldown_groups: vec![1],
+            rune_item: None,
+            needs_direction: None,
+        };
+        let encode = |spell: &SpellCatalogEntry| {
+            encode_catalog(std::slice::from_ref(spell)).map_err(|error| format!("{error:?}"))
+        };
+        crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
+            &outbox,
+            encode(&spell)?,
+        )?;
+        app.update();
+        assert!(text(&mut app).is_empty());
+
+        spell.learned = true;
+        for revision in [2, 3] {
+            outbox.push(vec![SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+                server_sequence: revision,
+                base_revision: revision - 1,
+                new_revision: revision,
+                value: GatedSnapshot {
+                    domain_id: STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+                    revision,
+                    snapshot_type: 1,
+                    payload: encode(&spell)?,
+                },
+            })]);
+            app.update();
+            if revision == 2 {
+                assert_eq!(text(&mut app), "Unlocked spell: Light Healing");
+                let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                assert!(owner.settings.manual_capture_requested());
+                owner.settings.cancel_screenshot();
+            } else {
+                assert!(
+                    !app.world()
+                        .non_send::<HostOwner>()
+                        .settings
+                        .manual_capture_requested()
+                );
+                advance(&mut app, 3700);
+                assert!(text(&mut app).is_empty());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn confirmed_quest_completion_reaches_banner() -> Result {
         use oteryn_client_runtime::quest_log::{
             QuestListEntry, QuestLog, QuestLogView, QuestState,
@@ -335,6 +428,166 @@ mod tests {
         app.update();
         app.world_mut().non_send_mut::<HostOwner>().close();
         app.update();
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn banner_and_notice_queue_expires_transients_without_reconnect_duplicates() -> Result {
+        // audit row L12-197
+        let (mut app, outbox) = app()?;
+        send(&outbox, 1);
+        send(&outbox, 2);
+        app.update();
+        assert!(text(&mut app).contains("Earned 1"));
+        advance(&mut app, 3700);
+        assert!(text(&mut app).contains("Earned 2"));
+        app.world_mut().non_send_mut::<HostOwner>().close();
+        app.update();
+        assert!(
+            text(&mut app).is_empty(),
+            "disconnect clears transient queue"
+        );
+        let queue = app.world().resource::<Queue>();
+        assert!(queue.current.is_none() && queue.pending.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    // DEFECT L13-314: expected Promotion, death, and weekly frames retain typed subtype and queue by accepted arrival; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once_observed_defect_l13_314()
+    -> Result {
+        // audit row L13-314
+        let (mut app, outbox) = app()?;
+        // The current client exposes only the generic achievement frame to this queue. Drive the
+        // real reducer in reordered accepted-arrival order and pin that observed lack of subtype.
+        for value in [3, 1, 2] {
+            send(&outbox, value);
+        }
+        app.update();
+        for value in [3, 1, 2] {
+            assert!(text(&mut app).contains(&format!("Earned {value}")));
+            advance(&mut app, 3700);
+        }
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    // DEFECT L13-315: expected Owned-gallery refresh recovers the typed unlock with correct artwork and at most one capture; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner_observed_defect_l13_315()
+    -> Result {
+        // audit row L13-315
+        use oteryn_client_runtime::appearance::{Catalogue, Context};
+        let (mut app, outbox) = app()?;
+        outbox.bevy_outfit_test_panel(oteryn_client_ui::appearance::Panel {
+            selected: true,
+            ..default()
+        });
+        let catalogue = |revision, mounts| Catalogue {
+            context: Context {
+                content_generation: [1; 32],
+                cosmetics_digest: [2; 32],
+            },
+            root_revision: revision,
+            selected: None,
+            palette: vec![[0; 3]],
+            outfits: vec![],
+            mounts,
+        };
+        // Initial owned-gallery state followed by the refresh whose first banner was lost.
+        for (sequence, value) in [
+            (1, catalogue(1, vec![])),
+            (2, catalogue(2, vec!["horse".into()])),
+        ] {
+            outbox.push(vec![SessionEvent::Appearance(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: oteryn_session::AppearanceUpdate::Catalogue(value),
+            })]);
+        }
+        // Simulate loss at the actual banner handoff while preserving the owned-gallery reducer.
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert_eq!(play.link.take_achievement_banners().len(), 1);
+        app.update();
+        // Observed defect: gallery refresh does not recover the dropped typed unlock banner.
+        assert!(text(&mut app).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    // DEFECT L13-320: expected XP to stay at 25 and each crossed threshold to produce a notice.
+    fn weapon_proficiency_reordering_retains_highest_threshold_and_notices_once_observed_defect_l13_320()
+    -> Result {
+        // audit row L13-320
+        use crate::combat_input::PlayCommand;
+        use oteryn_client_runtime::{
+            raw_feature::{CommandStatus, GatedCommandResult},
+            weapon_proficiency::{
+                COMMAND_TYPE_PROFICIENCY_CATALOGUE, ProficiencyCatalogueEntry,
+                ProficiencyCatalogueLevel, ProficiencyCataloguePage,
+            },
+        };
+        let (mut app, _) = app()?;
+        let (link, mut commands, outbox) = play_channel();
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .link = link;
+        outbox.achievement_notices_select_for_test();
+        outbox.bevy_proficiency_initialize();
+        let frame =
+            |sequence: u64,
+             experience: u32|
+             -> std::result::Result<GatedCommandResult, Box<dyn std::error::Error>> {
+                let page = ProficiencyCataloguePage {
+                    offset: 0,
+                    total: 1,
+                    entries: vec![ProficiencyCatalogueEntry {
+                        definition: 1,
+                        weapon: "oteryn:item.sword".into(),
+                        name: "Sword".into(),
+                        experience,
+                        thresholds: [10, 20, 30, 40, 50, 60, 70, 80, 90],
+                        levels: vec![
+                            ProficiencyCatalogueLevel {
+                                selected: None,
+                                perks: vec!["Damage: 1".into()],
+                            };
+                            7
+                        ],
+                    }],
+                };
+                Ok(GatedCommandResult {
+                    command_id: sequence,
+                    server_sequence: sequence,
+                    status: CommandStatus::Accepted,
+                    payload: page.encode().ok_or("proficiency frame")?,
+                })
+            };
+        for (sequence, experience) in [(1, 5), (3, 25), (2, 15)] {
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            link.weapon_proficiency_request(
+                oteryn_client_ui::weapon_proficiency::Intent::Catalogue,
+            );
+            assert!(
+                matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.kind == COMMAND_TYPE_PROFICIENCY_CATALOGUE)
+            );
+            outbox.bevy_proficiency_result(&frame(sequence, experience)?);
+            let panel = link.weapon_proficiency_panel();
+            assert_eq!(
+                panel.catalogue.ok_or("catalogue")?.entries[0].experience,
+                experience
+            );
+        }
+        app.update();
+        assert_eq!(text(&mut app), "Weapon proficiency improved: Sword");
+        advance(&mut app, 3700);
         assert!(text(&mut app).is_empty());
         Ok(())
     }

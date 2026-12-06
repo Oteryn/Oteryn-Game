@@ -937,3 +937,51 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
 }
 
 include!("quick_loot_tests.rs");
+
+#[test]
+fn reconnect_container_snapshot_replaces_stale_tree_without_duplicate_items() -> TestResult {
+    // audit row L12-184
+    let (link, _commands, outbox) = play_channel();
+    let item = entry(77, 1)?;
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(CharacterInventory {
+            main_backpack: Some(item),
+            entries: vec![item],
+            equipment: vec![],
+        }),
+        Some(Default::default()),
+        false,
+        true,
+    );
+    // The dropped mutation is superseded by the re-entry snapshot, which places the handle once.
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(CharacterInventory {
+            main_backpack: Some(item),
+            entries: vec![],
+            equipment: vec![],
+        }),
+        Some(Default::default()),
+        false,
+        true,
+    );
+    let inventory = link
+        .inventory_panel()
+        .inventory
+        .ok_or("inventory snapshot")?;
+    assert_eq!(
+        inventory
+            .entries
+            .iter()
+            .filter(|entry| entry.handle == item.handle)
+            .count()
+            + usize::from(
+                inventory
+                    .main_backpack
+                    .is_some_and(|entry| entry.handle == item.handle)
+            ),
+        1
+    );
+    Ok(())
+}

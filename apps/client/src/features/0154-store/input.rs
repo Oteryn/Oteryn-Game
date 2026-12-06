@@ -267,7 +267,13 @@ impl PlayLink {
     }
 
     pub fn store_payment(&self, tokens: bool) -> bool {
-        oteryn_client_ui::store::choose_payment(&mut lock(&self.mailbox).store, tokens)
+        let mut mailbox = lock(&self.mailbox);
+        if tokens && mailbox.store.token_supported && mailbox.store.cosmetic_tokens.is_none() {
+            drop(mailbox);
+            self.store_request(6187, Vec::new());
+            return false;
+        }
+        oteryn_client_ui::store::choose_payment(&mut mailbox.store, tokens)
     }
 
     pub fn store_input(&self, events: &[oteryn_input_actions::NormalizedInputEvent]) -> bool {

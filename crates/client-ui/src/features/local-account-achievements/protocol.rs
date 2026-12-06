@@ -42,7 +42,7 @@ pub fn apply_result(p: &mut AchievementsPanel, response: &Response) {
     let Some(wanted) = p.pending.take() else {
         return;
     };
-    match response {
+    let error = match response {
         Response::Page(page) if page.page == wanted => {
             p.catalog.revision = p.catalog.revision.saturating_add(1);
             p.error = if p.catalog.enabled {
@@ -51,16 +51,15 @@ pub fn apply_result(p: &mut AchievementsPanel, response: &Response) {
                 None
             };
             p.page = Some(page.clone());
+            return;
         }
-        Response::Page(_) => {
-            p.catalog.collecting = false;
-            p.error = Some(tr!("Invalid achievements page"));
-        }
-        Response::Refused => {
-            p.catalog.collecting = false;
-            p.error = Some(tr!("The server refused the achievements query"));
-        }
-    }
+        Response::Page(_) => tr!("Invalid achievements page"),
+        Response::Refused => tr!("The server refused the achievements query"),
+        Response::PayloadLimitExceeded => "The achievements page exceeds the server's size limit",
+        Response::AccountDataIntegrity => "Your account achievement data needs support",
+    };
+    p.catalog.collecting = false;
+    p.error = Some(error);
 }
 
 pub fn catalog_next_request(p: &mut AchievementsPanel) -> Option<u32> {

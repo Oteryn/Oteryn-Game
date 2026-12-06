@@ -312,6 +312,9 @@ fn blessings_dialog_server_capture_reaches_ankh_bevy_text() -> TestResult {
         app.update();
         let text = app.world_mut().query_filtered::<&Text, With<super::Details>>().single(app.world()).map_err(|e| e.to_string())?;
         assert!(text.0.contains("Experience loss protection:"));
+        assert!(text.0.contains("Promotion:"));
+        assert!(text.0.contains("Creature death · XP"));
+        assert!(text.0.contains("Player death · XP"));
         assert!(text.0.contains("The Spiritual Shielding: owned"));
         assert!(text.0.contains("Heart of the Mountain: missing"));
         assert!(text.0.contains("Acquired:"));
@@ -598,5 +601,110 @@ fn xp_boost_store_button_still_browses_featured_products() -> TestResult {
     let query = browse::Query::decode(&request.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(query.category, "featured");
     assert!(query.cursor.is_empty());
+    Ok(())
+}
+
+#[test]
+fn ankh_shows_blessing_refusal_before_first_snapshot() -> TestResult {
+    let (mut app, _commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    outbox.bevy_cyclopedia_initialize(true, false, false);
+    outbox.bevy_blessings_details_initialize();
+    app.update();
+    let button = app
+        .world_mut()
+        .query_filtered::<Entity, With<super::ToggleDetails>>()
+        .single(app.world())?;
+    app.world_mut().trigger(Activate { entity: button });
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: Vec::new(),
+    });
+    app.update();
+    let (text, node) = app
+        .world_mut()
+        .query_filtered::<(&Text, &Node), With<super::Details>>()
+        .single(app.world())?;
+    assert_eq!(node.display, Display::Flex);
+    assert!(text.0.contains("The server refused the blessings query"));
+    Ok(())
+}
+
+#[test]
+fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::cyclopedia_character::blessings_dialog::{Holding, encode_holdings};
+    use oteryn_session::CommandStatus::{Accepted, Rejected};
+
+    let (mut app, mut commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    outbox.bevy_cyclopedia_initialize(true, false, false);
+    outbox.bevy_blessings_details_initialize();
+    outbox.bevy_blessing_holdings_initialize();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_secs(5),
+    ));
+
+    let details = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/client-ui/src/features/0503-blessings-dialog/fixtures/server-reply.bin"
+    ))
+    .to_vec();
+    let holdings = encode_holdings(&[Holding {
+        key: "oteryn:blessing.the_spiritual_shielding".into(),
+        store_copies: 1,
+        held: true,
+    }])
+    .ok_or("holdings")?;
+    for (index, (holdings_reply, details_reply)) in [
+        ((Accepted, holdings.clone()), (Accepted, details)),
+        ((Accepted, holdings), (Rejected, Vec::new())),
+        ((Rejected, Vec::new()), (Rejected, Vec::new())),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.update();
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Feature(command) if command.capability == 584
+        ));
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Feature(command) if command.capability == 199 && command.payload == [134]
+        ));
+        let result = |offset, (status, payload)| GatedCommandResult {
+            command_id: index as u64 * 2 + offset,
+            server_sequence: index as u64 * 2 + offset,
+            status,
+            payload,
+        };
+        outbox.bevy_blessing_holdings_result(&result(1, holdings_reply));
+        outbox.bevy_cyclopedia_result(&result(2, details_reply));
+
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::ZERO,
+        ));
+        app.update();
+        if index < 2 {
+            check_state(&mut app, true)?;
+        } else {
+            let world = app.world_mut();
+            let mut query = world.query::<(&Name, &Text)>();
+            assert!(
+                !query.iter(world).any(|(name, _)| {
+                    name.as_str() == "oteryn:blessing.the_spiritual_shielding"
+                })
+            );
+            assert!(query.iter(world).any(|(name, text)| {
+                name.as_str() == "Blessings tooltip" && text.0.contains("refused")
+            }));
+        }
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_secs(5),
+        ));
+    }
     Ok(())
 }

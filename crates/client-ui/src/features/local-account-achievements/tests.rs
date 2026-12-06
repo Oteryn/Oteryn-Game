@@ -258,3 +258,39 @@ fn gap_0612_achievement_completion_filter_keeps_earned_totals_for_incomplete_cat
     assert_eq!(panel.page.as_ref().map(|page| page.fact_count), Some(0));
     assert_eq!(request(&mut panel, incomplete), None);
 }
+
+#[test]
+fn filtered_achievement_refusals_show_the_server_reason_and_stop_collection() {
+    use oteryn_client_runtime::account_achievements::AchievementCompletion;
+
+    let mut panel = AchievementsPanel {
+        selected: true,
+        completion: Some(AchievementCompletion::Completed),
+        ..Default::default()
+    };
+    panel.catalog.enabled = true;
+
+    for mode in [
+        AchievementCompletion::Completed,
+        AchievementCompletion::Incomplete,
+    ] {
+        for (response, message) in [
+            (
+                Response::PayloadLimitExceeded,
+                "The achievements page exceeds the server's size limit",
+            ),
+            (
+                Response::AccountDataIntegrity,
+                "Your account achievement data needs support",
+            ),
+        ] {
+            assert_eq!(request(&mut panel, Intent::Completion(mode)), Some(0));
+            assert!(panel.catalog.collecting);
+            apply_result(&mut panel, &response);
+            assert!(panel_text(&panel).contains(message));
+            assert_eq!(panel.pending, None);
+            assert!(!panel.catalog.collecting);
+            assert_eq!(catalog_next_request(&mut panel), None);
+        }
+    }
+}

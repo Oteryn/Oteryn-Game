@@ -442,3 +442,34 @@ fn c0490_driver_sends_the_entered_value_and_the_remember_choice()
 
 #[path = "view/native.rs"]
 mod native_controls;
+
+#[test]
+fn rejected_modal_query_reaches_console_without_opening_a_dialog()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let (link, _commands, outbox) = crate::play::play_channel();
+            link.use_shared_frontend();
+            let mut peer = Peer::default();
+            peer.query_results.push_back(Ok(GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            }));
+            let mut driver = Driver::new(true).with_outbox(&outbox);
+            driver.poll(&mut peer).await?;
+            assert!(link.server_modal_panel().is_none());
+            assert_eq!(
+                link.chat_panel().feedback.as_deref(),
+                Some("The server refused the dialog action; retry or cancel"),
+            );
+            #[cfg(bevy_shell)]
+            assert!(link.take_window_notices().iter().any(|notice| {
+                notice.text == "The server refused the dialog action; retry or cancel"
+            }));
+            Ok(())
+        })
+}

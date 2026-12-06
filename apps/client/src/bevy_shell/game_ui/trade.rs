@@ -63,7 +63,13 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(Update, project);
 }
 fn visible(panel: &PlayerTradePanel) -> bool {
-    panel.selected && (panel.open || panel.show_requested && trade_phase(panel).active())
+    let phase = trade_phase(panel);
+    let terminal_message = phase == TradePhase::Inactive
+        && panel
+            .state
+            .as_ref()
+            .is_some_and(|state| !state.message.is_empty());
+    panel.selected && (panel.open || panel.show_requested && (phase.active() || terminal_message))
 }
 fn project(
     mut commands: Commands,

@@ -716,6 +716,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.monster_melee.next_swing_pass_us = due;
             }
         }
+        if !ran_profile && states.soul_war_callbacks.take_megalomania_flood_wake() {
+            drop((attack, states, runtime));
+            Box::pin(self.drain_monster_melee_with_permit(permit, now)).await;
+            return;
+        }
         if states
             .primal_callbacks
             .normal_pending()

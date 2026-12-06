@@ -52,10 +52,13 @@ pub fn apply_details(panel: &mut DailyRewardPanel, result: &GatedCommandResult) 
     }
 }
 pub fn details_text(panel: &DailyRewardPanel) -> String {
+    let mut text = panel
+        .wall
+        .map(|wall| super::streak_bonus_text(wall.streak))
+        .unwrap_or_default();
     let Some(details) = &panel.details else {
-        return String::new();
+        return text;
     };
-    let mut text = String::new();
     text.push_str("Recent account/World history (latest 30 durable receipts)\n");
     if details.history[0].is_none() {
         text.push_str("No recorded claims\n");

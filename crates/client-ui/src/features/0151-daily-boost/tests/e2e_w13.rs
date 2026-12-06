@@ -101,3 +101,24 @@ fn e2e_w13_replays_daily_boost_selection_and_refusal() -> Result<(), Error> {
     assert!(!panel.pending);
     Ok(())
 }
+
+#[test]
+fn daily_boost_busy_shows_retry_feedback() {
+    let mut panel = DailyBoostPanel {
+        selected: true,
+        pending: true,
+        ..DailyBoostPanel::default()
+    };
+    apply_result(&mut panel, &result(CommandStatus::Rejected, b"busy"));
+    assert_eq!(panel_text(&panel), "The server is busy. Please try again.");
+    assert!(
+        request(
+            &mut panel,
+            Intent {
+                command: 177,
+                payload: Vec::new(),
+            },
+        )
+        .is_some()
+    );
+}

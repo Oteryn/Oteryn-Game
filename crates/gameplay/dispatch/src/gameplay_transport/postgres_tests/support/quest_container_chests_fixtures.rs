@@ -122,6 +122,7 @@ pub(super) enum Case {
     CrystalKey,
     FullCharge,
     Full,
+    FullNoCollectRetry,
     Forgemaster,
     ForgemasterChoices { policy: ForgemasterAccessPolicy },
     Weight,
@@ -1122,13 +1123,14 @@ fn scenario_case(
                 "stale authority cannot reserve any part of the reward"
             );
         }
-        if matches!(case, Case::Full | Case::Weight) {
+        let full = matches!(case, Case::Full | Case::FullNoCollectRetry);
+        if full || matches!(case, Case::Weight) {
             // Establish real durable before-state through the existing leaf
             // owner. The tested action remains the literal native chest USE.
             let backpack = generation_item_facts(native, &template.definition).map_err(debug)?;
             let coin = generation_item_facts(native, &definition("oteryn:item.tibia.i3031"))
                 .map_err(debug)?;
-            let burdens = if matches!(case, Case::Full) {
+            let burdens = if full {
                 vec![(coin, 1); 20]
             } else {
                 let level: i64 = sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
@@ -1249,6 +1251,11 @@ fn scenario_case(
                 owner.admit_progression_session(&mut admitted).await;
                 owner.admit_quest_session(&admitted).await;
                 deps.initialize(&owner).await;
+                let collect_retry = || -> TestResult<Option<std::time::Instant>> {
+                    Ok(owner.states.quest_sessions.lock().map_err(debug)?
+                        .get(&admitted.game_session_id).ok_or("admitted quest session")?.retry_at)
+                };
+                let retry_before = collect_retry()?;
                 assert_eq!(
                     wire_use_targets(
                         &owner,
@@ -1262,6 +1269,9 @@ fn scenario_case(
                         (CommandStatus::Rejected, UseDisposition::Rejected),
                     ]
                 );
+                if matches!(case, Case::FullNoCollectRetry) {
+                    assert_eq!(collect_retry()?, retry_before, "a refused chest schedules no Collect retry");
+                }
             }
             let counts:(i64,i64,i64) = sqlx::query_as("SELECT \
                 (SELECT count(*) FROM game_reward_claims WHERE claim_production_key=$1), \
@@ -1273,6 +1283,7 @@ fn scenario_case(
                 (0, 0, 0),
                 "room/weight refusal must leave no partial or pending reward"
             );
+            assert_eq!(super::quest_collect_owed_fixtures::outcome_count(&harness).await?, 0);
         } else if catalogue.is_some_and(|chest| !chest.servable) {
             // A Canary-only UID cannot acquire a Crystal World binding just
             // because its numeric value matches. This negative source-alias

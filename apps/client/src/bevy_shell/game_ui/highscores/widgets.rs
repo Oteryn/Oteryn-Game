@@ -203,11 +203,13 @@ pub(super) fn body(
         panel.selected && !panel.pending,
     );
     let filters = row(commands, root);
-    let category = oteryn_client_ui::highscores_loyalty::categories(panel.loyalty_selected)
-        .into_iter()
-        .find(|(id, _)| *id == panel.category)
-        .map(|(_, label)| label)
-        .unwrap_or("Unavailable");
+    let categories = oteryn_client_ui::highscores_loyalty::categories(panel.loyalty_selected);
+    let category_label = |category| {
+        categories
+            .iter()
+            .find_map(|&(id, label)| (id == category).then_some(label))
+    };
+    let category = category_label(panel.category).unwrap_or("Unavailable");
     button(
         commands,
         skin,
@@ -275,12 +277,13 @@ pub(super) fn body(
             label(commands, skin, root, "No rankings on this page");
         }
         if let Some(own) = &reply.own_row {
+            let value_label = category_label(reply.category).unwrap_or("Value");
             label(
                 commands,
                 skin,
                 root,
                 &format!(
-                    "Your rank: {} — {} | {} | level {} | {} points",
+                    "Your rank: {} — {} | {} | level {} | {value_label}: {}",
                     own.rank, own.name, own.vocation, own.level, own.value
                 ),
             );

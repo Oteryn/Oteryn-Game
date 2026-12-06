@@ -6,8 +6,9 @@ from pathlib import Path
 
 import dispenser_item_profiles as dispenser
 import house_decoration_actions as house
+import radiant_loot_custody_profiles as radiant
 from native_profile_composition import require_item_record_bound
-from srx1_profile_updates import coalesce_dispenser_top_order
+from srx1_profile_updates import PATH, coalesce_dispenser_top_order
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,6 +25,55 @@ class ComposedItemProviderBoundary(unittest.TestCase):
         starter['records'].append(record(12_639))
         with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12640 > 12639'):
             require_item_record_bound(base, updates, starter)
+
+
+class RadiantLootCustody(unittest.TestCase):
+    def test_exact_profiles_are_shipped_as_portable_loot(self):
+        updates = json.loads((ROOT / PATH).read_bytes())["records"]
+        expected = {
+            51442: (250, "Documents and Papers", False),
+            51443: (150, "Others", True),
+            54355: (230, "Creature Products", True),
+            54356: (90, "Creature Products", True),
+            54357: (270, "Creature Products", True),
+            54358: (310, "Creature Products", True),
+            54359: (140, "Creature Products", True),
+            54360: (160, "Creature Products", True),
+            54362: (80, "Creature Products", True),
+        }
+        records = {
+            int(row["production_binding"]["external_id"]): row
+            for row in radiant.records(ROOT)
+        }
+        self.assertEqual(records.keys(), expected.keys())
+        for item, (weight, category, stackable) in expected.items():
+            with self.subTest(item=item):
+                record = records[item]
+                self.assertIn(record, updates)
+                self.assertEqual(record["authoring"]["taxonomy"], {"primary": category})
+                self.assertEqual(
+                    record["admission"],
+                    {
+                        "materializable": True,
+                        "stack_class": "StackCapable" if stackable else "NonStackable",
+                        "legal_destinations": ["CharacterInventory", "Ground"],
+                    },
+                )
+                semantics = record["semantics"]
+                self.assertEqual(
+                    semantics["physical"]["value"],
+                    {
+                        "weight": {"state": "KNOWN", "value": weight},
+                        "movable": {"state": "KNOWN", "value": True},
+                        "pickupable": {"state": "KNOWN", "value": True},
+                    },
+                )
+                self.assertEqual(
+                    semantics["stack"]["value"]["stack_max"],
+                    {"state": "KNOWN", "value": 100} if stackable else {"state": "NOT_APPLICABLE"},
+                )
+                self.assertEqual(semantics["use_transform"], {"state": "UNKNOWN"})
+                self.assertEqual(semantics["imbuement"], {"state": "UNKNOWN"})
 
 
 class SourceOwnerCoalescing(unittest.TestCase):

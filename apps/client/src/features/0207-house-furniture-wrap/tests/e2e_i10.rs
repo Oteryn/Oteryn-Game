@@ -188,8 +188,16 @@ fn e2e_i10_replays_wrap_unwrap_and_stale_refusals() -> TestResult {
         .feedback,
         "Furniture updated (revision 7). Refresh the list"
     );
+    assert_eq!(
+        apply_reply(&command, CommandStatus::Rejected, &[]).feedback,
+        "The server refused the request"
+    );
+    assert_eq!(
+        apply_reply(&command, CommandStatus::Accepted, &[]).feedback,
+        "Invalid furniture response"
+    );
     // Truncated and unknown replies are invalid.
-    for payload in [&[][..], &[7], &[0, 1]] {
+    for payload in [&[7][..], &[0, 1]] {
         assert_eq!(
             apply_reply(&command, CommandStatus::Rejected, payload).feedback,
             "Invalid furniture response"

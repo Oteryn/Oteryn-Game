@@ -211,7 +211,7 @@ impl LiveShop {
         self.pending = false;
         self.pending_pack_in_backpacks = None;
         self.feedback = if result == NpcIntentDisposition::Ok {
-            tr!("Trade completed; inventory updated by server").into()
+            tr!("Completed").into()
         } else {
             lfmt!("Trade refused: {result:?}", result = result)
         };

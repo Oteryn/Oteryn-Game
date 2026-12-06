@@ -227,36 +227,89 @@ pub(super) async fn wire_session(
         )
         .await?;
         use wire::world_spatial::{self, ActorPosition, WorldSpatialObservation};
-        let spatial = world_spatial::encode_world_spatial(&WorldSpatialObservation {
-            content_generation: [1; 32],
-            actor_position: ActorPosition {
-                x: 7,
-                y: 9,
-                floor: 1,
-            },
-        });
-        use wire::world_object;
+        use wire::{item_view, world_object, world_spatial_entities as entities};
+        let position = ActorPosition {
+            x: 7,
+            y: 9,
+            floor: 1,
+        };
+        let content_generation = [1; 32];
+        let (spatial_type, spatial) =
+            if capabilities.contains(&entities::CAPABILITY_WORLD_SPATIAL_ENTITIES) {
+                (
+                    entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                    entities::encode_world_spatial_entities_snapshot(
+                        &entities::WorldSpatialEntitiesSnapshot {
+                            content_generation,
+                            actor_position: position,
+                            own_identity: id(4),
+                            entities: vec![entities::WorldSpatialEntity {
+                                motion: None,
+                                display_name: None,
+                                entity: entities::EntityRef {
+                                    identity: id(4),
+                                    generation: 1,
+                                },
+                                kind: entities::EntityKind::Player,
+                                position,
+                                detail: entities::EntityDetail::Actor {
+                                    direction: StepDirection::South,
+                                    appearance_ref: 1,
+                                    health_percent: 100,
+                                },
+                            }],
+                        },
+                    )
+                    .map_err(|error| format!("{error:?}"))?,
+                )
+            } else {
+                (
+                    world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
+                    world_spatial::encode_world_spatial(&WorldSpatialObservation {
+                        content_generation,
+                        actor_position: position,
+                    }),
+                )
+            };
         let overlay = world_object::encode_world_object_overlay_snapshot(&[])
             .map_err(|error| format!("overlay: {error:?}"))?;
-        for frame in wire::encode_single_chunk_snapshot(
-            1,
-            1,
-            2,
-            &[
+        let mut domains = vec![
+            wire::DomainSnapshot {
+                domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision: 1,
+                snapshot_type: spatial_type,
+                payload: &spatial,
+            },
+            wire::DomainSnapshot {
+                domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                revision: 1,
+                snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                payload: &overlay,
+            },
+        ];
+        let (inventory, container);
+        if capabilities.contains(&item_view::CAPABILITY_ITEM_VIEW_MOVE_V1) {
+            inventory =
+                item_view::encode_character_inventory(&item_view::CharacterInventory::default())
+                    .map_err(|error| format!("{error:?}"))?;
+            container = item_view::encode_open_container(&item_view::OpenContainer::default())
+                .map_err(|error| format!("{error:?}"))?;
+            domains.extend([
                 wire::DomainSnapshot {
-                    domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    domain_id: item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
                     revision: 1,
-                    snapshot_type: world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
-                    payload: &spatial,
+                    snapshot_type: item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                    payload: &inventory,
                 },
                 wire::DomainSnapshot {
-                    domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    domain_id: item_view::STATE_DOMAIN_OPEN_CONTAINER,
                     revision: 1,
-                    snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                    payload: &overlay,
+                    snapshot_type: item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
+                    payload: &container,
                 },
-            ],
-        )? {
+            ]);
+        }
+        for frame in wire::encode_single_chunk_snapshot(1, 1, 2, &domains)? {
             write_frame(&mut server, &frame).await?;
         }
         for (index, (kind, payload, status, reply)) in exchanges.into_iter().enumerate() {
@@ -400,6 +453,62 @@ fn only_placed_hirelings_with_banker_skill_get_banker_label() -> Result<(), Erro
             }];
         }
         assert_eq!(link.feature_form_view(form).text, format!("Bea\r\n{label}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn banker_form_retains_legacy_actions_with_management_open() -> Result<(), Error> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::mailbox::lock;
+
+    let (link, mut commands, outbox) = play_channel();
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.hireling.selected = true;
+        mailbox.hireling_management.selected = true;
+        mailbox.hireling_management.open = true;
+    }
+    let management = native_form(&link, "Hireling management")?;
+    let management_view = link.feature_form_view(management);
+    let banker_action = management_view
+        .buttons
+        .iter()
+        .position(|label| *label == "Banker")
+        .ok_or("missing Banker action")?;
+    link.feature_form_submit(management, banker_action, Vec::new());
+    let PlayCommand::Hireling(query) = commands.try_recv()? else {
+        return Err("expected a banker status query".into());
+    };
+    assert_eq!(query.0, hireling::Request::Query);
+    let banker = native_form(&link, "Banker Hireling")?;
+
+    for (label, expected, active) in [
+        (
+            "Summon banker",
+            hireling::Request::Summon {
+                x: 7,
+                y: 9,
+                floor: 1,
+            },
+            false,
+        ),
+        ("Dismiss", hireling::Request::Dismiss, true),
+    ] {
+        outbox.hireling_result(&HirelingResponse {
+            status: CommandStatus::Accepted,
+            active: Some(active),
+        });
+        link.hireling_target(7, 9, 1);
+        let view = link.feature_form_view(banker);
+        assert!(view.open);
+        let action = view.buttons.iter().position(|button| *button == label);
+        assert!(action.is_some(), "missing {label} action");
+        link.feature_form_submit(banker, action.ok_or("missing banker action")?, Vec::new());
+        let PlayCommand::Hireling(command) = commands.try_recv()? else {
+            return Err("expected a legacy banker command".into());
+        };
+        assert_eq!(command.0, expected);
     }
     Ok(())
 }

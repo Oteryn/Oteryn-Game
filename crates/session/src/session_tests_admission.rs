@@ -1,3 +1,34 @@
+#[test]
+fn admission_retains_the_server_connection_trace() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
+
+    const CAPS: &[u32] = &[CAPABILITY_CONNECTION_TRACE_V1];
+    block_on(async {
+        let trace = uuid_v7(9);
+        let (client, mut server) = tokio::io::duplex(4096);
+        let peer = tokio::spawn(async move {
+            read_frame(&mut server).await?;
+            let accepted = ServerAcceptedValue {
+                game_session_id: GameSessionId::decode(&uuid_v7(1))?,
+                world_id: WorldId::decode(&uuid_v7(2))?,
+                channel_id: ChannelId::decode(&uuid_v7(3))?,
+                connection_generation: 1,
+                current_server_sequence: 0,
+                next_command_id: 7,
+                schema_revision: 1,
+                selected_capabilities: CAPS,
+            };
+            let frame = oteryn_protocol_oteryn::encode_server_accepted_with_trace(&accepted, &trace)?;
+            write_frame(&mut server, &frame).await?;
+            send_join_domains(&mut server, CAPS, &[], (1, spatial(0)), &[], (5, 40)).await
+        });
+        let session = Session::admit(client, admission_with(CAPS)?).await?;
+        peer.await??;
+        assert_eq!(session.admission_connection_trace(), Some(trace));
+        Ok(())
+    })?
+}
+
 /// A peer that closes before `ServerAccepted` fails admission closed: no session.
 #[test]
 fn a_stream_closed_before_admission_fails_closed() -> Result<(), BoxError> {
@@ -202,6 +233,25 @@ pub(super) async fn join_peer_with_spatial_baseline(
         })?,
     )
     .await?;
+    send_join_domains(
+        stream,
+        selected,
+        extra,
+        spatial_snapshot,
+        raw,
+        (spatial_revision, snapshot_sequence),
+    )
+    .await
+}
+
+async fn send_join_domains(
+    stream: &mut DuplexStream,
+    selected: &[u32],
+    extra: &[(u32, u64)],
+    spatial_snapshot: (u32, Vec<u8>),
+    raw: &[(u32, u64, u32, Vec<u8>)],
+    (spatial_revision, snapshot_sequence): (u64, u64),
+) -> Result<(), BoxError> {
     let (spatial_type, spatial_payload) = spatial_snapshot;
     let overlay_payload = encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("overlay snapshot: {error:?}"))?;

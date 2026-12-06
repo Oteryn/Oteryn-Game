@@ -235,10 +235,7 @@ pub(super) fn render(
             text(commands, skin, scroll, "No pending inspection requests");
         }
         for &target in requests {
-            let name = view.inspection_requester_name(target).map_or_else(
-                || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
-                str::to_owned,
-            );
+            let name = peer_name(view, target);
             let row = commands
                 .spawn(Node {
                     align_items: AlignItems::Center,
@@ -288,6 +285,46 @@ pub(super) fn render(
                                 target: Some(target),
                             });
                         }
+                    }
+                },
+            );
+        }
+    }
+    if model.selected && model.allow_inspection {
+        text(
+            commands,
+            skin,
+            scroll,
+            "Disable Allow Everyone to Inspect My Character in Options to make individual revocations take effect.",
+        );
+    }
+    if model.selected && !model.pending {
+        for &target in &model.confirmed_grants {
+            let name = peer_name(view, target);
+            let row = commands
+                .spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.),
+                    flex_shrink: 0.,
+                    ..default()
+                })
+                .id();
+            commands.entity(scroll).add_child(row);
+            text(commands, skin, row, format!("Inspection access for {name}"));
+            let revoke = button_shell(commands, skin, row, "Revoke access", true, 110.);
+            commands.entity(revoke).observe(
+                move |event: On<Activate>,
+                      guard: ModalGuard,
+                      owner: NonSend<HostOwner>,
+                      state: Res<State>| {
+                    if guard.allows(event.entity)
+                        && current(&owner, &state, key)
+                        && let Some(play) = &owner.play
+                    {
+                        play.link.inspect(Request::Permission {
+                            action: 3,
+                            target: Some(target),
+                        });
                     }
                 },
             );
@@ -420,6 +457,13 @@ pub(super) fn render(
             width,
         );
     }
+}
+
+fn peer_name(view: &crate::play::PlayView, target: EntityRef) -> String {
+    view.inspection_requester_name(target).map_or_else(
+        || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
+        str::to_owned,
+    )
 }
 
 fn button(

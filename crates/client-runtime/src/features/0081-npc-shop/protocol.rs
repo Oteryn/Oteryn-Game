@@ -38,13 +38,15 @@ pub fn shop_command(
 }
 
 pub fn shop_reply(reply: GatedCommandResult) -> Result<NpcShopResponse, SessionError> {
-    let result = matches!(
-        reply.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    )
-    .then(|| npc_shop::decode_npc_shop_result(&reply.payload))
-    .transpose()
-    .map_err(|_| SessionError::SessionUnusable)?;
+    let has_result = match reply.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => true,
+        CommandStatus::Rejected => !reply.payload.is_empty(),
+        CommandStatus::DuplicateOutcomeExpired => false,
+    };
+    let result = has_result
+        .then(|| npc_shop::decode_npc_shop_result(&reply.payload))
+        .transpose()
+        .map_err(|_| SessionError::SessionUnusable)?;
     Ok(NpcShopResponse {
         status: reply.status,
         result,

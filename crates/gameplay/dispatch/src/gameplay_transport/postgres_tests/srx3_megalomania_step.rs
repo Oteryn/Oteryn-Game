@@ -706,6 +706,35 @@ async fn actual_corpse(
     key: &str,
     ordinal: u64,
 ) -> TestResult {
+    let child = {
+        let mut runtime = owner.runtime.lock().await;
+        owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native source")?
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        runtime
+            .spawn_arena_opponent(key, at, |runtime, position| {
+                Some(free_tile(owner, runtime, position))
+            })
+            .map_err(debug)?
+    };
+    let now = queue_actual_lethal(owner, admitted, child, ordinal).await?;
+    super::srx3_native_source_cast_fixtures::drain_source_death(owner, child, now).await?;
+    assert_eq!(
+        owner.drain_kill_rewards(admitted.game_session_id).await,
+        crate::gameplay_transport::kill_reward::DrainOutcome::Drained
+    );
+    Ok(())
+}
+
+async fn queue_actual_lethal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    child: ExactActorRef,
+    ordinal: u64,
+) -> TestResult<oteryn_simulation_determinism::SemanticTimeMicros> {
     use crate::foundation::runtime_actor_spell_types::{
         OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, SpellOccurrenceBinding,
     };
@@ -724,19 +753,8 @@ async fn actual_corpse(
         now.get(),
     )
     .await?;
-    let child = {
+    {
         let mut runtime = owner.runtime.lock().await;
-        owner
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .ok_or("native source")?
-            .install_companion_policies(&mut runtime)
-            .map_err(debug)?;
-        let child = runtime
-            .spawn_arena_opponent(key, at, |runtime, position| {
-                Some(free_tile(owner, runtime, position))
-            })
-            .map_err(debug)?;
         let maximum = runtime
             .companion_snapshot(child)
             .map_err(debug)?
@@ -790,12 +808,9 @@ async fn actual_corpse(
             &receipt,
             now.get() / 1000,
         );
-        child
-    };
-    super::srx3_native_source_cast_fixtures::drain_source_death(owner, child, now).await?;
-    assert_eq!(
-        owner.drain_kill_rewards(admitted.game_session_id).await,
-        crate::gameplay_transport::kill_reward::DrainOutcome::Drained
-    );
-    Ok(())
+    }
+    Ok(now)
 }
+
+#[path = "srx3_megalomania_step/flood.rs"]
+mod flood;

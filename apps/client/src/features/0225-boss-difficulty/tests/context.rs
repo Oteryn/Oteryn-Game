@@ -7,6 +7,58 @@ use oteryn_client_runtime::{
 use oteryn_client_ui::boss_difficulty::Intent;
 
 #[test]
+fn boss_difficulty_retry_returns_complete_offer_and_current_choice_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-323
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.boss_difficulty_initialize(true, false);
+    lock(&link.mailbox).boss_difficulty.boss_key = "oteryn:dragon".into();
+    link.boss_difficulty_request(Intent::Open);
+    let _dropped = incoming.try_recv()?;
+    outbox.boss_difficulty_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&Reply::Refused {
+            context: None,
+            reason: Refusal::BossUnavailable,
+        })
+            .map_err(|error| format!("{error:?}"))?,
+    });
+    link.boss_difficulty_request(Intent::Open);
+    let Ok(PlayCommand::Feature(retry)) = incoming.try_recv() else {
+        return Err("retry open command".into());
+    };
+    assert_eq!(
+        decode_request(&retry.payload),
+        Ok(Request::OpenWithProgress {
+            boss_key: "oteryn:dragon".into(),
+        })
+    );
+    let offered = Reply::Window {
+        context: [9; 16],
+        boss_key: "oteryn:dragon".into(),
+        boss_creature_key: "oteryn:dragon".into(),
+        content_revision: "r2".into(),
+        selected_difficulty: 3,
+        personal_highest: 2,
+        unlocked_max: 5,
+        maximum_difficulty: 5,
+    };
+    outbox.boss_difficulty_result(&GatedCommandResult {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&offered).map_err(|e| format!("{e:?}"))?,
+    });
+    let panel = link.boss_difficulty_panel();
+    assert_eq!(panel.reply, Some(offered));
+    assert!(!panel.pending);
+    assert!(incoming.try_recv().is_err(), "one retry produces one selection frame");
+    Ok(())
+}
+
+#[test]
 fn difficulty_real_caller_uses_server_context_and_invalidates_refused_or_reopened_windows()
 -> Result<(), Box<dyn std::error::Error>> {
     let (link, mut incoming, outbox) = play_channel();

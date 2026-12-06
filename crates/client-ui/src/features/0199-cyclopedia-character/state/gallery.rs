@@ -111,22 +111,29 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
         return false;
     }
     p.pending = false;
-    let page = matches!(
+    let accepted = matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    )
-    .then(|| match query {
-        Some(query) => {
-            owned::decode(&result.payload, query).map(|page| (page.gallery, page.sources))
-        }
-        None => Page::decode(&result.payload)
-            .ok()
-            .map(|page| (page, Vec::new())),
-    })
-    .flatten()
-    .filter(|(page, _)| Some(page.offset) == wanted);
+    );
+    let page = accepted
+        .then(|| match query {
+            Some(query) => {
+                owned::decode(&result.payload, query).map(|page| (page.gallery, page.sources))
+            }
+            None => Page::decode(&result.payload)
+                .ok()
+                .map(|page| (page, Vec::new())),
+        })
+        .flatten()
+        .filter(|(page, _)| Some(page.offset) == wanted);
     let Some((page, sources)) = page else {
-        p.feedback = Some("The server refused or returned an invalid appearance gallery");
+        p.gallery.page = None;
+        p.gallery.sources.clear();
+        p.feedback = Some(if accepted {
+            "The server returned an invalid appearance gallery"
+        } else {
+            "The server refused the appearance gallery request"
+        });
         return false;
     };
     p.gallery.page = Some(page);
@@ -140,6 +147,79 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
 mod tests {
     use super::*;
     use wire::owned::Page as OwnedPage;
+
+    #[test]
+    fn failed_owned_gallery_reply_clears_stale_page_and_labels() -> Result<(), &'static str> {
+        let confirmed = Page {
+            offset: 0,
+            total: wire::PAGE_SIZE as u16 + 1,
+            entries: vec![
+                Entry {
+                    kind: Kind::Outfit,
+                    key: "knight".into(),
+                    look_type: 128,
+                };
+                wire::PAGE_SIZE
+            ],
+        };
+        let payload = OwnedPage {
+            gallery: confirmed.clone(),
+            sources: vec![Source::Quest as u8; wire::PAGE_SIZE],
+        }
+        .encode()
+        .map_err(|_| "encode first page")?;
+        for (status, returned, feedback) in [
+            (
+                CommandStatus::Rejected,
+                Vec::new(),
+                "The server refused the appearance gallery request",
+            ),
+            (
+                CommandStatus::Accepted,
+                Vec::new(),
+                "The server returned an invalid appearance gallery",
+            ),
+            (
+                CommandStatus::Accepted,
+                payload.clone(),
+                "The server returned an invalid appearance gallery",
+            ),
+        ] {
+            let mut panel = CyclopediaCharacterPanel {
+                selected: true,
+                ..Default::default()
+            };
+            panel.gallery.owned_selected = true;
+            crate::cyclopedia_character::request(&mut panel, Intent::Appearances)
+                .ok_or("gallery request")?;
+            assert!(crate::cyclopedia_character::apply_result(
+                &mut panel,
+                &GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: CommandStatus::Accepted,
+                    payload: payload.clone(),
+                },
+            ));
+            assert!(!panel.gallery.sources.is_empty());
+            crate::cyclopedia_character::request(&mut panel, Intent::GalleryNext)
+                .ok_or("next gallery page request")?;
+            assert!(!crate::cyclopedia_character::apply_result(
+                &mut panel,
+                &GatedCommandResult {
+                    command_id: 2,
+                    server_sequence: 2,
+                    status,
+                    payload: returned,
+                },
+            ));
+            assert_eq!(panel.feedback, Some(feedback));
+            assert!(!panel.pending);
+            assert!(panel.gallery.page.is_none());
+            assert!(panel.gallery.sources.is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn gap_0611_owned_gallery_keeps_the_servers_acquisition_sources() -> Result<(), &'static str> {

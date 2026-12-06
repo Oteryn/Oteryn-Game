@@ -3733,7 +3733,8 @@ mod tests {
             .filter_map(|(key, outcome)| (outcome == "admitted").then_some(key))
             .collect();
         assert_eq!(admitted.len(), 1_196);
-        assert_eq!(state.item_profiles().count(), 10_818 + admitted.len());
+        // The Radiant loot custody source qualifies nine additional portable Items outside ITEMCAP.
+        assert_eq!(state.item_profiles().count(), 10_818 + admitted.len() + 9);
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
             let record = policy.record();

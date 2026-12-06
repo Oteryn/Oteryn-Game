@@ -102,7 +102,7 @@ async fn peer(
             generation: 3,
         };
         // The caster faces south. The held target stands east.
-        target.position.x += 3;
+        target.position.x += 2;
         snapshot.entities.push(target);
     }
     let spatial = world_spatial_entities::encode_world_spatial_entities_snapshot(&snapshot)
@@ -161,7 +161,10 @@ async fn peer(
         assert_eq!(cast.intent, expected);
         assert_eq!(
             cast.aim_mode,
-            (!expected.aim_at_target).then_some(actor_spell::SpellAimMode::Facing)
+            match expected.target {
+                actor_spell::SpellTarget::Position(_) => Some(actor_spell::SpellAimMode::Cursor),
+                _ => (!expected.aim_at_target).then_some(actor_spell::SpellAimMode::Facing),
+            }
         );
     } else {
         assert_eq!(

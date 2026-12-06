@@ -305,3 +305,82 @@ fn remote_collection_waits_for_server_token_balance() {
     ));
     assert_eq!(panel.access, Some(confirmed));
 }
+
+#[test]
+fn reward_wall_details_show_current_streak_bonus() {
+    let mut panel = DailyRewardPanel {
+        details: Some(daily_reward::details::Details::empty(1)),
+        wall: Some(daily_reward::DailyRewardWall {
+            lane_day: 3,
+            streak: 3,
+            jokers: 0,
+            claimed: false,
+            claim_enabled: true,
+        }),
+        ..Default::default()
+    };
+    assert!(details_text(&panel).contains("a 3% chance to gain double weapon proficiency XP"));
+    panel.details = None;
+    assert!(details_text(&panel).contains("a 3% chance to gain double weapon proficiency XP"));
+}
+
+#[test]
+fn returner_claim_displays_the_server_refusal_reason() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::raw_feature::GatedCommandResult;
+
+    let mut panel = DailyRewardPanel {
+        selected: true,
+        ..Default::default()
+    };
+    panel.returner.install(Some([1; 16]), false);
+    for (disposition, message) in [
+        (7, "Permission denied"),
+        (
+            5,
+            "The returner reward is unavailable. Refresh to try again.",
+        ),
+    ] {
+        let command = request_returner(&mut panel, true).ok_or("claim request")?;
+        let payload = daily_reward::DailyRewardResult {
+            disposition,
+            transaction_id: None,
+        }
+        .encode()
+        .map_err(|error| format!("{error:?}"))?;
+        apply_returner(
+            &mut panel,
+            command.kind,
+            &GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Rejected,
+                server_sequence: 1,
+                payload,
+            },
+        );
+        assert!(panel.returner.notification().contains(message));
+        assert!(!panel.returner.pending);
+        assert!(!panel.returner.is_claimed());
+    }
+    Ok(())
+}
+
+#[test]
+fn accepted_daily_reward_query_refusal_shows_unavailable() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut panel = DailyRewardPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let command = request(&mut panel, Intent::Refresh).ok_or("query request")?;
+    let reply = decode_reply(command, &[8, 5]).map_err(|error| format!("{error:?}"))?;
+    assert!(!apply_result(
+        &mut panel,
+        &DailyRewardResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(reply),
+        },
+    ));
+    assert!(!panel.pending);
+    assert!(panel_text(&panel).contains("Daily reward content is unavailable"));
+    Ok(())
+}

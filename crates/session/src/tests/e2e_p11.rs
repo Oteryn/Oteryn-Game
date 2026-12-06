@@ -65,9 +65,15 @@ fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, BoxError> {
         .ok_or_else(|| format!("expected capture line {key} absent").into())
 }
 
+enum Reply {
+    Payload(CommandStatus, Vec<u8>),
+    Terminal(FoundationProtocolError),
+}
+
 async fn peer(
     mut stream: DuplexStream,
-    replies: Vec<(CommandStatus, Vec<u8>)>,
+    completion: Option<wire::AchievementCompletion>,
+    replies: Vec<Reply>,
 ) -> Result<(), BoxError> {
     read_frame(&mut stream).await?;
     write_frame(
@@ -80,7 +86,11 @@ async fn peer(
             current_server_sequence: 0,
             next_command_id: 7,
             schema_revision: 1,
-            selected_capabilities: &[],
+            selected_capabilities: if completion.is_some() {
+                &[wire::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1]
+            } else {
+                &[]
+            },
         })?,
     )
     .await?;
@@ -108,19 +118,41 @@ async fn peer(
     )? {
         write_frame(&mut stream, &frame).await?;
     }
-    for (index, (status, payload)) in (0_u64..).zip(replies) {
+    for (index, reply) in (0_u64..).zip(replies) {
         let bytes = read_frame(&mut stream).await?;
         let command = decode_wire_envelope(&bytes)?.client_command(1)?;
-        assert_eq!((command.command_id, command.command_type), (7 + index, 10));
-        assert_eq!(
-            wire::decode_account_achievements_query(command.payload),
-            Ok(AccountAchievementsQuery { page: 0 })
-        );
-        write_frame(
-            &mut stream,
-            &encode_command_result(1, 41 + index, command.command_id, status, &payload)?,
-        )
-        .await?;
+        assert_eq!(command.command_id, 7 + index);
+        if let Some(completion) = completion {
+            assert_eq!(
+                command.command_type,
+                wire::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_FILTER
+            );
+            assert_eq!(
+                command.payload,
+                wire::encode_account_achievements_filter(0, completion)
+            );
+        } else {
+            assert_eq!(
+                command.command_type,
+                wire::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
+            );
+            assert_eq!(
+                wire::decode_account_achievements_query(command.payload),
+                Ok(AccountAchievementsQuery { page: 0 })
+            );
+        }
+        let frame = match reply {
+            Reply::Payload(status, payload) => {
+                encode_command_result(1, 41 + index, command.command_id, status, &payload)?
+            }
+            Reply::Terminal(error) => oteryn_protocol_oteryn::encode_command_error_result(
+                1,
+                41 + index,
+                command.command_id,
+                error,
+            )?,
+        };
+        write_frame(&mut stream, &frame).await?;
     }
     Ok(())
 }
@@ -141,10 +173,11 @@ fn e2e_p11_replays_achievement_page_refusal_and_wrong_page() -> Result<(), BoxEr
                 let (client, server) = tokio::io::duplex(65536);
                 let task = tokio::spawn(peer(
                     server,
+                    None,
                     vec![
-                        (CommandStatus::Accepted, captured.page.clone()),
-                        (CommandStatus::Rejected, Vec::new()),
-                        (CommandStatus::Accepted, captured.wrong_page.clone()),
+                        Reply::Payload(CommandStatus::Accepted, captured.page.clone()),
+                        Reply::Payload(CommandStatus::Rejected, Vec::new()),
+                        Reply::Payload(CommandStatus::Accepted, captured.wrong_page.clone()),
                     ],
                 ));
                 let mut session = Session::admit(client, admission()?).await?;
@@ -187,4 +220,59 @@ fn e2e_p11_replays_achievement_page_refusal_and_wrong_page() -> Result<(), BoxEr
         })?
         .join()
         .map_err(|_| "p11 session scenario panicked")?
+}
+
+#[test]
+fn filtered_achievement_queries_keep_terminal_errors_and_leave_the_session_usable()
+-> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                for completion in [
+                    wire::AchievementCompletion::Completed,
+                    wire::AchievementCompletion::Incomplete,
+                ] {
+                    let (client, server) = tokio::io::duplex(65536);
+                    let page = AccountAchievementsResult::default();
+                    let payload = wire::encode_account_achievements_result(&page)
+                        .map_err(|error| format!("{error:?}"))?;
+                    let task = tokio::spawn(peer(
+                        server,
+                        Some(completion),
+                        vec![
+                            Reply::Terminal(FoundationProtocolError::PayloadLimitExceeded),
+                            Reply::Terminal(FoundationProtocolError::AccountDataIntegrity),
+                            Reply::Payload(CommandStatus::Accepted, payload),
+                        ],
+                    ));
+                    let mut session = Session::admit(
+                        client,
+                        Admission {
+                            supported_capabilities: &[
+                                wire::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
+                            ],
+                            ..admission()?
+                        },
+                    )
+                    .await?;
+                    assert_eq!(
+                        session.account_achievements_filtered(0, completion).await?,
+                        account_achievements::Response::PayloadLimitExceeded,
+                    );
+                    assert_eq!(
+                        session.account_achievements_filtered(0, completion).await?,
+                        account_achievements::Response::AccountDataIntegrity,
+                    );
+                    assert_eq!(
+                        session.account_achievements_filtered(0, completion).await?,
+                        account_achievements::Response::Page(page),
+                    );
+                    task.await??;
+                }
+                Ok::<(), BoxError>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "filtered achievements session scenario panicked")?
 }

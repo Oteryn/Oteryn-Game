@@ -994,6 +994,10 @@ fn load_callback_documents(
         include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
         true,
     )?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
+        true,
+    )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
     ))?);
