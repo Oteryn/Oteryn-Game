@@ -170,22 +170,22 @@ pub(super) async fn execute(
                         },
                         page: 0,
                     },
+                    wire: None,
                     source: None,
                     row_open: true,
                     access_refusal: None,
                 },
                 native,
                 &NativeItemWeights(native).for_admission(owner),
-                false,
             )
             .await;
         return match receipt {
-            Ok(Some(receipt)) if receipt.outcome == StashOutcome::Committed => Reply {
+            Ok(receipt) if receipt.outcome == StashOutcome::Committed => Reply {
                 outcome: Outcome::Retrieved,
                 retrieved: amount,
                 results: Vec::new(),
             },
-            Ok(Some(receipt))
+            Ok(receipt)
                 if matches!(
                     receipt.outcome,
                     StashOutcome::NoRoom | StashOutcome::NoBackpack | StashOutcome::Overweight

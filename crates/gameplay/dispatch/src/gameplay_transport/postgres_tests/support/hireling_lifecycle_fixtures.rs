@@ -134,9 +134,8 @@ pub(super) fn run_case(case: Case) -> TestResult {
 }
 
 pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
-    let stack_mib = if matches!(case, Case::StewardSuspendedCapacity) { 64 } else { 256 };
     std::thread::Builder::new()
-        .stack_size(stack_mib << 20)
+        .stack_size(256 << 20)
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the

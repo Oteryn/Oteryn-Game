@@ -350,6 +350,7 @@ enum Mode {
     CrossTown,
     CrossTownFull,
     StashEligibility,
+    StashStackMaximum,
     StashSuspendedCapacity,
     ManagedContainerMove,
     ManagedArmor,
@@ -367,6 +368,27 @@ enum Mode {
     ManualSort,
     Retrieve,
     StashActions(stash_cases::ActionCase),
+    StashFailure(stash_cases::FailureCase),
+    StashReceiptIdentity,
+}
+
+#[test]
+fn stash_stack_maximum_matches_withdraw_limit_and_preserves_legacy_wire() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-stack-maximum",
+        256 << 20,
+        || {
+            scenario_with_premium(
+                true,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Mode::StashStackMaximum,
+            )
+        },
+    )
 }
 
 #[test]
@@ -383,6 +405,43 @@ fn stash_bulk_matching_and_nested_contents_commit_on_wire() -> TestResult {
 #[test]
 fn stash_chosen_quantity_preserves_the_source_remainder_on_wire() -> TestResult {
     run_stash_actions(stash_cases::ActionCase::Quantity)
+}
+
+#[test]
+fn stash_browse_failure_returns_sequenced_rejection() -> TestResult {
+    run_stash_failure(stash_cases::FailureCase::Browse)
+}
+
+#[test]
+fn stash_withdrawal_failure_returns_sequenced_rejection() -> TestResult {
+    run_stash_failure(stash_cases::FailureCase::Withdraw)
+}
+
+#[test]
+fn stash_withdrawal_returns_receipt_when_page_refresh_fails() -> TestResult {
+    run_stash_failure(stash_cases::FailureCase::Refresh)
+}
+
+#[test]
+fn stash_market_row_read_failure_keeps_the_connection() -> TestResult {
+    run_stash_actions(stash_cases::ActionCase::MarketReadFailure)
+}
+
+#[test]
+fn stash_receipt_probe_requires_exact_wire_and_original_fence() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-receipt-identity",
+        256 << 20,
+        || scenario_with_premium(true, false, false, false, false, None, Mode::StashReceiptIdentity),
+    )
+}
+
+fn run_stash_failure(case: stash_cases::FailureCase) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-failure",
+        256 << 20,
+        move || scenario_with_premium(true, false, false, false, false, None, Mode::StashFailure(case)),
+    )
 }
 
 fn run_stash_actions(case: stash_cases::ActionCase) -> TestResult {
@@ -812,7 +871,10 @@ fn scenario_with_premium(
         } else {
             None
         };
-        let armor = if matches!(mode, Mode::ManagedArmor | Mode::StashEligibility) {
+        let armor = if matches!(
+            mode,
+            Mode::ManagedArmor | Mode::StashEligibility | Mode::StashStackMaximum
+        ) {
             let reference = index
                 .definition_ref("Item", "oteryn:item.tibia.i811", "definition-r1")
                 .ok_or("armor reference")?;
@@ -849,7 +911,11 @@ fn scenario_with_premium(
                 } else {
                     None
                 })
-                .or(if ordinal >= 3 { armor.as_ref() } else { None });
+                .or(if ordinal >= 3 && mode != Mode::StashStackMaximum {
+                    armor.as_ref()
+                } else {
+                    None
+                });
             let bag = ordinal == 0
                 || (ground_container && ordinal <= 2)
                 || (contents && ordinal == 2)
@@ -1056,6 +1122,15 @@ fn scenario_with_premium(
             None,
         )
         .map_err(debug)?;
+        if mode == Mode::StashStackMaximum {
+            let (_, armor_facts) = armor.as_ref().ok_or("non-stackable fixture")?;
+            stash_cases::stack_maximum(&owner, admitted, &harness.pool, [&coin_facts, armor_facts])
+                .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let Mode::StashActions(case) = mode {
             let selected = if contents { stacks[1] } else { stacks[0] };
             let handle = view
@@ -1257,6 +1332,23 @@ fn scenario_with_premium(
             if stash_premium.is_some() {
                 owner.premium_coordinator = Some(&premium);
                 owner.admit_premium(id(40), session);
+            }
+            if let Mode::StashFailure(case) = mode {
+                stash_cases::read_or_write_failure(&owner, admitted, &harness.pool, handle, case)
+                    .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            if mode == Mode::StashReceiptIdentity {
+                stash_cases::receipt_identity(
+                    &owner, admitted, &harness.pool, handle, carried.ok_or("stash receipt source")?,
+                ).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
             }
             assert_eq!(
                 owner.session_premium_gate(session).await.premium_current(),

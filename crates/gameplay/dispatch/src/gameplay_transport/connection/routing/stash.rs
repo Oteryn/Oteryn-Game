@@ -30,7 +30,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         StashAction::Browse => false,
         _ => open_rows.is_some(),
     };
-    let reply = authority
+    let mut reply = authority
         .stash_filtered(
             actor,
             UseCommand {
@@ -43,7 +43,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             selected,
             row_open,
         )
-        .await?;
+        .await
+        .unwrap_or_else(|_| crate::gameplay_transport::stash::rejected_reply(intent.page));
+    if !admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_STASH_STACK_MAXIMUM_V1)
+    {
+        for row in &mut reply.rows {
+            row.stack_maximum = None;
+        }
+    }
     *open_rows = (!matches!(
         reply.outcome,
         StashOutcome::NoLocker | StashOutcome::Rejected
@@ -93,13 +103,12 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
         )),
         Ok(None) => Some(Dispatch::Unregistered),
         Err(
-            crate::durability::DurabilityError::Unavailable
-            | crate::durability::DurabilityError::RootUnavailable
-            | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-        ) if intent.action.changes_loot_list() => Some(super::super::serve::integrity::refusal(
+            crate::durability::DurabilityError::CommitOutcomeUnknown
+            | crate::durability::DurabilityError::RootTaskFailed,
+        ) if intent.action.changes_loot_list() => None,
+        Err(_) => Some(super::super::serve::integrity::refusal(
             &selected,
             command.command_type,
         )),
-        Err(_) => None,
     }
 }

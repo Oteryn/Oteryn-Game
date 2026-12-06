@@ -58,7 +58,9 @@ pub async fn send<S: SessionStream>(
             transaction: None,
         }
     } else {
-        stash::decode_stash_reply(&result.payload).map_err(|_| SessionError::SessionUnusable)?
+        session
+            .decode_stash_reply(&result.payload)
+            .map_err(|_| SessionError::SessionUnusable)?
     };
     Ok(StashResponse {
         status: result.status,

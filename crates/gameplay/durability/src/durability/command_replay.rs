@@ -23,6 +23,7 @@ pub enum CommandReceipt {
     HouseItem(ConsumeTransformResult),
     ConditionPotion(PotionCondition),
     Payload(Vec<u8>),
+    Stash(super::character_stash::StashReceipt),
 }
 
 impl ReceiptKey<'_> {
@@ -36,6 +37,7 @@ impl ReceiptKey<'_> {
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE
                 | stash::COMMAND_TYPE_STASH_ROW_ACTION
+                | stash::COMMAND_TYPE_STASH_INTENT
         )
     }
 }
@@ -89,6 +91,9 @@ impl DurabilityRoot {
         }
         if !ReceiptKey::covers(key.command_type) {
             return Ok(None);
+        }
+        if key.command_type == stash::COMMAND_TYPE_STASH_INTENT {
+            return self.probe_stash_receipt(key, fence).await;
         }
         let command = key.command;
         let payload = key.payload.to_vec();

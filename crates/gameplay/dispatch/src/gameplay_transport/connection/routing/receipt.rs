@@ -80,6 +80,21 @@ pub(in crate::gameplay_transport::connection) async fn replay(
         authority.replay_or_fence(*admitted, command),
     )
     .await;
+    if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT {
+        use crate::gameplay_transport::stash::{receipt_reply, rejected_reply};
+        use oteryn_protocol_oteryn::stash::decode_stash_query;
+
+        if matches!(&result, Ok(Ok(None))) {
+            return None;
+        }
+        let page = decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page);
+        // Early replay carries only the immutable conversion, never a live stash page.
+        let reply = match result {
+            Ok(Ok(Some(CommandReceipt::Stash(receipt)))) => receipt_reply(page, receipt),
+            _ => rejected_reply(page),
+        };
+        return Some(Dispatch::Stash(reply));
+    }
     match result {
         Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
             house_rotation::COMMAND => Dispatch::Reply(
