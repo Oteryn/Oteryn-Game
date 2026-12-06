@@ -5,6 +5,7 @@ import argparse
 from collections import defaultdict
 from http.client import IncompleteRead
 import json
+import os
 from pathlib import Path
 import time
 import tomllib
@@ -18,6 +19,8 @@ NETWORK_BUDGET_SECONDS = 600
 REQUEST_TIMEOUT_SECONDS = 5
 # crates.io crawler policy: at most one request per second.
 REQUEST_INTERVAL_SECONDS = 1.0
+# GitHub refuses an issue body longer than this many characters.
+ISSUE_BODY_LIMIT = 65536
 # Advisories that cargo audit still reports and that are accepted with a reason.
 # Remove an entry when the lock file no longer contains the affected version.
 KNOWN_ADVISORIES = (
@@ -164,7 +167,7 @@ class CratesClient:
             return json.load(response)["crate"]["max_stable_version"]
 
 
-def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny):
+def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny, run_url=None):
     lines = ["# Weekly dependency scan", "",
              "This report is informational; available updates and advisories do not fail the job.", "",
              "## Exact Cargo pins", "", "| Crate | Pinned | Latest stable | Status |",
@@ -185,16 +188,57 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny):
                  for name, current, latest, status in vendors)
     if not vendors:
         lines.append("- None.")
-    lines.extend(["", "## Network errors", ""])
-    lines.extend(f"- `{name}`: {message}" for name, message in errors)
-    if not errors:
-        lines.append("- None.")
-    lines.extend(["", "## Known accepted advisories", ""])
-    lines.extend(f"- `{advisory}` (`{crate}`): {reason}."
-                 for advisory, crate, reason in KNOWN_ADVISORIES)
-    for heading, contents in (("cargo audit", audit), ("cargo deny check advisories", deny)):
-        lines.extend(["", f"## {heading}", "", "```text", contents.rstrip() or "No output.", "```"])
-    return "\n".join(lines) + "\n"
+    outputs = [("cargo audit", audit.rstrip() or "No output."),
+               ("cargo deny check advisories", deny.rstrip() or "No output.")]
+
+    def raw(heading, contents):
+        return f"\n\n## {heading}\n\n```text\n{contents}\n```"
+
+    output_location = (f"[workflow run]({run_url})" if run_url
+                       else "the workflow run log")
+    note = f"\n\n[truncated to fit the issue; full output in {output_location}]"
+    known_lines = ["", "## Known accepted advisories", ""]
+    known_lines.extend(f"- `{advisory}` (`{crate}`): {reason}."
+                       for advisory, crate, reason in KNOWN_ADVISORIES)
+
+    def report_head(error_text):
+        return "\n".join(lines + ["", "## Network errors", "", error_text] + known_lines)
+
+    error_text = "\n".join(f"- `{name}`: {message}" for name, message in errors) or "- None."
+    # Reserve the fenced output headings and their worst-case truncation notices so
+    # an unusually large HTTP error cannot consume the issue body's whole budget.
+    error_budget = max(0, ISSUE_BODY_LIMIT - len(report_head("")) - 1
+                       - sum(len(raw(heading, "")) for heading, _ in outputs)
+                       - len(note) * len(outputs))
+    if len(error_text) > error_budget:
+        marker = "\n- _Additional network error details truncated._"
+        if error_budget >= len(marker):
+            error_text = error_text[:error_budget - len(marker)].rstrip() + marker
+        else:
+            error_text = error_text[:error_budget]
+    head = report_head(error_text)
+
+    report = head + "".join(raw(heading, contents) for heading, contents in outputs) + "\n"
+    if len(report) <= ISSUE_BODY_LIMIT:
+        return report
+    # Keep every table; cut the raw tool output, which the run log holds in full.
+    fixed_length = (len(head) + 1 + len(note) * len(outputs)
+                    + sum(len(raw(heading, "")) for heading, _ in outputs))
+    budget = max(0, ISSUE_BODY_LIMIT - fixed_length)
+    sizes = [len(contents) for _, contents in outputs]
+    if sizes[0] <= budget // 2:
+        keep = [sizes[0], budget - sizes[0]]
+    elif sizes[1] <= budget // 2:
+        keep = [budget - sizes[1], sizes[1]]
+    else:
+        keep = [budget // 2, budget - budget // 2]
+    report = head + "".join(
+        raw(heading, contents[:size]) + (note if size < len(contents) else "")
+        for (heading, contents), size in zip(outputs, keep)) + "\n"
+    if len(report) > ISSUE_BODY_LIMIT:
+        marker = "\n\n_[report truncated to fit the issue]_"
+        report = report[:ISSUE_BODY_LIMIT - len(marker)] + marker
+    return report
 
 
 def latest_rust(timeout=REQUEST_TIMEOUT_SECONDS):
@@ -253,7 +297,15 @@ def main():
         result = scan(ROOT)
         audit = (ROOT / "cargo-audit.txt").read_text(errors="replace")
         deny = (ROOT / "cargo-deny.txt").read_text(errors="replace")
-        args.out.write_text(render_report(*result, audit, deny))
+        # The full tool output goes to the run log; the issue may hold a truncated copy.
+        print(audit)
+        print(deny)
+        run_url = None
+        if all(os.environ.get(name) for name in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY",
+                                                 "GITHUB_RUN_ID")):
+            run_url = (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+                       f"/actions/runs/{os.environ['GITHUB_RUN_ID']}")
+        args.out.write_text(render_report(*result, audit, deny, run_url))
     except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as error:
         print(f"dependency scan failed: {error}")
         return 1
