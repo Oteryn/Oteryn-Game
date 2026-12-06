@@ -152,7 +152,9 @@ pub(super) struct Mailbox {
     pub(super) boss_difficulty: oteryn_client_ui::boss_difficulty::BossDifficultyPanel,
     pub(super) browse_field: oteryn_client_ui::browse_field::BrowseFieldPanel,
     pub(super) chat_party_room: oteryn_client_ui::chat_party_room::ChatPartyRoomPanel,
-    pub(super) store_inbox_discard_holdings_reply: bool,
+    pub(super) cyclopedia_active:
+        Option<super::feature_0199_cyclopedia_character::input::ActiveRequest>,
+    pub(super) cyclopedia_request_id: u64,
     pub(super) store_inbox_query_queued: bool,
     pub(super) cyclopedia_character:
         oteryn_client_ui::cyclopedia_character::CyclopediaCharacterPanel,
@@ -309,6 +311,7 @@ impl Mailbox {
             server_modal: std::mem::take(&mut self.server_modal),
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
+            cyclopedia_request_id: self.cyclopedia_request_id,
             cyclopedia_commands: self.cyclopedia_commands.take(),
             ..Default::default()
         };

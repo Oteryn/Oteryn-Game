@@ -1,18 +1,24 @@
 //! Capture a command and the response markers it will need before entering the queue.
-use super::{CyclopediaCharacterPanel, Intent, items, request, request_blessings};
+use super::{
+    CyclopediaCharacterPanel, Intent, TabExtensions, items, protocol, request, request_blessings,
+};
 use oteryn_client_runtime::{
     character_info::PageRequest,
     cyclopedia_character::{CharacterTab, gallery::owned::Query as GalleryQuery, items::Location},
-    raw_feature::FeatureCommand,
+    raw_feature::{FeatureCommand, GatedCommandResult},
 };
 
 #[derive(Debug)]
 pub struct PreparedRequest {
     command: FeatureCommand,
     reply: Reply,
+    target: Option<[u8; 16]>,
+    extensions: TabExtensions,
+    movement_speed: bool,
+    limit: u8,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Reply {
     Blessings {
         details: bool,
@@ -20,13 +26,14 @@ enum Reply {
     },
     Vocation,
     Holdings {
+        inbox: bool,
         offset: u16,
         filters: Option<(String, Option<Location>)>,
     },
     Character(CharacterReply),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum CharacterReply {
     Tab {
         page: Option<(CharacterTab, u16, u8)>,
@@ -51,6 +58,27 @@ enum CharacterReply {
 }
 
 impl PreparedRequest {
+    fn new(panel: &CyclopediaCharacterPanel, command: FeatureCommand, reply: Reply) -> Self {
+        Self {
+            command,
+            reply,
+            target: panel.target,
+            extensions: panel.extensions,
+            movement_speed: panel.movement_speed_selected,
+            limit: panel.limit,
+        }
+    }
+
+    /// Reply extensions come from the session that actually sends these captured bytes.
+    pub fn bind_reply_format(&mut self, panel: &CyclopediaCharacterPanel) {
+        self.extensions = panel.extensions;
+        self.movement_speed = panel.movement_speed_selected;
+    }
+
+    pub fn command(&self) -> &FeatureCommand {
+        &self.command
+    }
+
     pub fn character(panel: &CyclopediaCharacterPanel, intent: Intent) -> Option<Self> {
         let mut staged = idle(panel);
         let next_achievement = intent == Intent::Next && staged.tab == CharacterTab::Achievements;
@@ -62,11 +90,11 @@ impl PreparedRequest {
         let reply = match intent {
             Intent::OwnVocation => Reply::Vocation,
             Intent::Items | Intent::ItemsNext | Intent::ItemsPrevious => {
-                Self::holdings_reply(&staged)?
+                Self::holdings_reply(&staged, false)?
             }
             _ => Reply::Character(Self::character_reply(&staged, intent, next_achievement)?),
         };
-        Some(Self { command, reply })
+        Some(Self::new(panel, command, reply))
     }
 
     fn character_reply(
@@ -107,12 +135,13 @@ impl PreparedRequest {
         })
     }
 
-    fn holdings_reply(staged: &CyclopediaCharacterPanel) -> Option<Reply> {
+    fn holdings_reply(staged: &CyclopediaCharacterPanel, inbox: bool) -> Option<Reply> {
         let filters = staged.holdings_selected.then(|| {
             let (search, location) = staged.items.filter_input();
             (search.to_owned(), location)
         });
         Some(Reply::Holdings {
+            inbox,
             offset: staged.items.pending_offset?,
             filters,
         })
@@ -125,10 +154,11 @@ impl PreparedRequest {
     ) -> Option<Self> {
         let mut staged = idle(panel);
         let command = items::filter(&mut staged, search, location)?;
-        Some(Self {
+        Some(Self::new(
+            panel,
             command,
-            reply: Self::holdings_reply(&staged)?,
-        })
+            Self::holdings_reply(&staged, false)?,
+        ))
     }
 
     pub fn inbox(panel: &CyclopediaCharacterPanel, intent: Intent) -> Option<Self> {
@@ -139,13 +169,16 @@ impl PreparedRequest {
             return None;
         }
         let mut staged = idle(panel);
+        // Prepare paging against the Inbox's own confirmed summary.
+        staged.items = std::mem::take(&mut staged.inbox_items);
         staged.items.search.clear();
         staged.items.location = None;
         let command = request(&mut staged, intent)?;
-        Some(Self {
+        Some(Self::new(
+            panel,
             command,
-            reply: Self::holdings_reply(&staged)?,
-        })
+            Self::holdings_reply(&staged, true)?,
+        ))
     }
 
     pub fn blessings(panel: &CyclopediaCharacterPanel) -> Option<Self> {
@@ -155,7 +188,7 @@ impl PreparedRequest {
             details: staged.blessings.details_pending,
             holdings: staged.blessings.holdings_selected,
         };
-        Some(Self { command, reply })
+        Some(Self::new(panel, command, reply))
     }
 
     pub fn holdings_input(&self) -> Option<(&str, Option<Location>)> {
@@ -169,8 +202,8 @@ impl PreparedRequest {
     }
 
     pub fn matches_pending_holdings(&self, panel: &CyclopediaCharacterPanel) -> bool {
-        matches!(&self.reply, Reply::Holdings { offset, filters }
-            if panel.items.pending_offset == Some(*offset) && panel.items.pending_filters == *filters)
+        matches!(&self.reply, Reply::Holdings { inbox: true, offset, filters }
+            if panel.inbox_items.pending_offset == Some(*offset) && panel.inbox_items.pending_filters == *filters)
     }
 
     pub fn reads_blessing_holdings(&self) -> bool {
@@ -195,23 +228,106 @@ impl PreparedRequest {
             }
     }
 
-    pub fn into_parts(self) -> (FeatureCommand, PendingReply) {
-        let reply = PendingReply {
-            command_kind: self.command.kind,
-            reply: self.reply,
-        };
-        (self.command, reply)
+    pub fn apply_blessing_holdings(
+        &self,
+        panel: &mut CyclopediaCharacterPanel,
+        result: &GatedCommandResult,
+    ) {
+        if self.reads_blessing_holdings() {
+            protocol::apply_bound_blessing_holdings(&mut panel.blessings, result);
+        }
     }
-}
 
-pub struct PendingReply {
-    command_kind: u32,
-    reply: Reply,
-}
+    /// Resolve the dispatched intent using the response shape it captured.
+    pub fn apply_reply(
+        self,
+        p: &mut CyclopediaCharacterPanel,
+        statistics: Option<u64>,
+        result: &GatedCommandResult,
+    ) {
+        match self.reply {
+            Reply::Blessings { details, .. } => {
+                protocol::apply_bound_blessings(&mut p.blessings, details, result);
+            }
+            Reply::Vocation => {
+                if let Some(id) = statistics {
+                    protocol::apply_vocation_reply(
+                        p,
+                        id,
+                        self.extensions,
+                        self.movement_speed,
+                        result,
+                    );
+                }
+            }
+            Reply::Holdings {
+                inbox,
+                offset,
+                filters,
+            } => {
+                p.pending = false;
+                let summary = if inbox {
+                    &mut p.inbox_items
+                } else {
+                    &mut p.items
+                };
+                items::apply_reply(summary, offset, filters.is_some(), filters, result);
+            }
+            Reply::Character(reply) => match reply {
+                CharacterReply::Tab {
+                    requested,
+                    auxiliary,
+                    ..
+                } => {
+                    p.pending = false;
+                    p.requested_tab = None;
+                    p.auxiliary_pending = false;
+                    p.own_statistics.cancel_pending();
+                    protocol::apply_tab_reply(
+                        p,
+                        result,
+                        protocol::TabReply {
+                            tab: requested,
+                            auxiliary,
+                            own_stats: statistics,
+                            kind: self.command.kind,
+                            limit: self.limit,
+                            extensions: self.extensions,
+                            movement_speed: self.movement_speed,
+                            own_profile: self.target.is_none(),
+                        },
+                    );
+                }
+                CharacterReply::Profile { .. } => {
+                    protocol::apply_profile_reply(p, self.target, result);
+                }
+                CharacterReply::Protection => {
+                    super::protection::apply_reply(p, result);
+                }
+                CharacterReply::Gallery { offset, owned } => {
+                    super::gallery::apply_reply(p, offset, owned, result);
+                }
+                CharacterReply::Achievements { page, .. } => {
+                    super::achievements::apply_reply(p, page, self.target, result);
+                }
+                CharacterReply::KillCredits(page) => {
+                    p.pending = false;
+                    p.feedback = crate::combat_occurrences::apply_kill_credits_reply(
+                        &mut p.kill_credits,
+                        page,
+                        result,
+                    )
+                    .err();
+                }
+                CharacterReply::Augments(query) => {
+                    super::augments::apply_reply(p, query, result);
+                }
+            },
+        }
+    }
 
-impl PendingReply {
-    pub fn mark_sent(self, p: &mut CyclopediaCharacterPanel) {
-        let reply = match self.reply {
+    pub fn mark_pending(&self, p: &mut CyclopediaCharacterPanel) {
+        let reply = match self.reply.clone() {
             Reply::Blessings { details, .. } => {
                 p.blessings.pending = true;
                 p.blessings.details_pending = details;
@@ -226,7 +342,7 @@ impl PendingReply {
             reply => reply,
         };
         p.pending = true;
-        p.command_kind = self.command_kind;
+        p.command_kind = self.command.kind;
         p.feedback = None;
         p.augments.open = false;
         p.augments.requested = None;
@@ -234,10 +350,19 @@ impl PendingReply {
         p.requested_tab = None;
         p.auxiliary_pending = false;
         match reply {
-            Reply::Holdings { offset, filters } => {
-                p.items.pending_offset = Some(offset);
-                p.items.pending_filters = filters;
-                p.items.refused_request = None;
+            Reply::Holdings {
+                inbox,
+                offset,
+                filters,
+            } => {
+                let summary = if inbox {
+                    &mut p.inbox_items
+                } else {
+                    &mut p.items
+                };
+                summary.pending_offset = Some(offset);
+                summary.pending_filters = filters;
+                summary.refused_request = None;
             }
             Reply::Character(reply) => reply.mark_sent(p),
             Reply::Vocation | Reply::Blessings { .. } => {}

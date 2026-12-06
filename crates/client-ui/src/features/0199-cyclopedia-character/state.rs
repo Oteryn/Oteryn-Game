@@ -3,6 +3,7 @@ use oteryn_client_runtime::cyclopedia_character::CharacterTab;
 pub struct CyclopediaCharacterPanel {
     pub protection: super::Protection,
     pub items: super::ItemSummary,
+    pub inbox_items: super::ItemSummary,
     pub gallery: super::Gallery,
     pub badges: Option<Vec<u8>>,
     pub badge_filter: BadgeFilter,
@@ -55,6 +56,7 @@ impl Default for CyclopediaCharacterPanel {
         Self {
             protection: Default::default(),
             items: Default::default(),
+            inbox_items: Default::default(),
             gallery: Default::default(),
             badges: None,
             badge_filter: Default::default(),
@@ -108,7 +110,7 @@ pub struct OwnStatistics {
     request_id: u64,
     // Keep routing the Cyclopedia reply even when a HUD request supersedes its outcome.
     pending: Option<StatisticsRequest>,
-    refusal: Option<OwnStatisticsRefusal>,
+    refusal: Option<(u64, OwnStatisticsRefusal)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,13 +147,12 @@ impl OwnStatistics {
     }
 
     pub fn status(self, hud_request: Option<u64>) -> OwnStatisticsStatus {
-        if let Some(reason) = self.refusal {
-            OwnStatisticsStatus::Refused {
-                request_id: self.request_id,
-                reason,
-            }
-        } else if [self.pending_id(), hud_request].contains(&Some(self.request_id)) {
+        if self.lookup_pending()
+            || [self.pending_id(), hud_request].contains(&Some(self.request_id))
+        {
             OwnStatisticsStatus::Pending
+        } else if let Some((request_id, reason)) = self.refusal {
+            OwnStatisticsStatus::Refused { request_id, reason }
         } else {
             OwnStatisticsStatus::Ready
         }
@@ -164,7 +165,6 @@ impl OwnStatistics {
     /// Starts a self-statistics request in the ordering shared by all client callers.
     pub fn begin_request(&mut self) -> u64 {
         self.request_id = self.request_id.wrapping_add(1);
-        self.refusal = None;
         self.request_id
     }
 
@@ -180,9 +180,7 @@ impl OwnStatistics {
     }
 
     pub fn refuse(&mut self, request_id: u64, reason: OwnStatisticsRefusal) {
-        if self.request_id == request_id {
-            self.refusal = Some(reason);
-        }
+        self.refusal = Some((request_id, reason));
     }
 }
 

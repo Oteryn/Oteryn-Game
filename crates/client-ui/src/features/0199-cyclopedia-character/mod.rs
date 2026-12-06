@@ -36,7 +36,8 @@ pub use input::{blessings_key, open_key, set_target};
 pub use prepared::PreparedRequest;
 pub use profile::{ProfileRow, profile_heading, profile_rows};
 pub use protocol::{
-    BlessingsPanel, Intent, apply_blessing_holdings, apply_result, request, request_blessings,
+    BlessingsPanel, Intent, apply_blessing_holdings, apply_result, decode_statistics_reply,
+    request, request_blessings,
 };
 pub use state::{
     BadgeFilter, BadgeRow, CyclopediaCharacterPanel, HistoryRow, OwnStatistics,

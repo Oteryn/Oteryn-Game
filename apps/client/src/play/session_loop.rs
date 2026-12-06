@@ -228,7 +228,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::Feature(command)) => {
                 if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
-                let statistics_request_id = outbox.own_statistics_request_id(&command);
+                use super::feature_0199_cyclopedia_character::input::is_cyclopedia_command;
+                let cyclopedia_reply = if is_cyclopedia_command(&command) {
+                    let Some(reply) = outbox.start_cyclopedia_exchange(&command) else { continue };
+                    Some(reply)
+                } else { None };
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
                 #[cfg(bevy_shell)]
@@ -275,7 +279,13 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                             outbox.logged_out();
                             return;
                         }
-                        _ => feature_result::apply_feature_result(&outbox, &command, &result, statistics_request_id),
+                        _ => {
+                            if let Some(reply) = cyclopedia_reply {
+                                outbox.cyclopedia_reply(reply, &result);
+                            } else {
+                                feature_result::apply_feature_result(&outbox, &command, &result);
+                            }
+                        },
                     }
                     if !publish(&mut session, &outbox, &mut held) {
                         outbox.apply_live_status(&command, &result);

@@ -34,14 +34,25 @@ impl Default for ResourceHudOptions {
 #[derive(Debug, Default)]
 pub(super) struct MailboxState {
     selected: bool,
-    pending: Option<u64>,
-    journal_lookup: bool,
+    pending: Option<StatisticsRequest>,
+    joined_refusal: Option<(
+        u64,
+        oteryn_client_ui::cyclopedia_character::OwnStatisticsRefusal,
+    )>,
     stamina: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
     combat: [Option<String>; 3],
     combat_pending: [bool; 3],
 }
+#[derive(Debug)]
+struct StatisticsRequest {
+    id: u64,
+    extensions: oteryn_client_ui::cyclopedia_character::TabExtensions,
+    movement_speed: bool,
+    journal_joined: bool,
+}
+
 impl MailboxState {
     pub(super) fn new(selected: bool) -> Self {
         Self {
@@ -52,12 +63,17 @@ impl MailboxState {
 
     pub(super) fn cancel_statistics_request(&mut self) {
         self.pending = None;
-        self.journal_lookup = false;
+        self.joined_refusal = None;
     }
 
     pub(super) fn join_vocation_lookup(&mut self) -> bool {
-        self.journal_lookup = self.pending.is_some();
-        self.journal_lookup
+        self.joined_refusal = None;
+        if let Some(request) = &mut self.pending {
+            request.journal_joined = true;
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -130,8 +146,23 @@ impl PlayLink {
         }
         if super::feature_0199_cyclopedia_character::input::vocation_queued(&mailbox) {
             OwnStatisticsStatus::Queued
+        } else if let Some((request_id, reason)) = mailbox.hud_resource.joined_refusal {
+            OwnStatisticsStatus::Refused { request_id, reason }
+        } else if mailbox
+            .hud_resource
+            .pending
+            .as_ref()
+            .is_some_and(|request| request.journal_joined)
+        {
+            OwnStatisticsStatus::Pending
         } else {
-            panel.own_statistics.status(mailbox.hud_resource.pending)
+            panel.own_statistics.status(
+                mailbox
+                    .hud_resource
+                    .pending
+                    .as_ref()
+                    .map(|request| request.id),
+            )
         }
     }
 
@@ -151,7 +182,12 @@ impl PlayLink {
             return false;
         }
         mailbox.cyclopedia_character.own_statistics = statistics;
-        mailbox.hud_resource.pending = Some(request_id);
+        mailbox.hud_resource.pending = Some(StatisticsRequest {
+            id: request_id,
+            extensions: mailbox.cyclopedia_character.extensions,
+            movement_speed: mailbox.cyclopedia_character.movement_speed_selected,
+            journal_joined: false,
+        });
         true
     }
 }
@@ -165,25 +201,24 @@ impl Outbox {
         result: &oteryn_session::GatedCommandResult,
     ) {
         use oteryn_client_ui::cyclopedia_character::{
-            CyclopediaCharacterPanel, OwnStatisticsRefusal, apply_result,
+            OwnStatisticsRefusal, decode_statistics_reply,
         };
         use oteryn_session::CommandStatus;
         let mut mailbox = lock(&self.0);
-        if mailbox.hud_resource.pending != Some(request_id) {
+        if mailbox
+            .hud_resource
+            .pending
+            .as_ref()
+            .is_none_or(|request| request.id != request_id)
+        {
             return;
         }
-        let mut panel = CyclopediaCharacterPanel {
-            selected: true,
-            pending: true,
-            command_kind: stamina_command().kind,
-            requested_tab: Some(oteryn_session::cyclopedia_character::CharacterTab::GeneralStats),
-            limit: 1,
-            extensions: mailbox.cyclopedia_character.extensions,
-            movement_speed_selected: mailbox.cyclopedia_character.movement_speed_selected,
-            ..Default::default()
+        let Some(request) = mailbox.hud_resource.pending.take() else {
+            return;
         };
-        let accepted = apply_result(&mut panel, result);
-        if mailbox.hud_resource.journal_lookup && (!accepted || panel.vocation_id.is_none()) {
+        let decoded = decode_statistics_reply(result, request.extensions, request.movement_speed);
+        let vocation = decoded.as_ref().and_then(|(_, vocation)| *vocation);
+        if request.journal_joined && vocation.is_none() {
             let reason = match result.status {
                 CommandStatus::Rejected => OwnStatisticsRefusal::Rejected,
                 CommandStatus::DuplicateOutcomeExpired => OwnStatisticsRefusal::Expired,
@@ -191,23 +226,18 @@ impl Outbox {
                     OwnStatisticsRefusal::InvalidVocation
                 }
             };
+            mailbox.hud_resource.joined_refusal = Some((request.id, reason));
+        } else if decoded.is_some() {
+            if request.journal_joined {
+                mailbox.cyclopedia_character.own_vocation_id = vocation;
+            }
             mailbox
                 .cyclopedia_character
-                .own_statistics
-                .refuse(request_id, reason);
-        } else if accepted {
-            mailbox
-                .cyclopedia_character
-                .confirm_own_statistics(request_id, panel.vocation_id);
+                .confirm_own_statistics(request_id, vocation);
         }
-        mailbox.hud_resource.level = panel.general.map(|g| g.level);
-        mailbox.hud_resource.vocation = panel.vocation_id;
-        let stamina = accepted
-            .then_some(panel.general)
-            .flatten()
-            .map(|stats| stats.stamina_minutes);
-        mailbox.hud_resource.cancel_statistics_request();
-        mailbox.hud_resource.stamina = stamina;
+        mailbox.hud_resource.vocation = vocation;
+        mailbox.hud_resource.level = decoded.as_ref().map(|(stats, _)| stats.level);
+        mailbox.hud_resource.stamina = decoded.map(|(stats, _)| stats.stamina_minutes);
     }
 }
 impl PlayView {

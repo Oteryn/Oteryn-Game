@@ -475,3 +475,80 @@ fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult 
     );
     Ok(())
 }
+
+#[test]
+fn reply_bound_store_inbox_never_labels_stash_sword_results_all_locations() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Location, filtered};
+    let (mut app, mut commands, outbox) = fixture(true)?;
+    request(&mut commands)?;
+    reply(
+        &outbox,
+        Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
+    )?;
+    click(&mut app, Kind::Close)?;
+    outbox.bevy_holdings_initialize();
+    let play = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?;
+    play.link.blessings_request();
+    assert_eq!(request(&mut commands)?, [6, 0, 0, 20]);
+    assert!(
+        play.link
+            .cyclopedia_holdings_filter("sword", Some(Location::Stash))
+    );
+    play.link.store_inbox_set_open(true);
+    let refuse = |command_id| {
+        outbox.bevy_cyclopedia_result(&GatedCommandResult {
+            command_id,
+            server_sequence: command_id,
+            status: CommandStatus::Rejected,
+            payload: vec![],
+        })
+    };
+    refuse(2);
+    let stash = filtered::Query::decode(&request(&mut commands)?).map_err(|_| "stash query")?;
+    assert_eq!(
+        (stash.location, stash.search.as_str()),
+        (Some(Location::Stash), "sword")
+    );
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 3,
+        server_sequence: 3,
+        status: CommandStatus::Accepted,
+        payload: filtered::Page {
+            holdings: Page {
+                offset: 0,
+                total: 1,
+                rows: vec![Row {
+                    definition: "oteryn:item/stash-sword".into(),
+                    quantities: [0, 0, 1, 1],
+                }],
+            },
+            names: vec!["Stash sword".into()],
+        }
+        .encode()
+        .map_err(|_| "stash page")?,
+    });
+    let inbox = filtered::Query::decode(&request(&mut commands)?).map_err(|_| "inbox query")?;
+    assert_eq!((inbox.location, inbox.search.as_str()), (None, ""));
+    app.update();
+    let while_pending = texts(&mut app);
+    refuse(4);
+    app.update();
+    for lines in [while_pending, texts(&mut app)] {
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("stash-sword") || line.contains("Summary entries")),
+            "Inbox showed the Stash reply as an all-locations summary: {lines:?}"
+        );
+    }
+    Ok(())
+}

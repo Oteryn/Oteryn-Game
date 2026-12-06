@@ -70,6 +70,15 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
     let Some(query) = p.augments.requested.take() else {
         return false;
     };
+    apply_reply(p, query, result)
+}
+
+pub(super) fn apply_reply(
+    p: &mut CyclopediaCharacterPanel,
+    query: Query,
+    result: &GatedCommandResult,
+) -> bool {
+    p.augments.requested = None;
     p.pending = false;
     p.augments.page = None;
     if !matches!(

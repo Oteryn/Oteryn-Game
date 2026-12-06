@@ -2,3 +2,4 @@
 - Status text is always derived at render time from live request state (pending / refused(request_id) / ok) plus local validation. It is never stored as a feedback string.
 - A user intent is never declined because an unrelated request is in flight: queue it (latest per scope wins) and send it when the blocker completes; never rebuild inputs from older confirmed state while a newer intent is pending.
 - A queued intent is the full request captured at click time (kind, tab, offset, filter, scope, location); it survives scope handoffs, never re-reads confirmed state when sent, never replaces a different request kind, and never overwrites the player's draft.
+- Every reply or refusal resolves only the in-flight request record that produced it (its captured intent and label); never shared request ids, shared pages or a shared baseline; a draft is cleared only by the user or by success of that same request.

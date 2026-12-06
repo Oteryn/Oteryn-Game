@@ -67,7 +67,7 @@ impl Outbox {
         {
             mailbox.store.inbox.lamp_definition = None;
             mailbox.queue_hireling_management_refresh();
-            mailbox.store_inbox_query_queued = mailbox.cyclopedia_character.items.open;
+            mailbox.store_inbox_query_queued = mailbox.cyclopedia_character.inbox_items.open;
         } else {
             mailbox.store.feedback = Some("The Hireling could not be placed here. Stand on an interior tile in your House.".into());
         }

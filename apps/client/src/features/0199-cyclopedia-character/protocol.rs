@@ -1,8 +1,6 @@
+use super::input::{self, ReplyFor};
 use crate::play::{Outbox, mailbox::lock};
-use oteryn_client_runtime::{
-    cyclopedia_character::{CharacterTab, decode_tab_request},
-    raw_feature::{FeatureCommand, GatedCommandResult},
-};
+use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
 impl Outbox {
     pub(in crate::play) fn blessings_details_initialize(&self, selected: bool) {
         lock(&self.0)
@@ -12,14 +10,10 @@ impl Outbox {
     }
 
     pub(in crate::play) fn blessing_holdings_initialize(&self, selected: bool) {
-        lock(&self.0).cyclopedia_character.blessings.holdings_selected = selected;
-    }
-
-    pub(in crate::play) fn blessing_holdings_result(&self, result: &GatedCommandResult) {
-        oteryn_client_ui::cyclopedia_character::apply_blessing_holdings(
-            &mut lock(&self.0).cyclopedia_character.blessings,
-            result,
-        );
+        lock(&self.0)
+            .cyclopedia_character
+            .blessings
+            .holdings_selected = selected;
     }
 
     #[cfg(test)]
@@ -61,46 +55,20 @@ impl Outbox {
     pub(in crate::play) fn holdings_initialize(&self, selected: bool) {
         lock(&self.0).cyclopedia_character.holdings_selected = selected;
     }
-    /// Capture the local request ID before the session awaits its wire-validated reply.
-    pub(in crate::play) fn own_statistics_request_id(&self, command: &FeatureCommand) -> Option<u64> {
-        if command.capability != 199
-            || command.kind != 388
-            || !decode_tab_request(&command.payload)
-                .is_ok_and(|query| query.tab == CharacterTab::GeneralStats && query.target.is_none())
-        {
-            return None;
-        }
-        lock(&self.0).cyclopedia_character.own_statistics.pending_id()
+    pub(in crate::play) fn start_cyclopedia_exchange(
+        &self,
+        command: &FeatureCommand,
+    ) -> Option<ReplyFor> {
+        input::start_exchange(&mut lock(&self.0), command)
     }
 
-    pub(in crate::play) fn cyclopedia_character_result_for_request(
-        &self,
-        statistics_request_id: Option<u64>,
-        result: &GatedCommandResult,
-    ) {
-        let mut mailbox = lock(&self.0);
-        if mailbox.cyclopedia_character.own_statistics.pending_id() != statistics_request_id {
-            return;
-        }
-        if mailbox.store_inbox_discard_holdings_reply
-            && mailbox.cyclopedia_character.items.pending_offset.is_some()
-        {
-            mailbox.store_inbox_discard_holdings_reply = false;
-            mailbox.cyclopedia_character.items.cancel_request();
-            mailbox.cyclopedia_character.pending = false;
-        } else {
-            oteryn_client_ui::cyclopedia_character::apply_result(
-                &mut mailbox.cyclopedia_character,
-                result,
-            );
-        }
-        super::input::after_reply(&mut mailbox);
+    pub(in crate::play) fn cyclopedia_reply(&self, reply: ReplyFor, result: &GatedCommandResult) {
+        input::resolve_reply(&mut lock(&self.0), reply, result);
     }
 
     #[cfg(test)]
     pub(in crate::play) fn cyclopedia_character_result(&self, result: &GatedCommandResult) {
-        let request_id = lock(&self.0).cyclopedia_character.own_statistics.pending_id();
-        self.cyclopedia_character_result_for_request(request_id, result);
+        input::test_reply(&mut lock(&self.0), None, false, result);
     }
 }
 impl Outbox {
@@ -131,19 +99,19 @@ impl Outbox {
         self.blessing_holdings_initialize(true);
     }
     pub(crate) fn bevy_blessing_holdings_result(&self, result: &GatedCommandResult) {
-        self.blessing_holdings_result(result);
+        input::test_reply(&mut lock(&self.0), None, true, result);
     }
     pub(crate) fn bevy_cyclopedia_result(&self, result: &GatedCommandResult) {
         self.cyclopedia_character_result(result);
     }
     pub(crate) fn bevy_own_statistics_request_id(&self, command: &FeatureCommand) -> Option<u64> {
-        self.own_statistics_request_id(command)
+        input::test_request_id(&lock(&self.0), command)
     }
     pub(crate) fn bevy_cyclopedia_result_for_request(
         &self,
         request_id: u64,
         result: &GatedCommandResult,
     ) {
-        self.cyclopedia_character_result_for_request(Some(request_id), result);
+        input::test_reply(&mut lock(&self.0), Some(request_id), false, result);
     }
 }

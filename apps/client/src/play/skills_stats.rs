@@ -38,7 +38,9 @@ impl Outbox {
             return;
         };
         let state = &mut mailbox.hud_resource;
-        state.combat_pending[index] = false;
+        if !std::mem::take(&mut state.combat_pending[index]) {
+            return;
+        }
         state.combat[index] = None;
         if matches!(
             result.status,

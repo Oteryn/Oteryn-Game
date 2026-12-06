@@ -148,8 +148,16 @@ pub fn request_blessings(p: &mut CyclopediaCharacterPanel) -> Option<FeatureComm
     })
 }
 pub(super) fn apply(panel: &mut BlessingsPanel, result: &GatedCommandResult) -> bool {
+    apply_reply(panel, panel.details_pending, result)
+}
+
+pub(in crate::cyclopedia_character) fn apply_reply(
+    panel: &mut BlessingsPanel,
+    details: bool,
+    result: &GatedCommandResult,
+) -> bool {
     panel.pending = false;
-    let details_pending = std::mem::take(&mut panel.details_pending);
+    panel.details_pending = false;
     panel.ordinary_stale = true;
     if !matches!(
         result.status,
@@ -158,7 +166,7 @@ pub(super) fn apply(panel: &mut BlessingsPanel, result: &GatedCommandResult) -> 
         panel.feedback = Some("The server refused the blessings query");
         return false;
     }
-    if details_pending {
+    if details {
         let Some(details) = crate::blessings_dialog::decode(&result.payload) else {
             panel.feedback = Some("Invalid blessings reply; refresh to retry");
             return false;
@@ -187,6 +195,13 @@ pub fn apply_blessing_holdings(panel: &mut BlessingsPanel, result: &GatedCommand
     if !panel.pending || !panel.holdings_selected {
         return;
     }
+    apply_holdings_reply(panel, result);
+}
+
+pub(in crate::cyclopedia_character) fn apply_holdings_reply(
+    panel: &mut BlessingsPanel,
+    result: &GatedCommandResult,
+) {
     // A failed refresh must leave ownership to the ordinary blessings reply.
     panel.extended_holdings = None;
     if !matches!(

@@ -61,7 +61,7 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         return;
     };
     let panel = play.link.cyclopedia_character_panel();
-    if !panel.items.open {
+    if !panel.inbox_items.open {
         return;
     }
     if control.kind == Kind::Close {
@@ -172,7 +172,7 @@ fn project(
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing)
         .map(|play| play.link.cyclopedia_character_panel())
-        .filter(|p| p.items.open);
+        .filter(|p| p.inbox_items.open);
     let store = owner
         .play
         .as_ref()
@@ -257,7 +257,7 @@ fn project(
     if store.inbox.claims_require_channel && !store.inbox.entries.is_empty() {
         lines.push("Return to the Channel to claim Store items into your backpack.".into());
     }
-    let busy = panel.items.pending_offset.is_some();
+    let busy = panel.inbox_items.pending_offset.is_some();
     let disabled = !panel.selected || panel.target.is_some();
     if !panel.selected {
         lines.push("Inbox summary is unavailable in this session.".into());
@@ -267,10 +267,10 @@ fn project(
         if busy {
             lines.push("Waiting for the server…".into());
         }
-        if let Some(feedback) = panel.items.refusal_message() {
+        if let Some(feedback) = panel.inbox_items.refusal_message() {
             lines.push(feedback.into());
         }
-        if let Some(page) = &panel.items.page {
+        if let Some(page) = &panel.inbox_items.page {
             lines.push(format!(
                 "Summary entries {}–{} of {} (all locations)",
                 if page.total == 0 { 0 } else { page.offset + 1 },
@@ -295,9 +295,13 @@ fn project(
             .id();
         commands.entity(window).add_child(text);
     }
-    let previous = panel.items.page.as_ref().is_some_and(|p| p.offset > 0);
+    let previous = panel
+        .inbox_items
+        .page
+        .as_ref()
+        .is_some_and(|p| p.offset > 0);
     let next = panel
-        .items
+        .inbox_items
         .page
         .as_ref()
         .is_some_and(|p| usize::from(p.offset) + p.rows.len() < usize::from(p.total));

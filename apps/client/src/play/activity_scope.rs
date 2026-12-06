@@ -36,7 +36,15 @@ impl Outbox {
         {
             return Ok(PlayCommand::Feature(refresh));
         }
-        super::feature_local_death_respawn::protocol::receive_command(&mut mailbox, &mut receiver)
+        let retiring = mailbox.activity_reset_commands;
+        let command = super::feature_local_death_respawn::protocol::receive_command(
+            &mut mailbox,
+            &mut receiver,
+        );
+        if retiring {
+            super::feature_0199_cyclopedia_character::input::after_reply(&mut mailbox);
+        }
+        command
     }
     pub(super) fn scope_needs_initialize(&self) -> bool {
         let mut mailbox = lock(&self.0);

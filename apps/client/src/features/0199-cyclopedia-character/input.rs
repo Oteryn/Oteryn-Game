@@ -44,6 +44,140 @@ pub(in crate::play) struct PendingRequest {
     prepared: PreparedRequest,
 }
 
+#[derive(Debug)]
+pub(in crate::play) struct ActiveRequest {
+    id: u64,
+    entry: PendingRequest,
+    statistics: Option<u64>,
+    started: bool,
+    holdings_started: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::play) enum ReplyFor {
+    Primary(u64),
+    BlessingHoldings(u64),
+}
+
+pub(in crate::play) fn is_cyclopedia_command(
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> bool {
+    use oteryn_session::death_protection::{
+        COMMAND_TYPE_DEATH_OCCURRENCE, COMMAND_TYPE_DEATH_REPORT_QUERY,
+    };
+    match command.capability {
+        199 => true,
+        584 => command.kind != COMMAND_TYPE_DEATH_REPORT_QUERY,
+        595 => command.kind != COMMAND_TYPE_DEATH_OCCURRENCE,
+        _ => false,
+    }
+}
+
+pub(in crate::play) fn start_exchange(
+    mailbox: &mut Mailbox,
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> Option<ReplyFor> {
+    let active = mailbox.cyclopedia_active.as_mut()?;
+    if active.started || active.holdings_started {
+        return None;
+    }
+    if active.entry.prepared.command() == command {
+        active
+            .entry
+            .prepared
+            .bind_reply_format(&mailbox.cyclopedia_character);
+        active.started = true;
+        Some(ReplyFor::Primary(active.id))
+    } else if active.entry.prepared.reads_blessing_holdings()
+        && *command == oteryn_client_ui::death_and_blessings::request_holdings()
+    {
+        active.holdings_started = true;
+        Some(ReplyFor::BlessingHoldings(active.id))
+    } else {
+        None
+    }
+}
+
+pub(in crate::play) fn resolve_reply(
+    mailbox: &mut Mailbox,
+    reply: ReplyFor,
+    result: &oteryn_session::GatedCommandResult,
+) {
+    let Some(active) = mailbox.cyclopedia_active.as_mut() else {
+        return;
+    };
+    match reply {
+        ReplyFor::BlessingHoldings(id) if active.id == id && active.holdings_started => {
+            active.holdings_started = false;
+            active
+                .entry
+                .prepared
+                .apply_blessing_holdings(&mut mailbox.cyclopedia_character, result);
+        }
+        ReplyFor::Primary(id) if active.id == id && active.started => {
+            let Some(active) = mailbox.cyclopedia_active.take() else {
+                return;
+            };
+            active.entry.prepared.apply_reply(
+                &mut mailbox.cyclopedia_character,
+                active.statistics,
+                result,
+            );
+            after_reply(mailbox);
+        }
+        _ => {}
+    }
+}
+
+pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
+    // The channel is about to be drained. A dispatched intent belongs to the
+    // queue until the session starts its primary wire exchange.
+    if let Some(active) = mailbox.cyclopedia_active.take()
+        && !active.started
+    {
+        mailbox.cyclopedia_requests.push_front(active.entry);
+    }
+}
+
+#[cfg(test)]
+pub(in crate::play) fn test_reply(
+    mailbox: &mut Mailbox,
+    id: Option<u64>,
+    holdings: bool,
+    result: &oteryn_session::GatedCommandResult,
+) {
+    let Some(active) = mailbox.cyclopedia_active.as_mut() else {
+        return;
+    };
+    if id.is_some_and(|id| id != active.id) {
+        return;
+    }
+    let reply = if holdings {
+        active.holdings_started = true;
+        ReplyFor::BlessingHoldings(active.id)
+    } else {
+        active
+            .entry
+            .prepared
+            .bind_reply_format(&mailbox.cyclopedia_character);
+        active.started = true;
+        ReplyFor::Primary(active.id)
+    };
+    resolve_reply(mailbox, reply, result);
+}
+
+#[cfg(all(test, bevy_shell))]
+pub(in crate::play) fn test_request_id(
+    mailbox: &Mailbox,
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+) -> Option<u64> {
+    mailbox
+        .cyclopedia_active
+        .as_ref()
+        .filter(|active| active.entry.prepared.command() == command && active.statistics.is_some())
+        .map(|active| active.id)
+}
+
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
@@ -80,7 +214,11 @@ fn submit_request(
         target: panel.target,
         prepared,
     };
-    if panel.request_pending() || mailbox.scope_pending || mailbox.scope_initialize {
+    if mailbox.cyclopedia_active.is_some()
+        || mailbox.scope_pending
+        || mailbox.scope_initialize
+        || mailbox.activity_reset_commands
+    {
         mailbox
             .cyclopedia_requests
             .retain(|previous| previous.kind != entry.kind || previous.target != entry.target);
@@ -112,16 +250,26 @@ fn dispatch(
     {
         return false;
     }
-    let (command, reply) = entry.prepared.into_parts();
-    if commands.send(PlayCommand::Feature(command)).is_err() {
+    if commands
+        .send(PlayCommand::Feature(entry.prepared.command().clone()))
+        .is_err()
+    {
         return false;
     }
-    reply.mark_sent(panel);
+    entry.prepared.mark_pending(panel);
+    mailbox.cyclopedia_request_id = mailbox.cyclopedia_request_id.wrapping_add(1);
+    mailbox.cyclopedia_active = Some(ActiveRequest {
+        id: mailbox.cyclopedia_request_id,
+        statistics: panel.own_statistics.pending_id(),
+        entry,
+        started: false,
+        holdings_started: false,
+    });
     true
 }
 
 pub(in crate::play) fn after_reply(mailbox: &mut Mailbox) {
-    if mailbox.scope_pending || mailbox.scope_initialize {
+    if mailbox.scope_pending || mailbox.scope_initialize || mailbox.activity_reset_commands {
         return;
     }
     let Some(commands) = mailbox
@@ -131,7 +279,7 @@ pub(in crate::play) fn after_reply(mailbox: &mut Mailbox) {
     else {
         return;
     };
-    while !mailbox.cyclopedia_character.request_pending() {
+    while mailbox.cyclopedia_active.is_none() {
         let Some(entry) = mailbox.cyclopedia_requests.pop_front() else {
             break;
         };
@@ -139,7 +287,7 @@ pub(in crate::play) fn after_reply(mailbox: &mut Mailbox) {
     }
 
     let panel = &mailbox.cyclopedia_character;
-    if panel.open && !panel.request_pending() {
+    if panel.open && mailbox.cyclopedia_active.is_none() {
         let tab = panel.tab;
         #[cfg(bevy_shell)]
         if mailbox.shared_frontend && mailbox.cyclopedia_visible_tab != Some(tab) {
@@ -172,7 +320,7 @@ pub(in crate::play) fn vocation_queued(mailbox: &Mailbox) -> bool {
 
 fn submit_inbox(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, intent: Intent) {
     let panel = &mailbox.cyclopedia_character;
-    if !panel.items.open {
+    if !panel.inbox_items.open {
         return;
     }
     let Some(prepared) = PreparedRequest::inbox(panel, intent) else {
@@ -220,7 +368,7 @@ impl PlayLink {
     pub fn store_inbox_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.cyclopedia_character;
-        panel.items.open = open;
+        panel.inbox_items.open = open;
         if !open {
             mailbox
                 .cyclopedia_requests
@@ -228,8 +376,8 @@ impl PlayLink {
             mailbox.store_inbox_query_queued = false;
             return;
         }
-        panel.items.page = None;
-        mailbox.store_inbox_discard_holdings_reply = panel.items.pending_offset.is_some();
+        panel.inbox_items.page = None;
+        panel.inbox_items.refused_request = None;
         submit_inbox(&mut mailbox, &self.commands, Intent::Items);
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
@@ -240,7 +388,7 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.store_inbox_query_queued && !mailbox.store.pending {
             mailbox.store_inbox_query_queued = false;
-            if mailbox.cyclopedia_character.items.open {
+            if mailbox.cyclopedia_character.inbox_items.open {
                 self.store_inbox_refresh_locked(&mut mailbox);
             }
         }

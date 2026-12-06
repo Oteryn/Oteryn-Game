@@ -114,6 +114,17 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
     if !p.pending {
         return false;
     }
+    let Some(offset) = wanted else { return false };
+    apply_reply(p, offset, query, result)
+}
+
+pub(super) fn apply_reply(
+    p: &mut CyclopediaCharacterPanel,
+    offset: u16,
+    query: Option<Query>,
+    result: &GatedCommandResult,
+) -> bool {
+    p.gallery.cancel_request();
     p.pending = false;
     let accepted = matches!(
         result.status,
@@ -129,7 +140,7 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
                 .map(|page| (page, Vec::new())),
         })
         .flatten()
-        .filter(|(page, _)| Some(page.offset) == wanted);
+        .filter(|(page, _)| page.offset == offset);
     let Some((page, sources)) = page else {
         p.gallery.page = None;
         p.gallery.sources.clear();

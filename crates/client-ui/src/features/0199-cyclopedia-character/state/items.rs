@@ -115,7 +115,19 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
         return false;
     }
     p.pending = false;
-    let decoded = if p.holdings_selected {
+    let Some(offset) = wanted else { return false };
+    apply_reply(&mut p.items, offset, p.holdings_selected, filters, result)
+}
+
+pub(super) fn apply_reply(
+    items: &mut ItemSummary,
+    wanted: u16,
+    filtered: bool,
+    filters: Option<(String, Option<Location>)>,
+    result: &GatedCommandResult,
+) -> bool {
+    items.cancel_request();
+    let decoded = if filtered {
         wire::filtered::Page::decode(&result.payload)
             .map(|page| (page.holdings, page.names))
             .ok()
@@ -130,21 +142,21 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, result: &GatedCommandResul
     )
     .then_some(decoded)
     .flatten()
-    .filter(|(page, _)| Some(page.offset) == wanted);
+    .filter(|(page, _)| page.offset == wanted);
     let Some((page, names)) = page else {
-        p.items.refused_request = Some(result.command_id);
+        items.refused_request = Some(result.command_id);
         return false;
     };
-    p.items.names = page
+    items.names = page
         .rows
         .iter()
         .zip(names)
         .map(|(row, name)| (row.definition.clone(), name))
         .collect();
-    p.items.page = Some(page);
+    items.page = Some(page);
     if let Some((search, location)) = filters {
-        p.items.search = search;
-        p.items.location = location;
+        items.search = search;
+        items.location = location;
     }
     true
 }

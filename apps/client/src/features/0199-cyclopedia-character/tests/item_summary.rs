@@ -140,12 +140,13 @@ fn store_inbox_opens_with_an_unfiltered_holdings_query() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn store_inbox_discards_an_in_flight_stash_reply_and_requests_all_locations() -> InboxResult {
+fn store_inbox_routes_an_in_flight_stash_reply_to_holdings_and_requests_all_locations()
+-> InboxResult {
     inbox_receives_superseded_stash_reply(true)
 }
 
 #[test]
-fn closing_store_inbox_still_discards_the_in_flight_stash_reply() -> InboxResult {
+fn closing_store_inbox_keeps_the_in_flight_stash_reply_in_holdings() -> InboxResult {
     inbox_receives_superseded_stash_reply(false)
 }
 
@@ -260,7 +261,7 @@ fn inbox_receives_superseded_stash_reply(keep_open: bool) -> InboxResult {
                     let refresh = tokio::time::timeout(WAIT, received.recv())
                         .await?
                         .ok_or("Store Inbox query")?;
-                    assert!(link.cyclopedia_character_panel().items.page.is_none());
+                    assert!(link.cyclopedia_character_panel().inbox_items.page.is_none());
                     assert_eq!((refresh.capability, refresh.kind), (199, 388));
                     let query = filtered::Query::decode(&refresh.payload)
                         .map_err(|error| format!("{error:?}"))?;
@@ -275,17 +276,18 @@ fn inbox_receives_superseded_stash_reply(keep_open: bool) -> InboxResult {
                     send(2, "oteryn:item/arrow", [0, 0, 0, 4])?;
                     wait_for_reply().await?;
                     assert_eq!(
-                        link.cyclopedia_character_panel().items.rows()[0].quantities[3],
+                        link.cyclopedia_character_panel().inbox_items.rows()[0].quantities[3],
                         4
                     );
                 } else {
                     wait_for_reply().await?;
-                    assert!(link.cyclopedia_character_panel().items.page.is_none());
+                    assert!(link.cyclopedia_character_panel().inbox_items.page.is_none());
                     assert!(received.try_recv().is_err());
                 }
                 let items = link.cyclopedia_character_panel().items;
-                assert!(items.location.is_none());
-                assert!(items.search.is_empty());
+                assert_eq!(items.location, Some(Location::Stash));
+                assert_eq!(items.search, "sword");
+                assert_eq!(items.rows()[0].quantities[2], 2);
                 drop(link);
                 tokio::time::timeout(WAIT, task).await??;
                 Ok(())

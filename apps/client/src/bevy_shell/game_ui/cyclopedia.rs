@@ -201,7 +201,8 @@ struct State {
     grid: bool,
     snapshot: Option<CyclopediaCharacterPanel>,
     holdings_input: (String, Option<Location>),
-    editor_baseline: String,
+    confirmed_search: String,
+    editor_draft: Option<String>,
     pending_filter: Option<(Control, Entity)>,
     widgets: Option<widgets::Widgets>,
 }
@@ -282,7 +283,13 @@ fn project(
         }
         state.snapshot = None;
         state.pending_filter = None;
-        state.editor_baseline.clear();
+        if changed_session {
+            state.confirmed_search.clear();
+            state.editor_draft = None;
+        } else if let Ok((_, editor)) = search.single_mut() {
+            let value = editor.value().to_string();
+            state.editor_draft = (value != state.confirmed_search).then_some(value);
+        }
         state.generation = owner.generation();
         state.tab = Tab::default();
         state.grid = false;
@@ -320,27 +327,36 @@ fn project(
         kind: Kind::Close,
     };
     let xp_unavailable = state.xp_unavailable && tab == Tab::General;
+    if tab != Tab::Items
+        && let Ok((_, editor)) = search.single_mut()
+    {
+        let value = editor.value().to_string();
+        state.editor_draft = (value != state.confirmed_search).then_some(value);
+    }
     let editor = (tab == Tab::Items).then(|| {
         if !changed_session && let Ok((entity, mut editor)) = search.single_mut() {
             // Keep the editor, cursor and pending input across reply-driven projections.
-            if editor.value() == state.editor_baseline.as_str()
+            if editor.value() == state.confirmed_search.as_str()
                 && !editor
                     .pending_edits
                     .iter()
                     .any(bevy::text::TextEdit::is_destructive)
                 && editor.pending_paste.is_none()
-                && state.editor_baseline != holdings_input.0
+                && state.confirmed_search != panel.items.search
             {
-                editor.editor_mut().set_text(&holdings_input.0);
-                state.editor_baseline.clone_from(&holdings_input.0);
+                editor.editor_mut().set_text(&panel.items.search);
             }
             commands.entity(entity).remove::<ChildOf>();
             entity
         } else {
-            state.editor_baseline.clone_from(&holdings_input.0);
-            widgets::holdings_editor(&mut commands, &skins, &holdings_input.0)
+            let draft = state
+                .editor_draft
+                .take()
+                .unwrap_or_else(|| panel.items.search.clone());
+            widgets::holdings_editor(&mut commands, &skins, &draft)
         }
     });
+    state.confirmed_search.clone_from(&panel.items.search);
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skins));
@@ -595,7 +611,6 @@ fn finish_filter(
     };
     let draft = search.value().to_string();
     if play.link.cyclopedia_holdings_filter(&draft, location) {
-        state.editor_baseline = draft;
         state.snapshot = None;
     }
 }

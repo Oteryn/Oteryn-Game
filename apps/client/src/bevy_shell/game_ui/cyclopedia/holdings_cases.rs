@@ -307,7 +307,7 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
 }
 
 #[test]
-fn refused_holdings_query_restores_confirmed_filters() -> TestResult {
+fn refused_holdings_query_preserves_draft_and_confirmed_page_and_location() -> TestResult {
     use std::time::Duration;
 
     std::thread::Builder::new()
@@ -481,7 +481,7 @@ async fn refused_holdings_scenario() -> TestResult {
             .world_mut()
             .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
             .single(app.world())?;
-        assert_eq!(field.value().to_string(), "gold");
+        assert_eq!(field.value().to_string(), search);
         let checked = app
             .world_mut()
             .query_filtered::<&Control, With<bevy::ui::Checked>>()
@@ -684,6 +684,57 @@ fn queued_cyclopedia_holdings_reply_preserves_new_editor_draft() -> TestResult {
     app.update();
     set_holdings_search(&mut app, "shield")?;
     response(&outbox, empty);
+    app.update();
+    let field = app
+        .world_mut()
+        .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+        .single(app.world())?;
+    assert_eq!(field.value().to_string(), "shield");
+
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&mut commands)?.payload)
+        .map_err(|_| "shield query")?;
+    assert_eq!(sent.search, "shield");
+    Ok(())
+}
+
+#[test]
+fn reply_bound_refused_search_keeps_submitted_draft_for_retry() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Page, filtered};
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_holdings_initialize();
+    command(&mut commands)?;
+    response(&outbox, vec![]);
+    click(&mut app, Kind::Tab(Tab::Items))?;
+    command(&mut commands)?;
+    let empty = filtered::Page {
+        holdings: Page { offset: 0, total: 0, rows: vec![] },
+        names: vec![],
+    }
+    .encode()
+    .map_err(|_| "holdings page")?;
+    response(&outbox, empty.clone());
+    app.update();
+
+    set_holdings_search(&mut app, "sword")?;
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&mut commands)?.payload)
+        .map_err(|_| "sword query")?;
+    assert_eq!(sent.search, "sword");
+    response(&outbox, empty);
+    app.update();
+    set_holdings_search(&mut app, "shield")?;
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&mut commands)?.payload)
+        .map_err(|_| "submitted shield query")?;
+    assert_eq!(sent.search, "shield");
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Rejected,
+        payload: vec![],
+    });
     app.update();
     let field = app
         .world_mut()

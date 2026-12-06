@@ -3,6 +3,9 @@ mod blessings;
 pub use blessings::{BlessingsPanel, apply_blessing_holdings, request_blessings};
 #[path = "protocol/decode.rs"]
 mod decode;
+pub(super) use blessings::{
+    apply_holdings_reply as apply_bound_blessing_holdings, apply_reply as apply_bound_blessings,
+};
 use decode::{decode_badges, decode_general, decode_history, decode_store, decode_tab};
 #[path = "protocol/stamina.rs"]
 mod stamina;
@@ -234,28 +237,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         return p.feedback.is_none();
     }
     if let Some(request_id) = p.own_statistics.journal_request_id() {
-        p.pending = false;
-        p.own_statistics.cancel_pending();
-        if matches!(
-            r.status,
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) && let Some((_, Some(id), _)) =
-            decode_general(&r.payload, p.extensions, p.movement_speed_selected)
-        {
-            p.confirm_own_statistics(request_id, Some(id));
-            return true;
-        }
-        p.own_statistics.refuse(
-            request_id,
-            match r.status {
-                CommandStatus::Rejected => super::OwnStatisticsRefusal::Rejected,
-                CommandStatus::DuplicateOutcomeExpired => super::OwnStatisticsRefusal::Expired,
-                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
-                    super::OwnStatisticsRefusal::InvalidVocation
-                }
-            },
-        );
-        return false;
+        return apply_vocation_reply(p, request_id, p.extensions, p.movement_speed_selected, r);
     }
     if p.protection.awaiting {
         return super::protection::apply(p, r);
@@ -276,31 +258,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         return super::achievements::apply(p, r);
     }
     if p.profile_pending {
-        p.profile_pending = false;
-        p.pending = false;
-        p.profile = None;
-        p.badges = None;
-        p.result = None;
-        if !matches!(
-            r.status,
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) {
-            p.feedback = Some("The server refused the profile query");
-            return false;
-        }
-        let Ok(profile) = cyclopedia_character::profile::Profile::decode(&r.payload) else {
-            p.feedback = Some("The server returned an invalid profile");
-            return false;
-        };
-        if p.target.is_some_and(|target| target != profile.character) {
-            p.feedback = Some("The server returned a different profile");
-            return false;
-        }
-        p.result = Some(format!("{} — confirmed profile", profile.name));
-        p.badges = Some(profile.badges.iter().map(|badge| badge.id()).collect());
-        p.profile = Some(profile);
-        p.feedback = None;
-        return true;
+        return apply_profile_reply(p, p.target, r);
     }
     let pending = p.pending;
     p.pending = false;
@@ -311,6 +269,126 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
     if !pending {
         return false;
     }
+    apply_tab_reply(
+        p,
+        r,
+        TabReply {
+            tab,
+            auxiliary,
+            own_stats,
+            kind: p.command_kind,
+            limit: p.limit,
+            extensions: p.extensions,
+            movement_speed: p.movement_speed_selected,
+            own_profile: p.target.is_none(),
+        },
+    )
+}
+
+/// Decode a self General Stats reply using the request's negotiated extensions.
+pub fn decode_statistics_reply(
+    result: &GatedCommandResult,
+    extensions: super::TabExtensions,
+    movement_speed: bool,
+) -> Option<(cyclopedia_character::GeneralStats, Option<u8>)> {
+    if !matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) {
+        return None;
+    }
+    decode_general(&result.payload, extensions, movement_speed)
+        .map(|(stats, vocation, _)| (stats, vocation))
+}
+
+pub(super) fn apply_vocation_reply(
+    p: &mut CyclopediaCharacterPanel,
+    request_id: u64,
+    extensions: super::TabExtensions,
+    movement_speed: bool,
+    r: &GatedCommandResult,
+) -> bool {
+    p.pending = false;
+    p.own_statistics.cancel_pending();
+    if matches!(
+        r.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) && let Some((_, Some(id), _)) = decode_general(&r.payload, extensions, movement_speed)
+    {
+        p.confirm_own_statistics(request_id, Some(id));
+        return true;
+    }
+    p.own_statistics.refuse(
+        request_id,
+        match r.status {
+            CommandStatus::Rejected => super::OwnStatisticsRefusal::Rejected,
+            CommandStatus::DuplicateOutcomeExpired => super::OwnStatisticsRefusal::Expired,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                super::OwnStatisticsRefusal::InvalidVocation
+            }
+        },
+    );
+    false
+}
+
+pub(super) fn apply_profile_reply(
+    p: &mut CyclopediaCharacterPanel,
+    target: Option<[u8; 16]>,
+    r: &GatedCommandResult,
+) -> bool {
+    p.profile_pending = false;
+    p.pending = false;
+    p.profile = None;
+    p.badges = None;
+    p.result = None;
+    if !matches!(
+        r.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) {
+        p.feedback = Some("The server refused the profile query");
+        return false;
+    }
+    let Ok(profile) = cyclopedia_character::profile::Profile::decode(&r.payload) else {
+        p.feedback = Some("The server returned an invalid profile");
+        return false;
+    };
+    if target.is_some_and(|target| target != profile.character) {
+        p.feedback = Some("The server returned a different profile");
+        return false;
+    }
+    p.result = Some(format!("{} — confirmed profile", profile.name));
+    p.badges = Some(profile.badges.iter().map(|badge| badge.id()).collect());
+    p.profile = Some(profile);
+    p.feedback = None;
+    true
+}
+
+pub(super) struct TabReply {
+    pub tab: Option<cyclopedia_character::CharacterTab>,
+    pub auxiliary: bool,
+    pub own_stats: Option<u64>,
+    pub kind: u32,
+    pub limit: u8,
+    pub extensions: super::TabExtensions,
+    pub movement_speed: bool,
+    pub own_profile: bool,
+}
+
+pub(super) fn apply_tab_reply(
+    p: &mut CyclopediaCharacterPanel,
+    r: &GatedCommandResult,
+    reply: TabReply,
+) -> bool {
+    let TabReply {
+        tab,
+        auxiliary,
+        own_stats,
+        kind,
+        limit,
+        extensions,
+        movement_speed,
+        own_profile,
+    } = reply;
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -319,8 +397,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         return false;
     }
     if auxiliary {
-        let Some((stats, vocation, _)) =
-            decode_general(&r.payload, p.extensions, p.movement_speed_selected)
+        let Some((stats, vocation, _)) = decode_general(&r.payload, extensions, movement_speed)
         else {
             p.feedback = Some(tr!("The server returned invalid resource statistics"));
             return false;
@@ -333,7 +410,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         p.feedback = None;
         return true;
     }
-    let text = if p.command_kind == 387 {
+    let text = if kind == 387 {
         if r.payload.first() == Some(&cyclopedia_character::badge_visibility::PREFIX) {
             match cyclopedia_character::badge_visibility::Reply::decode(&r.payload) {
                 Ok(reply) => {
@@ -354,21 +431,13 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
             decoded
         }
     } else {
-        tab.and_then(|tab| {
-            decode_tab(
-                &r.payload,
-                tab,
-                p.limit,
-                p.extensions,
-                p.movement_speed_selected,
-            )
-        })
+        tab.and_then(|tab| decode_tab(&r.payload, tab, limit, extensions, movement_speed))
     };
     match text {
         Some(v) => {
             let general = if tab == Some(cyclopedia_character::CharacterTab::GeneralStats) {
                 let Some((stats, vocation, speed)) =
-                    decode_general(&r.payload, p.extensions, p.movement_speed_selected)
+                    decode_general(&r.payload, extensions, movement_speed)
                 else {
                     p.feedback = Some(tr!("The server returned invalid general statistics"));
                     return false;
@@ -377,7 +446,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
                 if let Some(request_id) = own_stats {
                     p.confirm_own_statistics(request_id, vocation);
                 }
-                p.movement_speed = speed.filter(|_| p.target.is_none());
+                p.movement_speed = speed.filter(|_| own_profile);
                 Some(stats)
             } else {
                 p.movement_speed = None;
@@ -411,7 +480,7 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
                         | cyclopedia_character::CharacterTab::RecentPvpKills
                 )
             }) {
-                let Some(rows) = decode_history(&r.payload, tab, p.limit, p.extensions) else {
+                let Some(rows) = decode_history(&r.payload, tab, limit, extensions) else {
                     p.feedback = Some(tr!("The server returned invalid character history"));
                     return false;
                 };

@@ -56,7 +56,8 @@ impl Mailbox {
         self.containers.pending = Default::default();
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
-        self.store_inbox_discard_holdings_reply = false;
+        crate::play::feature_0199_cyclopedia_character::input::retire_scope(self);
+        self.cyclopedia_character.inbox_items.cancel_request();
         self.cyclopedia_character.items.cancel_request();
         self.cyclopedia_character.gallery.cancel_request();
         self.cyclopedia_character.protection.awaiting = false;
