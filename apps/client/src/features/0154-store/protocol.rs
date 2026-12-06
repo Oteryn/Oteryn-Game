@@ -16,6 +16,10 @@ impl Outbox {
         mailbox.store.selected = selected;
         mailbox.store_inbox_query_queued &= selected;
         mailbox.store_inbox_request_opening = None;
+        #[cfg(bevy_shell)]
+        {
+            mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+        }
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
         mailbox.store.inbox_query_pending = None;
@@ -89,6 +93,10 @@ impl Outbox {
         }
         let action = mailbox.store.pending_action;
         let inbox_query = mailbox.store.inbox_query_pending.is_some();
+        #[cfg(bevy_shell)]
+        if action == oteryn_client_runtime::cui3::store::COMMAND_TYPE_STORE_INBOX_CLAIM {
+            mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+        }
         oteryn_client_ui::store::apply_result(&mut mailbox.store, response);
         let text = if let Some(feedback) = &mailbox.store.feedback {
             feedback.clone()

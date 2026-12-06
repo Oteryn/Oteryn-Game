@@ -159,6 +159,8 @@ pub(super) struct Mailbox {
     pub(super) store_inbox_request_opening:
         Option<super::feature_0199_cyclopedia_character::input::Opening>,
     pub(super) store_inbox_query_queued: bool,
+    #[cfg(bevy_shell)]
+    pub(super) store_inbox_list_revision: u64,
     pub(super) cyclopedia_character:
         oteryn_client_ui::cyclopedia_character::CyclopediaCharacterPanel,
     pub(super) cyclopedia_requests:
@@ -319,7 +321,9 @@ impl Mailbox {
             cyclopedia_commands: self.cyclopedia_commands.take(),
             #[cfg(bevy_shell)]
             cyclopedia_visible_tab: self.cyclopedia_visible_tab,
-            store_inbox_query_queued: self.store_inbox_query_queued,
+            store_inbox_query_queued: self.cyclopedia_character.inbox_items.open,
+            #[cfg(bevy_shell)]
+            store_inbox_list_revision: self.store_inbox_list_revision.wrapping_add(1),
             ..Default::default()
         };
         // Window openings belong to the shell across activity scopes.

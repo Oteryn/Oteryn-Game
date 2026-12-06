@@ -207,15 +207,44 @@ impl PlayLink {
         &self,
         mailbox: &mut crate::play::mailbox::Mailbox,
     ) {
-        if !mailbox.store.selected {
+        if mailbox.store.pending
+            || mailbox.scope_pending
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+        {
+            mailbox.store_inbox_query_queued = true;
             return;
         }
-        if mailbox.store.pending {
-            mailbox.store_inbox_query_queued = true;
+        if !mailbox.store.selected {
             return;
         }
         mailbox.store_inbox_query_queued = false;
         self.store_inbox_query_locked(mailbox, None);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_inbox_claim(&self, revision: u64, index: usize) {
+        use oteryn_client_runtime::cui3::store as wire;
+
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.store_inbox_list_revision != revision
+            || !mailbox.cyclopedia_character.inbox_items.open
+            || mailbox.cyclopedia_character.target.is_some()
+            || mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+            || mailbox.store.inbox.claims_require_channel
+        {
+            return;
+        }
+        if let Some(entry) = mailbox.store.inbox.entries.get(index)
+            && let Ok(payload) = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
+                fulfilment_unit_id: entry.claim_key(),
+            })
+            && let Some(command) = oteryn_client_ui::store::command(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload)
+        {
+            self.send_inbox_request(&mut mailbox, command);
+        }
     }
 
     #[cfg(bevy_shell)]

@@ -470,3 +470,351 @@ fn cyclopedia_summary_model_keeps_clicks_through_partial_capability_initializati
     assert!(failures.is_empty(), "{failures:#?}");
     Ok(())
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActorRead {
+    Journal,
+    HudStamina,
+    JournalJoinsHud,
+}
+
+#[derive(Clone, Copy)]
+enum ActorExchange {
+    Cyclopedia(ReplyFor),
+    Hud(
+        u64,
+        oteryn_client_ui::cyclopedia_character::TabExtensions,
+        bool,
+    ),
+}
+
+fn actor_exchange(
+    outbox: &Outbox,
+    command: PlayCommand,
+    read: ActorRead,
+) -> Result<ActorExchange, Error> {
+    match command {
+        PlayCommand::Feature(command)
+            if read == ActorRead::Journal
+                && request_tab(&PlayCommand::Feature(command.clone()))
+                    == Some(CharacterTab::GeneralStats) =>
+        {
+            Ok(ActorExchange::Cyclopedia(
+                outbox
+                    .start_cyclopedia_exchange(&command)
+                    .ok_or("Journal exchange")?,
+            ))
+        }
+        PlayCommand::HudStamina(id) if read != ActorRead::Journal => {
+            let (extensions, speed) = outbox.hud_stamina_reply_format(id).ok_or("HUD exchange")?;
+            Ok(ActorExchange::Hud(id, extensions, speed))
+        }
+        command => Err(format!("unexpected actor command {command:?}").into()),
+    }
+}
+
+fn actor_reply(outbox: &Outbox, exchange: ActorExchange, result: &GatedCommandResult) {
+    match exchange {
+        ActorExchange::Cyclopedia(reply) => outbox.cyclopedia_reply(reply, result),
+        ActorExchange::Hud(id, extensions, speed) => {
+            outbox.hud_stamina_result(id, (extensions, speed), result);
+        }
+    }
+}
+
+fn actor_trace(read: ActorRead, interrupted: bool, accepted: bool) -> Result<(), Error> {
+    use oteryn_session::cyclopedia_character::{GeneralStats, TabExtension};
+
+    let (link, commands, outbox) = play_channel();
+    let receiver = Arc::new(Mutex::new(commands));
+    outbox.scope_receiver(&receiver);
+    outbox.cyclopedia_character_initialize(true);
+    outbox.cyclopedia_character_extensions(true, false);
+    outbox.hud_stamina_initialize(true);
+    #[cfg(bevy_shell)]
+    let mut app = lifecycle_app(&link, true)?;
+    #[cfg(bevy_shell)]
+    if read != ActorRead::HudStamina {
+        outbox.bevy_journal_spellbook_select();
+        open_journal(&mut app, &outbox, &receiver)?;
+    }
+    if read != ActorRead::Journal {
+        assert!(link.request_hud_stamina());
+    } else {
+        #[cfg(bevy_shell)]
+        activate_text(&mut app, "My vocation")?;
+        #[cfg(not(bevy_shell))]
+        assert!(link.cyclopedia_character_request(Intent::OwnVocation));
+    }
+    let source = actor_exchange(&outbox, outbox.scope_command(&receiver)?, read)?;
+    if read == ActorRead::JournalJoinsHud {
+        #[cfg(bevy_shell)]
+        activate_text(&mut app, "My vocation")?;
+        #[cfg(not(bevy_shell))]
+        assert!(link.cyclopedia_character_request(Intent::OwnVocation));
+    }
+    assert!(
+        outbox.scope_command(&receiver).is_err(),
+        "extra source exchange"
+    );
+    let mut result = reply(CharacterTab::GeneralStats, accepted)?;
+    if accepted {
+        result.payload = TabView::GeneralStats(GeneralStats {
+            stamina_minutes: 125,
+            ..Default::default()
+        })
+        .encode_extended(&TabExtension {
+            vocation_id: Some(7),
+            deaths: None,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    }
+    if !interrupted {
+        actor_reply(&outbox, source, &result);
+    }
+
+    let mut peer = destination(2);
+    peer.scope.selection.extend([449, 487]);
+    assert!(outbox.scope_publish(&mut peer));
+    link.scope_presented(peer.scope.session);
+    assert!(outbox.scope_needs_initialize());
+    assert!(
+        outbox.scope_command(&receiver).is_err(),
+        "dispatched before init"
+    );
+    crate::play::session_initialize::initialize_scope(&peer, &outbox)?;
+
+    if interrupted {
+        let command = outbox
+            .scope_command(&receiver)
+            .map_err(|_| "missing destination replay")?;
+        let replay = actor_exchange(&outbox, command, read)?;
+        // The old outcome must leave the new exchange and its Journal join intact.
+        let refused = reply(CharacterTab::GeneralStats, false)?;
+        actor_reply(&outbox, source, &refused);
+        #[cfg(bevy_shell)]
+        if read != ActorRead::HudStamina {
+            open_journal(&mut app, &outbox, &receiver)?;
+            assert!(has_text(
+                &mut app,
+                "Waiting for character vocation. Try again after character stats arrive."
+            ));
+        }
+        actor_reply(&outbox, replay, &result);
+    } else {
+        assert!(
+            outbox.scope_command(&receiver).is_err(),
+            "completed read replayed"
+        );
+    }
+    #[cfg(bevy_shell)]
+    if read != ActorRead::HudStamina {
+        if !interrupted {
+            open_journal(&mut app, &outbox, &receiver)?;
+        }
+        app.update();
+        if accepted {
+            activate_text(&mut app, "My vocation")?;
+            if !has_text(&mut app, "Elite Knight") {
+                return Err("confirmed vocation did not reach the rendered filter".into());
+            }
+            let PlayCommand::Feature(query) = outbox.scope_command(&receiver)? else {
+                return Err("expected filtered spellbook query".into());
+            };
+            assert_eq!(query.capability, 449);
+        } else if !has_text(
+            &mut app,
+            "The server refused the character statistics request.",
+        ) {
+            return Err("Journal refusal was not rendered".into());
+        }
+    }
+    assert!(
+        outbox.scope_command(&receiver).is_err(),
+        "extra destination exchange"
+    );
+    Ok(())
+}
+
+#[test]
+fn actor_read_lifecycle_matches_model_at_handoff() {
+    let mut failures = Vec::new();
+    for read in [
+        ActorRead::Journal,
+        ActorRead::HudStamina,
+        ActorRead::JournalJoinsHud,
+    ] {
+        for interrupted in [true, false] {
+            for accepted in [true, false] {
+                if let Err(error) = actor_trace(read, interrupted, accepted) {
+                    failures.push(format!(
+                        "{read:?}, started exchange, {}, handoff, init, {}: {error}",
+                        if interrupted {
+                            "interrupted"
+                        } else {
+                            "completed"
+                        },
+                        if accepted { "accepted" } else { "refused" },
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[cfg(bevy_shell)]
+fn lifecycle_app(link: &PlayLink, journal: bool) -> Result<bevy::prelude::App, Error> {
+    crate::bevy_shell::lifecycle_app(
+        PlayLink {
+            owns_session: false,
+            commands: link.commands.clone(),
+            mailbox: link.mailbox.clone(),
+        },
+        journal,
+    )
+}
+
+#[cfg(bevy_shell)]
+fn open_journal(
+    app: &mut bevy::prelude::App,
+    outbox: &Outbox,
+    receiver: &Arc<Mutex<tokio::sync::mpsc::UnboundedReceiver<PlayCommand>>>,
+) -> Result<(), Error> {
+    use oteryn_client_runtime::spell_catalog::spellbook_details::Page;
+
+    crate::bevy_shell::lifecycle_open_journal(app);
+    let PlayCommand::Feature(query) = outbox.scope_command(receiver)? else {
+        return Err("expected Journal spellbook query".into());
+    };
+    assert_eq!(query.capability, 449);
+    outbox.bevy_journal_spellbook_result(&GatedCommandResult {
+        payload: Page {
+            page: 0,
+            total: 0,
+            entries: vec![],
+        }
+        .encode()
+        .ok_or("spellbook page")?,
+        ..reply(CharacterTab::GeneralStats, true)?
+    });
+    app.update();
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+fn text_control(app: &mut bevy::prelude::App, label: &str) -> Option<bevy::prelude::Entity> {
+    use bevy::prelude::*;
+    app.world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == label).then_some(parent.parent()))
+}
+
+#[cfg(bevy_shell)]
+fn has_text(app: &mut bevy::prelude::App, label: &str) -> bool {
+    use bevy::prelude::*;
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0 == label)
+}
+
+#[cfg(bevy_shell)]
+fn activate_text(app: &mut bevy::prelude::App, label: &str) -> Result<(), Error> {
+    let entity = text_control(app, label).ok_or_else(|| format!("missing control: {label}"))?;
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity });
+    app.update();
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn store_inbox_claim_lifecycle_matches_model_at_handoff() -> Result<(), Error> {
+    use bevy::{ui::InteractionDisabled, ui_widgets::Activate};
+    use oteryn_client_runtime::{cui3::store as wire, server_mechanic};
+
+    let (link, commands, outbox) = play_channel();
+    let receiver = Arc::new(Mutex::new(commands));
+    outbox.scope_receiver(&receiver);
+    outbox.store_initialize(true, false);
+    let mut app = lifecycle_app(&link, false)?;
+    let claim_list = |command| {
+        matches!(command, Ok(PlayCommand::ServerMechanic(command))
+            if command.command_type == wire::COMMAND_TYPE_STORE_INBOX_CLAIM
+                && wire::decode_inbox_query(&command.payload) == Some(None))
+    };
+    let publish_list = |key, item_id| -> Result<(), Error> {
+        let payload = wire::encode_inbox_entries(&[wire::StoreInboxEntry {
+            fulfilment_unit_id: key,
+            item_id,
+        }])
+        .map_err(|error| format!("{error:?}"))?;
+        outbox.store_result(&server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: server_mechanic::CommandStatus::Accepted,
+            payload,
+        });
+        Ok(())
+    };
+
+    link.store_inbox_set_open(true);
+    assert!(claim_list(outbox.scope_command(&receiver)));
+    let opening = Window::Inbox.opening(&lock(&link.mailbox));
+    assert!(opening.is_some());
+    publish_list(destination(1).scope.session, 42)?;
+    app.update();
+    let stale = text_control(&mut app, "Claim item 42").ok_or("source claim control")?;
+    assert!(app.world().get::<InteractionDisabled>(stale).is_none());
+
+    let mut peer = destination(2);
+    // Only claim-list traffic is relevant for this Store trace.
+    peer.scope.selection = vec![117, 154];
+    assert!(outbox.scope_publish(&mut peer));
+    link.scope_presented(peer.scope.session);
+    app.world_mut().trigger(Activate { entity: stale });
+    link.pump_store_inbox_refresh();
+    assert!(outbox.scope_command(&receiver).is_err());
+    crate::play::session_initialize::initialize_scope(&peer, &outbox)?;
+    assert_eq!(Window::Inbox.opening(&lock(&link.mailbox)), opening);
+    app.world_mut().trigger(Activate { entity: stale });
+    assert!(
+        outbox.scope_command(&receiver).is_err(),
+        "stale claim sent after init"
+    );
+    link.pump_store_inbox_refresh();
+    assert!(
+        claim_list(outbox.scope_command(&receiver)),
+        "rendered claim list, handoff, init, refresh pump: missing fresh first-page query"
+    );
+    app.update();
+    assert!(text_control(&mut app, "Claim item 42").is_none());
+
+    publish_list(peer.scope.session, 43)?;
+    app.update();
+    assert!(text_control(&mut app, "Claim item 42").is_none());
+    let fresh = text_control(&mut app, "Claim item 43").ok_or("destination claim control")?;
+    assert!(app.world().get::<InteractionDisabled>(fresh).is_none());
+    link.pump_store_inbox_refresh();
+    assert!(
+        outbox.scope_command(&receiver).is_err(),
+        "repeated claim-list query"
+    );
+    app.world_mut().trigger(Activate { entity: fresh });
+    let PlayCommand::ServerMechanic(claim) = outbox.scope_command(&receiver)? else {
+        return Err("expected destination claim".into());
+    };
+    let request =
+        wire::decode_inbox_claim_request(&claim.payload).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        request.fulfilment_unit_id,
+        wire::StoreInboxEntry {
+            fulfilment_unit_id: peer.scope.session,
+            item_id: 43,
+        }
+        .claim_key()
+    );
+    Ok(())
+}

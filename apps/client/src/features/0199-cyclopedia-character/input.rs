@@ -242,7 +242,7 @@ pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
         if !active.started || !matches!(entry.kind, Kind::BadgeVisibility(_)) {
             mailbox.cyclopedia_requests.push_front(entry);
         }
-    } else if !active.started {
+    } else if !active.started || entry.kind == Kind::Vocation {
         mailbox.cyclopedia_requests.push_front(entry);
     }
 }
@@ -418,6 +418,7 @@ pub(in crate::play) fn drain_cyclopedia_intents(mailbox: &mut Mailbox) {
     else {
         return;
     };
+    crate::play::resource_hud::replay_stamina(mailbox, &commands);
     let mut follow_up_checked = false;
     while mailbox.cyclopedia_active.is_none() {
         if let Some(entry) = mailbox.cyclopedia_requests.pop_front() {
@@ -584,6 +585,10 @@ impl PlayLink {
         panel.inbox_items.refused_request = None;
         panel.inbox_items.filtered_unavailable = false;
         submit_inbox(&mut mailbox, &self.commands, Intent::Items, None);
+        #[cfg(bevy_shell)]
+        {
+            mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+        }
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
         self.store_inbox_refresh_locked(&mut mailbox);

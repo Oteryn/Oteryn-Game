@@ -25,7 +25,7 @@ struct State {
     revision: u64,
     root: Option<Entity>,
     snapshot: Option<CyclopediaCharacterPanel>,
-    store: Option<StorePanel>,
+    store: Option<(StorePanel, u64)>,
 }
 #[derive(Component, Clone, Copy)]
 struct Control {
@@ -91,7 +91,13 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         }
         return;
     }
-    if state.store.as_ref() != Some(&store) {
+    if let Kind::Claim(index) = control.kind {
+        if let Some((_, revision)) = &state.store {
+            play.link.store_inbox_claim(*revision, index);
+        }
+        return;
+    }
+    if state.store.as_ref().map(|(displayed, _)| displayed) != Some(&store) {
         return;
     }
     if control.kind == Kind::FirstClaimPage {
@@ -106,19 +112,6 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
     }
     if control.kind == Kind::PlaceLamp {
         play.link.store_inbox_place_lamp();
-        return;
-    }
-    if let Kind::Claim(index) = control.kind
-        && store.selected
-        && !store.pending
-        && !store.inbox.claims_require_channel
-        && let Some(entry) = store.inbox.entries.get(index)
-        && let Ok(payload) = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
-            fulfilment_unit_id: entry.claim_key(),
-        })
-    {
-        play.link
-            .store_request(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload);
     }
 }
 fn activate(
@@ -182,7 +175,7 @@ fn project(
         .play
         .as_ref()
         .filter(|_| panel.is_some())
-        .map(|play| play.link.store_panel());
+        .map(|play| play.link.store_inbox_snapshot());
     if panel == state.snapshot && store == state.store && state.generation == owner.generation() {
         return;
     }
@@ -201,7 +194,7 @@ fn project(
     state.revision = state.revision.wrapping_add(1);
     state.snapshot = panel;
     state.store = store;
-    let (Some(panel), Some(store)) = (&state.snapshot, &state.store) else {
+    let (Some(panel), Some((store, _))) = (&state.snapshot, &state.store) else {
         return;
     };
     let root = commands

@@ -146,3 +146,41 @@ pub(super) fn open_party(owner: &mut HostOwner) {
 #[cfg(test)]
 #[path = "native_tests/pointer_layout.rs"]
 mod pointer_layout;
+
+#[cfg(test)]
+pub(crate) fn lifecycle_app(
+    link: crate::play::PlayLink,
+    journal: bool,
+) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
+    use super::owner::{ActivePlay, HostOwner, Phase};
+    use bevy::{asset::AssetPlugin, input_focus::InputFocus};
+
+    let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+    owner.play = Some(ActivePlay {
+        link,
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+    });
+    owner.phase = Phase::Playing;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_resource::<InputFocus>()
+        .insert_non_send(owner)
+        .add_systems(Startup, super::ui::setup);
+    modal::install(&mut app);
+    if journal {
+        app.add_message::<bevy::input::keyboard::KeyboardInput>();
+        self::journal::install(&mut app);
+    } else {
+        store_inbox::install(&mut app);
+    }
+    app.update();
+    Ok(app)
+}
+
+#[cfg(test)]
+pub(crate) fn lifecycle_open_journal(app: &mut App) {
+    journal::open_spells(&mut app.world_mut().non_send_mut::<super::owner::HostOwner>());
+    app.update();
+}
