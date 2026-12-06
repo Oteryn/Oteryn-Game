@@ -81,7 +81,10 @@ fn hash_files(
                 .ok_or("non-UTF8 contract path")?;
             out.insert(
                 relative.to_owned(),
-                format!("{:x}", Sha256::digest(fs::read(&path)?)),
+                Sha256::digest(fs::read(&path)?)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>(),
             );
         }
     }
