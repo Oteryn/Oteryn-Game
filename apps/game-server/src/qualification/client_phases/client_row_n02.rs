@@ -5,10 +5,10 @@
 //! The Save writes the core slot, the replies are captured, then the original allocation is
 //! restored so later rows start from the same Wheel.
 use super::client_row_wheel::{
-    WHEEL_QUERY, WheelCapture, capture_capabilities, readmit_if_needed, send_wheel,
+    WHEEL_QUERY, WheelCapture, capture_capabilities, connect_capture_session, readmit_if_needed,
+    send_wheel,
 };
 use super::*;
-use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{Session, SessionError, SessionStream};
 use oteryn_protocol_oteryn::wheel;
 
@@ -39,8 +39,8 @@ fn csv(points: &[u16; 36]) -> String {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture_journey(
-        async |supported: &[u32]| connect_character_with_capabilities(clients, 0xad, 1, supported).await,
-        DevClientSession::session_mut,
+        async |supported: &[u32]| connect_capture_session(clients, 0xad, supported).await,
+        |session| session,
         &capture,
         &evidence,
     )
@@ -64,7 +64,7 @@ async fn capture_journey<C, S: SessionStream>(
     let query = send_wheel(session, "query", WHEEL_QUERY).await?;
     let initial = wheel::decode_wheel_reply(&query)
         .map_err(|error| format!("query receipt: {error:?}"))?;
-    let current = frames.followups(session, "query", &query).await?;
+    let (current, _) = frames.followups(session, "query", &query).await?;
     frames.resources(session, "query", true).await?;
     if initial.refused || current != initial {
         return Err(format!("query inconsistent: receipt={initial:?} current={current:?}").into());
@@ -85,7 +85,7 @@ async fn capture_journey<C, S: SessionStream>(
     }
     // Capturing the save is fallible. Keep its receipt so cleanup can use its revision.
     let captured: TestResult = async {
-        let current = frames.followups(session_mut(&mut client), "save", &save).await?;
+        let (current, _) = frames.followups(session_mut(&mut client), "save", &save).await?;
         if initial.revision.checked_add(1) != Some(saved.revision)
             || saved.points != target
             || current != saved
@@ -137,7 +137,8 @@ async fn capture_journey<C, S: SessionStream>(
         }
         let auxiliary: TestResult = async {
             frames.atelier(session, "restore", false).await?;
-            frames.resources(session, "restore", false).await
+            frames.resources(session, "restore", false).await?;
+            Ok(())
         }
         .await;
         if session.is_usable() {

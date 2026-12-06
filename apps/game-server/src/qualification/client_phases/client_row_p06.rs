@@ -3,10 +3,10 @@
 //! frame from the optional balance read. The consumer is `apply_result` in
 //! `crates/client-ui/src/features/0148-wheel-allocation/protocol.rs`.
 use super::client_row_wheel::{
-    WHEEL_QUERY, WheelCapture, capture_capabilities, readmit_if_needed, send_wheel,
+    WHEEL_QUERY, WheelCapture, capture_capabilities, connect_capture_session, readmit_if_needed,
+    send_wheel,
 };
 use super::*;
-use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{Session, SessionStream};
 use oteryn_protocol_oteryn::wheel;
 
@@ -22,8 +22,8 @@ fn capture(name: &str, bytes: &[u8]) -> TestResult {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture_journey(
-        async |supported: &[u32]| connect_character_with_capabilities(clients, 0x28, 1, supported).await,
-        DevClientSession::session_mut,
+        async |supported: &[u32]| connect_capture_session(clients, 0x28, supported).await,
+        |session| session,
         &capture,
         &evidence,
     )
@@ -45,7 +45,7 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
         return Err("admission omitted Wheel capability 148".into());
     }
     let query = send_wheel(session, "query", WHEEL_QUERY).await?;
-    let initial = frames.followups(session, "query", &query).await?;
+    let (initial, _) = frames.followups(session, "query", &query).await?;
     frames.resources(session, "query", true).await?;
     if initial.refused {
         return Err(format!("query refused: {initial:?}").into());
@@ -66,7 +66,7 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
     client = readmit_if_needed(client, &session_mut, &mut connect).await?;
     let session = session_mut(&mut client);
     let stale = send_wheel(session, "stale", &payload).await?;
-    let after = frames.followups(session, "stale", &stale).await?;
+    let (after, _) = frames.followups(session, "stale", &stale).await?;
     frames.resources(session, "stale", true).await?;
     let receipt = wheel::decode_wheel_reply(&stale)
         .map_err(|error| format!("stale receipt: {error:?}"))?;

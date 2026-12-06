@@ -1,16 +1,18 @@
-use super::super::client_row_p06;
+use super::super::{
+    client_row_p06, client_row_p07, client_row_wheel::{CaptureStream, capture_capabilities},
+};
 use super::{CommandStatus, TestResult, capture_journey, wheel};
 use oteryn_dev_client::native_session::{
     Admission, CharacterId, Session, SessionError, atelier,
     read_frame, write_frame,
 };
 use oteryn_protocol_oteryn::{
-    ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, decode_wire_envelope,
+    ChannelId, DomainSnapshot, FrameLength, GameSessionId, ServerAcceptedValue, WorldId, decode_wire_envelope,
     encode_command_result, encode_server_accepted, encode_single_chunk_snapshot,
 };
 use oteryn_protocol_oteryn::{world_object, world_spatial};
 use std::{cell::RefCell, collections::BTreeMap, time::Duration};
-use tokio::io::{AsyncReadExt, DuplexStream};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 const INITIAL: wheel::WheelAllocationReply = wheel::WheelAllocationReply {
     refused: false,
@@ -28,6 +30,9 @@ enum ResourceReply {
     AtelierDisconnect,
     Replay,
     WrongCommand,
+    TruncatedPrefix,
+    TruncatedBody,
+    P07WrongCommand,
 }
 
 fn identity(marker: u8) -> [u8; 16] {
@@ -101,15 +106,16 @@ async fn peer(
     let mut v2 = admit_peer(&mut stream, generation, offer_v2).await?;
     let mut fresh_stream = fresh_stream;
     let mut state = INITIAL;
-    let atelier = atelier::encode_reply(&atelier::AtelierReply {
+    let atelier_reply = atelier::AtelierReply {
         refused: false,
         revision: 1,
         gems: vec![],
         grades: vec![],
         quality_quotes: vec![],
         grade_quotes: vec![],
-    })
-    .map_err(|error| format!("Atelier fixture: {error:?}"))?;
+    };
+    let atelier = atelier::encode_reply(&atelier_reply)
+        .map_err(|error| format!("Atelier fixture: {error:?}"))?;
     let atelier_v2 = atelier::v2::encode_reply(&atelier::v2::AtelierReply {
         refused: false,
         revision: 1,
@@ -136,8 +142,9 @@ async fn peer(
         supreme_fragments: 0,
     });
     for operation in 0..if n02 { 3 } else { 2 } {
+        let stale_reveal = operation == 1 && resource_reply == ResourceReply::P07WrongCommand;
         for (offset, kind) in [
-            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+            if stale_reveal { atelier::COMMAND_TYPE_ATELIER_MUTATE } else { wheel::COMMAND_TYPE_WHEEL_ALLOCATION },
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
             if v2 { atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY } else { atelier::COMMAND_TYPE_ATELIER_QUERY },
             atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
@@ -148,7 +155,7 @@ async fn peer(
             let frame = read_frame(&mut stream).await?;
             let command = decode_wire_envelope(&frame)?.client_command(generation)?;
             assert_eq!(command.command_type, kind);
-            if operation == 0 && offset == 3 && resource_reply == ResourceReply::WrongCommand {
+            if offset == 3 && ((operation == 0 && resource_reply == ResourceReply::WrongCommand) || stale_reveal) {
                 write_frame(
                     &mut stream,
                     &encode_command_result(generation, 10 + command.command_id, command.command_id + 1,
@@ -156,6 +163,20 @@ async fn peer(
                 )
                 .await?;
                 assert_eq!(stream.read(&mut [0]).await?, 0);
+                return Ok(state);
+            }
+            if operation == 1 && offset == 3
+                && matches!(resource_reply, ResourceReply::TruncatedPrefix | ResourceReply::TruncatedBody)
+            {
+                let reply = encode_command_result(generation, 10 + command.command_id,
+                    command.command_id, CommandStatus::Accepted, &resources)?;
+                let prefix = FrameLength::new(u32::try_from(reply.len())?)?.to_prefix();
+                if resource_reply == ResourceReply::TruncatedPrefix {
+                    stream.write_all(&prefix[..2]).await?;
+                } else {
+                    stream.write_all(&prefix).await?;
+                    stream.write_all(&reply[..reply.len() / 2]).await?;
+                }
                 return Ok(state);
             }
             if kind == atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
@@ -204,6 +225,15 @@ async fn peer(
                 break;
             }
             let (status, payload) = match offset {
+                0 if stale_reveal => {
+                    let request = atelier::decode_mutate(command.payload)
+                        .map_err(|error| format!("Atelier request: {error:?}"))?;
+                    assert!(request.expected_revision > atelier_reply.revision);
+                    let mut refused = atelier_reply.clone();
+                    refused.refused = true;
+                    (CommandStatus::Accepted, atelier::encode_reply(&refused)
+                        .map_err(|error| format!("Atelier refusal: {error:?}"))?)
+                }
                 0 | 1 => {
                     let request = wheel::decode_wheel_request(command.payload)
                         .map_err(|error| format!("Wheel request: {error:?}"))?;
@@ -285,10 +315,10 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     let (journey, state) = tokio::join!(
         async move {
             let mut streams = [Some(client), fresh_client].into_iter().flatten();
-            let connect = async |supported: &[u32]| -> TestResult<Session<DuplexStream>> {
+            let mut connect = async |supported: &[u32]| -> TestResult<Session<CaptureStream<DuplexStream>>> {
                 let stream = streams.next().ok_or("unexpected additional admission")?;
                 Ok(Session::admit(
-                    stream,
+                    CaptureStream::new(stream),
                     Admission {
                         appearance_items: None,
                         schema_revision: 1,
@@ -301,12 +331,13 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
                 )
                 .await?)
             };
-            let session_mut: fn(&mut Session<DuplexStream>) -> &mut Session<DuplexStream> =
-                |session| session;
             if n02 {
-                capture_journey(connect, session_mut, &capture, &diagnostic).await
+                capture_journey(connect, |session| session, &capture, &diagnostic).await
+            } else if resource_reply == ResourceReply::P07WrongCommand {
+                let mut session = connect(&capture_capabilities()).await?;
+                client_row_p07::capture_journey(&mut session, &capture, &diagnostic).await
             } else {
-                client_row_p06::capture_journey(connect, session_mut, &capture, &diagnostic).await
+                client_row_p06::capture_journey(connect, |session| session, &capture, &diagnostic).await
             }
         },
         peer(server, fresh_server, n02, resource_reply),
@@ -343,6 +374,27 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     }
     let state = state?;
     assert_eq!(state.points, INITIAL.points);
+    if matches!(resource_reply,
+        ResourceReply::TruncatedPrefix | ResourceReply::TruncatedBody | ResourceReply::P07WrongCommand)
+    {
+        let p07 = resource_reply == ResourceReply::P07WrongCommand;
+        let row = if p07 { "p07" } else { "p06" };
+        let error = journey.err().ok_or("row accepted a malformed resource reply")?;
+        if p07 {
+            assert!(matches!(error.downcast_ref::<SessionError>(),
+                Some(SessionError::CommandIdMismatch { expected: 8, actual: 9 })), "{error}");
+        } else {
+            assert!(matches!(error.downcast_ref::<SessionError>(),
+                Some(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof), "{error}");
+        }
+        let bytes = captures.get(&format!("{row}-stale-wheel.bin")).ok_or("missing captured Wheel state")?;
+        assert_eq!(wheel::decode_wheel_reply(bytes).map_err(|error| format!("Wheel capture: {error:?}"))?, INITIAL);
+        assert!(captures.contains_key(&format!("{row}-stale-receipt.bin")));
+        assert!(!captures.contains_key(&format!("{row}-stale-resources.bin")));
+        assert!(!captures.contains_key(&format!("{row}-expected.txt")));
+        assert!(records.is_empty(), "{records:?}");
+        return Ok(());
+    }
     if resource_reply == ResourceReply::WrongCommand {
         let error = journey.err().ok_or("row accepted the wrong resource command ID")?;
         assert!(matches!(error.downcast_ref::<SessionError>(),
@@ -375,10 +427,12 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
                 error.downcast_ref::<SessionError>(),
                 Some(SessionError::ConnectionGenerationMismatch { expected: 1, actual: 2 })
             ), "{error}");
+            assert!(!records.iter().any(|line| line.contains("RESOURCE_DISCONNECTED")), "{records:?}");
         }
         ResourceReply::Timeout => {
             let error = journey.err().ok_or("row accepted a resource timeout")?;
             assert!(matches!(error.downcast_ref::<SessionError>(), Some(SessionError::Timeout(_))), "{error}");
+            assert!(!records.iter().any(|line| line.contains("RESOURCE_DISCONNECTED")), "{records:?}");
         }
         _ => {
             journey?;
@@ -459,4 +513,19 @@ fn p06_capture_and_readmission_use_atelier_v1() -> TestResult {
 #[test]
 fn p06_rejects_wrong_resource_command_id_and_preserves_wheel_evidence() -> TestResult {
     exercise(false, ResourceReply::WrongCommand)
+}
+
+#[test]
+fn p06_rejects_truncated_resource_body_and_preserves_wheel_evidence() -> TestResult {
+    exercise(false, ResourceReply::TruncatedBody)
+}
+
+#[test]
+fn p06_rejects_truncated_resource_prefix_and_preserves_wheel_evidence() -> TestResult {
+    exercise(false, ResourceReply::TruncatedPrefix)
+}
+
+#[test]
+fn p07_rejects_wrong_stale_resource_command_id_and_preserves_wheel_evidence() -> TestResult {
+    exercise(false, ResourceReply::P07WrongCommand)
 }

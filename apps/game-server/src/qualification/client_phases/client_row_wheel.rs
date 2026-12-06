@@ -1,9 +1,23 @@
-use super::{CommandStatus, TestResult};
-use oteryn_dev_client::native_session::{Session, SessionError, SessionStream};
+use super::{CommandStatus, SeamClients, TestResult, client_row_i12};
+use oteryn_dev_client::native_session::{GatedCommandResult, Session, SessionError, SessionStream};
 use oteryn_protocol_oteryn::{atelier, wheel};
-use std::io::ErrorKind;
+use tokio::net::TcpStream;
+use tokio_rustls::client::TlsStream;
+
+#[path = "wheel_capture_stream.rs"]
+mod wheel_capture_stream;
+pub(super) use wheel_capture_stream::CaptureStream;
+use wheel_capture_stream::FrameBoundaryEof;
 
 pub(super) const WHEEL_QUERY: &[u8] = &[8, 0];
+
+pub(super) async fn connect_capture_session(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    supported: &[u32],
+) -> TestResult<Session<CaptureStream<TlsStream<TcpStream>>>> {
+    client_row_i12::connect_for_capture(clients, tag, 1, supported, CaptureStream::new).await
+}
 
 pub(super) fn capture_capabilities() -> Vec<u32> {
     // The capture replays start with the v1 Atelier panel.
@@ -26,17 +40,45 @@ pub(super) async fn send_wheel(
     name: &str,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
+    send_wheel_command(session, name, wheel::COMMAND_TYPE_WHEEL_ALLOCATION, payload).await
+}
+
+pub(super) async fn send_wheel_command(
+    session: &mut Session<impl SessionStream>,
+    name: &str,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<Vec<u8>> {
     let result = session
-        .gated_command(
-            wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
-            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
-            payload,
-        )
+        .gated_command(wheel::CAPABILITY_WHEEL_ALLOCATION_V1, kind, payload)
         .await?;
     if !accepted(result.status) {
         return Err(format!("{name} status={:?}", result.status).into());
     }
     Ok(result.payload)
+}
+
+pub(super) enum ResourceRead {
+    Balances(Vec<u8>),
+    Refused(CommandStatus),
+    Disconnected,
+}
+
+fn classify_resource_read(
+    result: Result<GatedCommandResult, SessionError>,
+) -> Result<ResourceRead, SessionError> {
+    match result {
+        Ok(result) if accepted(result.status) => Ok(ResourceRead::Balances(result.payload)),
+        Ok(result) => Ok(ResourceRead::Refused(result.status)),
+        Err(SessionError::Io(error))
+            if error
+                .get_ref()
+                .is_some_and(|source| source.is::<FrameBoundaryEof>()) =>
+        {
+            Ok(ResourceRead::Disconnected)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) struct WheelCapture<'a> {
@@ -51,14 +93,14 @@ impl WheelCapture<'_> {
         session: &mut Session<impl SessionStream>,
         name: &str,
         receipt: &[u8],
-    ) -> TestResult<wheel::WheelAllocationReply> {
+    ) -> TestResult<(wheel::WheelAllocationReply, Vec<u8>)> {
         (self.write)(&format!("{}-{name}-receipt.bin", self.row), receipt)?;
         let current = send_wheel(session, &format!("{name} current Wheel"), WHEEL_QUERY).await?;
         (self.write)(&format!("{}-{name}-wheel.bin", self.row), &current)?;
         let current = wheel::decode_wheel_reply(&current)
             .map_err(|error| format!("{name} current Wheel: {error:?}"))?;
-        self.atelier(session, name, true).await?;
-        Ok(current)
+        let atelier = self.atelier(session, name, true).await?;
+        Ok((current, atelier))
     }
 
     pub(super) async fn atelier(
@@ -66,7 +108,7 @@ impl WheelCapture<'_> {
         session: &mut Session<impl SessionStream>,
         name: &str,
         keep: bool,
-    ) -> TestResult {
+    ) -> TestResult<Vec<u8>> {
         let atelier = session
             .gated_command(
                 wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
@@ -83,7 +125,7 @@ impl WheelCapture<'_> {
                 &atelier.payload,
             )?;
         }
-        Ok(())
+        Ok(atelier.payload)
     }
 
     pub(super) async fn resources(
@@ -91,49 +133,34 @@ impl WheelCapture<'_> {
         session: &mut Session<impl SessionStream>,
         name: &str,
         keep: bool,
-    ) -> TestResult {
+    ) -> TestResult<Option<ResourceRead>> {
         if !session.is_selected(atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1) {
-            return Ok(());
+            return Ok(None);
         }
-        match session
+        let result = session
             .gated_command(
                 atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
                 atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
                 &atelier::resources::encode_query(),
             )
-            .await
-        {
-            Ok(result) if accepted(result.status) => {
+            .await;
+        let read = classify_resource_read(result)?;
+        match &read {
+            ResourceRead::Balances(bytes) => {
                 if keep {
-                    (self.write)(
-                        &format!("{}-{name}-resources.bin", self.row),
-                        &result.payload,
-                    )?;
+                    (self.write)(&format!("{}-{name}-resources.bin", self.row), bytes)?;
                 }
             }
-            Ok(result) => (self.diagnostic)(&format!(
-                "{}_CLIENT_RESOURCE_REFUSED operation={name} status={:?}",
-                self.row.to_ascii_uppercase(),
-                result.status
+            ResourceRead::Refused(status) => (self.diagnostic)(&format!(
+                "{}_CLIENT_RESOURCE_REFUSED operation={name} status={status:?}",
+                self.row.to_ascii_uppercase()
             )),
-            Err(SessionError::Io(error))
-                if matches!(
-                    error.kind(),
-                    ErrorKind::UnexpectedEof
-                        | ErrorKind::ConnectionReset
-                        | ErrorKind::ConnectionAborted
-                        | ErrorKind::BrokenPipe
-                        | ErrorKind::NotConnected
-                ) =>
-            {
-                (self.diagnostic)(&format!(
-                    "{}_CLIENT_RESOURCE_DISCONNECTED operation={name} error={error}",
-                    self.row.to_ascii_uppercase()
-                ));
-            }
-            Err(error) => return Err(error.into()),
+            ResourceRead::Disconnected => (self.diagnostic)(&format!(
+                "{}_CLIENT_RESOURCE_DISCONNECTED operation={name} error={FrameBoundaryEof}",
+                self.row.to_ascii_uppercase()
+            )),
         }
-        Ok(())
+        Ok(Some(read))
     }
 }
 
