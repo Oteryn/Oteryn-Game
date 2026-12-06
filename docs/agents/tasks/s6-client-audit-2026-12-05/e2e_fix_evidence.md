@@ -17,7 +17,7 @@ Test-only repair of the four P1 classes reviewed on `401d6ab44b5f361f5e2260faabc
 | L11-134 | blocked | no production-entry test: reducer is fed injected revisions without wire admission or tracking state |
 | L11-136 | blocked | no production-entry test: reducer receives one injected receipt with an already-claimed wall |
 | L11-138 | blocked | no production-entry test: reducer receives injected moved and empty responses without duplicate wire delivery |
-| L11-139 | 302 | Daily Boost reducer regresses to the delayed reset epoch. reducer-level only |
+| L11-139 | `apps/client/src/play/audit_c10_tests.rs:54` | Daily Boost reducer regresses to the delayed reset epoch. reducer-level only |
 | L11-150 | blocked | no production-entry test: reducer receives invalid delayed bytes rather than a valid stale wire role list |
 | L11-153 | blocked | no production-entry test: reducer receives an empty result without a pending wire request or hazards |
 
@@ -30,7 +30,7 @@ L11-102 is blocked: no production-entry test exists because a retired `Outbox` c
 | L04-009 | `e2e_coverage_c08.json:51` | Blocked: after reply loss the owner has no switch destination or recovery lookup. |
 | L12-206 | blocked | no production-entry test: replay uses a fresh-session command instead of an old-generation wire reply |
 | L12-177 | blocked | no production-entry test: independent sessions bypass owner queue cancellation and retry |
-| L12-217 | `apps/client/src/play/tests_audit.rs:476` | Actual Wheel commands read, resolve, and refresh a reshape offer over a scripted peer. The peer drops the resolution reply; re-entry projects the settled gem, revision, and funds with no second resolution command. reducer-level only |
+| L12-217 | `apps/client/src/play/tests_audit.rs:243` | Actual Wheel commands read, resolve, and refresh a reshape offer over a scripted peer. The peer drops the resolution reply; re-entry projects the settled gem, revision, and funds with no second resolution command. reducer-level only |
 | L09-018 | `e2e_coverage_r03.json:11` | Newly blocked: needs a durable committed house transfer with a lost reply and an authoritative destination lookup. |
 | L13-283 | blocked | no production-entry test: client ACK assertion does not exercise server RTT sampling or visible latency |
 | L13-284 | `e2e_coverage_c04.json:21` | Blocked: stale ack accounting belongs to the server's private liveness handler. The client harness does not exercise it. |

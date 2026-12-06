@@ -4,11 +4,9 @@
 //! encoded server result through a production reducer; the audit defect inventory says what the
 //! richer typed projection must eventually provide.
 
-use crate::play::play_channel;
 use oteryn_client_runtime::{
     cyclopedia_map as map_wire,
     raw_feature::{CommandStatus, GatedCommandResult},
-    server_mechanic::ServerMechanicResponse,
 };
 use oteryn_client_ui::cyclopedia_map::{Intent, Panel};
 

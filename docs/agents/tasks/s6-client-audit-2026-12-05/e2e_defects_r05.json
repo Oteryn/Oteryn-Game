@@ -15,7 +15,7 @@
  },
  {
   "id": "L11-023",
-  "test": "apps/client/src/play/tests.rs::negotiated_resources_handoff_discards_delayed_old_generation_condition_observed_defect_l11_023",
+  "test": "apps/client/src/play/tests_audit_resources.rs::negotiated_resources_handoff_discards_delayed_old_generation_condition_observed_defect_l11_023",
   "observed": "A delayed old-generation condition result is accepted after handoff and replaces the two-condition new-generation snapshot.",
   "expected": "Every negotiated current-generation resource is rendered once and the delayed old-generation condition is absent.",
   "result": "reducer"

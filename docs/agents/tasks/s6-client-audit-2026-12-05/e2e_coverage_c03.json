@@ -43,7 +43,7 @@
  },
  {
   "id": "L13-270",
-  "test": "play::tests::authoritative_condition_rest_and_battle_instinct_snapshots_supersede_stale_pushes",
+  "test": "play::tests::tests_audit_resources::authoritative_condition_rest_and_battle_instinct_snapshots_supersede_stale_pushes",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Encoded authoritative snapshots converge each HUD status owner to the final value."
  },
@@ -61,7 +61,7 @@
  },
  {
   "id": "L13-274",
-  "test": "play::tests::resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values_observed_defect_l13_274",
+  "test": "play::tests::tests_audit_resources::resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values_observed_defect_l13_274",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. The balance query response has neither resource-kind nor revision metadata, so an older refresh overwrites the new value."
  },

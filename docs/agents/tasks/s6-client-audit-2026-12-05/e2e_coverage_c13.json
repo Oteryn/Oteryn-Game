@@ -1,7 +1,7 @@
 [
  {
   "id": "L11-155",
-  "test": "features::feature_0031_tutorial_notices::tests::play::notices_present_once_and_only_persistent_warning_replays_after_reconnect",
+  "test": "oteryn_client::play::tests::feature_0031_tutorial_notices::notices_present_once_and_only_persistent_warning_replays_after_reconnect",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Protocol-encoded transient notice and persistent countdown traverse the play reducer across a fresh connection."
  },
@@ -30,25 +30,25 @@
  },
  {
   "id": "L13-246",
-  "test": "features::feature_0006_world_spatial_entities::tests::play::creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light_observed_defect_l13_246",
+  "test": "oteryn_client::play::tests::feature_0006_world_spatial_entities::creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light_observed_defect_l13_246",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Build-gate-safe assertion records that an unsequenced delayed presentation overwrites the newer creature light."
  },
  {
   "id": "L13-264",
-  "test": "features::feature_0199_cyclopedia_character::tests::play::donor_offence_sentinels_have_one_label_and_unit",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::donor_offence_sentinels_have_one_label_and_unit",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Command 388 and its encoded combat reply traverse the real cyclopedia adapter."
  },
  {
   "id": "L13-265",
-  "test": "features::feature_0199_cyclopedia_character::tests::play::donor_defence_sentinels_have_one_label_and_unit",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::donor_defence_sentinels_have_one_label_and_unit",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Command 388 and its encoded combat reply traverse the real cyclopedia adapter."
  },
  {
   "id": "L13-266",
-  "test": "features::feature_0199_cyclopedia_character::tests::play::donor_miscellaneous_sentinels_have_one_label_and_unit",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::donor_miscellaneous_sentinels_have_one_label_and_unit",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Command 388 and its encoded combat reply traverse the real cyclopedia adapter."
  },

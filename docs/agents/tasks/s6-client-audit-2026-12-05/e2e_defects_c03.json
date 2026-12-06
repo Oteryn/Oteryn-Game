@@ -43,7 +43,7 @@
  },
  {
   "id": "L13-274",
-  "test": "resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values_observed_defect_l13_274",
+  "test": "apps/client/src/play/tests_audit_resources.rs::resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values_observed_defect_l13_274",
   "observed": "An older encoded balance response overwrites bank gold 900 with 100; the response contains no resource kind or revision.",
   "expected": "Every resource balance is kind- and revision-keyed and all open panels reject older values.",
   "result": "reducer"

@@ -54,13 +54,13 @@
  },
  {
   "id": "L13-316",
-  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316",
+  "test": "oteryn_client::play::tests::feature_local_reference_preferences::screenshots::level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Final level progress captures once in-session; reconnect has no durable typed level-up event to recover."
  },
  {
   "id": "L13-317",
-  "test": "oteryn_client::play::features::local_reference_preferences::tests::screenshots::reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observed_defect_l13_317",
+  "test": "oteryn_client::play::tests::feature_local_reference_preferences::screenshots::reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observed_defect_l13_317",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. The final skill state is reduced, but no typed skill-up banner frame exists to correlate across reordering."
  },

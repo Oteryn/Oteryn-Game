@@ -24,7 +24,7 @@
  },
  {
   "id": "L11-023",
-  "test": "apps/client/src/play/tests.rs::negotiated_resources_handoff_discards_delayed_old_generation_condition_observed_defect_l11_023",
+  "test": "apps/client/src/play/tests_audit_resources.rs::negotiated_resources_handoff_discards_delayed_old_generation_condition_observed_defect_l11_023",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. The condition reducer is reset on handoff but a delayed old command result has no generation fence and replaces the new snapshot."
  },
