@@ -266,16 +266,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TaskBoardReply::Rejected;
         }
         let fee_change = if action == TaskBoardAction::BuyTalisman {
+            // A failed fee pre-read stops the purchase before the writer is called.
             let backpack = match self
                 .root
                 .read_character_backpack(self.character, fence.character_id)
                 .await
             {
                 Ok(backpack) => backpack,
-                Err(crate::durability::item_transfer::ItemTransferError::Unavailable(error)) => {
-                    super::flag_checkout(error);
-                    return TaskBoardReply::Unavailable;
-                }
                 Err(_) => return TaskBoardReply::Rejected,
             };
             let runtime = self.runtime.lock().await;
