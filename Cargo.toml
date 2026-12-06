@@ -91,7 +91,7 @@ base64 = "=0.22.1"
 console-subscriber = { version = "=0.5.0", default-features = false }
 cap-fs-ext = "=4.0.3"
 cap-std = "=4.0.3"
-ed25519-dalek = { version = "=2.2.0", default-features = false }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
 pollster = { version = "=1.0.3", default-features = false }
 crossterm = "=0.29.0"
 ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }
