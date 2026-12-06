@@ -278,6 +278,7 @@ mod tests {
                         cooldown_groups: vec![2],
                         rune_item: None,
                         needs_direction: None,
+                        target_or_direction: None,
                     },
                     vocations: 1 << 9,
                     premium: true,

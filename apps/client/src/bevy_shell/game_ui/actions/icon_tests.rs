@@ -88,6 +88,7 @@ fn action_slot_spell_art_waits_for_a_loaded_in_bounds_cell() -> TestResult {
         cooldown_groups: vec![1],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     let light_healing = SpellCatalogEntry {
         cast_index: 2,
