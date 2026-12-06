@@ -402,6 +402,7 @@ fn detailed_spellbook_learned_only_filters_rows_and_selection() -> Result {
         cooldown_groups: vec![1],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     let learned = oteryn_session::spell_catalog::SpellCatalogEntry {
         cast_index: 20,
