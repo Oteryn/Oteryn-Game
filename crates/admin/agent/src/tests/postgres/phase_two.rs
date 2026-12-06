@@ -152,6 +152,7 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let result = serde_json::to_value(result)?;
     assert_eq!(result["rows"], json!([]));
     assert!(result["watermark"].is_null());
+    assert_gold_coverage(pool, &read_pool, &config, &policy).await?;
     read_pool.close().await;
     let agent_pool = PgPoolOptions::new()
         .max_connections(2)
@@ -257,6 +258,105 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let state:(bool,i64,i64)=sqlx::query_as("SELECT acknowledged_at IS NULL,(SELECT count(*) FROM admin_idempotency WHERE admin_operation_id=$2::uuid),(SELECT count(*) FROM admin_command_ledger WHERE admin_operation_id=$2::uuid) FROM admin_diagnostic_alerts WHERE alert_id=$1::uuid").bind(&rollback_alert).bind(&r.admin_operation_id).fetch_one(pool).await?;
     assert_eq!(state, (true, 0, 0));
     agent_pool.close().await;
+    Ok(())
+}
+
+async fn assert_gold_coverage(
+    pool: &sqlx::PgPool,
+    read_pool: &sqlx::PgPool,
+    config: &crate::config::Config,
+    policy: &crate::policy::Policy,
+) -> Result<(), WireError> {
+    // Historical facts for the read executor, independent of the writer cases.
+    pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        r"
+        BEGIN;
+        SET LOCAL session_replication_role = replica;
+        UPDATE game_gold_movement_coverage SET coverage_start='2026-01-01T01:00:00Z';
+        COMMIT;
+        INSERT INTO game_gold_movements(world_id,occurred_at,source,direction,operation_id,
+            character_id,account_id,total_gold_units,bank_debit_gold_units)
+        SELECT w,at::timestamptz,source,direction,uuidv7(),'{CHARACTER}','{ACCOUNT}',amount,0
+        FROM (VALUES
+            ('{WORLD}'::uuid,'2026-01-01T02:30:00Z','NPC_TRADE','SOURCE',15),
+            ('{WORLD}'::uuid,'2026-01-01T02:40:00Z','NPC_TRADE','SINK',35),
+            ('{WORLD}'::uuid,'2026-01-01T02:45:00Z','MARKET','TRANSFER_IN',25),
+            ('{WORLD}'::uuid,'2026-01-01T03:00:00Z','NPC_TRADE','SINK',500),
+            ('{OTHER_WORLD}'::uuid,'2026-01-01T02:59:00Z','NPC_TRADE','SINK',999)
+        ) sample(w,at,source,direction,amount);
+    "
+    ))))
+    .await?;
+    let expected_row = json!({
+        "bucket_start":"2026-01-01T02:00:00.000000Z",
+        "source":"NPC_TRADE","minted_gold":"15","burned_gold":"35"
+    });
+    let mut r = request()?;
+    r.operation = Operation::AnalyticsQuery.name().into();
+    r.target = serde_json::from_value(json!({"world_id":WORLD}))?;
+    for (source, from, to, completeness, rows, watermark) in [
+        (
+            Some("NPC_TRADE"),
+            "2026-01-01T02:00:00Z",
+            "2026-01-01T03:00:00Z",
+            "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
+            json!([expected_row.clone()]),
+            Some("2026-01-01T02:40:00.000000Z"),
+        ),
+        (
+            Some("NPC_TRADE"),
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T03:00:00Z",
+            "PARTIAL",
+            json!([expected_row.clone()]),
+            Some("2026-01-01T02:40:00.000000Z"),
+        ),
+        (
+            Some("NPC_TRADE"),
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T01:00:00Z",
+            "PARTIAL",
+            json!([]),
+            None,
+        ),
+        (
+            Some("ADMIN"),
+            "2026-01-01T02:00:00Z",
+            "2026-01-01T03:00:00Z",
+            "PARTIAL",
+            json!([]),
+            None,
+        ),
+        (
+            None,
+            "2026-01-01T02:00:00Z",
+            "2026-01-01T03:00:00Z",
+            "PARTIAL",
+            json!([expected_row]),
+            Some("2026-01-01T02:45:00.000000Z"),
+        ),
+    ] {
+        r.params = json!({
+            "query_id":"gold_sources_sinks", "params":{"source":source},
+            "from":from, "to":to, "grain":"hour"
+        });
+        let result = crate::read::execute(
+            Operation::AnalyticsQuery,
+            &r,
+            config,
+            policy,
+            Some(read_pool),
+            None,
+            tokio::time::Instant::now() + std::time::Duration::from_secs(10),
+        )
+        .await
+        .map_err(code)?;
+        let result = serde_json::to_value(result)?;
+        Operation::AnalyticsQuery.validate_result(&result)?;
+        assert_eq!(result["completeness"], completeness);
+        assert_eq!(result["rows"], rows);
+        assert_eq!(result["watermark"], json!(watermark));
+    }
     Ok(())
 }
 

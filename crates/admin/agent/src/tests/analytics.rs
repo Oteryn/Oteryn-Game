@@ -2,9 +2,10 @@ use oteryn_admin_contracts::{ErrorCode, WireError};
 use serde_json::json;
 
 #[test]
-fn analytics_all_six_validate_parameters_and_reject_unanswerable_snapshots() -> Result<(), WireError>
-{
+fn analytics_all_seven_validate_parameters_and_reject_unanswerable_snapshots()
+-> Result<(), WireError> {
     for (id, filters) in [
+        ("gold_sources_sinks", json!({"source":"ADMIN"})),
         ("gold_supply", json!({})),
         ("item_supply_by_type", json!({"item_type_id":3031})),
         ("market_price_series", json!({"item_type_id":3031})),
@@ -39,10 +40,10 @@ fn analytics_all_six_validate_parameters_and_reject_unanswerable_snapshots() -> 
             );
         }
     }
-    let source = json!({"query_id":"gold_sources_sinks","params":{},"from":"2026-11-05T00:00:00Z","to":"2026-11-06T00:00:00Z","grain":"day"});
+    let source = json!({"query_id":"gold_sources_sinks","params":{"source":false},"from":"2026-11-05T00:00:00Z","to":"2026-11-06T00:00:00Z","grain":"day"});
     assert_eq!(
         crate::read::analytics::validate(&source, super::NOW).err(),
-        Some(ErrorCode::AdmUnknownOperation)
+        Some(ErrorCode::AdmInvalidParams)
     );
     Ok(())
 }

@@ -12,13 +12,11 @@ pub(crate) struct Query {
     to: String,
     item: Option<i64>,
     npc: Option<String>,
+    source: Option<String>,
     limit: i64,
 }
 
 pub(crate) fn validate(params: &Value, now: i64) -> Result<Query, E> {
-    if params["query_id"] == "gold_sources_sinks" {
-        return Err(E::AdmUnknownOperation);
-    }
     let _: AnalyticsQueryParams = parse(params)?;
     let text = |key: &str| {
         params[key]
@@ -60,6 +58,7 @@ pub(crate) fn validate(params: &Value, now: i64) -> Result<Query, E> {
         to,
         item,
         npc,
+        source: params["params"]["source"].as_str().map(String::from),
         limit: params["params"]["limit"].as_i64().unwrap_or(100),
     })
 }
@@ -90,6 +89,16 @@ pub(super) async fn execute(
         return Err(E::AdmTargetUnavailable);
     }
     let age = u32::try_from((now - launched) / 86400).map_err(|_| E::AdmInternal)?;
+    let context = EconomyContext {
+        world_id: world.to_string(),
+        world_age_days: age,
+        active_characters: None,
+        ruleset_revision: context.ruleset_revision.clone(),
+        content_revision: context.content_revision.clone(),
+    };
+    if q.id == "gold_sources_sinks" {
+        return gold_sources_sinks(conn, world_id, &q, params, context).await;
+    }
     let bucket: String = sqlx::query_scalar("SELECT to_char(date_trunc($1::text,transaction_timestamp()) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') LIMIT 1")
         .bind(&q.grain).fetch_one(&mut *conn).await.map_err(db_error)?;
     let current = ["gold_supply", "item_supply_by_type", "top_wealth"].contains(&q.id.as_str());
@@ -152,19 +161,84 @@ pub(super) async fn execute(
         };
         source.map(stamp).transpose()?
     };
-    build_result(
-        &q.id,
-        params,
-        watermark,
-        EconomyContext {
-            world_id: world.to_string(),
-            world_age_days: age,
-            active_characters: None,
-            ruleset_revision: context.ruleset_revision.clone(),
-            content_revision: context.content_revision.clone(),
-        },
-        rows,
+    build_result(&q.id, params, watermark, context, rows)
+}
+
+async fn gold_sources_sinks(
+    conn: &mut PgConnection,
+    world: Uuid,
+    query: &Query,
+    params: &Value,
+    context: EconomyContext,
+) -> Result<AnalyticsQueryResult, E> {
+    let (complete, watermark): (bool, Option<String>) = sqlx::query_as(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM admin_read.analytics_gold_movement_coverage c
+               WHERE c.source = $4 AND c.coverage_start <= $2::text::timestamptz
+                 AND $3::text::timestamptz <= transaction_timestamp()
+           ), (
+               SELECT to_char(m.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+               FROM admin_read.analytics_gold_movements m
+               WHERE m.world_id = $1 AND m.occurred_at < $3::text::timestamptz
+                 AND ($4::text IS NULL OR m.source = $4)
+               ORDER BY m.occurred_at DESC, m.id DESC LIMIT 1
+           )"#,
     )
+    .bind(world)
+    .bind(&query.from)
+    .bind(&query.to)
+    .bind(&query.source)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db_error)?;
+
+    let rows: Vec<Json<Value>> = sqlx::query_scalar(
+        r#"WITH totals AS (
+               SELECT date_trunc($5::text, m.occurred_at, 'UTC') AS bucket, m.source,
+                      coalesce(sum(m.total_gold_units) FILTER (WHERE m.direction = 'SOURCE'), 0) AS minted,
+                      coalesce(sum(m.total_gold_units) FILTER (WHERE m.direction = 'SINK'), 0) AS burned
+               FROM admin_read.analytics_gold_movements m
+               JOIN admin_read.analytics_gold_movement_coverage c USING (source)
+               WHERE m.world_id = $1 AND m.occurred_at >= $2::text::timestamptz
+                 AND m.occurred_at >= c.coverage_start AND m.occurred_at < $3::text::timestamptz
+                 AND ($4::text IS NULL OR m.source = $4)
+                 AND m.direction IN ('SOURCE', 'SINK')
+               GROUP BY bucket, m.source
+           )
+           SELECT jsonb_build_object(
+               'bucket_start', to_char(bucket AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+               'source', source, 'minted_gold', minted::text, 'burned_gold', burned::text
+           )
+           FROM totals ORDER BY bucket, source LIMIT 10001"#,
+    )
+    .bind(world)
+    .bind(&query.from)
+    .bind(&query.to)
+    .bind(&query.source)
+    .bind(&query.grain)
+    .fetch_all(conn)
+    .await
+    .map_err(db_error)?;
+    if rows.len() > 10_000 {
+        return Err(E::AdmLimitExceeded);
+    }
+
+    // An unfiltered request also covers sources with no writer yet.
+    let completeness = if complete {
+        Completeness::ProvenCompleteForDeclaredDurableScope
+    } else {
+        Completeness::Partial
+    };
+    serde_json::from_value(json!({
+        "query_id": query.id,
+        "filters": params,
+        "metric_revision": "adm-c2-fee-npc-market-ledger-v1",
+        "watermark": watermark,
+        "completeness": completeness,
+        "context": context,
+        "rows": rows,
+    }))
+    .map_err(|_| E::AdmInternal)
 }
 
 pub(crate) fn build_result(
