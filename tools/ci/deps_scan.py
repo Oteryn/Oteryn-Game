@@ -18,6 +18,16 @@ NETWORK_BUDGET_SECONDS = 600
 REQUEST_TIMEOUT_SECONDS = 5
 # crates.io crawler policy: at most one request per second.
 REQUEST_INTERVAL_SECONDS = 1.0
+# Advisories that cargo audit still reports and that are accepted with a reason.
+# Remove an entry when the lock file no longer contains the affected version.
+KNOWN_ADVISORIES = (
+    ("RUSTSEC-2026-0386", "tokio",
+     "the vulnerable AsyncFd API is not called; the vendored tokio fork is removed by "
+     "FORK-REMOVE, which moves the workspace to tokio 1.54.1"),
+    ("RUSTSEC-2026-0459", "libsqlite3-sys",
+     "the sqlx sqlite feature is off, so the crate is only in the lock file and not "
+     "built; a later sqlx bump drops it"),
+)
 
 
 def version_tuple(version):
@@ -179,6 +189,9 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny):
     lines.extend(f"- `{name}`: {message}" for name, message in errors)
     if not errors:
         lines.append("- None.")
+    lines.extend(["", "## Known accepted advisories", ""])
+    lines.extend(f"- `{advisory}` (`{crate}`): {reason}."
+                 for advisory, crate, reason in KNOWN_ADVISORIES)
     for heading, contents in (("cargo audit", audit), ("cargo deny check advisories", deny)):
         lines.extend(["", f"## {heading}", "", "```text", contents.rstrip() or "No output.", "```"])
     return "\n".join(lines) + "\n"
