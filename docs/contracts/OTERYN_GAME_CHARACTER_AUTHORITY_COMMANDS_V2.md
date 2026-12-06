@@ -157,10 +157,13 @@ Every other character service command is refused with
 `CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check.
 
 Automatic finalization is not a command and has no command receipt: Game
-records a `FINALIZE` change without an operation id and emits a private
-`DELETED` tombstone on the services feed
-(`apps/game-server/migrations/2833_character_service_projection.sql`). LCFA
-omits the finalized character; the private services feed keeps the tombstone.
+records a `FINALIZE` change without an operation id
+(`crates/gameplay/durability/src/durability/character_services.rs:133-166`) and emits a
+private `DELETED` tombstone on the services feed
+(`apps/game-server/migrations/2833_character_service_projection.sql:31-49`). LCFA
+omits the finalized character
+(`crates/gameplay/durability/src/durability/account_characters_projection.rs:32-47`);
+the private services feed keeps the tombstone.
 A refused cancel after finalization stores its REJECTED receipt like any other
 decision. Subject to the process/incarnation and recovery fences, that stored
 receipt is replayed byte-for-byte unless its durable publication stop applies.
