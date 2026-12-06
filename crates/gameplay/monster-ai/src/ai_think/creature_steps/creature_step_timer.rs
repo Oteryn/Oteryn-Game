@@ -1,5 +1,6 @@
 //! DEADLINE_STATE steps: one pending deadline per exact actor, cancelled on idle/refusal.
 use super::*;
+use std::collections::BTreeSet;
 
 use crate::ai_think::behaviour_profile::CreatureBehaviourProfile;
 use crate::ai_think::targeting::{self, TargetCandidate};
@@ -15,6 +16,7 @@ pub(in crate::ai_think) struct CurrentStepMap<'a> {
     pub view: &'a MonsterMap,
     pub content: &'a crate::content::native_gameplay::NativeGameplayState,
     pub resolved: Option<(ExactActorRef, bool)>,
+    pub deferred: &'a BTreeSet<u32>,
 }
 
 use crate::movement::speed::creature_step_duration;
@@ -80,9 +82,12 @@ impl CreatureAiTable {
                 fence,
                 |actor| runtime.contains_live_creature(actor),
                 |_, actor| {
-                    if !std::mem::take(&mut first) {
+                    if !first
+                        || current.is_some_and(|map| map.deferred.contains(&actor.actor_local_id()))
+                    {
                         return false;
                     }
+                    first = false;
                     let Some(map) = current else { return true };
                     if map.resolved.is_some_and(|(ready, _)| ready == actor) {
                         return true;

@@ -94,6 +94,10 @@ pub async fn monster_ground_matching_stack(
     let fully_merged = sqlx::query_scalar(
         "SELECT i.quantity <= $3-r.quantity FROM game_item_instances i, game_item_instances r
          WHERE i.item_instance_id=encode($1,'hex')::uuid AND r.item_instance_id=encode($2,'hex')::uuid
+           AND EXISTS (SELECT 1 FROM game_monster_item_push_stack_profiles p
+                        WHERE (p.definition_family,p.definition_key,p.definition_revision)
+                            = (i.definition_family,i.definition_production_key,i.definition_revision_ref)
+                          AND p.stack_maximum=$3)
            AND i.lifecycle=1 AND r.lifecycle=1 AND r.quantity < $3 AND i.quantity <= $3
            AND game_monster_item_push_movable(r.item_instance_id)
            AND (game_monster_item_push_attributes(i.item_instance_id)-'15')
@@ -192,7 +196,7 @@ pub async fn push_monster_ground_items_in_transaction(
               FROM game_monster_item_push_open(
                   $1, encode($2,'hex')::uuid, $3::text::numeric, $4, $5, $6::text::numeric, $7::text::numeric,
                   encode($8,'hex')::uuid, $9::text::numeric, $10, $11, $12, $13,
-                  encode($14,'hex')::uuid, $15::text::numeric, $16, $17)",
+                  encode($14,'hex')::uuid, $15::text::numeric, $16, $17, $18::text::numeric)",
         )
         .bind(assignment_scope_key(scope).as_slice())
         .bind(fact.node_id().as_bytes().as_slice())
@@ -211,6 +215,7 @@ pub async fn push_monster_ground_items_in_transaction(
         .bind(receiver_revision)
         .bind(maximum)
         .bind([item.blocks_movement, item.blocks_projectile, item.immovable_block_solid].as_slice())
+        .bind(generation.to_string())
         .fetch_one(&mut **tx)
         .await?;
         let transaction = uuid_text(&row.try_get::<String, _>("transaction_id")?)

@@ -2,7 +2,7 @@
 mod monster_push;
 #[cfg(test)]
 mod movement_script_tests;
-pub use monster_push::MonsterPushStep;
+pub use monster_push::{MonsterPushPreparation, MonsterPushStep};
 mod prepared;
 mod source_close_spawn;
 mod source_ground_step;
@@ -1024,6 +1024,15 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         self.capture_source_ground_tile(runtime, at, items)
             .await
             .ok_or(SpellItemError::Rejected("current source ground tile"))?;
+        self.qualify_tile_with_items(runtime, at, items).await
+    }
+
+    async fn qualify_tile_with_items(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        at: MovementLocalPosition,
+        items: &crate::durability::spell_items_abi::DurableTileItems,
+    ) -> Result<Option<Tile>, SpellItemError> {
         let static_owner =
             crate::native_world_read::qualified_static_owner(self.room, runtime, self.objects)
                 .map_err(|_| SpellItemError::Rejected("current static tile owner"))?;

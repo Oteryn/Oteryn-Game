@@ -3,10 +3,11 @@ use super::creature_step_timer::CurrentStepMap;
 use super::*;
 use crate::ai_think::{ThinkOccurrence, profile_schedule::decision_occurrence};
 use crate::durability::spell_item_transaction::SpellItemError;
-use crate::movement::monster_map::CurrentMonsterMap;
+use crate::movement::monster_map::{CurrentMonsterMap, MonsterPushPreparation};
 use crate::movement::path_search::PathOccupancy;
 use crate::movement::path_search::current_path::{PathTileReader, measured_current_route};
 use oteryn_simulation_determinism::deterministic_decision_u64;
+use std::collections::BTreeSet;
 
 struct PathRead<'a, 'tx, 'db> {
     map: &'a mut CurrentMonsterMap<'tx, 'db>,
@@ -245,6 +246,7 @@ impl CreatureAiTable {
             return Ok(None);
         }
         let mut resolved = None;
+        let mut deferred = BTreeSet::new();
         while let Some(step) = self.fire_steps_through(
             runtime,
             cells,
@@ -253,6 +255,7 @@ impl CreatureAiTable {
                 view: map.view(),
                 content: map.push_content(),
                 resolved,
+                deferred: &deferred,
             }),
             source,
             map.view(),
@@ -270,7 +273,7 @@ impl CreatureAiTable {
                 sequence: motion.seen_think,
             });
             let sequence = motion.step_sequence;
-            let ready = map
+            let preparation = map
                 .prepare_monster_push(
                     runtime,
                     step,
@@ -305,17 +308,29 @@ impl CreatureAiTable {
             if !map.view().matches(runtime) {
                 return Ok(None);
             }
+            let ready = match preparation {
+                MonsterPushPreparation::Ready => true,
+                MonsterPushPreparation::Blocked => false,
+                MonsterPushPreparation::DeferredLanding(_) => {
+                    // Keep the original timer queued and select the next actor
+                    // in deadline order. A later pass can reread this landing.
+                    deferred.insert(step.actor.actor_local_id());
+                    continue;
+                }
+            };
             resolved = Some((step.actor, ready));
         }
         let next = self
             .entries
             .values()
+            .filter(|entry| !deferred.contains(&entry.state.actor.actor_local_id()))
             .filter_map(|entry| entry.motion.due)
             .min();
-        if self
-            .entries
-            .values()
-            .any(|entry| entry.motion.pending.is_some())
+        if !deferred.is_empty()
+            || self
+                .entries
+                .values()
+                .any(|entry| entry.motion.pending.is_some())
         {
             let window = (now / crate::movement::path_budget::PATH_WINDOW_US)
                 .checked_add(1)

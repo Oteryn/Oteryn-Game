@@ -7,7 +7,7 @@ use crate::durability::item_loop_move::{
     monster_ground_matching_stack, monster_ground_step_committed,
     push_monster_ground_items_in_transaction,
 };
-use crate::durability::spell_items_abi::DurableTileItem;
+use crate::durability::spell_items_abi::{DurableTileItem, DurableTileItems};
 
 #[derive(Clone, Copy)]
 pub struct MonsterPushStep {
@@ -100,10 +100,21 @@ fn push_destination(
     })
 }
 
-enum ItemPush {
-    Clear,
+pub enum MonsterPushPreparation {
+    Ready,
     Blocked,
-    AwaitingCommit,
+    DeferredLanding(SpellItemError),
+}
+
+enum ItemPushError {
+    Landing(SpellItemError),
+    Other(SpellItemError),
+}
+
+impl From<SpellItemError> for ItemPushError {
+    fn from(error: SpellItemError) -> Self {
+        Self::Other(error)
+    }
 }
 
 impl CurrentMonsterMap<'_, '_> {
@@ -113,23 +124,37 @@ impl CurrentMonsterMap<'_, '_> {
         step: MonsterPushStep,
         creature_directions: impl Fn(ExactActorRef) -> Option<[CardinalStep; 4]>,
         now: u64,
-    ) -> Result<bool, SpellItemError> {
+    ) -> Result<MonsterPushPreparation, SpellItemError> {
         if !self.validate_transaction(runtime).await
             || push_destination(step.before.position(), step.direction) != Some(step.next)
             || runtime.read_actor_position(step.actor) != Ok(step.before)
             || runtime.native_callback_movement_locked(step.actor) != Ok(false)
             || runtime.native_summon_role(step.actor) != Ok(None)
         {
-            return Ok(false);
+            return Ok(MonsterPushPreparation::Blocked);
         }
         if step.items {
-            match self.push_items(runtime, step).await? {
-                ItemPush::Clear => {}
-                ItemPush::Blocked => return Ok(false),
-                ItemPush::AwaitingCommit => {
-                    self.ground_push_written = true;
-                    return Ok(true);
+            let source = self.read_items(runtime, step.next).await?;
+            if source
+                .items
+                .iter()
+                .any(|item| item.blocks_movement || item_blocks_path(self.room, item))
+            {
+                let key = MonsterGroundStep {
+                    actor: step.actor,
+                    position_revision: step.before.revision(),
+                    due_us: step.due_us,
+                };
+                // A retained step may resume only after qualifying its current
+                // path. It can't transfer another cohort for the same timer.
+                if monster_ground_step_committed(self.tx, self.authority, key, &source.target)
+                    .await?
+                {
+                    return Ok(MonsterPushPreparation::Blocked);
                 }
+                return self
+                    .prepare_item_transfers(runtime, step, key, &source)
+                    .await;
             }
         }
         if step.creatures && runtime.position_occupied_by_other(step.actor, step.next) == Ok(true) {
@@ -146,35 +171,67 @@ impl CurrentMonsterMap<'_, '_> {
             self.push_creatures(runtime, step, creature_directions, now);
         }
         Ok(
-            self.view.matches(runtime)
-                && runtime.read_actor_position(step.actor) == Ok(step.before),
+            if self.view.matches(runtime)
+                && runtime.read_actor_position(step.actor) == Ok(step.before)
+            {
+                MonsterPushPreparation::Ready
+            } else {
+                MonsterPushPreparation::Blocked
+            },
         )
+    }
+
+    async fn prepare_item_transfers(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        step: MonsterPushStep,
+        key: MonsterGroundStep,
+        source: &DurableTileItems,
+    ) -> Result<MonsterPushPreparation, SpellItemError> {
+        // A push can transfer several blockers. Keep all tentative receipts
+        // and custody writes together until every landing read is complete.
+        sqlx::query("SAVEPOINT monster_item_push_step")
+            .execute(&mut **self.tx)
+            .await?;
+        let mut moved = Vec::new();
+        let result = self
+            .push_items(runtime, step, key, source, &mut moved)
+            .await;
+        if result.is_err() {
+            sqlx::query("ROLLBACK TO SAVEPOINT monster_item_push_step")
+                .execute(&mut **self.tx)
+                .await?;
+            // Reads during the attempt can have observed its uncommitted writes.
+            self.empty_tiles.clear();
+            self.read_chunks.clear();
+        }
+        sqlx::query("RELEASE SAVEPOINT monster_item_push_step")
+            .execute(&mut **self.tx)
+            .await?;
+        match result {
+            Ok(()) if moved.is_empty() => Ok(MonsterPushPreparation::Blocked),
+            Ok(()) => {
+                for at in moved {
+                    self.view.tiles.remove(&(at.x, at.y, at.floor));
+                }
+                self.ground_push_written = true;
+                Ok(MonsterPushPreparation::Ready)
+            }
+            Err(ItemPushError::Landing(error)) => {
+                Ok(MonsterPushPreparation::DeferredLanding(error))
+            }
+            Err(ItemPushError::Other(error)) => Err(error),
+        }
     }
 
     async fn push_items(
         &mut self,
         runtime: &ChannelRuntimeV1,
         step: MonsterPushStep,
-    ) -> Result<ItemPush, SpellItemError> {
-        let source = self.read_items(runtime, step.next).await?;
-        if !source
-            .items
-            .iter()
-            .any(|item| item.blocks_movement || item_blocks_path(self.room, item))
-        {
-            return Ok(ItemPush::Clear);
-        }
-        let key = MonsterGroundStep {
-            actor: step.actor,
-            position_revision: step.before.revision(),
-            due_us: step.due_us,
-        };
-        // The timer was left pending while its item transfer committed.
-        // On its next pass, qualify the current tile and consume the step
-        // without starting a second transfer for this occurrence.
-        if monster_ground_step_committed(self.tx, self.authority, key, &source.target).await? {
-            return Ok(ItemPush::Blocked);
-        }
+        key: MonsterGroundStep,
+        source: &DurableTileItems,
+        moved: &mut Vec<MovementLocalPosition>,
+    ) -> Result<(), ItemPushError> {
         let directions = match step.direction {
             CardinalStep::East | CardinalStep::West => [CardinalStep::North, CardinalStep::South],
             CardinalStep::North | CardinalStep::South => [CardinalStep::West, CardinalStep::East],
@@ -184,10 +241,9 @@ impl CurrentMonsterMap<'_, '_> {
             CardinalStep::SouthEast => [CardinalStep::South, CardinalStep::East],
         };
         let destinations = directions.map(|direction| push_destination(step.next, direction));
-        let mut moved = 0;
         // Crystal inserts at the front of the down-item list and pushes from its end.
         for item in source.items.iter().rev() {
-            if moved == 20 {
+            if moved.len() == 20 {
                 break;
             }
             let Some(policy) = self.content.item_policy(
@@ -211,8 +267,20 @@ impl CurrentMonsterMap<'_, '_> {
             for at in destinations.into_iter().flatten() {
                 // A failed proof or item read defers the entire step. Only a
                 // proven incompatible or absent tile is another candidate.
-                let items = self.read_items(runtime, at).await?;
-                let Some(tile) = self.read_tile_with_items(runtime, at, &items).await? else {
+                let items = self
+                    .read_items(runtime, at)
+                    .await
+                    .map_err(ItemPushError::Landing)?;
+                // Validate source movement evidence without retaining a
+                // step-in cohort for a transfer which may still roll back.
+                self.read_source_ground_tile(runtime, at, &items)
+                    .await
+                    .map_err(ItemPushError::Landing)?;
+                let Some(tile) = self
+                    .qualify_tile_with_items(runtime, at, &items)
+                    .await
+                    .map_err(ItemPushError::Landing)?
+                else {
                     continue;
                 };
                 if !tile.ground_clear
@@ -239,7 +307,8 @@ impl CurrentMonsterMap<'_, '_> {
                     })
                     && let Some((matched, full)) =
                         monster_ground_matching_stack(self.tx, self.authority, item, top, maximum)
-                            .await?
+                            .await
+                            .map_err(ItemPushError::Landing)?
                 {
                     stack = Some(matched);
                     fully_merged = full;
@@ -259,7 +328,7 @@ impl CurrentMonsterMap<'_, '_> {
                     self.authority,
                     node,
                     key,
-                    &source,
+                    source,
                     &[MonsterGroundPush {
                         item,
                         destination: at,
@@ -267,25 +336,12 @@ impl CurrentMonsterMap<'_, '_> {
                     }],
                 )
                 .await?;
-                self.invalidate_push_tile(at);
-                moved += 1;
+                self.empty_tiles.remove(&items.target.spatial_position);
+                moved.push(at);
                 break;
             }
         }
-        Ok(if moved == 0 {
-            ItemPush::Blocked
-        } else {
-            ItemPush::AwaitingCommit
-        })
-    }
-
-    fn invalidate_push_tile(&mut self, at: MovementLocalPosition) {
-        self.view.tiles.remove(&(at.x, at.y, at.floor));
-        let mut position = Vec::with_capacity(10);
-        position.extend_from_slice(&at.x.to_be_bytes());
-        position.extend_from_slice(&at.y.to_be_bytes());
-        position.extend_from_slice(&at.floor.to_be_bytes());
-        self.empty_tiles.remove(&position);
+        Ok(())
     }
 
     fn push_creatures(
