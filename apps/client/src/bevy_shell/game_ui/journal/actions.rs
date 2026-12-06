@@ -123,33 +123,33 @@ pub(super) fn perform(
         Kind::Previous | Kind::Next => {
             let next = matches!(action.kind, Kind::Next);
             if action.key.tab == Tab::Quests {
-                let pages = model::quest_rows(&quest, state.hide_completed)
-                    .len()
-                    .div_ceil(32)
-                    .max(1);
-                state.quest_page = if next {
-                    state.quest_page.saturating_add(1).min(pages - 1)
-                } else {
-                    state.quest_page.saturating_sub(1)
+                let Some((shown, pages)) = state.displayed_quest_page else {
+                    return false;
                 };
+                if state.quest_page.min(pages - 1) != shown {
+                    return false;
+                }
+                let last = model::visible_quests(&quest, state.hide_completed)
+                    .count()
+                    .div_ceil(model::QUEST_PAGE_SIZE)
+                    .saturating_sub(1);
+                let target = if next {
+                    shown.saturating_add(1)
+                } else {
+                    shown.saturating_sub(1)
+                };
+                state.quest_page = target.min(last);
                 return true;
             }
-            if !book.selected {
-                link.spell_catalog_navigate(next);
-                return true;
+            if book.selected {
+                return state.displayed_spellbook_page.as_ref().is_some_and(
+                    |(filter, page, total)| link.spellbook_page(filter, *page, *total, next),
+                );
             }
-            let current = book.page.as_ref().map_or(0, |p| p.page);
-            let maximum = book.page.as_ref().map_or(0, |p| {
-                u16::try_from(usize::from(p.total).div_ceil(32).saturating_sub(1)).unwrap_or(0)
-            });
-            let page = if book.confirmed_filter.as_ref() != Some(&book.filter) {
-                0
-            } else if next {
-                current.saturating_add(1).min(maximum)
-            } else {
-                current.saturating_sub(1)
-            };
-            return link.spellbook_request(book.filter, page);
+            return state
+                .displayed_catalogue
+                .as_ref()
+                .is_some_and(|displayed| link.spell_catalog_page(displayed, next));
         }
         _ => {}
     }
@@ -164,14 +164,17 @@ pub(super) fn perform(
                     return false;
                 }
                 state.quest_page = 0;
+                state.displayed_quest_page = None;
             }
             Kind::ShowHidden => {
                 link.quest_toggle_hidden_filter();
                 state.quest_page = 0;
+                state.displayed_quest_page = None;
             }
             Kind::Completed => {
                 state.hide_completed = !state.hide_completed;
                 state.quest_page = 0;
+                state.displayed_quest_page = None;
             }
             Kind::Refresh => link.quest_request(&QuestLogQuery::ListOnly),
             Kind::Search | Kind::Sort => {
@@ -187,6 +190,9 @@ pub(super) fn perform(
                 } else {
                     quest.list_sort
                 };
+                if quest.list_search != values.search || quest.list_sort != sort {
+                    state.displayed_quest_page = None;
+                }
                 link.quest_list_options(&values.search, sort);
                 state.quest_page = 0;
             }

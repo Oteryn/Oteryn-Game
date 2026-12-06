@@ -18,6 +18,7 @@ pub(super) struct Gallery {
     title_visible: bool,
     title: Option<&'static str>,
     model: GalleryModel,
+    opening: Option<u64>,
     familiar: Option<u32>,
 }
 impl Gallery {
@@ -40,10 +41,11 @@ impl Gallery {
             .own_titles
             .and_then(|titles| titles.selected)
             .map(|title| title.name());
-        let model = link.cyclopedia_character_panel().gallery;
-        let changed = self.title != title || self.model != model;
+        let (model, opening) = link.outfit_gallery();
+        let changed = self.title != title || self.model != model || self.opening != opening;
         self.title = title;
         self.model = model;
+        self.opening = opening;
         changed
     }
 }
@@ -56,6 +58,11 @@ pub(super) fn activate(action: &Action, link: &crate::play::PlayLink, state: &mu
             gallery.title_visible = !gallery.title_visible;
             if gallery.title_visible && link.character_info_panel().own_titles.is_none() {
                 link.request_own_character_title();
+            }
+        }
+        Action::Page(intent @ (GalleryIntent::GalleryNext | GalleryIntent::GalleryPrevious)) => {
+            if let Some(opening) = gallery.opening {
+                link.outfit_gallery_page(opening, &gallery.model, *intent);
             }
         }
         Action::Page(intent) => {
