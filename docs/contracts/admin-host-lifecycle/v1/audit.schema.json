@@ -65,9 +65,11 @@
     "requester",
     "host_id",
     "node_id",
+    "delegation",
     "seq",
     "status",
     "safe_point",
+    "error",
     "recorded_at",
     "previous_digest"
   ],

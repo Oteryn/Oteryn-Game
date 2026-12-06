@@ -74,7 +74,9 @@
     "status",
     "state",
     "safe_point",
+    "error",
     "audit_id",
+    "impact",
     "recorded_at",
     "signer_key_id",
     "signature"
@@ -445,8 +447,10 @@
         "host_id",
         "node_id",
         "action",
+        "delegation",
         "environment",
         "expected_revision",
+        "affected_world_id",
         "active_sessions",
         "expires_at",
         "digest"

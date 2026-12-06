@@ -399,6 +399,76 @@ fn host_schemas_exist() -> Result<(), WireError> {
     Ok(())
 }
 #[test]
+fn nullable_fields_are_required_in_every_host_schema() -> Result<(), WireError> {
+    let nullable_fields: &[(&str, &[&str])] = &[
+        ("HostEnvelope", &["delegation"]),
+        (
+            "HostControls",
+            &["step_up_at", "preview_digest", "target_confirmation"],
+        ),
+        ("HostReceipt", &["error", "impact"]),
+        ("HostImpact", &["delegation", "affected_world_id"]),
+        ("HostAuditRecord", &["delegation", "error"]),
+    ];
+    for (name, text) in host_lifecycle_schemas()? {
+        let schema: Value = serde_json::from_str(&text)?;
+        for (ty, fields) in nullable_fields {
+            let definition = if schema["title"] == *ty {
+                &schema
+            } else if let Some(definition) = schema["$defs"].get(*ty) {
+                definition
+            } else {
+                continue;
+            };
+            let required = definition["required"]
+                .as_array()
+                .ok_or("missing required")?;
+            for field in *fields {
+                assert!(required.contains(&json!(field)), "{name}: {ty}.{field}");
+                let variants = definition["properties"][*field]["anyOf"]
+                    .as_array()
+                    .ok_or("missing nullable variants")?;
+                assert!(
+                    variants.iter().any(|variant| variant["type"] == "null"),
+                    "{name}: {ty}.{field} must remain nullable"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn command_schema_rejects_omitted_null_delegation() -> Result<(), WireError> {
+    let status = std::process::Command::new("python3")
+        .args([
+            "-c",
+            r#"
+import json, pathlib, sys
+from jsonschema import Draft202012Validator
+root = pathlib.Path(sys.argv[1])
+schema = json.loads((root / 'command.schema.json').read_text())
+vector = json.loads((root / 'vectors/signed-omitted-null-delegation-invalid.json').read_text())
+validator = Draft202012Validator(schema)
+Draft202012Validator.check_schema(schema)
+envelope = vector['envelope']
+assert 'delegation' not in envelope
+errors = list(validator.iter_errors(envelope))
+assert any(e.validator == 'required' and "'delegation'" in e.message for e in errors), errors
+envelope['delegation'] = None
+validator.validate(envelope)
+"#,
+        ])
+        .arg(root())
+        .status()?;
+    assert!(
+        status.success(),
+        "command schema validation failed: {status}"
+    );
+    Ok(())
+}
+
+#[test]
 fn schemas_vectors_and_lock_regenerate_byte_identically() -> Result<(), WireError> {
     let root = root();
     let update = std::env::var_os("UPDATE_HOST_GOLDENS").is_some();

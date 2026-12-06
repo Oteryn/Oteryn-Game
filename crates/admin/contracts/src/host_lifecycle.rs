@@ -65,9 +65,17 @@ impl TryFrom<u64> for HostNumber {
 }
 
 macro_rules! closed {
+    ($name:ident {}) => {
+        #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name {}
+    };
     ($name:ident { $($f:ident: $t:ty),* $(,)? }) => {
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(deny_unknown_fields)]
+        // ADM-03 requires explicit nulls. Field-level `required` would also
+        // remove Option's null schema, so set only the object required list.
+        #[schemars(extend("required" = [$(stringify!($f)),*]))]
         pub struct $name { $(pub $f: $t),* }
     };
 }

@@ -57,8 +57,10 @@
     "host_id",
     "node_id",
     "action",
+    "delegation",
     "environment",
     "expected_revision",
+    "affected_world_id",
     "active_sessions",
     "expires_at",
     "digest"
