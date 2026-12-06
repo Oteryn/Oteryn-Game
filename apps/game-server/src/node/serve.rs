@@ -1651,6 +1651,20 @@ pub async fn decide_character_service_for_node(
         return stored;
     }
 
+    if !crate::native_admission_source::character_commands::character_service_command_enabled(
+        command,
+    ) {
+        return root
+            .decide_character_service(
+                authority,
+                proof,
+                source_authority,
+                (command, operation_id),
+                input,
+            )
+            .await;
+    }
+
     let account = match input {
         Input::Intent(raw) => {
             crate::native_admission_source::character_services_v2::CharacterCommandIntentV2::decode(

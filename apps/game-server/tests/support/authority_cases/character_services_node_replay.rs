@@ -149,30 +149,32 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
     assign_world(&pool, &root, &node, 91, 96).await?;
     let world_operation = uuid(id(203));
     let world_raw=format!(r#"{{"contract_version":2,"command":"TransferCharacterWorld","variant":"PLATFORM_WORLD_TRANSFER","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"2","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","expected_from_world_id":"{}","target_world_id":"{}","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(204)),world_operation,character,account,uuid(id(90)),uuid(id(91)),now,now+300).into_bytes();
-    let world = root
-        .decide_character_service(
-            &authority,
-            &node,
-            "oteryn:character-authority:primary",
-            ("TransferCharacterWorld", &world_operation),
-            Input::Intent(&world_raw),
-        )
-        .await;
+    let world = production_server::node::serve::decide_character_service_for_node(
+        &root,
+        &authority,
+        &node,
+        &evidence,
+        "oteryn:character-authority:primary",
+        ("TransferCharacterWorld", &world_operation),
+        Input::Intent(&world_raw),
+    )
+    .await;
     assert!(
         matches!(world,Decision::Publish{ref result_code,..} if result_code=="CHAR_CMD_UNSUPPORTED"),
         "fresh world transfer must be gated: {world:?}"
     );
     let sex_operation = uuid(id(205));
     let sex_raw=format!(r#"{{"contract_version":2,"command":"ChangeCharacterSex","variant":"PLATFORM_SEX_CHANGE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"3","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","requested_sex":2,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(206)),sex_operation,character,account,now,now+300).into_bytes();
-    let sex = root
-        .decide_character_service(
-            &authority,
-            &node,
-            "oteryn:character-authority:primary",
-            ("ChangeCharacterSex", &sex_operation),
-            Input::Intent(&sex_raw),
-        )
-        .await;
+    let sex = production_server::node::serve::decide_character_service_for_node(
+        &root,
+        &authority,
+        &node,
+        &evidence,
+        "oteryn:character-authority:primary",
+        ("ChangeCharacterSex", &sex_operation),
+        Input::Intent(&sex_raw),
+    )
+    .await;
     assert!(
         matches!(sex,Decision::Publish{ref result_code,..} if result_code=="CHAR_CMD_UNSUPPORTED"),
         "fresh sex change must be gated: {sex:?}"

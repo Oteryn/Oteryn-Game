@@ -7,7 +7,7 @@ use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarn
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
 use crate::native_admission_source::character_commands::{
-    Decision, Input, source_authority_valid, uuid_v7,
+    Decision, Input, character_service_command_enabled, source_authority_valid, uuid_v7,
 };
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, PublishCharacterCommandReceiptV2,
@@ -18,11 +18,6 @@ use sqlx::Row;
 mod world_transfer;
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
-const ENABLED_COMMANDS: [&str; 3] = [
-    "CancelCharacterDeletion",
-    "RenameCharacter",
-    "ScheduleCharacterDeletion",
-];
 /// Game policy, independent of the intent's technical TTL.
 pub const DELETION_GRACE_SECONDS: i64 = 60 * 24 * 60 * 60;
 /// D183: even the previous owner cannot reclaim a released name during this interval.
@@ -229,29 +224,34 @@ async fn decide(
     recovery: u64,
 ) -> Result<Decision, DurabilityError> {
     if let Some(stored)=replay_receipt(tx,command,operation,raw,recovery).await? {return Ok(stored);}
-    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
-        .bind(operation).fetch_one(&mut **tx).await?;
-    if occupied
-        || super::character_command::account_deletion::operation_exists(tx, &uuid_text(operation)?)
+    let enabled = character_service_command_enabled(command);
+    if enabled {
+        let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
+            .bind(operation).fetch_one(&mut **tx).await?;
+        if occupied
+            || super::character_command::account_deletion::operation_exists(
+                tx,
+                &uuid_text(operation)?,
+            )
             .await?
-    {
-        return Ok(Decision::Conflict);
-    }
-    // A readable contradictory key is never a terminal no-commit refund, even
-    // when another malformed member prevents a full canonical decode.
-    if let Ok(head) = serde_json::from_slice::<Value>(raw)
-        && (head
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|value| value != command)
-            || head
-                .get("operation_id")
+        {
+            return Ok(Decision::Conflict);
+        }
+        // A readable contradictory key is never a terminal no-commit refund, even
+        // when another malformed member prevents a full canonical decode.
+        if let Ok(head) = serde_json::from_slice::<Value>(raw)
+            && (head
+                .get("command")
                 .and_then(Value::as_str)
-                .is_some_and(|value| value != operation))
-    {
-        return Ok(Decision::Conflict);
+                .is_some_and(|value| value != command)
+                || head
+                    .get("operation_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| value != operation))
+        {
+            return Ok(Decision::Conflict);
+        }
     }
-    let enabled = ENABLED_COMMANDS.contains(&command);
     let intent = enabled
         .then(|| CharacterCommandIntentV2::decode(raw).ok())
         .flatten();
