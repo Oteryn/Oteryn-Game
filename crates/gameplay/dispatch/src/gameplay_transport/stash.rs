@@ -98,7 +98,7 @@ pub(super) async fn execute(
                 && super::item_fence_of(current) == Some(fence) => {}
         Ok(_) => return Ok(reply),
         Err(_) if replay.is_some() => return Ok(reply),
-        Err(error) => return Err(error),
+        Err(_) => return Err(DurabilityError::Unavailable),
     }
     let Some(permit) = admission.spell_lane_permit().await else {
         return if replay.is_some() {
@@ -135,7 +135,7 @@ pub(super) async fn execute(
             let request = StashRequest {
                 command: reference,
                 intent,
-                wire: Some(wire),
+                wire: Some((COMMAND_TYPE_STASH_INTENT, wire)),
                 source: match selected {
                     Some(ItemKey::Instance(item)) => Some(item),
                     _ => None,
@@ -209,7 +209,7 @@ pub(super) async fn execute(
             Ok(page) => (reply.rows, reply.has_more) = page,
             // The mutation and its receipt are already durable. The page is a separate read.
             Err(_) if reply.transaction.is_some() => {}
-            Err(error) => return Err(error),
+            Err(_) => return Err(DurabilityError::Unavailable),
         }
     }
     Ok(reply)

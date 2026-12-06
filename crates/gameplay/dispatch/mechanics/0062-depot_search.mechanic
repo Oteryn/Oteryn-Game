@@ -4,4 +4,5 @@ transport=depot_search
 composed=depot_search
 authority=depot_search
 [route]
-routing::depot_search::route(authority, session.actor, &session.admitted, command).await
+let routed = routing::depot_search::route(authority, session.actor, &session.admitted, command).await;
+super::stash_recovery::finish(routed, &session.admitted, &session.commands, command)?

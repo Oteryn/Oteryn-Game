@@ -23,6 +23,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
+        if command.command_type == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH {
+            return depot_search::recover_retrieval(
+                self.root,
+                ReceiptKey {
+                    command: reference,
+                    command_type: command.command_type,
+                    payload: command.payload,
+                },
+                fence,
+            )
+            .await
+            .map(|payload| {
+                payload.map(crate::durability::command_replay::CommandReceipt::Payload)
+            });
+        }
         self.root
             .replay_or_fence(
                 ReceiptKey {

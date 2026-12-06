@@ -41,7 +41,7 @@ impl DurabilityRoot {
         let command_type = oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_ROW_ACTION;
         let binding = row_binding(request.intent, request.wire.as_deref())?;
         let mut context = (permit, node, native);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
+        self.try_issue_semantic_pass()?.run_before_pool_return(&mut context,move |holder,deadline,context| Box::pin(async move {
             let (permit, node, native) = *context;
             let mut tx=super::super::db::begin_semantic_transaction(holder,deadline).await?;
             let changes_list=request.intent.action.changes_loot_list();
@@ -117,6 +117,6 @@ impl DurabilityRoot {
                 super::super::command_replay::finish_receipt_read(tx, deadline).await?;
             }
             Ok(Some(reference))
-        })).await
+        })).await.finish_receipted_write().await
     }
 }

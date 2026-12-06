@@ -471,3 +471,286 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
         .map_err(|_| "stash row edit connection panicked")??;
     Ok(())
 }
+
+#[test]
+fn stash_unknown_write_keeps_original_pending() -> Result<(), Box<dyn Error>> {
+    use crate::durability::{
+        DurabilityError, character_stash::StashReceipt, command_replay::CommandReceipt,
+        item_transfer::CurrentCharacterItemFence,
+    };
+    use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    use crate::gameplay_transport::session_ingress::SessionCommands;
+    use oteryn_protocol_oteryn::stash::*;
+    use oteryn_protocol_oteryn::{ClientCommandView, depot_search};
+    use std::cell::Cell;
+
+    struct LostCommit {
+        commands: SessionCommands,
+        fence: CurrentCharacterItemFence,
+        command_type: u32,
+        payload: Vec<u8>,
+        probes: Cell<u8>,
+        writes: Cell<u8>,
+    }
+
+    impl FreshAdmissionAuthority for LostCommit {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        fn session_commands(&self) -> Option<&SessionCommands> {
+            Some(&self.commands)
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(at(0))
+        }
+
+        async fn replay_or_fence(
+            &self,
+            admitted: AdmittedSession,
+            command: ClientCommandView<'_>,
+        ) -> Result<Option<CommandReceipt>, DurabilityError> {
+            assert_eq!(admitted.item_fence, Some(self.fence));
+            assert_eq!(
+                (command.command_id, command.command_type, command.payload),
+                (1, self.command_type, self.payload.as_slice()),
+            );
+            if admitted.runtime_actor.is_some() {
+                return Ok(None);
+            }
+            let probe = self.probes.get();
+            self.probes.set(probe + 1);
+            match probe {
+                0 => Err(DurabilityError::Unavailable),
+                1 => Ok(None),
+                _ => match command.command_type {
+                    COMMAND_TYPE_STASH_INTENT => Ok(Some(CommandReceipt::Stash(StashReceipt {
+                        outcome: StashOutcome::Committed,
+                        stowed_quantity: 0,
+                        transaction: uuid_v7(90),
+                    }))),
+                    COMMAND_TYPE_STASH_ROW_ACTION => Ok(Some(CommandReceipt::Payload(
+                        encode_stash_row_result(std::num::NonZeroU32::MIN),
+                    ))),
+                    depot_search::COMMAND_TYPE_DEPOT_SEARCH => Ok(Some(CommandReceipt::Payload(
+                        depot_search::encode_reply(&depot_search::Reply {
+                            outcome: depot_search::Outcome::Retrieved,
+                            retrieved: 1,
+                            results: Vec::new(),
+                        })
+                        .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    ))),
+                    _ => Err(DurabilityError::InvalidStoredState),
+                },
+            }
+        }
+
+        async fn stash_row_action(
+            &self,
+            _: ExactActorRef,
+            _: UseCommand,
+            _: StashRowIntent,
+            _: bool,
+        ) -> Result<Option<std::num::NonZeroU32>, DurabilityError> {
+            self.writes.set(self.writes.get() + 1);
+            Err(DurabilityError::CommitOutcomeUnknown)
+        }
+
+        async fn depot_search_on_wire(
+            &self,
+            _: ExactActorRef,
+            _: AdmittedSession,
+            _: u64,
+            _: depot_search::Request,
+            _: &[u8],
+        ) -> Result<depot_search::Reply, DurabilityError> {
+            self.writes.set(self.writes.get() + 1);
+            Err(DurabilityError::CommitOutcomeUnknown)
+        }
+
+        async fn observe_character_inventory(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+        ) -> Option<InventoryItems> {
+            Some(InventoryItems::default())
+        }
+
+        async fn stash_filtered(
+            &self,
+            _: ExactActorRef,
+            _: UseCommand,
+            _: StashIntent,
+            _: Option<StashFilter>,
+            _: Option<crate::gameplay_transport::item_view::ItemKey>,
+            _: bool,
+        ) -> Result<StashReply, DurabilityError> {
+            self.writes.set(self.writes.get() + 1);
+            Err(DurabilityError::CommitOutcomeUnknown)
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let cases = [
+                    (
+                        COMMAND_TYPE_STASH_INTENT,
+                        encode_stash_intent(StashIntent {
+                            action: StashAction::Withdraw {
+                                row: uuid_v7(23),
+                                amount: 1,
+                            },
+                            page: 0,
+                        })
+                        .map_err(|error| format!("{error:?}"))?,
+                    ),
+                    (
+                        COMMAND_TYPE_STASH_ROW_ACTION,
+                        encode_stash_row_intent(StashRowIntent {
+                            action: StashRowAction::LootAdd,
+                            row: uuid_v7(23),
+                        })
+                        .map_err(|error| format!("{error:?}"))?,
+                    ),
+                    (
+                        depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+                        depot_search::encode_request(depot_search::Request::Retrieve {
+                            client_id: 3031,
+                            all: false,
+                        })
+                        .map_err(|error| format!("{error:?}"))?,
+                    ),
+                ];
+                for (command_type, payload) in cases {
+                    let mut admitted = positioned()?;
+                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                        super::super::super::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[
+                            4,
+                            6,
+                            37,
+                            62,
+                            98,
+                            depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+                            CAPABILITY_STASH_ACTIONS_V1,
+                        ],
+                    )
+                    .ok_or("stash capability")?;
+                    let fence = CurrentCharacterItemFence {
+                        character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
+                            .map_err(|error| format!("{error:?}"))?,
+                        game_session_id: admitted.game_session_id,
+                        connection_generation: ConnectionGeneration::new(1)
+                            .map_err(|error| format!("{error:?}"))?,
+                        character_lease_generation: 1,
+                        runtime_scope: RuntimeScopeRefV1::channel(
+                            admitted.world_id,
+                            admitted.channel_id,
+                        ),
+                        scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+                            .map_err(|error| format!("{error:?}"))?,
+                    };
+                    admitted.item_fence = Some(fence);
+                    let authority = LostCommit {
+                        commands: SessionCommands::default(),
+                        fence,
+                        command_type,
+                        payload,
+                        probes: Cell::new(0),
+                        writes: Cell::new(0),
+                    };
+                    let command = oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue {
+                            command_id: 1,
+                            command_type,
+                            payload: &authority.payload,
+                        },
+                    )?;
+                    let (end, frames) = drive_session(&authority, admitted, &[command]).await?;
+                    assert_eq!(
+                        authority.writes.get(),
+                        1,
+                        "command {command_type} must reach its writer"
+                    );
+                    let mut lost = match end {
+                        ConnectionEnd::AdmittedThenDisconnected(admitted) => admitted,
+                        _ => return Err("unknown write did not disconnect".into()),
+                    };
+                    let original = crate::foundation::CommandRef::new(
+                        admitted.game_session_id,
+                        crate::foundation::CommandId::new(1)
+                            .map_err(|error| format!("{error:?}"))?,
+                    );
+                    assert!(authority.commands.pending_reconciliation(original));
+                    assert!(frames.iter().all(|frame| {
+                        decode_wire_envelope(frame).is_ok_and(|envelope| {
+                            envelope.message_type() != MessageType::CommandResult
+                        })
+                    }));
+
+                    // The replacement has no live fence or placement. Its first
+                    // read fails, its next misses, and only the original receipt
+                    // supplies terminal proof.
+                    lost.item_fence = None;
+                    lost.runtime_actor = None;
+                    authority.probes.set(0);
+                    let reconcile = || {
+                        super::super::serve::stash_recovery::reconcile(
+                            &authority,
+                            lost,
+                            &authority.commands,
+                        )
+                    };
+                    assert!(matches!(
+                        reconcile().await,
+                        Err(DurabilityError::Unavailable)
+                    ));
+                    assert!(matches!(reconcile().await, Ok(false)));
+                    assert!(authority.commands.pending_reconciliation(original));
+                    assert!(matches!(reconcile().await, Ok(true)));
+                    assert!(authority.commands.original_terminalized(original));
+                    assert_eq!(authority.writes.get(), 1);
+                    authority
+                        .commands
+                        .recover_trade_continuity(&mut lost)
+                        .ok_or("recovered continuity")?;
+                    assert!(authority.commands.resumable(&lost));
+                    let mut resumed =
+                        crate::gameplay_transport::session_ingress::SessionCommandStream::open(
+                            Some(&authority.commands),
+                            &lost,
+                        )
+                        .ok_or("resumed stream")?;
+                    use crate::gameplay_transport::session_ingress::CommandAction;
+                    let replay = resumed
+                        .begin(1, 2, lost.continuity.server_sequence, false)
+                        .map_err(|error| format!("{error:?}"))?;
+                    let CommandAction::Replay(frame) = replay else {
+                        return Err("recovery failed to retain the command result".into());
+                    };
+                    let envelope = decode_wire_envelope(&frame)?;
+                    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                    assert_eq!(result.command_id, 1);
+                    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+                    if command_type == COMMAND_TYPE_STASH_INTENT {
+                        let reply = decode_stash_reply(result.payload)
+                            .map_err(|error| format!("{error:?}"))?;
+                        assert_eq!(reply.transaction, Some(uuid_v7(90)));
+                        assert!(reply.rows.is_empty());
+                    }
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "stash connection panicked")??;
+    Ok(())
+}

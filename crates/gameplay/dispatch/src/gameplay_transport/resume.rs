@@ -603,6 +603,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // Resolve issued stash mutations from the original owner before checking
+        // whether the replacement can be placed or use the Steward/locker.
+        if !retry
+            .retry_durability("resume_stash_receipt", || {
+                super::connection::serve::stash_recovery::reconcile(
+                    self,
+                    lost,
+                    &self.states.command_ingress,
+                )
+            })
+            .await
+            .map_err(resume_read_refusal)?
+        {
+            return Err(Unavailable);
+        }
         #[cfg(test)]
         if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone) {
             if barrier.delay {

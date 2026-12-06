@@ -3,6 +3,7 @@ use super::super::{
     AdmittedSession, ExactActorRef, FreshAdmissionAuthority, SessionItemView, UseCommand,
 };
 use super::Dispatch;
+use crate::durability::DurabilityError;
 use oteryn_protocol_oteryn::{ClientCommandView, stash::*};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -30,7 +31,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         StashAction::Browse => false,
         _ => open_rows.is_some(),
     };
-    let mut reply = authority
+    let result = authority
         .stash_filtered(
             actor,
             UseCommand {
@@ -43,8 +44,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             selected,
             row_open,
         )
-        .await
-        .unwrap_or_else(|_| crate::gameplay_transport::stash::rejected_reply(intent.page));
+        .await;
+    let mut reply = match result {
+        Ok(reply) => reply,
+        Err(DurabilityError::CommitOutcomeUnknown) if intent.action != StashAction::Browse => {
+            return None;
+        }
+        Err(_) => crate::gameplay_transport::stash::rejected_reply(intent.page),
+    };
     if !admitted
         .continuity
         .selected_capabilities
@@ -102,10 +109,7 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
             encode_stash_row_result(reference),
         )),
         Ok(None) => Some(Dispatch::Unregistered),
-        Err(
-            crate::durability::DurabilityError::CommitOutcomeUnknown
-            | crate::durability::DurabilityError::RootTaskFailed,
-        ) if intent.action.changes_loot_list() => None,
+        Err(DurabilityError::CommitOutcomeUnknown) if intent.action.changes_loot_list() => None,
         Err(_) => Some(super::super::serve::integrity::refusal(
             &selected,
             command.command_type,

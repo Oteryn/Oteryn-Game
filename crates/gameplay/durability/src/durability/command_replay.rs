@@ -24,6 +24,7 @@ pub enum CommandReceipt {
     ConditionPotion(PotionCondition),
     Payload(Vec<u8>),
     Stash(super::character_stash::StashReceipt),
+    DepotStash(stash::StashOutcome, u32),
 }
 
 impl ReceiptKey<'_> {

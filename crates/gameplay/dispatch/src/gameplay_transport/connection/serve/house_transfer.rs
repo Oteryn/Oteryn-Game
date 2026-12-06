@@ -640,6 +640,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     )
                     .await
                     {
+                        Ok(None) if super::stash_recovery::covers(command.command_type) => {
+                            super::stash_recovery::finish(None, &admitted, &commands, command)?
+                        }
                         Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
                         Err(busy) => Dispatch::Retry(busy),
                     }

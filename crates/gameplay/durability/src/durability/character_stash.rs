@@ -33,7 +33,7 @@ pub struct StashRequest {
     pub command: CommandRef,
     pub intent: StashIntent,
     /// Exact command-79 bytes. Other owners can use this writer without claiming that wire type.
-    pub wire: Option<Vec<u8>>,
+    pub wire: Option<(u32, Vec<u8>)>,
     /// Resolved by this connection's inventory view; never supplied as a wire identity.
     pub source: Option<[u8; 16]>,
     /// Current page membership. A durable replay precedes ephemeral view resolution.
@@ -116,7 +116,7 @@ async fn read_conversion_receipt(
     tx: &mut Transaction<'_, Postgres>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
-    wire: Option<&[u8]>,
+    wire: Option<(u32, &[u8])>,
     internal_intent: Option<&[u8]>,
 ) -> Result<Option<CommandReceipt>, DurabilityError> {
     let previous = sqlx::query(
@@ -148,38 +148,56 @@ async fn read_conversion_receipt(
         || previous.try_get::<Vec<u8>, _>("character")? != fence.character_id.as_bytes()
         || stored_fence.as_deref() != Some(encode_receipt_fence(fence).as_slice())
         || previous.try_get::<Option<i64>, _>("command_type")?
-            != wire.map(|_| i64::from(COMMAND_TYPE_STASH_INTENT))
-        || stored_wire.as_deref() != wire
+            != wire.map(|(command_type, _)| i64::from(command_type))
+        || stored_wire.as_deref() != wire.map(|(_, payload)| payload)
         || (wire.is_none()
             && Some(previous.try_get::<Vec<u8>, _>("intent")?.as_slice()) != internal_intent)
     {
         return Ok(Some(CommandReceipt::Stale));
+    }
+    let outcome = outcome_from_code(previous.try_get("outcome")?)?;
+    if internal_intent.is_none()
+        && wire.is_some_and(|(kind, _)| kind == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH)
+    {
+        let intent: Vec<u8> = previous.try_get("intent")?;
+        let action = decode_stash_intent(&intent).map_err(|_| DurabilityError::InvalidStoredState)?.action;
+        let StashAction::Withdraw { amount, .. } = action else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        return Ok(Some(CommandReceipt::DepotStash(outcome, amount)));
     }
     Ok(Some(CommandReceipt::Stash(StashReceipt {
         transaction: previous
             .try_get::<Vec<u8>, _>("transaction")?
             .try_into()
             .map_err(|_| DurabilityError::InvalidStoredState)?,
-        outcome: outcome_from_code(previous.try_get("outcome")?)?,
+        outcome,
         stowed_quantity: u32::try_from(previous.try_get::<i64, _>("stowed")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?,
     })))
 }
 
 impl DurabilityRoot {
-    pub(super) async fn probe_stash_receipt(
+    pub async fn probe_stash_receipt(
         &self,
         key: ReceiptKey<'_>,
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if key.command.game_session_id() != fence.game_session_id
+            || !matches!(key.command_type, COMMAND_TYPE_STASH_INTENT | oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH)
+            || key.payload.len() > oteryn_protocol_oteryn::world_object::MAX_USE_INTENT_BYTES
+        {
+            return Ok(None);
+        }
         let payload = key.payload.to_vec();
         let command = key.command;
+        let command_type = key.command_type;
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     let receipt =
-                        read_conversion_receipt(&mut tx, fence, command, Some(&payload), None)
+                        read_conversion_receipt(&mut tx, fence, command, Some((command_type, &payload)), None)
                             .await?;
                     finish_receipt_read(tx, deadline).await?;
                     Ok(receipt)
@@ -286,13 +304,13 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context|Box::pin(async move {
+        self.try_issue_semantic_pass()?.run_before_pool_return(&mut context,move |holder,deadline,context|Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:stash:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).execute(&mut *tx).await?;
             if let Some(previous) = read_conversion_receipt(
-                &mut tx, fence, request.command, request.wire.as_deref(), Some(&intent),
+                &mut tx, fence, request.command, request.wire.as_ref().map(|(kind, bytes)| (*kind, bytes.as_slice())), Some(&intent),
             ).await? {
                 finish_receipt_read(tx, deadline).await?;
                 return match previous {
@@ -327,7 +345,7 @@ impl DurabilityRoot {
             };
             super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(receipt)
-        })).await
+        })).await.finish_receipted_write().await
     }
 }
 
@@ -359,7 +377,7 @@ impl StashWriter<'_> {
         let world = fence.runtime_scope.world_id();
         sqlx::query("INSERT INTO game_character_stash_operations(transaction_id,game_session_id,command_id,character_id,world_id,intent,action,outcome,event_id,occurred_at,envelope_sha256,house_key,house_scope_ownership_generation,batch_ordinal,container_ordinal,original_fence,wire_intent,command_type) VALUES($1::uuid,encode($2,'hex')::uuid,$3::text::numeric,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6,$7,$8,$9::uuid,$10,sha256($11),$12,$13::text::numeric,$14,$15,$16,$17,$18)")
             .bind(&transaction).bind(fence.game_session_id.as_bytes().as_slice()).bind(self.request.command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(self.intent).bind(action).bind(outcome as i16).bind(envelope.as_ref().map(|_|event.as_str())).bind(occurred).bind(envelope.as_deref())
-            .bind(self.house_key).bind(self.house_key.map(|_|fence.scope_ownership_generation.get().to_string())).bind(batch_ordinal).bind(container_ordinal).bind(encode_receipt_fence(fence)).bind(self.request.wire.as_deref()).bind(self.request.wire.as_ref().map(|_| i64::from(COMMAND_TYPE_STASH_INTENT))).execute(&mut **tx).await?;
+            .bind(self.house_key).bind(self.house_key.map(|_|fence.scope_ownership_generation.get().to_string())).bind(batch_ordinal).bind(container_ordinal).bind(encode_receipt_fence(fence)).bind(self.request.wire.as_ref().map(|(_, bytes)| bytes.as_slice())).bind(self.request.wire.as_ref().map(|(kind, _)| i64::from(*kind))).execute(&mut **tx).await?;
         if let Ok(plan) = planned {
             apply(tx,fence,&plan,action,&transaction).await?;
             let envelope = envelope.ok_or(DurabilityError::InvalidStoredState)?;
