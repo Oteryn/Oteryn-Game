@@ -109,7 +109,7 @@ impl PendingRequest {
         self.opening.is_some_and(|opening| match opening.window {
             Window::Character | Window::Inbox => true,
             #[cfg(bevy_shell)]
-            Window::Outfit => matches!(self.kind, Kind::OutfitGalleryPage(_)),
+            Window::Outfit => self.prepared.gallery_query().is_some(),
             _ => false,
         })
     }
@@ -126,7 +126,7 @@ impl PendingRequest {
             return false;
         }
         #[cfg(bevy_shell)]
-        if matches!(previous.kind, Kind::OutfitGalleryPage(_)) && self.resets_outfit_gallery() {
+        if self.resets_outfit_gallery() && previous.prepared.gallery_query().is_some() {
             return true;
         }
         self.kind == previous.kind
@@ -387,11 +387,6 @@ fn submit_request(
         mailbox.cyclopedia_requests.push_back(entry);
         true
     } else {
-        #[cfg(bevy_shell)]
-        if entry.resets_outfit_gallery() {
-            // A Browse or source selection also supersedes paging when it can dispatch immediately.
-            mailbox.cyclopedia_requests.retain(|previous| !entry.supersedes(previous));
-        }
         dispatch(mailbox, commands, entry)
     }
 }

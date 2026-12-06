@@ -314,7 +314,7 @@ fn project(
             state.xp_request = None;
         } else if let Some(play) = &owner.play {
             let store = play.link.store_panel();
-            if !store.open || store.browser.search != "XP Boost" {
+            if !store.open || store.browse_search_draft() != "XP Boost" {
                 state.xp_request = None;
             } else if !store.pending {
                 state.xp_request = None;
