@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import stat
 from collections import defaultdict
 from pathlib import Path
@@ -17,8 +18,14 @@ INDEX = f"{PLACEMENTS}/index.json"
 REGION = f"{PLACEMENTS}/region-z10-x127-y121.b3"
 SUMMARY = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
 DESCRIPTOR = "tools/content-schema/world-authoring/samples/drift-watch-quarry.json"
-OUTPUTS = (REGION, INDEX, SUMMARY)
-RECOVERY_INPUTS = (DESCRIPTOR,)
+QUARRY_OUTPUTS = (REGION, INDEX, SUMMARY)
+OUTPUTS = (REGION, f"{PLACEMENTS}/region-z11-x127-y121.b3", INDEX, SUMMARY)
+RECOVERY_INPUTS = (
+    DESCRIPTOR,
+    "tools/content-schema/world-authoring/quarry-cistern.json",
+    "tools/world-bundle-compiler/drift-watch-warrens-spawns.json",
+    "tools/world-bundle-compiler/quarry-survey-spawns.json",
+)
 RECOVERY = "tmp/drift-watch-quarry-recovery.json"
 SOURCE = "drift_watch_quarry"
 SCHEMA = "OTERYN_DRIFT_WATCH_QUARRY/v1"
@@ -105,18 +112,11 @@ def layout(document):
     }
 
 
-def overlay_outputs(outputs, root=ROOT):
-    def read(path):
-        return outputs[path] if path in outputs else (root / path).read_bytes()
-
-    raw_descriptor = read(DESCRIPTOR)
-    document = json.loads(raw_descriptor)
+def authored_tiles(document, palette):
     desired = layout(document)
-    index = json.loads(read(INDEX))
-    summary = json.loads(read(SUMMARY))
-    slots = {row["source_item_id"]: i for i, row in enumerate(index["palette"])}
+    slots = {row["source_item_id"]: i for i, row in enumerate(palette)}
     for item in (document["ground"], document["wall"], PORTAL_ITEM):
-        slot = index["palette"][slots[item]]
+        slot = palette[slots[item]]
         if (
             slot["provisional"]
             or slot.get("retired")
@@ -133,6 +133,18 @@ def overlay_outputs(outputs, root=ROOT):
         *tiles[at][:5],
         [*ground, (slots[PORTAL_ITEM], 0, {"teleport": PORTAL_DESTINATION})],
     )
+    return tiles
+
+
+def quarry_outputs(outputs, root=ROOT):
+    def read(path):
+        return outputs[path] if path in outputs else (root / path).read_bytes()
+
+    raw_descriptor = read(DESCRIPTOR)
+    document = json.loads(raw_descriptor)
+    index = json.loads(read(INDEX))
+    summary = json.loads(read(SUMMARY))
+    tiles = authored_tiles(document, index["palette"])
     added_items = sum(len(tile[5]) for tile in tiles.values())
     proof = {
         "basis": document["basis"],
@@ -201,6 +213,12 @@ def overlay_outputs(outputs, root=ROOT):
     )
 
 
+def overlay_outputs(outputs, root=ROOT):
+    from quarry_cistern_mount import placement_outputs
+
+    return placement_outputs(outputs, root, quarry_outputs, authored_tiles)
+
+
 def replace_bytes(path, data, stage):
     staged = stage.open("xb")
     try:
@@ -231,7 +249,8 @@ def publish(root, check, recover_only):
             if check:
                 raise ValueError("Drift Watch quarry terrain publication is pending")
             recover_publication(root, receipt, stage)
-        elif not recover_only:
+        # A recovered Quarry-only receipt can still need the Cistern overlay.
+        if not recover_only:
             before = {path: (root / path).read_bytes() for path in OUTPUTS}
             inputs = {path: (root / path).read_bytes() for path in RECOVERY_INPUTS}
             outputs = {**before, **inputs}
@@ -269,20 +288,66 @@ def recover_publication(root, receipt, stage):
     if checksum != digest(raw).encode("ascii"):
         raise ValueError("Drift Watch quarry recovery receipt digest differs")
     pending = json.loads(raw)
-    inputs = {path: digest((root / path).read_bytes()) for path in RECOVERY_INPUTS}
-    if inputs != pending["inputs"]:
+    if (
+        not isinstance(pending, dict)
+        or pending.keys() != {"inputs", "before", "after"}
+        or any(not isinstance(value, dict) for value in pending.values())
+        or canonical(pending) != raw
+    ):
+        raise ValueError("Unexpected Drift Watch quarry recovery receipt")
+    legacy = pending["inputs"].keys() == {DESCRIPTOR}
+    input_paths = (DESCRIPTOR,) if legacy else RECOVERY_INPUTS
+    output_paths = QUARRY_OUTPUTS if legacy else OUTPUTS
+    if (
+        pending["inputs"].keys() != set(input_paths)
+        or any(pending[key].keys() != set(output_paths) for key in ("before", "after"))
+        or any(
+            not isinstance(value, str) or re.fullmatch(r"[a-f0-9]{64}", value) is None
+            for key in ("inputs", "before")
+            for value in pending[key].values()
+        )
+        or any(not isinstance(value, str) for value in pending["after"].values())
+    ):
+        raise ValueError(
+            "Unexpected Drift Watch quarry recovery receipt paths or values"
+        )
+    inputs = {path: (root / path).read_bytes() for path in input_paths}
+    if {path: digest(data) for path, data in inputs.items()} != pending["inputs"]:
         raise ValueError("Source input set differs during Drift Watch quarry recovery")
+    desired = {
+        path: base64.b64decode(pending["after"][path], validate=True)
+        for path in output_paths
+    }
+    current = {path: (root / path).read_bytes() for path in output_paths}
+    if legacy:
+        from quarry_cistern import SOURCE as CISTERN_SOURCE
+        from quarry_cistern_mount import placement_outputs
+
+        if any(
+            CISTERN_SOURCE in json.loads(current[path])["source"]
+            for path in (INDEX, SUMMARY)
+        ):
+            # Cistern supersedes this receipt only if its resident replay proves
+            # these exact Quarry predecessor bytes. Nothing is rolled back.
+            placement_outputs(
+                current,
+                root,
+                quarry_outputs,
+                authored_tiles,
+                expected_quarry_predecessor=desired,
+            )
+            receipt.unlink()
+            return
+        layout(json.loads(inputs[DESCRIPTOR]))
     # Verify the full set before repairing anything. A partially replaced
     # file, an edit outside this producer, or an unexpected receipt is fatal.
     replacements = {}
-    for path in OUTPUTS:
-        current = (root / path).read_bytes()
-        desired = base64.b64decode(pending["after"][path], validate=True)
-        if current == desired:
+    for path in output_paths:
+        if current[path] == desired[path]:
             continue
-        if digest(current) != pending["before"][path]:
+        if digest(current[path]) != pending["before"][path]:
             raise ValueError(f"{path} differs during Drift Watch quarry recovery")
-        replacements[path] = desired
+        replacements[path] = desired[path]
     for path, data in replacements.items():
         replace_bytes(root / path, data, stage)
     receipt.unlink()

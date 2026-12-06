@@ -168,13 +168,27 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn chat_export_log(
         &self,
+        scope: u64,
+        tab: ConsoleTab,
+        channel: Option<&oteryn_client_ui::chat::ChannelTab>,
         destination: Option<(std::path::PathBuf, bool)>,
-    ) -> bevy_tasks::Task<()> {
-        let snapshot = lock(&self.mailbox).chat.clone();
+    ) -> Option<bevy_tasks::Task<()>> {
+        let snapshot = {
+            let mut mailbox = lock(&self.mailbox);
+            let panel = &mut mailbox.chat;
+            if panel.scope != scope
+                || panel.console.tab != tab
+                || panel.console.current.as_ref() != channel
+            {
+                return None;
+            }
+            let snapshot = panel.clone();
+            panel.feedback = Some("Saving channel log…".into());
+            snapshot
+        };
         let mailbox = self.mailbox.clone();
         let language = oteryn_client_ui::localization::current();
-        self.local_persistence_notice("Saving channel log…".into());
-        bevy_tasks::IoTaskPool::get_or_init(|| {
+        Some(bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
         })
         .spawn(async move {
@@ -198,7 +212,7 @@ impl PlayLink {
                 })();
                 report_log_result(&mailbox, &result);
             });
-        })
+        }))
     }
     #[cfg(bevy_shell)]
     pub(crate) fn local_persistence_notice(&self, message: String) {
@@ -273,20 +287,52 @@ fn write_log(
     path: &Path,
     append: bool,
 ) -> std::io::Result<()> {
-    #[cfg(windows)]
-    let mut file = export_windows::open(path, append)?;
-    #[cfg(not(windows))]
-    let mut file = open_export(path, append)?;
+    let write = |file: &mut std::fs::File| oteryn_client_ui::chat::write_log(snapshot, file);
     if !append {
-        file.set_len(0)?;
+        #[cfg(windows)]
+        return export_windows::replace(path, write);
+        #[cfg(not(windows))]
+        return replace_export(path, write);
     }
-    oteryn_client_ui::chat::write_log(snapshot, &mut file)
+    #[cfg(windows)]
+    let mut file = export_windows::open(path, true)?;
+    #[cfg(not(windows))]
+    let mut file = open_export(path, true)?;
+    write(&mut file)
+}
+
+#[cfg(not(windows))]
+fn replace_export(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let path = std::path::absolute(path)?;
+    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    write(temporary.as_file_mut())?;
+    temporary.as_file().sync_all()?;
+    match open_export(&path, false) {
+        Ok(_validated) => temporary.persist(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            temporary.persist_noclobber(path)
+        }
+        Err(error) => return Err(error),
+    }
+    .map_err(|error| error.error)?;
+    Ok(())
 }
 
 #[cfg(not(windows))]
 fn open_export(path: &Path, append: bool) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
-    options.create(true).write(true).append(append);
+    options.create(append).write(true).append(append);
     #[cfg(unix)]
     {
         use rustix::fs::OFlags;
@@ -306,7 +352,9 @@ fn open_export(path: &Path, append: bool) -> std::io::Result<std::fs::File> {
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        if append {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
     }
     Ok(file)
 }

@@ -22,7 +22,7 @@ pub(in crate::play) fn apply_to_mailbox(
     result: &GatedCommandResult,
 ) {
     let panel = &mut mailbox.properties.party_skull;
-    if !apply(panel, command, result) {
+    if !apply(panel, command, result, &mailbox.entities_wire) {
         return;
     }
     super::view::pvp_status::show_incoming_attackers(panel, &mailbox.entities_wire);
@@ -40,6 +40,7 @@ pub(super) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,
     result: &GatedCommandResult,
+    entities: &[oteryn_session::WorldSpatialEntity],
 ) -> bool {
     if !panel.pending || panel.pending_kind != command.kind {
         return false;
@@ -51,7 +52,7 @@ pub(super) fn apply(
         CommandStatus::Rejected | CommandStatus::DuplicateReplay
     ) && result.payload == COMMAND_BUSY_REFUSAL;
     if command.payload == [8, 1] {
-        super::view::pvp_status::apply(panel, result);
+        super::view::pvp_status::apply(panel, result, entities);
         if busy {
             panel.feedback = oteryn_client_ui::localization::tr("The server is busy. Try again shortly.").into();
         }

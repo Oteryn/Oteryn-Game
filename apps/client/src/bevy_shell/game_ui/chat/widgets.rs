@@ -523,7 +523,7 @@ struct NpcKeywords {
     spans: Vec<std::ops::Range<usize>>,
 }
 
-mod messages;
+pub(super) mod messages;
 mod transcript;
 pub(super) use messages::message_row;
 pub(super) use transcript::transcript_rows;

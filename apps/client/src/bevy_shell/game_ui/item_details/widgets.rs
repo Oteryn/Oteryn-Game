@@ -290,38 +290,45 @@ pub(super) fn render(
             );
         }
     }
-    if model.selected
-        && !model.pending
-        && let Some(target) = revoke_target(model)
-    {
-        let name = peer_name(view, target);
-        let row = commands
-            .spawn(Node {
-                align_items: AlignItems::Center,
-                column_gap: px(8.),
-                flex_shrink: 0.,
-                ..default()
-            })
-            .id();
-        commands.entity(scroll).add_child(row);
-        text(commands, skin, row, format!("Inspection access for {name}"));
-        let revoke = button_shell(commands, skin, row, "Revoke access", true, 110.);
-        commands.entity(revoke).observe(
-            move |event: On<Activate>,
-                  guard: ModalGuard,
-                  owner: NonSend<HostOwner>,
-                  state: Res<State>| {
-                if guard.allows(event.entity)
-                    && current(&owner, &state, key)
-                    && let Some(play) = &owner.play
-                {
-                    play.link.inspect(Request::Permission {
-                        action: 3,
-                        target: Some(target),
-                    });
-                }
-            },
+    if model.selected && model.allow_inspection {
+        text(
+            commands,
+            skin,
+            scroll,
+            "Disable Allow Everyone to Inspect My Character in Options to make individual revocations take effect.",
         );
+    }
+    if model.selected && !model.pending {
+        for &target in &model.confirmed_grants {
+            let name = peer_name(view, target);
+            let row = commands
+                .spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.),
+                    flex_shrink: 0.,
+                    ..default()
+                })
+                .id();
+            commands.entity(scroll).add_child(row);
+            text(commands, skin, row, format!("Inspection access for {name}"));
+            let revoke = button_shell(commands, skin, row, "Revoke access", true, 110.);
+            commands.entity(revoke).observe(
+                move |event: On<Activate>,
+                      guard: ModalGuard,
+                      owner: NonSend<HostOwner>,
+                      state: Res<State>| {
+                    if guard.allows(event.entity)
+                        && current(&owner, &state, key)
+                        && let Some(play) = &owner.play
+                    {
+                        play.link.inspect(Request::Permission {
+                            action: 3,
+                            target: Some(target),
+                        });
+                    }
+                },
+            );
+        }
     }
     if !model.feedback.is_empty() {
         text(commands, skin, content, &model.feedback);
@@ -457,20 +464,6 @@ fn peer_name(view: &crate::play::PlayView, target: EntityRef) -> String {
         || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
         str::to_owned,
     )
-}
-
-fn revoke_target(model: &Panel) -> Option<EntityRef> {
-    match (model.last_request?, model.reply.as_ref()?.status) {
-        (
-            Request::Permission {
-                action: 2,
-                target: Some(target),
-            },
-            8,
-        )
-        | (Request::Player(target), 1 | 6) => Some(target),
-        _ => None,
-    }
 }
 
 fn button(

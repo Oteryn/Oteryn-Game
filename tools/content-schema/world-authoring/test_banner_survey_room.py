@@ -7,6 +7,7 @@ import unittest
 from banner_survey_room import (
     ENTRY,
     INDEX,
+    INSPECT,
     LANDING,
     RETURN,
     RETURN_DESTINATION,
@@ -14,6 +15,7 @@ from banner_survey_room import (
     ROOT,
     SOURCE,
     SUMMARY,
+    SURVEY_CALLBACKS,
     build_room,
     overlay_outputs,
     region_path,
@@ -54,6 +56,12 @@ class BannerSurveyRoomTest(unittest.TestCase):
         room = {**ROOM, RETURN: "."}
         with self.assertRaisesRegex(ValueError, "return must be blocked"):
             validate_topology(room)
+
+    def test_blocked_inspection_is_rejected(self):
+        with self.assertRaisesRegex(
+            ValueError, "inspection must use an existing walkable floor"
+        ):
+            validate_topology({**ROOM, INSPECT: "#"})
 
     def test_gap_in_perimeter_is_rejected(self):
         room = dict(ROOM)
@@ -219,6 +227,27 @@ class BannerSurveyOverlayTest(unittest.TestCase):
                         {path: json.dumps(binding).encode()},
                         "reserved cells|external region binding",
                     )
+
+    def test_only_the_owned_inspection_selector_may_use_the_survey_floor(self):
+        manifest = json.loads((ROOT / SURVEY_CALLBACKS).read_bytes())
+        overlay_outputs({SURVEY_CALLBACKS: canonical(manifest)})
+        (callback,) = manifest["callbacks"]
+        position = callback["selector"]["position"]
+        self.assertEqual((position["x"], position["y"], -position["floor"]), INSPECT)
+        for changes in (
+            {"key": "other/inspect"},
+            {"trigger": "use"},
+            {"teleport": position},
+        ):
+            with self.subTest(changes=changes):
+                self.assert_refusal(
+                    {
+                        SURVEY_CALLBACKS: canonical(
+                            {"callbacks": [{**callback, **changes}]}
+                        )
+                    },
+                    "reserved cells.*windward-survey",
+                )
 
     def test_installed_region_drift_is_rejected(self):
         outputs = {self.target: (ROOT / self.target).read_bytes() + b"drift"}

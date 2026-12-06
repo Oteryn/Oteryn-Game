@@ -476,3 +476,219 @@ fn hireling_form_selects_the_npc_generation_from_server_projection()
     );
     Ok(())
 }
+
+#[test]
+fn hireling_projection_refreshes_missing_or_unplaced_selection()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use super::feature_0165_hireling::{native_form, wire_session};
+    use crate::play::mailbox::lock;
+    use oteryn_client_ui::hireling_management::wire::{self, Reply, Request};
+    use oteryn_session::CommandStatus::{Accepted, Rejected};
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                for initial_list_succeeds in [false, true] {
+                    let mut entry = test_hireling();
+                    let npc = oteryn_session::EntityRef {
+                        identity: [7; 16],
+                        generation: 2,
+                    };
+                    let (status, payload) = if initial_list_succeeds {
+                        (
+                            Accepted,
+                            Reply::State(vec![entry.clone()])
+                                .encode_wire()
+                                .ok_or("initial list")?,
+                        )
+                    } else {
+                        (Rejected, Vec::new())
+                    };
+                    entry.position = Some((7, 9, 1));
+                    let (link, task, peer) = wire_session(
+                        &[3, 51, 165, 250],
+                        vec![
+                            (470, Request::List.encode(), status, payload),
+                            (
+                                470,
+                                Request::Projection.encode(),
+                                Accepted,
+                                Reply::Projection(vec![wire::HirelingActorBinding {
+                                    hireling: entry.hireling,
+                                    entity: npc,
+                                }])
+                                .encode_wire()
+                                .ok_or("live binding")?,
+                            ),
+                            (
+                                470,
+                                Request::List.encode(),
+                                Accepted,
+                                Reply::State(vec![entry.clone()])
+                                    .encode_wire()
+                                    .ok_or("refreshed list")?,
+                            ),
+                        ],
+                    )
+                    .await?;
+                    link.hireling_management_open();
+                    wait_for_management(&link, |p| p.pending.is_none()).await?;
+                    {
+                        let mut mailbox = lock(&link.mailbox);
+                        mailbox.dialogue.open = true;
+                        mailbox.dialogue.target = Some(npc);
+                    }
+                    let form = native_form(&link, "Hireling management")?;
+                    link.feature_form_submit(form, 13, Vec::new());
+                    wait_for_management(&link, |p| p.pending != Some(Request::Projection)).await?;
+                    assert_eq!(
+                        link.hireling_management_panel().identity,
+                        Some(entry.hireling)
+                    );
+                    wait_for_management(&link, |p| p.entries.first() == Some(&entry)).await?;
+                    assert_eq!(
+                        link.hireling_management_panel().identity,
+                        Some(entry.hireling)
+                    );
+                    assert_eq!(link.feature_form_view(form).fields[0], "1");
+                    drop(link);
+                    task.await?;
+                    peer.await??;
+                }
+                Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "hireling projection test thread panicked")?
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn hireling_committed_lamp_placement_refreshes_list_before_save_outfit()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use super::feature_0165_hireling::{native_form, wire_session};
+    use crate::play::mailbox::lock;
+    use oteryn_client_runtime::world_interaction::world_object as use_wire;
+    use oteryn_client_ui::hireling_management::wire::{Reply, Request};
+    use oteryn_session::CommandStatus::Accepted;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                let unplaced = test_hireling();
+                let placed = oteryn_client_ui::hireling_management::wire::Entry {
+                    position: Some((7, 9, 1)),
+                    ..unplaced.clone()
+                };
+                let lamp = std::num::NonZeroU32::new(33).ok_or("lamp definition")?;
+                let (link, task, peer) = wire_session(
+                    &[3, 4, 6, 15, 51, 154, 165, 250],
+                    vec![
+                        (
+                            470,
+                            Request::List.encode(),
+                            Accepted,
+                            Reply::State(vec![unplaced.clone()])
+                                .encode_wire()
+                                .ok_or("initial list")?,
+                        ),
+                        (
+                            use_wire::COMMAND_TYPE_USE_INTENT,
+                            use_wire::encode_item_use_intent(&use_wire::UseIntent {
+                                target: use_wire::UseTarget::ItemByDefinition(lamp),
+                                use_with: None,
+                                use_with_map_item: None,
+                                use_with_position: None,
+                            })
+                            .map_err(|err| format!("{err:?}"))?,
+                            Accepted,
+                            use_wire::encode_use_result(use_wire::UseDisposition::Committed)
+                                .map_err(|err| format!("{err:?}"))?,
+                        ),
+                        (
+                            470,
+                            Request::List.encode(),
+                            Accepted,
+                            Reply::State(vec![placed.clone()])
+                                .encode_wire()
+                                .ok_or("placed list")?,
+                        ),
+                        (
+                            470,
+                            Request::Outfit {
+                                hireling: placed.hireling,
+                                look_type: placed.look_type,
+                                colors: [5, 6, 7, 8],
+                            }
+                            .encode(),
+                            Accepted,
+                            Reply::Committed.encode_wire().ok_or("outfit receipt")?,
+                        ),
+                    ],
+                )
+                .await?;
+                let form = native_form(&link, "Hireling management")?;
+                link.hireling_management_open();
+                wait_for_management(&link, |p| p.entries.first() == Some(&unplaced)).await?;
+                link.feature_form_submit(form, 0, vec!["1".into()]);
+                lock(&link.mailbox).store.inbox.lamp_definition = Some(lamp);
+                link.store_inbox_place_lamp();
+                assert!(link.store_panel().pending);
+                tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                    while link.store_panel().pending {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                assert_eq!(
+                    link.store_panel().inbox.lamp_definition,
+                    None,
+                    "lamp placement must commit"
+                );
+                wait_for_management(&link, |p| p.entries.first() == Some(&placed))
+                    .await
+                    .map_err(|_| "committed lamp placement did not refresh the management list")?;
+                assert_eq!(
+                    link.hireling_management_panel().identity,
+                    Some(placed.hireling)
+                );
+                let mut fields = link.feature_form_view(form).fields;
+                for (field, color) in fields[2..6].iter_mut().zip(5..=8) {
+                    *field = color.to_string();
+                }
+                link.feature_form_submit(form, 1, fields);
+                wait_for_management(&link, |p| p.entries[0].colors == [5, 6, 7, 8]).await?;
+                drop(link);
+                task.await?;
+                peer.await??;
+                Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "hireling placement test thread panicked")?
+}
+
+fn test_hireling() -> oteryn_client_ui::hireling_management::wire::Entry {
+    oteryn_client_ui::hireling_management::wire::Entry {
+        hireling: [1, 2, 3, 4, 5, 6, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 9],
+        name: "Alice".into(),
+        sex: 2,
+        look_type: 1107,
+        colors: [1, 2, 3, 4],
+        skills: 0,
+        outfits: 0,
+        position: None,
+    }
+}
+
+async fn wait_for_management(
+    link: &crate::play::PlayLink,
+    condition: impl Fn(&oteryn_client_ui::hireling_management::Panel) -> bool,
+) -> Result<(), tokio::time::error::Elapsed> {
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while !condition(&link.hireling_management_panel()) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+}

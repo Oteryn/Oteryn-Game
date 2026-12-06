@@ -8,6 +8,7 @@ const HOUSE_KEY: &str = "oteryn:content.house.test";
 async fn enter_house(
     source_message: bool,
     inspect_publication: bool,
+    ambient: bool,
 ) -> Result<
     (
         crate::play::PlayLink,
@@ -17,12 +18,18 @@ async fn enter_house(
     Error,
 > {
     use oteryn_session::property_services::house_transfer as house;
-    use wire::zones_nologout as messages;
+    use wire::{presentation, zones_nologout as messages};
     let mut caps = vec![86];
     if source_message {
         caps.push(messages::CAPABILITY_ZONES_NOLOGOUT_V1);
-        caps.sort_unstable();
     }
+    if ambient {
+        caps.extend([
+            wire::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            presentation::CAPABILITY_AMBIENT_SOUND_V1,
+        ]);
+    }
+    caps.sort_unstable();
     let (client, mut peer) = tokio::io::duplex(256 * 1024);
     let (session, joined) = tokio::join!(admit(client, &caps), join(&mut peer, &caps));
     joined?;
@@ -73,11 +80,12 @@ async fn enter_house(
         position: [200, 0, 0],
     })
     .map_err(|error| format!("{error:?}"))?;
+    let result_sequence = if source_message { 2 } else { 1 };
     write_frame(
         &mut peer,
         &wire::encode_command_result(
             1,
-            if source_message { 2 } else { 1 },
+            result_sequence,
             command.command_id,
             wire::CommandStatus::Accepted,
             &ack,
@@ -85,20 +93,20 @@ async fn enter_house(
     )
     .await?;
     let spatial = spatial(200);
-    let mut domains = vec![
-        DomainSnapshot {
+    let mut domains = vec![DomainSnapshot {
+        domain_id: house::STATE_DOMAIN_HOUSE_SCOPE,
+        revision: 1,
+        snapshot_type: 1,
+        payload: &ack,
+    }];
+    if !ambient {
+        domains.push(DomainSnapshot {
             domain_id: 1,
             revision: 1,
             snapshot_type: 1,
             payload: &spatial,
-        },
-        DomainSnapshot {
-            domain_id: 51,
-            revision: 1,
-            snapshot_type: 1,
-            payload: &ack,
-        },
-    ];
+        });
+    }
     let motd = messages::encode_server_message(&messages::ServerMessage::StatusText(
         "destination welcome".into(),
     ))
@@ -111,7 +119,32 @@ async fn enter_house(
             payload: &motd,
         });
     }
-    snapshot(&mut peer, 1, &domains).await?;
+    let snapshot_sequence = if ambient {
+        let payload = presentation::encode_presentation_batch(&[presentation::PresentationEvent {
+            decision_ordinal: 1,
+            emission_ordinal: 1,
+            kind: presentation::PresentationEventKind::AmbientSound { cue_id: 0 },
+        }])
+        .map_err(|error| format!("{error:?}"))?;
+        let stop_sequence = result_sequence + 1;
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(
+                1,
+                stop_sequence,
+                presentation::STATE_DOMAIN_AMBIENT_SOUND,
+                0,
+                1,
+                1,
+                &payload,
+            )?,
+        )
+        .await?;
+        stop_sequence + 1
+    } else {
+        1
+    };
+    snapshot(&mut peer, snapshot_sequence, &domains).await?;
     while lock(&link.mailbox).pushed.scope_session != Some(id(5)) && !task.is_finished() {
         tokio::task::yield_now().await;
     }
@@ -126,7 +159,7 @@ async fn enter_house(
 #[test]
 fn house_snapshot_and_presentation_marker_are_published_together() -> Result<(), Error> {
     scenario(async {
-        let (link, _peer, task) = enter_house(false, true).await?;
+        let (link, _peer, task) = enter_house(false, true, false).await?;
         drop(link);
         task.await?;
         Ok(())
@@ -136,7 +169,7 @@ fn house_snapshot_and_presentation_marker_are_published_together() -> Result<(),
 #[test]
 fn house_transfer_drops_inflight_source_events_and_keeps_destination_motd() -> Result<(), Error> {
     scenario(async {
-        let (link, _peer, task) = enter_house(true, false).await?;
+        let (link, _peer, task) = enter_house(true, false, false).await?;
         let mut view = super::super::view()?;
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         let messages: Vec<_> = view
@@ -160,7 +193,7 @@ fn house_transfer_drops_inflight_source_events_and_keeps_destination_motd() -> R
 fn house_transfer_receipt_and_exit_key_survive_destination_initialization() -> Result<(), Error> {
     use oteryn_session::property_services::house_transfer as house;
     scenario(async {
-        let (link, mut peer, task) = enter_house(false, false).await?;
+        let (link, mut peer, task) = enter_house(false, false, false).await?;
         let mut view = super::super::view()?;
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         while !link.house_transfer_panel().selected {
@@ -180,6 +213,24 @@ fn house_transfer_receipt_and_exit_key_survive_destination_initialization() -> R
         assert!(intent.exit);
         assert_eq!(intent.house, HOUSE_KEY);
         drop(peer);
+        drop(link);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn house_transfer_publishes_wire_ambient_stop_with_destination() -> Result<(), Error> {
+    scenario(async {
+        let (link, _peer, task) = enter_house(false, false, true).await?;
+        assert_eq!(
+            lock(&link.mailbox).pushed.sounds,
+            [crate::play::SoundCue {
+                id: 0,
+                source: wire::presentation::PresentationSource::Global,
+                ambient: true,
+            }]
+        );
         drop(link);
         task.await?;
         Ok(())

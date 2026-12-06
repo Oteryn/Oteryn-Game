@@ -10,7 +10,7 @@ use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
-    /// Select an unequipped handle in the session's current carried inventory projection.
+    /// Select an item directly inside the main backpack.
     pub fn imbue_carried_item(&self, item: ItemHandle) -> bool {
         select_carried(&mut lock(&self.mailbox), &self.commands, item)
     }
@@ -83,29 +83,22 @@ pub(in crate::play) fn enqueue_details(
     }
 }
 
-/// Only unequipped items and container views proven connected to carried inventory.
+/// Unequipped direct entries of the main backpack, the scope accepted by the shrine.
 pub(in crate::play) fn carried_items(
     mailbox: &Mailbox,
 ) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
-    let items = &mailbox.depot.items;
-    let mut carried: Vec<_> = items
-        .inventory
-        .main_backpack
+    let inventory = &mailbox.depot.items.inventory;
+    inventory
+        .entries
         .iter()
-        .chain(&items.inventory.entries)
-        .chain(&items.views)
         .filter(|entry| {
-            !items
-                .inventory
+            !inventory
                 .equipment
                 .iter()
                 .any(|equipped| equipped.item.handle == entry.handle)
         })
         .copied()
-        .collect();
-    carried.sort_by_key(|entry| entry.handle);
-    carried.dedup_by_key(|entry| entry.handle);
-    carried
+        .collect()
 }
 
 pub(in crate::play) fn select_carried(

@@ -16,7 +16,7 @@ use std::{
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::{INVALID_HANDLE_VALUE, LocalFree},
+    Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE, LocalFree},
     Security::{
         ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
         Authorization::{
@@ -31,9 +31,9 @@ use windows_sys::Win32::{
         BY_HANDLE_FILE_INFORMATION, CREATE_NEW, CreateFileW, DELETE, FILE_APPEND_DATA,
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_DISK, FILE_WRITE_DATA,
-        FileDispositionInfo, GetFileInformationByHandle, GetFileType, GetFinalPathNameByHandleW,
-        OPEN_EXISTING, READ_CONTROL, SetFileInformationByHandle,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_DISK,
+        FILE_WRITE_DATA, FileDispositionInfo, GetFileInformationByHandle, GetFileType,
+        GetFinalPathNameByHandleW, OPEN_EXISTING, READ_CONTROL, SetFileInformationByHandle,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
@@ -51,15 +51,51 @@ impl Drop for LocalAllocation {
 
 pub(super) fn open(path: &Path, append: bool) -> io::Result<File> {
     with_user_sid(|sid| {
-        let user = sid_string(sid)?;
-        let file = open_with_descriptor(
-            path,
-            append,
-            &format!("O:{user}D:P(A;;FA;;;{user})(A;;FA;;;SY)(A;;FA;;;BA)"),
-        )?;
+        let file = open_with_descriptor(path, append, &private_descriptor(sid)?)?;
         validate_handle(&file, sid)?;
         Ok(file)
     })
+}
+
+pub(super) fn replace(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let path = std::path::absolute(path)?;
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let parents = guard_parents(&path)?;
+    let guarded_parent = parents.last().ok_or(io::ErrorKind::InvalidInput)?;
+    with_user_sid(|sid| {
+        let descriptor = private_descriptor(sid)?;
+        let mut temporary = tempfile::Builder::new().make_in(parent, |path| {
+            open_guarded(path, guarded_parent, &descriptor, Destination::Temporary)
+        })?;
+        validate_handle(temporary.as_file(), sid)?;
+        write(temporary.as_file_mut())?;
+        temporary.as_file().sync_all()?;
+        let exists = match open_guarded(&path, guarded_parent, &descriptor, Destination::Existing) {
+            Ok(file) => {
+                validate_handle(&file, sid)?;
+                true
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error),
+        };
+        if exists {
+            temporary.persist(&path)
+        } else {
+            temporary.persist_noclobber(&path)
+        }
+        .map_err(|error| error.error)?;
+        Ok(())
+    })
+}
+
+fn private_descriptor(sid: PSID) -> io::Result<String> {
+    let user = sid_string(sid)?;
+    Ok(format!(
+        "O:{user}D:P(A;;FA;;;{user})(A;;FA;;;SY)(A;;FA;;;BA)"
+    ))
 }
 
 fn with_user_sid<T>(use_sid: impl FnOnce(PSID) -> io::Result<T>) -> io::Result<T> {
@@ -183,6 +219,27 @@ fn open_with_descriptor(path: &Path, append: bool, descriptor: &str) -> io::Resu
     let path = std::path::absolute(path)?;
     let parents = guard_parents(&path)?;
     let guarded_parent = parents.last().ok_or(io::ErrorKind::InvalidInput)?;
+    open_guarded(
+        &path,
+        guarded_parent,
+        descriptor,
+        Destination::OpenOrCreate { append },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Destination {
+    OpenOrCreate { append: bool },
+    Existing,
+    Temporary,
+}
+
+fn open_guarded(
+    path: &Path,
+    guarded_parent: &File,
+    descriptor: &str,
+    destination: Destination,
+) -> io::Result<File> {
     let mut path: Vec<u16> = path.as_os_str().encode_wide().collect();
     if path.contains(&0) {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -207,27 +264,41 @@ fn open_with_descriptor(path: &Path, append: bool, descriptor: &str) -> io::Resu
             lpSecurityDescriptor: security.0,
             bInheritHandle: 0,
         };
-        let write = if append {
-            FILE_APPEND_DATA
-        } else {
-            FILE_WRITE_DATA
+        let write = match destination {
+            Destination::OpenOrCreate { append: true } => FILE_APPEND_DATA,
+            Destination::Temporary => GENERIC_WRITE,
+            _ => FILE_WRITE_DATA,
         };
+        let share = FILE_SHARE_READ
+            | FILE_SHARE_WRITE
+            | if matches!(destination, Destination::Temporary) {
+                FILE_SHARE_DELETE
+            } else {
+                0
+            };
         let open = |access, disposition| {
             CreateFileW(
                 path.as_ptr(),
                 write | FILE_READ_ATTRIBUTES | READ_CONTROL | access,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                share,
                 &attributes,
                 disposition,
                 FILE_FLAG_OPEN_REPARSE_POINT,
                 null_mut(),
             )
         };
-        let mut handle = open(DELETE, CREATE_NEW);
-        let created = handle != INVALID_HANDLE_VALUE;
-        if !created {
+        let create = !matches!(destination, Destination::Existing);
+        let mut handle = if create {
+            open(DELETE, CREATE_NEW)
+        } else {
+            open(0, OPEN_EXISTING)
+        };
+        let created = create && handle != INVALID_HANDLE_VALUE;
+        if handle == INVALID_HANDLE_VALUE {
             let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::AlreadyExists {
+            if !matches!(destination, Destination::OpenOrCreate { .. })
+                || error.kind() != io::ErrorKind::AlreadyExists
+            {
                 return Err(error);
             }
             handle = open(0, OPEN_EXISTING);

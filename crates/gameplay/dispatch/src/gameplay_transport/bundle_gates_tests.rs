@@ -244,6 +244,10 @@ const INVENTORY: &[Entry] = &[
                 "gameplay_transport/postgres_tests/srx3_megalomania_step.rs",
                 2,
             ),
+            (
+                "gameplay_transport/postgres_tests/srx3_megalomania_step/flood.rs",
+                1,
+            ),
             // The Outburst diagnostic requalifies its current source context before reading it.
             (
                 "gameplay_transport/postgres_tests/support/srx3_native_source_cast_fixtures.rs",

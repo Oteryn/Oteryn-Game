@@ -95,6 +95,21 @@ pub(super) async fn exercise(
     assert_eq!(receipts, 0, "a short collection writes no receipt");
     super::quest_world_callbacks_fixtures::input_item(owner, fence, &offer, 7002, true).await?;
     let before: serde_json::Value = sqlx::query_scalar("SELECT jsonb_agg(jsonb_build_array(i.item_instance_id,i.quantity) ORDER BY i.item_instance_id) FROM game_item_instances i WHERE i.definition_production_key='oteryn:item.tibia.i3035' AND i.lifecycle=1").fetch_one(&h.pool).await?;
+    // #3760 6g: the tail only pays owed rows. The fixture inputs commit at the durable owner
+    // without the Collect probe, so this row stands for the origin decision of move 71020.
+    super::quest_collect_owed_fixtures::seed_owed(
+        h,
+        fence.character_id.as_bytes(),
+        admitted.game_session_id,
+        71020,
+        super::quest_collect_owed_fixtures::KEY,
+        super::quest_collect_owed_fixtures::collection_identity(
+            owner.quest_catalogue.as_deref().ok_or("catalogue")?,
+            super::quest_collect_owed_fixtures::KEY,
+        )?,
+        None,
+    )
+    .await?;
     crate::gameplay_transport::quest_collections::after_move(
         owner,
         admitted.runtime_actor.ok_or("runtime actor")?,

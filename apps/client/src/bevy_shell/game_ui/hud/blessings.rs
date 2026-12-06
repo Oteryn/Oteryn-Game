@@ -200,7 +200,7 @@ fn project_details(
             continue;
         };
         let panel = play.link.blessings_panel();
-        text.0 = match (panel.holdings(), &panel.details) {
+        text.0 = match (panel.holdings(), panel.current_details()) {
             (Some(keys), Some(details)) => format!(
                 "{}\n{}\n{}",
                 ownership_text(keys),

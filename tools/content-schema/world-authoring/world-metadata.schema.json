@@ -102,6 +102,19 @@
         "target": { "$ref": "#/$defs/reference" }
       }
     },
+    "cistern_portal_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "external_id", "identity_namespace", "source_key", "source_revision", "target"],
+      "properties": {
+        "disposition": { "const": "EXACT" },
+        "external_id": { "enum": ["32513,31025,10:1949", "32513,31034,11:1949"] },
+        "identity_namespace": { "const": "oteryn/authored-map-item-position" },
+        "source_key": { "const": "oteryn:source.siltglass_cistern" },
+        "source_revision": { "$ref": "#/$defs/sha256" },
+        "target": { "$ref": "#/$defs/reference" }
+      }
+    },
     "source_bindings": {
       "type": "array",
       "minItems": 1,
@@ -111,7 +124,8 @@
           { "$ref": "#/$defs/source_binding" },
           { "$ref": "#/$defs/warrens_portal_binding" },
           { "$ref": "#/$defs/quarry_portal_binding" },
-          { "$ref": "#/$defs/authored_teleport_binding" }
+          { "$ref": "#/$defs/authored_teleport_binding" },
+          { "$ref": "#/$defs/cistern_portal_binding" }
         ]
       }
     },

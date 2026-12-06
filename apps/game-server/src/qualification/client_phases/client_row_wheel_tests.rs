@@ -1,0 +1,228 @@
+use super::super::client_row_p06;
+use super::{CommandStatus, TestResult, capture_journey, wheel};
+use oteryn_dev_client::native_session::{
+    Admission, CLIENT_SUPPORTED_CAPABILITIES, CharacterId, Session, atelier, read_frame, write_frame,
+};
+use oteryn_protocol_oteryn::{
+    ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, decode_wire_envelope,
+    encode_command_result, encode_server_accepted, encode_single_chunk_snapshot,
+};
+use oteryn_protocol_oteryn::{world_object, world_spatial};
+use std::{cell::RefCell, collections::BTreeMap, time::Duration};
+use tokio::io::DuplexStream;
+
+const INITIAL: wheel::WheelAllocationReply = wheel::WheelAllocationReply {
+    refused: false,
+    revision: 3,
+    points: [0; wheel::WHEEL_SLOTS],
+    vessels: None,
+};
+
+fn identity(marker: u8) -> [u8; 16] {
+    let mut id = [marker; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    id
+}
+
+async fn peer(stream: &mut DuplexStream, n02: bool) -> TestResult<wheel::WheelAllocationReply> {
+    read_frame(stream).await?;
+    write_frame(
+        stream,
+        &encode_server_accepted(&ServerAcceptedValue {
+            game_session_id: GameSessionId::decode(&identity(1))?,
+            world_id: WorldId::decode(&identity(2))?,
+            channel_id: ChannelId::decode(&identity(3))?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: &[
+                wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
+                atelier::resources::CAPABILITY_ATELIER_RESOURCES_V1,
+            ],
+        })?,
+    )
+    .await?;
+    let spatial = world_spatial::encode_world_spatial(&world_spatial::WorldSpatialObservation {
+        content_generation: [0x11; 32],
+        actor_position: world_spatial::ActorPosition { x: 1, y: 2, floor: 7 },
+    });
+    let overlay = world_object::encode_world_object_overlay_snapshot(&[])
+        .map_err(|error| format!("overlay: {error:?}"))?;
+    let domains = [
+        DomainSnapshot {
+            domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            revision: 1,
+            snapshot_type: world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
+            payload: &spatial,
+        },
+        DomainSnapshot {
+            domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+            revision: 1,
+            snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+            payload: &overlay,
+        },
+    ];
+    for frame in encode_single_chunk_snapshot(1, 1, 10, &domains)? {
+        write_frame(stream, &frame).await?;
+    }
+
+    let mut state = INITIAL;
+    let atelier = atelier::encode_reply(&atelier::AtelierReply {
+        refused: false,
+        revision: 1,
+        gems: vec![],
+        grades: vec![],
+        quality_quotes: vec![],
+        grade_quotes: vec![],
+    })
+    .map_err(|error| format!("Atelier fixture: {error:?}"))?;
+    let resources = atelier::resources::encode_reply(&atelier::resources::ResourceBalances {
+        bank_gold: 100,
+        carried_gold: 20,
+        lesser_gems: 1,
+        regular_gems: 0,
+        greater_gems: 0,
+        basic_fragments: 0,
+        supreme_fragments: 0,
+    });
+    for operation in 0..if n02 { 3 } else { 2 } {
+        for (offset, kind) in [
+            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+            atelier::COMMAND_TYPE_ATELIER_QUERY,
+            atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let frame = read_frame(stream).await?;
+            let command = decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(command.command_type, kind);
+            let (status, payload) = match offset {
+                0 | 1 => {
+                    let request = wheel::decode_wheel_request(command.payload)
+                        .map_err(|error| format!("Wheel request: {error:?}"))?;
+                    let mut receipt = state.clone();
+                    if offset == 0 && operation > 0 {
+                        assert_eq!(request.action, 1);
+                        if n02 {
+                            assert_eq!(request.expected_revision, state.revision);
+                            state.revision += 1;
+                            state.points = request.points;
+                            assert_eq!(state.points == INITIAL.points, operation == 2);
+                            receipt = state.clone();
+                        } else {
+                            assert!(request.expected_revision > state.revision);
+                            receipt.refused = true;
+                        }
+                    } else {
+                        assert_eq!(request.action, 0);
+                    }
+                    (
+                        CommandStatus::Accepted,
+                        wheel::encode_wheel_reply(&receipt)
+                            .map_err(|error| format!("Wheel reply: {error:?}"))?,
+                    )
+                }
+                2 => (CommandStatus::Accepted, atelier.clone()),
+                _ if operation == 0 => (CommandStatus::Accepted, resources.clone()),
+                _ => (CommandStatus::Rejected, Vec::new()),
+            };
+            write_frame(
+                stream,
+                &encode_command_result(
+                    1,
+                    10 + command.command_id,
+                    command.command_id,
+                    status,
+                    &payload,
+                )?,
+            )
+            .await?;
+        }
+    }
+    Ok(state)
+}
+
+fn exercise(n02: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(exchange(n02))
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Wheel qualification test thread panicked")??;
+    Ok(())
+}
+
+async fn exchange(n02: bool) -> TestResult {
+    let (client, mut server) = tokio::io::duplex(16 * 1024);
+    let (journey, state) = tokio::join!(
+        async {
+            let mut session = Session::admit(
+                client,
+                Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id: CharacterId::decode(&identity(4))?,
+                    admission_material: b"grant",
+                    client_build_id: "qualification-wheel-test",
+                    supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                    deadline: Duration::from_secs(5),
+                },
+            )
+            .await?;
+            let captures = RefCell::new(BTreeMap::new());
+            let capture = |name: &str, bytes: &[u8]| {
+                captures.borrow_mut().insert(name.to_owned(), bytes.to_vec());
+            };
+            if n02 {
+                capture_journey(&mut session, &capture).await?;
+            } else {
+                client_row_p06::capture_journey(&mut session, &capture).await?;
+            }
+            Ok::<_, Box<dyn std::error::Error>>(captures.into_inner())
+        },
+        peer(&mut server, n02),
+    );
+    let captures = journey?;
+    let state = state?;
+    assert_eq!(state.points, INITIAL.points);
+
+    let (row, operation, expected_revision) = if n02 {
+        ("n02", "save", INITIAL.revision + 2)
+    } else {
+        ("p06", "stale", INITIAL.revision)
+    };
+    assert_eq!(state.revision, expected_revision);
+    let receipt = captures
+        .get(&format!("{row}-{operation}-receipt.bin"))
+        .ok_or("Wheel receipt missing after resource refusal")?;
+    let receipt = wheel::decode_wheel_reply(receipt)
+        .map_err(|error| format!("Wheel capture: {error:?}"))?;
+    assert_eq!(receipt.refused, !n02);
+    assert_eq!(receipt.revision, INITIAL.revision + u64::from(n02));
+    assert!(captures.contains_key(&format!("{row}-{operation}-wheel.bin")));
+    assert!(captures.contains_key(&format!("{row}-{operation}-atelier.bin")));
+    assert!(captures.contains_key(&format!("{row}-query-resources.bin")));
+    assert!(!captures.contains_key(&format!("{row}-{operation}-resources.bin")));
+    assert!(captures.contains_key(&format!("{row}-expected.txt")));
+    Ok(())
+}
+
+#[test]
+fn restores_n02_after_save_and_restore_resource_refusals() -> TestResult {
+    exercise(true)
+}
+
+#[test]
+fn captures_p06_stale_receipt_despite_resource_refusal() -> TestResult {
+    exercise(false)
+}
