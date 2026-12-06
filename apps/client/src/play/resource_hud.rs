@@ -66,8 +66,12 @@ impl MailboxState {
         self.joined_refusal = None;
     }
 
-    pub(super) fn join_vocation_lookup(&mut self) -> bool {
+    pub(super) fn clear_vocation_refusal(&mut self) {
         self.joined_refusal = None;
+    }
+
+    pub(super) fn join_vocation_lookup(&mut self) -> bool {
+        self.clear_vocation_refusal();
         if let Some(request) = &mut self.pending {
             request.journal_joined = true;
             true
@@ -156,13 +160,9 @@ impl PlayLink {
         {
             OwnStatisticsStatus::Pending
         } else {
-            panel.own_statistics.status(
-                mailbox
-                    .hud_resource
-                    .pending
-                    .as_ref()
-                    .map(|request| request.id),
-            )
+            panel
+                .own_statistics
+                .status(mailbox.hud_resource.pending.is_some())
         }
     }
 
@@ -182,6 +182,7 @@ impl PlayLink {
             return false;
         }
         mailbox.cyclopedia_character.own_statistics = statistics;
+        mailbox.hud_resource.joined_refusal = None;
         mailbox.hud_resource.pending = Some(StatisticsRequest {
             id: request_id,
             extensions: mailbox.cyclopedia_character.extensions,
@@ -228,12 +229,10 @@ impl Outbox {
             };
             mailbox.hud_resource.joined_refusal = Some((request.id, reason));
         } else if decoded.is_some() {
-            if request.journal_joined {
-                mailbox.cyclopedia_character.own_vocation_id = vocation;
-            }
+            mailbox.hud_resource.joined_refusal = None;
             mailbox
                 .cyclopedia_character
-                .confirm_own_statistics(request_id, vocation);
+                .confirm_own_statistics(vocation);
         }
         mailbox.hud_resource.vocation = vocation;
         mailbox.hud_resource.level = decoded.as_ref().map(|(stats, _)| stats.level);

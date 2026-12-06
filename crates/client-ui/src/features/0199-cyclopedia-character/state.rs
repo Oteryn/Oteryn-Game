@@ -104,11 +104,10 @@ impl Default for CyclopediaCharacterPanel {
     }
 }
 
-/// The latest self-statistics request in this session, including its retained Journal outcome.
+/// The active Cyclopedia statistics request and the retained Journal outcome.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OwnStatistics {
-    request_id: u64,
-    // Keep routing the Cyclopedia reply even when a HUD request supersedes its outcome.
+    next_request_id: u64,
     pending: Option<StatisticsRequest>,
     refusal: Option<(u64, OwnStatisticsRefusal)>,
 }
@@ -146,10 +145,8 @@ impl OwnStatistics {
         self.journal_request_id().is_some()
     }
 
-    pub fn status(self, hud_request: Option<u64>) -> OwnStatisticsStatus {
-        if self.lookup_pending()
-            || [self.pending_id(), hud_request].contains(&Some(self.request_id))
-        {
+    pub fn status(self, hud_pending: bool) -> OwnStatisticsStatus {
+        if self.pending.is_some() || hud_pending {
             OwnStatisticsStatus::Pending
         } else if let Some((request_id, reason)) = self.refusal {
             OwnStatisticsStatus::Refused { request_id, reason }
@@ -164,13 +161,22 @@ impl OwnStatistics {
 
     /// Starts a self-statistics request in the ordering shared by all client callers.
     pub fn begin_request(&mut self) -> u64 {
-        self.request_id = self.request_id.wrapping_add(1);
-        self.request_id
+        self.next_request_id = self.next_request_id.wrapping_add(1);
+        self.refusal = None;
+        self.next_request_id
     }
 
     pub(super) fn begin_cyclopedia(&mut self, journal: bool) {
         let id = self.begin_request();
         self.pending = Some(StatisticsRequest { id, journal });
+    }
+
+    pub(super) fn complete_cyclopedia(&mut self, request_id: u64) -> bool {
+        if self.pending_id() != Some(request_id) {
+            return false;
+        }
+        self.pending = None;
+        true
     }
 
     pub(super) fn journal_request_id(self) -> Option<u64> {
@@ -189,11 +195,10 @@ impl CyclopediaCharacterPanel {
         self.pending || self.blessings.pending
     }
 
-    pub fn confirm_own_statistics(&mut self, request_id: u64, vocation: Option<u8>) {
-        if self.own_statistics.request_id == request_id {
-            self.own_statistics.refusal = None;
-            self.own_vocation_id = vocation.or(self.own_vocation_id);
-        }
+    /// Publish a confirmed result after the caller resolves its own request record.
+    pub fn confirm_own_statistics(&mut self, vocation: Option<u8>) {
+        self.own_statistics.refusal = None;
+        self.own_vocation_id = vocation.or(self.own_vocation_id);
     }
 }
 

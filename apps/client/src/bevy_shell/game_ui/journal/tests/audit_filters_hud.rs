@@ -298,6 +298,7 @@ fn check_blocked_holdings(replace: bool) -> Result {
 }
 
 struct HudPeer {
+    vocation: Option<(oneshot::Sender<()>, oneshot::Receiver<GatedCommandResult>)>,
     refuse_general: bool,
     ready: Option<oneshot::Sender<()>>,
     response: Option<oneshot::Receiver<GatedCommandResult>>,
@@ -313,6 +314,12 @@ impl Stepper for HudPeer {
         command: &FeatureCommand,
     ) -> std::result::Result<GatedCommandResult, SessionError> {
         assert_eq!((command.capability, command.kind), (199, 388));
+        if command.payload == [1, 0, 0, 20]
+            && let Some((started, vocation)) = self.vocation.take()
+        {
+            let _ = started.send(());
+            return vocation.await.map_err(|_| SessionError::SessionUnusable);
+        }
         if self.refuse_general && command.payload == [1, 0, 0, 20] {
             return Ok(GatedCommandResult {
                 command_id: 2,
@@ -398,6 +405,7 @@ fn check_hud_refresh(timing: JournalReply) -> Result {
     let (ready, started) = oneshot::channel();
     let (send, response) = oneshot::channel();
     let peer = HudPeer {
+        vocation: None,
         refuse_general: false,
         ready: Some(ready),
         response: Some(response),
@@ -525,6 +533,7 @@ fn queued_cyclopedia_my_vocation_survives_refused_hud_statistics() -> Result {
         let (ready, started) = oneshot::channel();
         let (send, response) = oneshot::channel();
         let peer = HudPeer {
+            vocation: None,
             refuse_general: false,
             ready: Some(ready),
             response: Some(response),
@@ -589,6 +598,7 @@ fn reply_bound_joined_my_vocation_survives_newer_general_stats_refusal() -> Resu
         let (ready, started) = oneshot::channel();
         let (send, response) = oneshot::channel();
         let peer = HudPeer {
+            vocation: None,
             refuse_general: true,
             ready: Some(ready),
             response: Some(response),
@@ -652,6 +662,95 @@ fn reply_bound_joined_my_vocation_survives_newer_general_stats_refusal() -> Resu
                         || journal_status_is(&mut app, VOCATION_QUEUED)
                         || journal_status_is(&mut app, WAITING_FOR_VOCATION),
                     "HUD refusal must keep the lookup or surface its refusal"
+                );
+                task.abort();
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn my_vocation_reply_is_applied_after_a_newer_hud_request() -> Result {
+    run_hud_test(|| {
+        let (mut app, mut commands, outbox) =
+            crate::bevy_shell::game_ui::hud::tests::unstarted_app(false, None)?;
+        outbox.bevy_cyclopedia_initialize(true, true, false);
+        outbox.bevy_journal_spellbook_select();
+        app.init_resource::<InputFocus>()
+            .add_message::<bevy::input::keyboard::KeyboardInput>();
+        install(&mut app);
+        app.update();
+        open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
+        assert!(
+            matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+        );
+        outbox.bevy_journal_spellbook_result(&result(
+            Page {
+                page: 0,
+                total: 0,
+                entries: vec![],
+            }
+            .encode()
+            .ok_or("spellbook page")?,
+        ));
+        app.update();
+
+        activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
+        app.update();
+        assert!(
+            journal_play_link(&app)?
+                .cyclopedia_character_panel()
+                .pending
+        );
+        let (started, dispatched) = oneshot::channel();
+        let (send_vocation, vocation) = oneshot::channel();
+        let (send_hud, response) = oneshot::channel();
+        let peer = HudPeer {
+            vocation: Some((started, vocation)),
+            refuse_general: false,
+            ready: None,
+            response: Some(response),
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?
+            .block_on(async {
+                let task = tokio::spawn(crate::play::run_session(peer, commands, outbox));
+                tokio::time::timeout(Duration::from_secs(5), dispatched).await??;
+                hover_skills_summary(&mut app)?;
+                assert!(journal_play_link(&app)?.own_hud_vocation().1);
+                send_vocation
+                    .send(result(
+                        TabView::GeneralStats(GeneralStats::default())
+                            .encode_extended(&TabExtension {
+                                vocation_id: Some(7),
+                                deaths: None,
+                            })
+                            .map_err(|_| "general stats")?,
+                    ))
+                    .map_err(|_| "Vocation query ended before the reply")?;
+                send_hud
+                    .send(GatedCommandResult {
+                        command_id: 2,
+                        server_sequence: 2,
+                        status: CommandStatus::Rejected,
+                        payload: vec![],
+                    })
+                    .map_err(|_| "HUD query ended before the reply")?;
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    let link = journal_play_link(&app)?;
+                    while link.cyclopedia_character_panel().pending || link.own_hud_vocation().1 {
+                        tokio::task::yield_now().await;
+                    }
+                    Ok::<(), &'static str>(())
+                })
+                .await??;
+                app.update();
+                assert_eq!(
+                    journal_play_link(&app)?
+                        .cyclopedia_character_panel()
+                        .own_vocation_id,
+                    Some(7)
                 );
                 task.abort();
                 Ok(())

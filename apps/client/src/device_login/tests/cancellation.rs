@@ -31,7 +31,9 @@ fn process_revocation(unavailable: bool) -> TestResult {
             ])
             .await?;
             let root = tempfile::tempdir()?;
-            let mut a = manager(Arc::new(MemoryVault::default()), root.path().into());
+            let a = manager(Arc::new(MemoryVault::default()), root.path().into());
+            #[cfg(target_os = "linux")]
+            let mut a = a;
             #[cfg(not(target_os = "linux"))]
             let _ = unavailable;
             #[cfg(target_os = "linux")]

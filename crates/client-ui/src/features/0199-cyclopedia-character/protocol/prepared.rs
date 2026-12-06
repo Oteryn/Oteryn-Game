@@ -29,6 +29,7 @@ enum Reply {
         inbox: bool,
         offset: u16,
         filters: Option<(String, Option<Location>)>,
+        edit_generation: Option<u64>,
     },
     Character(CharacterReply),
 }
@@ -90,7 +91,7 @@ impl PreparedRequest {
         let reply = match intent {
             Intent::OwnVocation => Reply::Vocation,
             Intent::Items | Intent::ItemsNext | Intent::ItemsPrevious => {
-                Self::holdings_reply(&staged, false)?
+                Self::holdings_reply(&staged, false, None)?
             }
             _ => Reply::Character(Self::character_reply(&staged, intent, next_achievement)?),
         };
@@ -135,7 +136,11 @@ impl PreparedRequest {
         })
     }
 
-    fn holdings_reply(staged: &CyclopediaCharacterPanel, inbox: bool) -> Option<Reply> {
+    fn holdings_reply(
+        staged: &CyclopediaCharacterPanel,
+        inbox: bool,
+        edit_generation: Option<u64>,
+    ) -> Option<Reply> {
         let filters = staged.holdings_selected.then(|| {
             let (search, location) = staged.items.filter_input();
             (search.to_owned(), location)
@@ -144,6 +149,7 @@ impl PreparedRequest {
             inbox,
             offset: staged.items.pending_offset?,
             filters,
+            edit_generation,
         })
     }
 
@@ -151,13 +157,14 @@ impl PreparedRequest {
         panel: &CyclopediaCharacterPanel,
         search: &str,
         location: Option<Location>,
+        edit_generation: Option<u64>,
     ) -> Option<Self> {
         let mut staged = idle(panel);
         let command = items::filter(&mut staged, search, location)?;
         Some(Self::new(
             panel,
             command,
-            Self::holdings_reply(&staged, false)?,
+            Self::holdings_reply(&staged, false, edit_generation)?,
         ))
     }
 
@@ -177,7 +184,7 @@ impl PreparedRequest {
         Some(Self::new(
             panel,
             command,
-            Self::holdings_reply(&staged, true)?,
+            Self::holdings_reply(&staged, true, None)?,
         ))
     }
 
@@ -199,11 +206,6 @@ impl PreparedRequest {
             } => Some((search, *location)),
             _ => None,
         }
-    }
-
-    pub fn matches_pending_holdings(&self, panel: &CyclopediaCharacterPanel) -> bool {
-        matches!(&self.reply, Reply::Holdings { inbox: true, offset, filters }
-            if panel.inbox_items.pending_offset == Some(*offset) && panel.inbox_items.pending_filters == *filters)
     }
 
     pub fn reads_blessing_holdings(&self) -> bool {
@@ -238,6 +240,37 @@ impl PreparedRequest {
         }
     }
 
+    /// Release the wire slot for a window that closed before its reply.
+    pub fn retire(self, p: &mut CyclopediaCharacterPanel, statistics: Option<u64>) {
+        if let Reply::Blessings { .. } = self.reply {
+            p.blessings.pending = false;
+            p.blessings.details_pending = false;
+            return;
+        }
+        p.pending = false;
+        if let Some(id) = statistics {
+            p.own_statistics.complete_cyclopedia(id);
+        }
+        match self.reply {
+            Reply::Holdings { inbox: true, .. } => p.inbox_items.cancel_request(),
+            Reply::Holdings { inbox: false, .. } => p.items.cancel_request(),
+            Reply::Character(CharacterReply::Tab { .. }) => {
+                p.requested_tab = None;
+                p.auxiliary_pending = false;
+            }
+            Reply::Character(CharacterReply::Profile { .. }) => p.profile_pending = false,
+            Reply::Character(CharacterReply::Protection) => p.protection.awaiting = false,
+            Reply::Character(CharacterReply::Gallery { .. }) => p.gallery.cancel_request(),
+            Reply::Character(CharacterReply::Achievements { .. }) => {
+                p.achievement_pending = false;
+                p.achievements.pending = None;
+            }
+            Reply::Character(CharacterReply::KillCredits(_)) => p.kill_credits.cancel(),
+            Reply::Character(CharacterReply::Augments(_)) => p.augments.requested = None,
+            Reply::Vocation | Reply::Blessings { .. } => {}
+        }
+    }
+
     /// Resolve the dispatched intent using the response shape it captured.
     pub fn apply_reply(
         self,
@@ -264,6 +297,7 @@ impl PreparedRequest {
                 inbox,
                 offset,
                 filters,
+                edit_generation,
             } => {
                 p.pending = false;
                 let summary = if inbox {
@@ -271,7 +305,11 @@ impl PreparedRequest {
                 } else {
                     &mut p.items
                 };
-                items::apply_reply(summary, offset, filters.is_some(), filters, result);
+                if items::apply_reply(summary, offset, filters.is_some(), filters, result)
+                    && let Some(generation) = edit_generation
+                {
+                    summary.confirmed_edit_generation = Some(generation);
+                }
             }
             Reply::Character(reply) => match reply {
                 CharacterReply::Tab {
@@ -282,7 +320,6 @@ impl PreparedRequest {
                     p.pending = false;
                     p.requested_tab = None;
                     p.auxiliary_pending = false;
-                    p.own_statistics.cancel_pending();
                     protocol::apply_tab_reply(
                         p,
                         result,
@@ -354,6 +391,7 @@ impl PreparedRequest {
                 inbox,
                 offset,
                 filters,
+                ..
             } => {
                 let summary = if inbox {
                     &mut p.inbox_items

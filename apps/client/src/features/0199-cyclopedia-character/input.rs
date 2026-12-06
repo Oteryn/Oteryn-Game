@@ -37,10 +37,66 @@ impl From<Intent> for Kind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::play) enum Window {
+    Character,
+    Inbox,
+    Blessings,
+    #[cfg(bevy_shell)]
+    Outfit,
+    #[cfg(bevy_shell)]
+    Catalogue,
+    #[cfg(bevy_shell)]
+    Market,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::play) struct Opening {
+    window: Window,
+    id: u64,
+}
+
+#[derive(Debug, Default)]
+pub(in crate::play) struct Openings([u64; 6]);
+
+impl Openings {
+    pub(in crate::play) fn begin(&mut self, window: Window) {
+        let id = &mut self.0[window as usize];
+        *id = id.wrapping_add(1);
+    }
+}
+
+impl Window {
+    pub(in crate::play) fn opening(self, mailbox: &Mailbox) -> Option<Opening> {
+        let open = match self {
+            Self::Character => mailbox.cyclopedia_character.open,
+            Self::Inbox => mailbox.cyclopedia_character.inbox_items.open,
+            Self::Blessings => mailbox.cyclopedia_character.blessings.open,
+            #[cfg(bevy_shell)]
+            Self::Outfit => mailbox.properties.appearance.open,
+            #[cfg(bevy_shell)]
+            Self::Catalogue => mailbox.discovery.inspection.catalogue_open,
+            #[cfg(bevy_shell)]
+            Self::Market => mailbox.market.open,
+        };
+        open.then_some(Opening {
+            window: self,
+            id: mailbox.cyclopedia_openings.0[self as usize],
+        })
+    }
+}
+
+impl Opening {
+    pub(in crate::play) fn is_current(self, mailbox: &Mailbox) -> bool {
+        self.window.opening(mailbox) == Some(self)
+    }
+}
+
 #[derive(Debug)]
 pub(in crate::play) struct PendingRequest {
     kind: Kind,
     target: Option<[u8; 16]>,
+    opening: Option<Opening>,
     prepared: PreparedRequest,
 }
 
@@ -109,20 +165,36 @@ pub(in crate::play) fn resolve_reply(
     match reply {
         ReplyFor::BlessingHoldings(id) if active.id == id && active.holdings_started => {
             active.holdings_started = false;
-            active
-                .entry
-                .prepared
-                .apply_blessing_holdings(&mut mailbox.cyclopedia_character, result);
+            let opening = active.entry.opening;
+            if opening.is_none_or(|opening| opening.is_current(mailbox))
+                && let Some(active) = mailbox.cyclopedia_active.as_ref()
+            {
+                active
+                    .entry
+                    .prepared
+                    .apply_blessing_holdings(&mut mailbox.cyclopedia_character, result);
+            }
         }
         ReplyFor::Primary(id) if active.id == id && active.started => {
             let Some(active) = mailbox.cyclopedia_active.take() else {
                 return;
             };
-            active.entry.prepared.apply_reply(
-                &mut mailbox.cyclopedia_character,
-                active.statistics,
-                result,
-            );
+            if active
+                .entry
+                .opening
+                .is_none_or(|opening| opening.is_current(mailbox))
+            {
+                active.entry.prepared.apply_reply(
+                    &mut mailbox.cyclopedia_character,
+                    active.statistics,
+                    result,
+                );
+            } else {
+                active
+                    .entry
+                    .prepared
+                    .retire(&mut mailbox.cyclopedia_character, active.statistics);
+            }
             after_reply(mailbox);
         }
         _ => {}
@@ -183,6 +255,15 @@ pub(in crate::play) fn submit(
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,
 ) -> bool {
+    submit_from(mailbox, commands, intent, Window::Character)
+}
+
+fn submit_from(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    intent: Intent,
+    window: Window,
+) -> bool {
     let panel = &mailbox.cyclopedia_character;
     if intent == Intent::OwnVocation {
         if !panel.extensions.vocation || !panel.selected || panel.own_vocation_id.is_some() {
@@ -195,13 +276,20 @@ pub(in crate::play) fn submit(
     let Some(prepared) = PreparedRequest::character(panel, intent) else {
         return false;
     };
-    submit_request(mailbox, commands, intent.into(), prepared)
+    // The Journal's lookup supplies actor state and can finish after the Journal closes.
+    let opening = if intent == Intent::OwnVocation {
+        None
+    } else {
+        window.opening(mailbox)
+    };
+    submit_request(mailbox, commands, intent.into(), opening, prepared)
 }
 
 fn submit_request(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     kind: Kind,
+    opening: Option<Opening>,
     prepared: PreparedRequest,
 ) -> bool {
     let panel = &mailbox.cyclopedia_character;
@@ -212,6 +300,7 @@ fn submit_request(
     let entry = PendingRequest {
         kind,
         target: panel.target,
+        opening,
         prepared,
     };
     if mailbox.cyclopedia_active.is_some()
@@ -219,9 +308,11 @@ fn submit_request(
         || mailbox.scope_initialize
         || mailbox.activity_reset_commands
     {
-        mailbox
-            .cyclopedia_requests
-            .retain(|previous| previous.kind != entry.kind || previous.target != entry.target);
+        mailbox.cyclopedia_requests.retain(|previous| {
+            previous.kind != entry.kind
+                || previous.target != entry.target
+                || previous.opening != entry.opening
+        });
         mailbox.cyclopedia_requests.push_back(entry);
         true
     } else {
@@ -234,6 +325,12 @@ fn dispatch(
     commands: &UnboundedSender<PlayCommand>,
     entry: PendingRequest,
 ) -> bool {
+    if entry
+        .opening
+        .is_some_and(|opening| !opening.is_current(mailbox))
+    {
+        return false;
+    }
     let panel = &mut mailbox.cyclopedia_character;
     if !entry.prepared.supported_by(panel)
         || (!matches!(entry.kind, Kind::Vocation | Kind::Blessings) && entry.target != panel.target)
@@ -257,10 +354,14 @@ fn dispatch(
         return false;
     }
     entry.prepared.mark_pending(panel);
+    let statistics = panel.own_statistics.pending_id();
+    if statistics.is_some() {
+        mailbox.hud_resource.clear_vocation_refusal();
+    }
     mailbox.cyclopedia_request_id = mailbox.cyclopedia_request_id.wrapping_add(1);
     mailbox.cyclopedia_active = Some(ActiveRequest {
         id: mailbox.cyclopedia_request_id,
-        statistics: panel.own_statistics.pending_id(),
+        statistics,
         entry,
         started: false,
         holdings_started: false,
@@ -320,16 +421,19 @@ pub(in crate::play) fn vocation_queued(mailbox: &Mailbox) -> bool {
 
 fn submit_inbox(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, intent: Intent) {
     let panel = &mailbox.cyclopedia_character;
-    if !panel.inbox_items.open {
+    let Some(opening) = Window::Inbox.opening(mailbox) else {
         return;
-    }
+    };
     let Some(prepared) = PreparedRequest::inbox(panel, intent) else {
         return;
     };
     // Repeated paging on the same displayed page can select the exact page already in flight.
     if matches!(intent, Intent::ItemsNext | Intent::ItemsPrevious)
         && mailbox.cyclopedia_requests.is_empty()
-        && prepared.matches_pending_holdings(panel)
+        && mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
+            active.entry.opening == Some(opening)
+                && active.entry.prepared.command() == prepared.command()
+        })
     {
         return;
     }
@@ -337,6 +441,7 @@ fn submit_inbox(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, 
         mailbox,
         commands,
         Kind::StoreInbox(discriminant(&intent)),
+        Some(opening),
         prepared,
     );
 }
@@ -352,21 +457,66 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         submit(&mut mailbox, &self.commands, intent)
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn outfit_gallery_request(&self, intent: Intent) {
+        submit_from(
+            &mut lock(&self.mailbox),
+            &self.commands,
+            intent,
+            Window::Outfit,
+        );
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn catalogue_character_request(&self, intent: Intent) -> bool {
+        submit_from(
+            &mut lock(&self.mailbox),
+            &self.commands,
+            intent,
+            Window::Catalogue,
+        )
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_character_request(&self, intent: Intent) -> bool {
+        submit_from(
+            &mut lock(&self.mailbox),
+            &self.commands,
+            intent,
+            Window::Market,
+        )
+    }
+
+    pub(crate) fn blessings_set_open(&self, open: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        if open && !mailbox.cyclopedia_character.blessings.open {
+            mailbox.cyclopedia_openings.begin(Window::Blessings);
+        }
+        mailbox.cyclopedia_character.blessings.open = open;
+    }
+
     pub fn cyclopedia_character_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::cyclopedia_character::blessings_key(events) {
-            lock(&self.mailbox).cyclopedia_character.blessings.open = true;
+            self.blessings_set_open(true);
             self.blessings_request();
             return true;
         }
         if !oteryn_client_ui::cyclopedia_character::open_key(events) {
             return false;
         }
-        lock(&self.mailbox).cyclopedia_character.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.cyclopedia_character.open {
+            mailbox.cyclopedia_openings.begin(Window::Character);
+            mailbox.cyclopedia_character.open = true;
+        }
         true
     }
     /// Open the remote custody summary and request the buyer's Store claim entries.
     pub fn store_inbox_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);
+        if open && !mailbox.cyclopedia_character.inbox_items.open {
+            mailbox.cyclopedia_openings.begin(Window::Inbox);
+        }
         let panel = &mut mailbox.cyclopedia_character;
         panel.inbox_items.open = open;
         if !open {
@@ -397,13 +547,42 @@ impl PlayLink {
 
 impl PlayLink {
     pub fn cyclopedia_holdings_filter(&self, search: &str, location: Option<Location>) -> bool {
+        self.submit_holdings(search, location, None)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_submit_holdings(
+        &self,
+        search: &str,
+        location: Option<Location>,
+        edit_generation: u64,
+    ) -> bool {
+        self.submit_holdings(search, location, Some(edit_generation))
+    }
+
+    fn submit_holdings(
+        &self,
+        search: &str,
+        location: Option<Location>,
+        edit_generation: Option<u64>,
+    ) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        let Some(prepared) =
-            PreparedRequest::holdings(&mailbox.cyclopedia_character, search, location)
-        else {
+        let opening = Window::Character.opening(&mailbox);
+        let Some(prepared) = PreparedRequest::holdings(
+            &mailbox.cyclopedia_character,
+            search,
+            location,
+            edit_generation,
+        ) else {
             return false;
         };
-        submit_request(&mut mailbox, &self.commands, Kind::HoldingsFilter, prepared)
+        submit_request(
+            &mut mailbox,
+            &self.commands,
+            Kind::HoldingsFilter,
+            opening,
+            prepared,
+        )
     }
 
     #[cfg(bevy_shell)]
@@ -440,7 +619,14 @@ impl PlayLink {
         if !mailbox.cyclopedia_character.blessings.pending
             && let Some(prepared) = PreparedRequest::blessings(&mailbox.cyclopedia_character)
         {
-            submit_request(&mut mailbox, &self.commands, Kind::Blessings, prepared);
+            let opening = Window::Blessings.opening(&mailbox);
+            submit_request(
+                &mut mailbox,
+                &self.commands,
+                Kind::Blessings,
+                opening,
+                prepared,
+            );
         }
     }
 }

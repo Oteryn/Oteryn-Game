@@ -308,17 +308,26 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
 
 #[test]
 fn refused_holdings_query_preserves_draft_and_confirmed_page_and_location() -> TestResult {
+    run_holdings_scenario(false)
+}
+
+#[test]
+fn edited_back_holdings_draft_survives_the_submitted_search_reply() -> TestResult {
+    run_holdings_scenario(true)
+}
+
+fn run_holdings_scenario(edit_back: bool) -> TestResult {
     use std::time::Duration;
 
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?;
             runtime.block_on(async {
-                tokio::time::timeout(Duration::from_secs(10), refused_holdings_scenario())
+                tokio::time::timeout(Duration::from_secs(10), holdings_scenario(edit_back))
                     .await
                     .map_err(|error| error.to_string())?
                     .map_err(|error| error.to_string())
@@ -329,7 +338,7 @@ fn refused_holdings_query_preserves_draft_and_confirmed_page_and_location() -> T
     Ok(())
 }
 
-async fn refused_holdings_scenario() -> TestResult {
+async fn holdings_scenario(edit_back: bool) -> TestResult {
     use oteryn_client_runtime::cyclopedia_character::items::{
         Location, PAGE_SIZE, Page, Row, filtered,
     };
@@ -439,6 +448,61 @@ async fn refused_holdings_scenario() -> TestResult {
         .encode()
         .map_err(|error| format!("{error:?}"))
     };
+    if edit_back {
+        click(&mut app, Kind::Tab(Tab::Items))?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+        set_holdings_search(&mut app, "shield")?;
+        click(&mut app, Kind::HoldingsFilter)?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "shield", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+
+        set_holdings_search(&mut app, "sword")?;
+        click(&mut app, Kind::HoldingsFilter)?;
+        set_holdings_search(&mut app, "shield")?;
+        app.update();
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "sword", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+        let field = app
+            .world_mut()
+            .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+            .single(app.world())?;
+        assert_eq!(
+            field.value().to_string(),
+            "shield",
+            "the reply must preserve the edit made after submission"
+        );
+        click(&mut app, Kind::HoldingsFilter)?;
+        holdings_exchange(
+            &mut app,
+            &mut peer,
+            &query(0, "shield", None)?,
+            CommandStatus::Accepted,
+            &page(0)?,
+        )
+        .await?;
+        drop(app);
+        task.await?;
+        return Ok(());
+    }
     let stash = Some(Location::Stash);
     for (action, offset, search, location) in [
         (Kind::Tab(Tab::Items), 0, "", None),

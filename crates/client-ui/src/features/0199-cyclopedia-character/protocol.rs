@@ -265,7 +265,6 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
     let tab = p.requested_tab.take();
     let auxiliary = std::mem::take(&mut p.auxiliary_pending);
     let own_stats = p.own_statistics.pending_id();
-    p.own_statistics.cancel_pending();
     if !pending {
         return false;
     }
@@ -308,14 +307,16 @@ pub(super) fn apply_vocation_reply(
     movement_speed: bool,
     r: &GatedCommandResult,
 ) -> bool {
+    if !p.own_statistics.complete_cyclopedia(request_id) {
+        return false;
+    }
     p.pending = false;
-    p.own_statistics.cancel_pending();
     if matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) && let Some((_, Some(id), _)) = decode_general(&r.payload, extensions, movement_speed)
     {
-        p.confirm_own_statistics(request_id, Some(id));
+        p.confirm_own_statistics(Some(id));
         return true;
     }
     p.own_statistics.refuse(
@@ -389,6 +390,7 @@ pub(super) fn apply_tab_reply(
         movement_speed,
         own_profile,
     } = reply;
+    let own_stats = own_stats.is_some_and(|id| p.own_statistics.complete_cyclopedia(id));
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -403,8 +405,8 @@ pub(super) fn apply_tab_reply(
             return false;
         };
         p.vocation_id = vocation.or(p.vocation_id);
-        if let Some(request_id) = own_stats {
-            p.confirm_own_statistics(request_id, vocation);
+        if own_stats {
+            p.confirm_own_statistics(vocation);
         }
         p.misc_general = Some(stats);
         p.feedback = None;
@@ -443,8 +445,8 @@ pub(super) fn apply_tab_reply(
                     return false;
                 };
                 p.vocation_id = vocation.or(p.vocation_id);
-                if let Some(request_id) = own_stats {
-                    p.confirm_own_statistics(request_id, vocation);
+                if own_stats {
+                    p.confirm_own_statistics(vocation);
                 }
                 p.movement_speed = speed.filter(|_| own_profile);
                 Some(stats)

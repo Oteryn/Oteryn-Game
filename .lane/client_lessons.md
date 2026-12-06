@@ -3,3 +3,5 @@
 - A user intent is never declined because an unrelated request is in flight: queue it (latest per scope wins) and send it when the blocker completes; never rebuild inputs from older confirmed state while a newer intent is pending.
 - A queued intent is the full request captured at click time (kind, tab, offset, filter, scope, location); it survives scope handoffs, never re-reads confirmed state when sent, never replaces a different request kind, and never overwrites the player's draft.
 - Every reply or refusal resolves only the in-flight request record that produced it (its captured intent and label); never shared request ids, shared pages or a shared baseline; a draft is cleared only by the user or by success of that same request.
+- Drafts are tracked by edit generation, windows by opening id, and completions by their own captured request id; never by value comparison or a shared latest-request id.
+- Every change is checked in the Windows production configuration (no default features; build.rs cfg(bevy_shell)).

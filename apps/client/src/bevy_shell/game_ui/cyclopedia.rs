@@ -201,11 +201,56 @@ struct State {
     grid: bool,
     snapshot: Option<CyclopediaCharacterPanel>,
     holdings_input: (String, Option<Location>),
-    confirmed_search: String,
-    editor_draft: Option<String>,
+    draft: HoldingsDraft,
     pending_filter: Option<(Control, Entity)>,
     widgets: Option<widgets::Widgets>,
 }
+#[derive(Default)]
+struct HoldingsDraft {
+    text: Option<String>,
+    edit_generation: u64,
+}
+
+impl HoldingsDraft {
+    fn observe(&mut self, editor: &bevy::text::EditableText) {
+        let value = editor.value();
+        // Observe the editor's last contents, which are independent of confirmed search.
+        if self.text.as_deref().is_none_or(|text| value != text) {
+            self.edit_generation = self.edit_generation.wrapping_add(1);
+            self.text = Some(value.to_string());
+        }
+    }
+}
+
+fn observe_holdings_editor(
+    editor: Query<&bevy::text::EditableText, With<HoldingsSearch>>,
+    mut state: ResMut<State>,
+) {
+    if let Ok(editor) = editor.single() {
+        state.draft.observe(editor);
+    }
+}
+
+fn track_holdings_edits(
+    editor: Query<&bevy::text::EditableText, With<HoldingsSearch>>,
+    mut state: ResMut<State>,
+) {
+    if let Ok(editor) = editor.single()
+        && has_pending_edit(editor)
+    {
+        // A batch can edit the buffer and return it to its original text.
+        state.draft.edit_generation = state.draft.edit_generation.wrapping_add(1);
+    }
+}
+
+fn has_pending_edit(editor: &bevy::text::EditableText) -> bool {
+    editor.pending_paste.is_some()
+        || editor
+            .pending_edits
+            .iter()
+            .any(bevy::text::TextEdit::is_destructive)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
 pub(super) struct Projection;
 
@@ -215,7 +260,19 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Last, super::cyclopedia_navigation::update_history)
         .init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project.in_set(Projection)).chain())
+        .add_systems(
+            Update,
+            (
+                keyboard,
+                observe_holdings_editor,
+                project.in_set(Projection),
+            )
+                .chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            track_holdings_edits.before(bevy::text::EditableTextSystems),
+        )
         .add_systems(
             PostUpdate,
             finish_filter.after(bevy::text::EditableTextSystems),
@@ -274,6 +331,9 @@ fn project(
         .map(|play| play.link.cyclopedia_character_with_holdings_input())
         .filter(|(panel, _)| panel.open);
     let changed_session = state.generation != owner.generation();
+    if changed_session {
+        state.draft = HoldingsDraft::default();
+    }
     if panel.is_none() || changed_session {
         if let Some(widgets) = state.widgets.take() {
             if inside(focus.get(), widgets.overlay, &parents) {
@@ -283,13 +343,6 @@ fn project(
         }
         state.snapshot = None;
         state.pending_filter = None;
-        if changed_session {
-            state.confirmed_search.clear();
-            state.editor_draft = None;
-        } else if let Ok((_, editor)) = search.single_mut() {
-            let value = editor.value().to_string();
-            state.editor_draft = (value != state.confirmed_search).then_some(value);
-        }
         state.generation = owner.generation();
         state.tab = Tab::default();
         state.grid = false;
@@ -327,36 +380,31 @@ fn project(
         kind: Kind::Close,
     };
     let xp_unavailable = state.xp_unavailable && tab == Tab::General;
-    if tab != Tab::Items
-        && let Ok((_, editor)) = search.single_mut()
-    {
-        let value = editor.value().to_string();
-        state.editor_draft = (value != state.confirmed_search).then_some(value);
-    }
     let editor = (tab == Tab::Items).then(|| {
+        let confirmed = panel.items.confirmed_edit_generation;
+        let new_confirmation = confirmed.is_some()
+            && state
+                .snapshot
+                .as_ref()
+                .and_then(|previous| previous.items.confirmed_edit_generation)
+                != confirmed;
+        let submitted_draft = confirmed == Some(state.draft.edit_generation) && new_confirmation;
         if !changed_session && let Ok((entity, mut editor)) = search.single_mut() {
-            // Keep the editor, cursor and pending input across reply-driven projections.
-            if editor.value() == state.confirmed_search.as_str()
-                && !editor
-                    .pending_edits
-                    .iter()
-                    .any(bevy::text::TextEdit::is_destructive)
-                && editor.pending_paste.is_none()
-                && state.confirmed_search != panel.items.search
-            {
+            // Keep focus and guard edits which Bevy has queued for PostUpdate.
+            if submitted_draft && !has_pending_edit(&editor) {
                 editor.editor_mut().set_text(&panel.items.search);
+                state.draft.text = Some(panel.items.search.clone());
             }
             commands.entity(entity).remove::<ChildOf>();
             entity
         } else {
-            let draft = state
-                .editor_draft
-                .take()
-                .unwrap_or_else(|| panel.items.search.clone());
-            widgets::holdings_editor(&mut commands, &skins, &draft)
+            if submitted_draft || state.draft.text.is_none() {
+                state.draft.text = Some(panel.items.search.clone());
+            }
+            let draft = state.draft.text.as_deref().unwrap_or_default();
+            widgets::holdings_editor(&mut commands, &skins, draft)
         }
     });
-    state.confirmed_search.clone_from(&panel.items.search);
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skins));
@@ -595,12 +643,7 @@ fn finish_filter(
     if !guard.allows(field) {
         return;
     }
-    if search.pending_paste.is_some()
-        || search
-            .pending_edits
-            .iter()
-            .any(bevy::text::TextEdit::is_destructive)
-    {
+    if has_pending_edit(search) {
         state.pending_filter = Some((control, source));
         return;
     }
@@ -609,8 +652,12 @@ fn finish_filter(
     } else {
         play.link.cyclopedia_holdings_input().1
     };
-    let draft = search.value().to_string();
-    if play.link.cyclopedia_holdings_filter(&draft, location) {
+    state.draft.observe(search);
+    let draft = state.draft.text.as_deref().unwrap_or_default();
+    if play
+        .link
+        .cyclopedia_submit_holdings(draft, location, state.draft.edit_generation)
+    {
         state.snapshot = None;
     }
 }

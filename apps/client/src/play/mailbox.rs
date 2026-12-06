@@ -155,6 +155,9 @@ pub(super) struct Mailbox {
     pub(super) cyclopedia_active:
         Option<super::feature_0199_cyclopedia_character::input::ActiveRequest>,
     pub(super) cyclopedia_request_id: u64,
+    pub(super) cyclopedia_openings: super::feature_0199_cyclopedia_character::input::Openings,
+    pub(super) store_inbox_request_opening:
+        Option<super::feature_0199_cyclopedia_character::input::Opening>,
     pub(super) store_inbox_query_queued: bool,
     pub(super) cyclopedia_character:
         oteryn_client_ui::cyclopedia_character::CyclopediaCharacterPanel,
@@ -312,6 +315,7 @@ impl Mailbox {
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             cyclopedia_requests: std::mem::take(&mut self.cyclopedia_requests),
             cyclopedia_request_id: self.cyclopedia_request_id,
+            cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
             cyclopedia_commands: self.cyclopedia_commands.take(),
             ..Default::default()
         };

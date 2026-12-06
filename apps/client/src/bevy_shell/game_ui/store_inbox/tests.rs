@@ -552,3 +552,157 @@ fn reply_bound_store_inbox_never_labels_stash_sword_results_all_locations() -> T
     }
     Ok(())
 }
+
+#[test]
+fn earlier_store_inbox_opening_reply_is_drained_without_publishing() -> TestResult {
+    use crate::combat_input::{CombatCommand, CombatReport};
+    use crate::play::Stepper;
+    use oteryn_client_runtime::raw_feature::FeatureCommand;
+    use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+
+    struct Peer {
+        seen: mpsc::UnboundedSender<FeatureCommand>,
+        replies: mpsc::UnboundedReceiver<GatedCommandResult>,
+    }
+    impl Stepper for Peer {
+        fn feature_selected(&self, capability: u32) -> bool {
+            capability == 199
+        }
+        async fn feature(
+            &mut self,
+            command: &FeatureCommand,
+        ) -> Result<GatedCommandResult, SessionError> {
+            self.seen
+                .send(command.clone())
+                .map_err(|_| SessionError::SessionUnusable)?;
+            self.replies
+                .recv()
+                .await
+                .ok_or(SessionError::SessionUnusable)
+        }
+        async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+        async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+            tokio::time::sleep(duration).await;
+            Ok(())
+        }
+        fn drain(&mut self) -> Vec<SessionEvent> {
+            vec![]
+        }
+        async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+        async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+            Ok(None)
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    let (mut app, commands, outbox) = fixture(true)?;
+                    let (seen, mut received) = mpsc::unbounded_channel();
+                    let (reply, replies) = mpsc::unbounded_channel();
+                    let task = tokio::spawn(crate::play::run_session(
+                        Peer { seen, replies },
+                        commands,
+                        outbox,
+                    ));
+                    let page = |offset, count| Page {
+                        offset,
+                        total: 25,
+                        rows: (0..count)
+                            .map(|i| Row {
+                                definition: format!("oteryn:item/old-{i:02}"),
+                                quantities: [0, 0, 0, 1],
+                            })
+                            .collect(),
+                    };
+                    let send = |id, status, payload| {
+                        reply.send(GatedCommandResult {
+                            command_id: id,
+                            server_sequence: id,
+                            status,
+                            payload,
+                        })
+                    };
+                    assert_eq!(
+                        received.recv().await.ok_or("first page")?.payload,
+                        [130, 0, 0]
+                    );
+                    send(
+                        1,
+                        CommandStatus::Accepted,
+                        page(0, 24).encode().map_err(|_| "first page encode")?,
+                    )?;
+                    loop {
+                        app.update();
+                        if texts(&mut app)
+                            .iter()
+                            .any(|text| text.contains("Summary entries 1–24 of 25"))
+                        {
+                            break;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                    click(&mut app, Kind::Next)?;
+                    assert_eq!(
+                        received.recv().await.ok_or("next page")?.payload,
+                        [130, 24, 0]
+                    );
+                    click(&mut app, Kind::Close)?;
+                    assert!(crate::bevy_shell::ui::toolbar::open_toolbar(
+                        &mut app.world_mut().non_send_mut::<HostOwner>(),
+                        crate::bevy_shell::ui::Control::StoreInbox,
+                    ));
+                    app.update();
+                    send(
+                        2,
+                        CommandStatus::Accepted,
+                        page(24, 1).encode().map_err(|_| "old page encode")?,
+                    )?;
+                    assert_eq!(
+                        received.recv().await.ok_or("reopened first page")?.payload,
+                        [130, 0, 0]
+                    );
+                    app.update();
+                    assert!(
+                        !texts(&mut app)
+                            .iter()
+                            .any(|text| text.contains("Summary entries 25–25 of 25")),
+                        "the earlier opening's page was published in the reopened Inbox"
+                    );
+                    send(3, CommandStatus::Rejected, vec![])?;
+                    loop {
+                        app.update();
+                        if texts(&mut app).iter().any(|text| text.contains("refused")) {
+                            break;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                    assert!(
+                        !texts(&mut app)
+                            .iter()
+                            .any(|text| text.contains("Summary entries 25–25 of 25"))
+                    );
+                    task.abort();
+                    Ok::<(), Box<dyn std::error::Error>>(())
+                })
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())
+            })
+        })?
+        .join()
+        .map_err(|_| "Store Inbox opening test panicked")??;
+    Ok(())
+}

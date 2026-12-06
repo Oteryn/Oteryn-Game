@@ -278,6 +278,7 @@ fn project(
         .is_none_or(|last| now.saturating_sub(last) >= Duration::from_secs(5))
         && !character.blessings.pending
     {
+        play.link.blessings_set_open(true);
         play.link.blessings_request();
         state.last_refresh = Some(now);
     }

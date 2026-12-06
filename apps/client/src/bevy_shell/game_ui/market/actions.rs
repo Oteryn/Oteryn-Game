@@ -158,7 +158,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
                         let requested = if independent {
                             hud_pending || play.link.request_hud_stamina()
                         } else {
-                            play.link.cyclopedia_character_request(Intent::SelectTab(
+                            play.link.market_character_request(Intent::SelectTab(
                                 CharacterTab::GeneralStats,
                             ))
                         };

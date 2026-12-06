@@ -177,14 +177,24 @@ impl PlayLink {
         if requested.is_some() && command_type == 6187 {
             mailbox.store.token_balance_refresh = false;
         }
-        if let Some(command) = requested
-            && self
+        if let Some(command) = requested {
+            let opening = (command.command_type
+                == oteryn_client_runtime::cui3::store::COMMAND_TYPE_STORE_INBOX_CLAIM)
+                .then(|| {
+                    crate::play::feature_0199_cyclopedia_character::input::Window::Inbox
+                        .opening(&mailbox)
+                })
+                .flatten();
+            if self
                 .commands
                 .send(PlayCommand::ServerMechanic(command))
-                .is_err()
-        {
-            mailbox.store.pending = false;
-            mailbox.store.feedback = Some(tr!("The session has ended").into());
+                .is_ok()
+            {
+                mailbox.store_inbox_request_opening = opening;
+            } else {
+                mailbox.store.pending = false;
+                mailbox.store.feedback = Some(tr!("The session has ended").into());
+            }
         }
     }
 
@@ -258,9 +268,18 @@ impl PlayLink {
         mailbox: &mut crate::play::mailbox::Mailbox,
         command: oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
     ) {
-        if let Some(command) = oteryn_client_ui::store::request(&mut mailbox.store, command)
-            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        let Some(command) = oteryn_client_ui::store::request(&mut mailbox.store, command) else {
+            return;
+        };
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(command))
+            .is_ok()
         {
+            mailbox.store_inbox_request_opening =
+                crate::play::feature_0199_cyclopedia_character::input::Window::Inbox
+                    .opening(mailbox);
+        } else {
             mailbox.store.pending = false;
             mailbox.store.feedback = Some(tr!("The session has ended").into());
         }
