@@ -123,7 +123,9 @@ fn taskboard_claim_completed() -> Result<(), &'static str> {
 #[test]
 fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
     let mut p = panel();
-    p.weekly.as_mut().ok_or("reply")?.bounty.rerolls = 10;
+    p.daily_bounty_selected = true;
+    p.daily_bounty_claimed_selected = true;
+    p.weekly.as_mut().ok_or("reply")?.bounty.rerolls = model::REROLL_TOKEN_CAP;
     let rows = entries(&p, Tab::Bounty, false);
     assert!(rows.iter().any(|r| r.text.contains("10 / 10")));
     assert!(
@@ -138,17 +140,21 @@ fn taskboard_daily_claim_before_refresh() {
     p.weekly = None;
     for supported in [false, true] {
         p.daily_bounty_selected = supported;
+        p.daily_bounty_claimed_selected = supported;
         let rows = entries(&p, Tab::Bounty, false);
-        assert_eq!(
-            rows.iter()
-                .any(|r| matches!(r.action, Some(Kind::ClaimDailyBountyToken))),
-            supported
+        assert!(
+            !rows
+                .iter()
+                .any(|row| matches!(row.action, Some(Kind::ClaimDailyBountyToken)))
         );
-        assert_eq!(
-            rows.iter().any(|r| {
-                r.text == "Daily token claim unavailable in this session" && r.action.is_none()
-            }),
-            !supported
+        let status = if supported {
+            "Daily token claim status is unknown; refresh the Task Board"
+        } else {
+            "Daily token claim unavailable in this session"
+        };
+        assert!(
+            rows.iter()
+                .any(|row| row.text == status && row.action.is_none())
         );
     }
 }

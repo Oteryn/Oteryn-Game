@@ -79,48 +79,6 @@ fn completed(panel: &TaskBoardPanel) -> bool {
 fn unopened(b: &model::task_board::full::Bounty) -> bool {
     b.selected == 0 && b.offers.is_empty() && b.active.is_none()
 }
-#[derive(Default)]
-struct DailyClaim {
-    previous_claim_at: Option<u64>,
-    claimed: bool,
-}
-
-impl DailyClaim {
-    fn observe(&mut self, panel: &TaskBoardPanel) {
-        let Some(reply) = panel
-            .weekly
-            .as_ref()
-            .filter(|_| panel.daily_bounty_selected)
-        else {
-            return;
-        };
-        const DAILY_CLAIM_COOLDOWN: u8 = 5;
-        self.claimed |= reply.refusal == DAILY_CLAIM_COOLDOWN;
-        let claim_at = reply.bounty.daily_reroll_at;
-        if claim_at != 0 {
-            // World reset retires the admitted session before publishing a new epoch.
-            // Within one session, an advancing timestamp confirms that the reply
-            // moved from the committed day's start to the next scheduled reset.
-            let previous = self.previous_claim_at.replace(claim_at);
-            self.claimed |= previous.is_some_and(|at| at < claim_at);
-        }
-    }
-
-    fn blocker(&self, panel: &TaskBoardPanel) -> Option<&'static str> {
-        if !panel.daily_bounty_selected {
-            return None;
-        }
-        if panel
-            .weekly
-            .as_ref()
-            .is_some_and(|reply| reply.bounty.rerolls >= model::REROLL_TOKEN_CAP)
-        {
-            return Some("Daily token claim unavailable: reroll token limit reached");
-        }
-        self.claimed
-            .then_some("The daily reroll token is unavailable until the World resets")
-    }
-}
 include!("task_board/entries.rs");
 fn intent(panel: &TaskBoardPanel, confirm: &mut bool, kind: &Kind) -> Option<FullIntent> {
     if !panel.open || !panel.selected || panel.pending {
@@ -205,7 +163,6 @@ struct State {
     shop_selection: Option<u16>,
     extra: Option<extras::Action>,
     seen: Option<TaskBoardPanel>,
-    daily_claim: DailyClaim,
     generation: u64,
     revision: u64,
     dirty: bool,
@@ -224,14 +181,11 @@ fn project(
     edits: Query<(&SearchField, &bevy::text::EditableText)>,
 ) {
     let generation_changed = state.generation != owner.generation();
-    if generation_changed || owner.play.is_none() {
-        state.daily_claim = DailyClaim::default();
-    }
-    let panel = owner.play.as_ref().map(|p| p.link.task_board_panel());
-    if let Some(panel) = &panel {
-        state.daily_claim.observe(panel);
-    }
-    let panel = panel.filter(|p| p.open);
+    let panel = owner
+        .play
+        .as_ref()
+        .map(|p| p.link.task_board_panel())
+        .filter(|panel| panel.open);
     if state.seen == panel && !generation_changed && !state.dirty {
         return;
     }
@@ -244,10 +198,7 @@ fn project(
         commands.entity(root).despawn();
     }
     if generation_changed || panel.is_none() {
-        *state = State {
-            daily_claim: std::mem::take(&mut state.daily_claim),
-            ..default()
-        };
+        *state = State::default();
     }
     if state.seen.is_none() && panel.as_ref().is_some_and(|p| p.open_weekly) {
         state.tab = Tab::Weekly;
@@ -410,14 +361,12 @@ fn project(
     } else {
         entries(panel, state.tab, state.confirm)
     };
-    let daily_claim_blocker = state.daily_claim.blocker(panel);
-    for mut row in rows {
-        if matches!(row.action, Some(Kind::ClaimDailyBountyToken))
-            && let Some(reason) = daily_claim_blocker
-        {
-            row.text = reason.into();
-            row.action = None;
-        }
+    let feedback = panel.feedback().filter(|feedback| {
+        !rows
+            .iter()
+            .any(|row| row.action.is_none() && row.text == *feedback)
+    });
+    for row in rows {
         let entity = widget(
             &mut commands,
             &skins,
@@ -428,23 +377,13 @@ fn project(
         );
         delivery_market::attach(&mut commands, entity, &state, row.delivery_market, panel);
     }
-    if let Some(feedback) = panel.feedback {
+    if let Some(feedback) = feedback {
         widget(&mut commands, &skins, frame, &state, feedback, None);
     }
     if state.tab == Tab::Weekly
         && let Some(feedback) = panel.weekly_market_feedback
     {
         widget(&mut commands, &skins, frame, &state, feedback, None);
-    }
-    if panel.pending {
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            "Waiting for the server",
-            None,
-        );
     }
     widget(
         &mut commands,
@@ -573,9 +512,7 @@ fn activate(
             play.link
                 .task_board_action_bound(&panel, FullIntent::Elite(enabled));
         }
-        Kind::ClaimDailyBountyToken
-            if state.tab == Tab::Bounty && state.daily_claim.blocker(&panel).is_none() =>
-        {
+        Kind::ClaimDailyBountyToken if state.tab == Tab::Bounty => {
             play.link
                 .task_board_action_bound(&panel, FullIntent::ClaimDailyBountyToken);
         }

@@ -160,7 +160,7 @@ fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
     let sent = decode_request(&buy.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!((sent.action, sent.selection), (17, 0));
     apply_full_result(&mut panel, &result(CommandStatus::Accepted, &captured.buy));
-    assert_eq!(panel.feedback, None);
+    assert_eq!(panel.feedback(), None);
     assert_eq!(shown(&panel), talisman_lines(value(e, "talisman_after")?));
     assert_eq!(
         panel
@@ -180,7 +180,7 @@ fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
         &result(CommandStatus::Accepted, &captured.repeat),
     );
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server refused: task or bounty is not in the required state")
     );
     assert_eq!(shown(&panel), talisman_lines(value(e, "talisman_after")?));
@@ -197,7 +197,7 @@ fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
     talisman::request(&mut panel, talisman::Intent::Upgrade(0)).ok_or("upgrade request")?;
     apply_full_result(&mut panel, &result(CommandStatus::Accepted, &[0x07]));
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server returned an invalid Task Board reply")
     );
     assert_eq!(panel.weekly, kept);
@@ -213,6 +213,7 @@ fn task_board_daily_bounty_gap_0578_refusal_refreshes_cap() -> Result<(), Error>
         selected: true,
         open: true,
         daily_bounty_selected: true,
+        daily_bounty_claimed_selected: true,
         weekly: Some(board.clone()),
         ..Default::default()
     };
@@ -223,14 +224,21 @@ fn task_board_daily_bounty_gap_0578_refusal_refreshes_cap() -> Result<(), Error>
     // The balance may reach the cap in the world before the claim arrives.
     board.refusal = 6;
     board.bounty.rerolls = REROLL_TOKEN_CAP;
-    let payload = encode_reply(&board).map_err(|e| format!("{e:?}"))?;
+    let payload = task_board::full::encode_reply_with_extensions(&board, Default::default(), true)
+        .map_err(|e| format!("{e:?}"))?;
     apply_full_result(&mut panel, &result(CommandStatus::Accepted, &payload));
     assert_eq!(panel.weekly.as_ref(), Some(&board));
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server refused: progression or claim limit reached")
     );
     assert!(!panel.pending);
+    assert!(full_request(&mut panel, FullIntent::ClaimDailyBountyToken).is_none());
+    board.refusal = 0;
+    board.bounty.rerolls -= 1;
+    let payload = task_board::full::encode_reply_with_extensions(&board, Default::default(), true)
+        .map_err(|e| format!("{e:?}"))?;
+    apply_full_result(&mut panel, &result(CommandStatus::Accepted, &payload));
     assert!(full_request(&mut panel, FullIntent::ClaimDailyBountyToken).is_some());
     Ok(())
 }
