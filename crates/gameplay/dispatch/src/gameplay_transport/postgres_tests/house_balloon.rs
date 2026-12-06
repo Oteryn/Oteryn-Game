@@ -109,8 +109,13 @@ fn house_container_move_rejects_stale_observed_parent_postgres() -> TestResult {
 }
 
 #[test]
-fn house_container_receipt_read_failure_is_a_sequenced_refusal_postgres() -> TestResult {
+fn house_container_receipt_read_failure_waits_for_recovery_postgres() -> TestResult {
     run_case(Case::ContainerMove(None, MoveCheck::ReceiptReadFailed))
+}
+
+#[test]
+fn house_container_probe_busy_eof_resumes_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::ProbeBusyEof))
 }
 
 #[test]

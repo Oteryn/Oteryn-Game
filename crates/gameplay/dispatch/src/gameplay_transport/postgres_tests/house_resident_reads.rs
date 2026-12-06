@@ -27,7 +27,7 @@ fn house_resident_mail_without_inscription_postgres() -> TestResult {
 
 #[test]
 fn house_resident_equip_moves_helmet_postgres() -> TestResult {
-    run_case(Case::ResidentEquip)
+    run_case(Case::ResidentEquip(None))
 }
 
 #[test]
@@ -73,4 +73,17 @@ fn house_resident_mount_and_dismount_visible_postgres() -> TestResult {
 #[test]
 fn house_resident_quest_titles_postgres() -> TestResult {
     run_case(Case::ResidentQuest)
+}
+
+
+#[test]
+fn house_resident_equipment_post_commit_publication_busy_recovers_postgres() -> TestResult {
+    use crate::gameplay_transport::equipment_move::HouseEquipmentFault;
+    run_case(Case::ResidentEquip(Some(HouseEquipmentFault::PublicationBusy)))
+}
+
+#[test]
+fn house_resident_equipment_lost_commit_ack_recovers_postgres() -> TestResult {
+    use crate::gameplay_transport::equipment_move::HouseEquipmentFault;
+    run_case(Case::ResidentEquip(Some(HouseEquipmentFault::AckLoss)))
 }

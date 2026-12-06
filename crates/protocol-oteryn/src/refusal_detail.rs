@@ -157,6 +157,17 @@ pub fn append_refusal_detail(
 /// the last field and appear once; a zero or unknown detail, a non-varint field and a malformed
 /// varint fail closed. The caller decodes the remaining bytes with the result's own decoder.
 pub fn split_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<RefusalDetail>)> {
+    let (payload, detail) = split_item_move_refusal_detail(payload)?;
+    if detail == Some(RefusalDetail::HouseItemMoveDenied) {
+        return Err(CyclopediaWireError::Malformed);
+    }
+    Ok((payload, detail))
+}
+
+/// Splits a command 9 result when capabilities 66 and 740 are selected.
+pub fn split_item_move_refusal_detail(
+    payload: &[u8],
+) -> WireResult<(&[u8], Option<RefusalDetail>)> {
     let mut cursor = 0;
     while cursor < payload.len() {
         let start = cursor;
@@ -174,15 +185,6 @@ pub fn split_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<Refusal
         }
     }
     Ok((payload, None))
-}
-
-/// Steps, USE and other command families admit only the capability 66 vocabulary.
-pub fn split_standard_refusal_detail(payload: &[u8]) -> WireResult<(&[u8], Option<RefusalDetail>)> {
-    let (payload, detail) = split_refusal_detail(payload)?;
-    if detail == Some(RefusalDetail::HouseItemMoveDenied) {
-        return Err(CyclopediaWireError::Malformed);
-    }
-    Ok((payload, detail))
 }
 
 #[cfg(test)]

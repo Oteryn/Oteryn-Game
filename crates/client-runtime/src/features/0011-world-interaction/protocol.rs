@@ -430,8 +430,7 @@ fn refusal_message(payload: &[u8], selected: bool) -> Option<&'static str> {
     if !selected {
         return None;
     }
-    let (payload, detail) =
-        oteryn_session::refusal_detail::split_standard_refusal_detail(payload).ok()?;
+    let (payload, detail) = oteryn_session::refusal_detail::split_refusal_detail(payload).ok()?;
     let (disposition, _) = world_object::decode_use_result_with_gate(payload).ok()?;
     if matches!(
         disposition,

@@ -78,8 +78,25 @@ fn house_idle_rechecks_staff_and_account_closure() -> Result<(), String> {
         .map_err(|_| "House authority test panicked".to_owned())?
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum MoveExit {
+    #[default]
+    Moved,
+    InputTimeout,
+    GuardTimeout,
+    GuardBusy,
+    ProbeBusy,
+    WriterBusy,
+    ProbeFailed,
+    WriterUnknown,
+}
+
+#[derive(Default)]
 struct CommandAuthority {
     reserved: bool,
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
+    move_exit: MoveExit,
+    framed: bool,
     move_seen: Cell<Option<crate::gameplay_transport::item_move::LoopMove>>,
 }
 
@@ -89,6 +106,53 @@ impl FreshAdmissionAuthority for CommandAuthority {
         _: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.framed.then_some(&self.commands)
+    }
+
+    async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
+        if self.move_exit == MoveExit::InputTimeout {
+            std::future::pending().await
+        } else {
+            Some(InputPermit::ungated())
+        }
+    }
+
+    async fn activity_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        use crate::durability::DurabilityError;
+        match self.move_exit {
+            MoveExit::GuardTimeout => std::future::pending().await,
+            MoveExit::GuardBusy => Err(DurabilityError::RootUnavailable),
+            _ => Ok(()),
+        }
+    }
+
+    async fn committed_house_loop_move(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: &[u8],
+    ) -> Result<
+        Option<crate::gameplay_transport::item_move::LoopMoveReplay>,
+        crate::durability::DurabilityError,
+    > {
+        use crate::durability::DurabilityError;
+        match self.move_exit {
+            MoveExit::ProbeBusy => Err(DurabilityError::RootUnavailable),
+            MoveExit::ProbeFailed => Err(DurabilityError::Unavailable),
+            _ => Ok(None),
+        }
     }
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -183,7 +247,18 @@ impl FreshAdmissionAuthority for CommandAuthority {
         request: crate::gameplay_transport::item_move::LoopMove,
     ) -> crate::gameplay_transport::item_move::LoopMoveResult {
         self.move_seen.set(Some(request));
-        crate::gameplay_transport::item_move::LoopMoveResult::Committed
+        use crate::gameplay_transport::item_move::LoopMoveResult;
+        match self.move_exit {
+            MoveExit::WriterBusy => {
+                LoopMoveResult::HolderBusy(crate::gameplay_transport::HolderBusy)
+            }
+            MoveExit::WriterUnknown => {
+                // Projection can meet a busy holder after the writer issued.
+                crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+                LoopMoveResult::Unknown
+            }
+            _ => LoopMoveResult::Committed,
+        }
     }
 }
 
@@ -241,6 +316,7 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
         let owner = CommandAuthority {
             reserved: false,
             move_seen: Cell::new(None),
+            ..CommandAuthority::default()
         };
         let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
             .await
@@ -298,6 +374,7 @@ fn house_live_state_reports_own_shield_and_no_follow() -> Result<(), String> {
         let owner = CommandAuthority {
             reserved: false,
             move_seen: Cell::new(None),
+            ..CommandAuthority::default()
         };
         let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
             .await
@@ -330,6 +407,7 @@ fn house_slotted_move_reaches_owner_with_or_without_hirelings() -> Result<(), St
             let owner = CommandAuthority {
                 reserved: false,
                 move_seen: Cell::new(None),
+                ..CommandAuthority::default()
             };
             let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
                 .await
@@ -381,6 +459,7 @@ fn counted_move_checks_trade_reservation_before_reaching_writer() -> Result<(), 
         let owner = CommandAuthority {
             reserved: true,
             move_seen: Cell::new(None),
+            ..CommandAuthority::default()
         };
         let mut view = SessionItemView::resume(admitted.continuity.item_view);
         let inventory = owner
@@ -507,6 +586,7 @@ fn house_store_claim_retry_keeps_serving_during_map_read_failure() -> Result<(),
             inventory: CommandAuthority {
                 reserved: false,
                 move_seen: Cell::new(None),
+                ..CommandAuthority::default()
             },
             map_reads: Cell::new(0),
         };
@@ -1228,5 +1308,138 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
             return Err(format!("unexpected rotation command {id}"));
         }
         result
+    })
+}
+
+#[test]
+fn negotiated_house_move_only_sequences_proven_outcomes() -> Result<(), String> {
+    run_command_test(|| async {
+        use crate::foundation::{CommandId, CommandRef};
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+            item_view::{COMMAND_TYPE_ITEM_MOVE_INTENT, decode_item_move_result},
+            refusal_detail::{CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1, split_refusal_detail},
+        };
+        use tokio::io::AsyncWriteExt;
+
+        tokio::time::pause();
+        for (exit, expected) in [
+            (MoveExit::ProbeFailed, None),
+            (MoveExit::WriterUnknown, None),
+            (MoveExit::InputTimeout, Some(ItemMoveOutcome::Rejected)),
+            (MoveExit::GuardTimeout, Some(ItemMoveOutcome::Rejected)),
+            (MoveExit::GuardBusy, Some(ItemMoveOutcome::Rejected)),
+            (MoveExit::ProbeBusy, Some(ItemMoveOutcome::Rejected)),
+            (MoveExit::WriterBusy, Some(ItemMoveOutcome::Rejected)),
+            (MoveExit::Moved, Some(ItemMoveOutcome::Moved)),
+        ] {
+            let (admitted, _) = command_fixture(&[4, 66, CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1])?;
+            let authority = CommandAuthority {
+                move_exit: exit,
+                framed: true,
+                ..CommandAuthority::default()
+            };
+            let reference = CommandRef::new(
+                admitted.game_session_id,
+                CommandId::new(1).map_err(|err| format!("{err:?}"))?,
+            );
+            let (mut server, mut client) = tokio::io::duplex(1 << 16);
+            let serving = async {
+                let result = serve(
+                    &mut server,
+                    admitted,
+                    &authority,
+                    &authority,
+                    &mut None,
+                    Join {
+                        policy: IDLE_LIVENESS,
+                        integrity: &mut integrity::Integrity::default(),
+                        require_session_binding: false,
+                        deadline: None,
+                        repaired_io: None,
+                    },
+                )
+                .await;
+                drop(server);
+                result
+            };
+            let driving = async {
+                loop {
+                    let frame = read_frame(&mut client)
+                        .await
+                        .map_err(|err| err.to_string())?;
+                    let envelope =
+                        decode_wire_envelope(&frame).map_err(|err| format!("{err:?}"))?;
+                    if envelope.message_type() == MessageType::SnapshotCommit {
+                        break;
+                    }
+                }
+                let frame = encode_client_command(
+                    admitted.continuity.connection_generation,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                        payload: &[8, 2, 18, 0],
+                    },
+                )
+                .map_err(|err| format!("{err:?}"))?;
+                write_frame(&mut client, &frame)
+                    .await
+                    .map_err(|err| err.to_string())?;
+                let mut replies = Vec::new();
+                while let Ok(frame) = read_frame(&mut client).await {
+                    let envelope =
+                        decode_wire_envelope(&frame).map_err(|err| format!("{err:?}"))?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let reply = decode_command_result(envelope.payload())
+                            .map_err(|err| format!("{err:?}"))?;
+                        assert_eq!(reply.command_id, 1);
+                        let (payload, _) = split_refusal_detail(reply.payload)
+                            .map_err(|err| format!("{exit:?}: {err:?}"))?;
+                        replies.push(
+                            decode_item_move_result(payload)
+                                .map_err(|err| format!("{exit:?}: {err:?}"))?,
+                        );
+                        client.shutdown().await.map_err(|err| err.to_string())?;
+                    }
+                }
+                Ok::<_, String>(replies)
+            };
+            let (end, replies) = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(serving, driving)
+            })
+            .await
+            .map_err(|err| format!("{exit:?}: {err}"))?;
+            let Err(end) = end else {
+                return Err(format!("{exit:?}: expected House disconnect"));
+            };
+            let ConnectionEnd::AdmittedThenDisconnected(lost) = *end else {
+                return Err(format!("{exit:?}: unexpected end {end:?}"));
+            };
+            let replies = replies?;
+            assert_eq!(
+                replies,
+                expected.into_iter().collect::<Vec<_>>(),
+                "{exit:?}"
+            );
+            assert_eq!(
+                lost.continuity.next_command_id,
+                if expected.is_some() { 2 } else { 1 }
+            );
+            assert_eq!(
+                authority.commands.pending_reconciliation(reference),
+                expected.is_none(),
+                "{exit:?}"
+            );
+            assert_eq!(
+                authority.move_seen.get().is_some(),
+                matches!(
+                    exit,
+                    MoveExit::Moved | MoveExit::WriterBusy | MoveExit::WriterUnknown
+                ),
+                "{exit:?}"
+            );
+        }
+        Ok(())
     })
 }

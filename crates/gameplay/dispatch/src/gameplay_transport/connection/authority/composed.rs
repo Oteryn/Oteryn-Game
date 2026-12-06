@@ -1139,7 +1139,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let id = crate::foundation::CommandId::new(command.command_id)
             .map_err(|_| DurabilityError::CommitRejected)?;
         let reference = crate::foundation::CommandRef::new(command.game_session_id, id);
-        self.root
+        use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
+        // Retain the original owner before the read can yield. Only a proven
+        // miss can let the route proceed to a different item-move owner.
+        self.mark_item_mutation(
+            reference,
+            ItemMutationReceipt::HouseMove(receipt.house().clone()),
+        );
+        #[cfg(test)]
+        if let Ok(barrier) = HOUSE_MOVE_PROBE_BUSY.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+            return Err(DurabilityError::RootUnavailable);
+        }
+        let replay = self
+            .root
             .read_house_item_loop_move_receipt(
                 self.character,
                 self.holder,
@@ -1150,8 +1164,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                     payload: wire,
                 },
             )
-            .await
-            .map(Some)
+            .await;
+        if matches!(replay, Ok(item_move::LoopMoveReplay::Absent)) {
+            self.mark_item_mutation(reference, ItemMutationReceipt::Move);
+        }
+        replay.map(Some)
     }
 
     async fn move_loop_item(
@@ -2648,4 +2665,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         result
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static HOUSE_MOVE_PROBE_BUSY: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }

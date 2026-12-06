@@ -490,13 +490,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect::<Option<Vec<_>>>()
             .ok_or(Rejected)?;
         use super::session_ingress::{ItemMutationReceipt, UseReceipt};
-        let pending_house_move =
-            matches!(scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
-                && matches!(
-                    self.states.command_ingress.pending_use_receipt(session_id).ok_or(Unavailable)?,
-                    Some((_, _, UseReceipt::ItemMutation(receipt)))
-                        if matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_))
-                );
+        let pending_house_move = matches!(
+            scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) && matches!(
+            self.states.command_ingress.pending_use_receipt(session_id).ok_or(Unavailable)?,
+            Some((_, _, UseReceipt::ItemMutation(receipt)))
+                if matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_) | ItemMutationReceipt::Move | ItemMutationReceipt::UnissuedMove)
+        );
         let runtime_publication = retry
             .retry_unavailable(async || {
                 // Authenticating the replacement needs the origin policy.

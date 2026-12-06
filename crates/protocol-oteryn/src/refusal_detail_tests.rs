@@ -99,7 +99,7 @@ fn refusal_detail_strict_suffix() {
         append_refusal_detail(&mut bytes, selected, Some(detail));
         assert_eq!(bytes.len(), 2 + MAX_REFUSAL_DETAIL_BYTES);
         assert!(bytes.len() <= MAX_ITEM_MOVE_RESULT_BYTES + MAX_REFUSAL_DETAIL_BYTES);
-        let (rest, split) = split_refusal_detail(&bytes).expect("splits");
+        let (rest, split) = split_item_move_refusal_detail(&bytes).expect("splits");
         assert_eq!(split, Some(detail));
         assert_eq!(
             decode_item_move_result_for(rest, ItemMoveSelection::default()),
@@ -159,6 +159,15 @@ fn refusal_detail_maps_only_refusals() {
 }
 
 #[test]
+fn ordinary_refusal_decoder_rejects_house_item_move_detail() {
+    // Hotkey equip and other generic refusal consumers use this decoder.
+    assert_eq!(
+        split_refusal_detail(&[0x08, 0x0a, 0x78, 0x09]),
+        Err(CyclopediaWireError::Malformed)
+    );
+}
+
+#[test]
 fn house_item_move_denied_detail_round_trips() -> WireResult<()> {
     let detail = Some(RefusalDetail::HouseItemMoveDenied);
     let mut bytes = vec![0x08, 0x09];
@@ -171,7 +180,7 @@ fn house_item_move_denied_detail_round_trips() -> WireResult<()> {
 
     append_refusal_detail(&mut bytes, WITH_HOUSE, detail);
     assert_eq!(bytes, [0x08, 0x09, 0x78, 0x09]);
-    let (payload, detail) = split_refusal_detail(&bytes)?;
+    let (payload, detail) = split_item_move_refusal_detail(&bytes)?;
     assert_eq!(payload, [0x08, 0x09]);
     assert_eq!(detail, Some(RefusalDetail::HouseItemMoveDenied));
     assert_eq!(RefusalDetail::from_wire(9), detail);

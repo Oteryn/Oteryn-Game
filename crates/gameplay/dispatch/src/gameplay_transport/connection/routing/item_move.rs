@@ -8,6 +8,7 @@ use super::super::{
     UseCommand, item_move,
 };
 use super::Dispatch;
+use transport::session_ingress::{ItemMutationReceipt, UseReceipt};
 use oteryn_protocol_oteryn::ClientCommandView;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -19,17 +20,29 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     container_views: &mut Option<ContainerViewState>,
     selected_capabilities: SelectedCapabilities,
 ) -> Option<Dispatch> {
+    let reference = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(command.command_id).ok()?,
+    );
+    let selection = ItemMoveSelection {
+        equip_drop: selected_capabilities.contains(CAPABILITY_ITEM_EQUIP_DROP_V1),
+        container_tree: selected_capabilities.contains(CAPABILITY_CONTAINER_TREE_V1),
+        world_interaction: selected_capabilities
+            .contains(CAPABILITY_WORLD_INTERACTION_V1),
+        manual_sort: selected_capabilities.contains(
+            oteryn_protocol_oteryn::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1,
+        ),
+    };
+    let stack_count = selected_capabilities
+        .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1);
+    let Ok((intent, _)) = item_move::decode_move(command.payload, selection, stack_count) else {
+        return Some(Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None));
+    };
     if let Some(ledger) = authority.session_commands() {
-        let reference = crate::foundation::CommandRef::new(
-            admitted.game_session_id,
-            crate::foundation::CommandId::new(command.command_id).ok()?,
-        );
         ledger.remember_use_wire(reference, command.payload)?;
         ledger.set_use_receipt(
             reference,
-            Some(transport::session_ingress::UseReceipt::ItemMutation(
-                std::sync::Arc::new(transport::session_ingress::ItemMutationReceipt::Move),
-            )),
+            Some(UseReceipt::ItemMutation(std::sync::Arc::new(ItemMutationReceipt::Move))),
         );
     }
     let use_command = UseCommand {
@@ -40,7 +53,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     // Foundation resolves the retained reservation before routing. The exact
     // durable House probe precedes handle resolution, trade and the live ACL.
     use item_move::LoopMoveReplay;
-    let rejected = || Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
     let named_house = match authority
         .committed_house_loop_move(actor, use_command, command.payload)
         .await
@@ -48,15 +60,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         Ok(Some(LoopMoveReplay::Moved)) => {
             return Some(Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None));
         }
-        Ok(Some(LoopMoveReplay::Conflicting)) => return Some(rejected()),
+        Ok(Some(LoopMoveReplay::Conflicting)) => return None,
         Ok(Some(LoopMoveReplay::Absent)) => true,
         Ok(None) => false,
         Err(error) => {
             if let Some(busy) = transport::checkout_outcome(&error) {
+                if let Some(ledger) = authority.session_commands() {
+                    ledger.set_use_receipt(
+                        reference,
+                        Some(UseReceipt::ItemMutation(std::sync::Arc::new(
+                            ItemMutationReceipt::UnissuedMove,
+                        ))),
+                    );
+                }
                 return Some(Dispatch::Retry(busy));
             }
+            // A failed read cannot establish that the ordinal is unused.
             transport::report_checkout_failure(&error);
-            return Some(rejected());
+            return None;
         }
     };
     Some({
@@ -65,22 +86,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         // sequenced, so the resent command is answered by replay.
         match item_view.as_mut() {
             Some(view) => {
-                let selection = ItemMoveSelection {
-                    equip_drop: selected_capabilities.contains(CAPABILITY_ITEM_EQUIP_DROP_V1),
-                    container_tree: selected_capabilities.contains(CAPABILITY_CONTAINER_TREE_V1),
-                    world_interaction: selected_capabilities
-                        .contains(CAPABILITY_WORLD_INTERACTION_V1),
-                    manual_sort: selected_capabilities.contains(
-                        oteryn_protocol_oteryn::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1,
-                    ),
-                };
-                // Foundation has already classified replay. Observe the reservation before
-                // legacy receipt reads can yield to the partner's observation cadence.
-                let stack_count = selected_capabilities
-                    .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1);
-                if let Ok((intent, _)) =
-                    item_move::decode_move(command.payload, selection, stack_count)
-                    && !authority
+                if !authority
                         .player_trade_item_available(
                             actor,
                             use_command,

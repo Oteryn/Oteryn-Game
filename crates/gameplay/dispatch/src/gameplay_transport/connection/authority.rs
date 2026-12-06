@@ -3,6 +3,8 @@
 use super::*;
 
 mod composed;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use composed::HOUSE_MOVE_PROBE_BUSY;
 
 /// One bounded read of the account's immutable achievement facts and its watermark.
 /// Production supplies all keys, with names and points resolved by the active catalogue.

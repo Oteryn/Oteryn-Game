@@ -717,13 +717,15 @@ pub(super) async fn wire_move(
     };
     use tokio::io::AsyncWriteExt;
     let first_command_id = admitted.continuity.next_command_id;
-    let open_id = first_command_id + u64::from(fault.is_some());
-    let move_id = open_id + 1;
     let actor = admitted.runtime_actor.ok_or("House container actor")?;
     let fence = admitted.item_fence.ok_or("House container fence")?;
     let stale = check == MoveCheck::StaleSource;
     let read_failed = check == MoveCheck::ReceiptReadFailed;
-    if fault.is_none() {
+    let probe_eof = check == MoveCheck::ProbeBusyEof;
+    let recovering = fault.is_some() || read_failed || probe_eof;
+    let open_id = first_command_id + u64::from(recovering);
+    let move_id = open_id + 1;
+    if fault.is_none() && !probe_eof {
         assert!(admitted.continuity.selected_capabilities.contains(
             oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
         ));
@@ -749,7 +751,7 @@ pub(super) async fn wire_move(
             LoopMoveResult::Committed,
         );
     };
-    if fault.is_none() {
+    if !recovering {
         move_item(90, 73, 71).await;
     }
     if stale {
@@ -757,10 +759,16 @@ pub(super) async fn wire_move(
     }
     let move_sent = std::cell::Cell::new(None);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let probe = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let server_probe = probe.clone();
     let server = async move {
         let connection = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
         if let Some(fault) = fault {
             HOUSE_MOVE_COMMIT_FAULT.scope(fault, connection).await
+        } else if probe_eof {
+            crate::gameplay_transport::connection::HOUSE_MOVE_PROBE_BUSY
+                .scope(server_probe, connection)
+                .await
         } else {
             connection.await
         }
@@ -822,7 +830,7 @@ pub(super) async fn wire_move(
             replace_view: None,
         })
         .map_err(debug)?;
-        if fault.is_some() {
+        if recovering {
             let step = movement::encode_step_intent(movement::StepDirection::East);
             write_frame(
                 &mut client,
@@ -851,7 +859,7 @@ pub(super) async fn wire_move(
                 Ok(raw) => raw,
                 Err(error)
                     if error.kind() == std::io::ErrorKind::UnexpectedEof
-                        && fault.is_some()
+                        && recovering
                         && move_sent.get().is_some() =>
                 {
                     break;
@@ -866,7 +874,7 @@ pub(super) async fn wire_move(
             }
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.status, CommandStatus::Accepted);
-            if fault.is_some() && reply.command_id == first_command_id {
+            if recovering && reply.command_id == first_command_id {
                 assert_eq!(
                     movement::decode_step_result(reply.payload).map_err(debug)?,
                     movement::StepDisposition::Moved
@@ -929,16 +937,19 @@ pub(super) async fn wire_move(
                 )
                 .await?;
                 original_move = Some(payload);
+                if probe_eof {
+                    probe.0.notified().await;
+                    client.shutdown().await?;
+                    probe.1.notify_one();
+                }
             } else {
                 assert_eq!(reply.command_id, move_id);
-                assert!(fault.is_none(), "the interrupted Move must await recovery");
+                assert!(!recovering, "the interrupted Move must await recovery");
                 let (base, detail) =
-                    oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(reply.payload)
+                    oteryn_protocol_oteryn::refusal_detail::split_item_move_refusal_detail(reply.payload)
                         .map_err(debug)?;
                 let expected = if stale {
                     item::ItemMoveOutcome::Stale
-                } else if read_failed {
-                    item::ItemMoveOutcome::Rejected
                 } else {
                     item::ItemMoveOutcome::Moved
                 };
@@ -979,9 +990,9 @@ pub(super) async fn wire_move(
             .gameplay_idle
             .last_activity()
             .is_some_and(|activity| activity >= sent),
-        fault.is_none()
+        !recovering
     );
-    if let Some(fault) = fault {
+    if recovering {
         use super::super::item_mutation_receipt::resume_replay_move;
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::connection::ControlLossResult;
@@ -1016,6 +1027,17 @@ pub(super) async fn wire_move(
             "the native resident must be on a valid House resume tile"
         );
         let original_move = original_move.ok_or("original House Move payload")?;
+        use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
+        assert!(matches!(
+            owner.states.command_ingress.pending_use_receipt(current.game_session_id),
+            Some(Some((pending, wire, UseReceipt::ItemMutation(receipt))))
+                if pending == reference && wire == original_move
+                    && if probe_eof {
+                        matches!(receipt.as_ref(), ItemMutationReceipt::UnissuedMove)
+                    } else {
+                        matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_))
+                    }
+        ));
         let (recovered, reply) = if check == MoveCheck::Revoked {
             revoke_guest(h).await?;
             recover_revoked_move(
@@ -1037,9 +1059,10 @@ pub(super) async fn wire_move(
             .await?
         };
         assert_eq!(recovered.continuity.next_command_id, move_id + 1);
-        let expected = match fault {
-            HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,
-            HouseMoveCommitFault::Rollback => item::ItemMoveOutcome::Rejected,
+        let expected = if fault == Some(HouseMoveCommitFault::LostResponse) {
+            item::ItemMoveOutcome::Moved
+        } else {
+            item::ItemMoveOutcome::Rejected
         };
         assert_eq!(
             item::decode_item_move_result(&reply).map_err(debug)?,
@@ -1057,7 +1080,7 @@ pub(super) async fn wire_move(
         assert_eq!(parent, id(72));
         return Ok(());
     }
-    let rolled_back = read_failed || fault == Some(HouseMoveCommitFault::Rollback);
+    let rolled_back = read_failed || probe_eof || fault == Some(HouseMoveCommitFault::Rollback);
     let order: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT uuid_send(item_instance_id) FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal DESC",
     )

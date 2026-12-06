@@ -183,6 +183,7 @@ pub(super) enum MoveCheck {
     Revoked,
     StaleSource,
     ReceiptReadFailed,
+    ProbeBusyEof,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,7 +200,7 @@ pub(super) enum Case {
     ResidentExpiryTick,
     ResidentLetter,
     ResidentMail,
-    ResidentEquip,
+    ResidentEquip(Option<crate::gameplay_transport::equipment_move::HouseEquipmentFault>),
     ResidentTimedEquip(super::house_resident_reads_fixtures::ClockCase),
     ResidentAppearanceRevoked,
     ResidentMount,

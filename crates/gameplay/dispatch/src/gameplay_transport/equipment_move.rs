@@ -788,15 +788,22 @@ async fn move_equipment_inner(
         CommandRef::new(session, command_id),
         house.then(|| *admission.channel_id.as_bytes()),
     );
-    let commit = || {
-        admission.root.checkout_equipment_intent(
+    let commit = || async {
+        let write = admission.root.checkout_equipment_intent(
             admission.character,
             admission.holder,
             &fence,
             scoped_command,
             &weights,
             (intent.clone(), Some(&elapsed)),
-        )
+        );
+        #[cfg(test)]
+        if EQUIPMENT_ACK_LOSS.try_with(|_| ()).is_ok() {
+            let (result, committed) = crate::durability::with_stalled_commit_response(write).await;
+            EQUIPMENT_ACK_LOSS.with(|armed| armed.set(committed));
+            return result;
+        }
+        write.await
     };
     let committed = if source_selection {
         retry
@@ -825,11 +832,22 @@ async fn move_equipment_inner(
     match committed {
         super::CheckoutOutcome::Acquired(Ok(receipt)) => {
             let refreshed = settle_equipment_move(admission, &retry, actor, fence, house).await;
+            #[cfg(test)]
+            let refreshed = match EQUIPMENT_PUBLICATION_BUSY.try_with(std::sync::Arc::clone) {
+                Ok(barrier) => {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                    super::CheckoutOutcome::Busy(super::HolderBusy)
+                }
+                Err(_) => refreshed,
+            };
             // The equip already committed. Publish its one-shot effect even if
             // the follow-up read cannot produce a client acknowledgement.
             apply_noxious_claw_equip(admission, actor, session, &receipt).await;
             match refreshed {
                 super::CheckoutOutcome::Acquired(()) => EquipmentMoveResult::Committed,
+                // House command 9 may refuse a busy checkout only before the move commits.
+                super::CheckoutOutcome::Busy(_) if house => EquipmentMoveResult::Unknown,
                 super::CheckoutOutcome::Busy(busy) => EquipmentMoveResult::Busy(busy),
                 super::CheckoutOutcome::Failed(error) => {
                     error.report();
@@ -1078,4 +1096,17 @@ mod tests {
             None
         );
     }
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum HouseEquipmentFault {
+    AckLoss,
+    PublicationBusy,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static EQUIPMENT_ACK_LOSS: std::cell::Cell<bool>;
+    pub(in crate::gameplay_transport) static EQUIPMENT_PUBLICATION_BUSY: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }

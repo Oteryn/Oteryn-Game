@@ -470,7 +470,7 @@ pub(super) async fn exchange(
                         case,
                         Case::ResidentLetter
                             | Case::ResidentMail
-                            | Case::ResidentEquip
+                            | Case::ResidentEquip(_)
                             | Case::ResidentTimedEquip(_)
                     ) =>
                 {
@@ -483,7 +483,7 @@ pub(super) async fn exchange(
                         }
                         let inventory = item_view::decode_character_inventory_with_equip_drop(
                             domain.payload,
-                            matches!(case, Case::ResidentEquip | Case::ResidentTimedEquip(_)),
+                            matches!(case, Case::ResidentEquip(_) | Case::ResidentTimedEquip(_)),
                         )
                         .map_err(debug)?;
                         let handle = inventory
@@ -502,7 +502,7 @@ pub(super) async fn exchange(
                                 })
                                 .map_err(debug)?,
                             )
-                        } else if matches!(case, Case::ResidentEquip | Case::ResidentTimedEquip(_))
+                        } else if matches!(case, Case::ResidentEquip(_) | Case::ResidentTimedEquip(_))
                         {
                             (
                                 item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
@@ -547,7 +547,7 @@ pub(super) async fn exchange(
                 MessageType::CommandResult
                     if matches!(
                         case,
-                        Case::ResidentMail | Case::ResidentEquip | Case::ResidentTimedEquip(_)
+                        Case::ResidentMail | Case::ResidentEquip(_) | Case::ResidentTimedEquip(_)
                     ) =>
                 {
                     let reply = decode_command_result(envelope.payload()).map_err(debug)?;
@@ -723,7 +723,7 @@ pub(super) async fn exchange(
         .await?;
         assert_eq!(text, "Edited in the House");
     }
-    if case == Case::ResidentEquip {
+    if matches!(case, Case::ResidentEquip(_)) {
         let slot: Option<i16> = sqlx::query_scalar(
             "SELECT slot FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid",
         )
@@ -1029,4 +1029,141 @@ async fn unequip_ring(
     )
     .await?;
     result
+}
+
+pub(super) async fn recover_equipment_move(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    helmet: std::num::NonZeroU32,
+    fault: crate::gameplay_transport::equipment_move::HouseEquipmentFault,
+) -> TestResult {
+    use super::item_mutation_receipt::resume_replay_move;
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        connection::ControlLossResult,
+        equipment_move::{EQUIPMENT_ACK_LOSS, EQUIPMENT_PUBLICATION_BUSY, HouseEquipmentFault},
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::world_spatial as step;
+    use std::{sync::Arc, time::Duration};
+    use tokio::sync::Notify;
+
+    let ack_loss = fault == HouseEquipmentFault::AckLoss;
+    let first = admitted.continuity.next_command_id;
+    let move_id = first + 1;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(move_id).map_err(debug)?,
+    );
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if ack_loss {
+            EQUIPMENT_ACK_LOSS
+                .scope(std::cell::Cell::new(false), async {
+                    let end = serving.await;
+                    assert!(EQUIPMENT_ACK_LOSS.with(std::cell::Cell::get));
+                    end
+                })
+                .await
+        } else {
+            EQUIPMENT_PUBLICATION_BUSY.scope(barrier.clone(), serving).await
+        };
+        drop(server);
+        end
+    };
+    let frame = |id, command_type, payload: &[u8]| {
+        encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue { command_id: id, command_type, payload },
+        )
+        .map_err(debug)
+    };
+    let observing = async {
+        let mut handle = None;
+        let mut sequence = 0;
+        loop {
+            let raw = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&raw).map_err(debug)?;
+            sequence = sequence.max(envelope.server_sequence());
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                for domain in oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
+                    if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                        handle = item_view::decode_character_inventory_with_equip_drop(domain.payload, true)
+                            .map_err(debug)?.entries.into_iter()
+                            .find(|entry| entry.item_definition_ref == helmet)
+                            .map(|entry| entry.handle);
+                    }
+                }
+            }
+        }
+        write_frame(&mut client, &frame(first, step::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &step::encode_step_intent(step::StepDirection::East))?).await?;
+        loop {
+            let raw = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&raw).map_err(debug)?;
+            sequence = sequence.max(envelope.server_sequence());
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(reply.command_id, first);
+                assert_eq!(step::decode_step_result(reply.payload).map_err(debug)?, step::StepDisposition::Moved);
+                break;
+            }
+        }
+        let payload = item_view::encode_item_move_intent_with_equip_drop(
+            &item_view::ItemMoveIntent {
+                source: handle.ok_or("helmet handle")?,
+                destination: item_view::ItemMoveDestination::Equipment(item_view::EquipmentSlot::Head),
+            },
+            true,
+        ).map_err(debug)?;
+        write_frame(&mut client, &frame(move_id, item_view::COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?).await?;
+        if !ack_loss {
+            barrier.0.notified().await;
+            sqlx::query("ALTER TABLE game_item_loop_move_receipts RENAME TO test_hidden_move_receipts")
+                .execute(&h.pool).await?;
+            barrier.1.notify_one();
+        }
+        loop {
+            match read_frame(&mut client).await {
+                Ok(raw) => {
+                    let envelope = decode_wire_envelope(&raw).map_err(debug)?;
+                    assert_ne!(envelope.message_type(), MessageType::CommandResult, "an interrupted equip was terminalized on the original stream");
+                    sequence = sequence.max(envelope.server_sequence());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>((payload, sequence))
+    };
+    let (end, observed) = tokio::time::timeout(Duration::from_secs(12), async {
+        tokio::join!(serving, observing)
+    }).await?;
+    let (payload, sequence) = observed?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("equip did not disconnect for recovery: {end:?}").into());
+    };
+    assert_eq!(lost.continuity.next_command_id, move_id);
+    let slot: i16 = sqlx::query_scalar(
+        "SELECT slot FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(slot, 1, "the equip committed before its acknowledgement was lost");
+    assert_eq!(
+        owner.lose_control_for_cause(lost, Duration::ZERO, None).await,
+        ControlLossResult::Recorded,
+    );
+    let (resumed, reply) = resume_replay_move(owner, lost, reference, &payload, sequence).await?;
+    if !ack_loss {
+        sqlx::query("ALTER TABLE test_hidden_move_receipts RENAME TO game_item_loop_move_receipts")
+            .execute(&h.pool).await?;
+    }
+    assert_eq!(resumed.continuity.next_command_id, move_id + 1);
+    assert_eq!(item_view::decode_item_move_result(&reply).map_err(debug)?, item_view::ItemMoveOutcome::Moved);
+    Ok(())
 }
