@@ -4,20 +4,43 @@ type DailyClaimError = Box<dyn std::error::Error + Send + Sync>;
 
 #[test]
 fn task_board_daily_bounty_gap_0578() -> Result<(), DailyClaimError> {
-    daily_bounty_scenario(true, false)
+    daily_bounty_scenario(true, false, ClockSkew::None)
 }
 
 #[test]
 fn task_board_daily_bounty_gap_0578_legacy_bytes() -> Result<(), DailyClaimError> {
-    daily_bounty_scenario(false, false)
+    daily_bounty_scenario(false, false, ClockSkew::None)
 }
 
 #[test]
 fn review_3557_task_board_sends_claim_and_shows_server_refusal() -> Result<(), DailyClaimError> {
-    daily_bounty_scenario(true, true)
+    daily_bounty_scenario(true, true, ClockSkew::None)
 }
 
-fn daily_bounty_scenario(negotiated: bool, refused: bool) -> Result<(), DailyClaimError> {
+#[test]
+fn daily_claim_clock_skew_elapsed_boundary_still_requires_committed_reset()
+-> Result<(), DailyClaimError> {
+    daily_bounty_scenario(true, false, ClockSkew::DelayedReset)
+}
+
+#[test]
+fn daily_claim_clock_skew_eligible_without_character_effects_sample() -> Result<(), DailyClaimError>
+{
+    daily_bounty_scenario(true, false, ClockSkew::LocalBehind)
+}
+
+#[derive(Clone, Copy)]
+enum ClockSkew {
+    None,
+    DelayedReset,
+    LocalBehind,
+}
+
+fn daily_bounty_scenario(
+    negotiated: bool,
+    refused: bool,
+    skew: ClockSkew,
+) -> Result<(), DailyClaimError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -30,7 +53,7 @@ fn daily_bounty_scenario(negotiated: bool, refused: bool) -> Result<(), DailyCla
                 .block_on(async {
                     tokio::time::timeout(
                         std::time::Duration::from_secs(5),
-                        daily_bounty_session(negotiated, refused, &mut app, commands, outbox),
+                        daily_bounty_session(negotiated, refused, skew, &mut app, commands, outbox),
                     )
                     .await?
                 })
@@ -42,6 +65,7 @@ fn daily_bounty_scenario(negotiated: bool, refused: bool) -> Result<(), DailyCla
 async fn daily_bounty_session(
     negotiated: bool,
     refused: bool,
+    skew: ClockSkew,
     app: &mut App,
     commands: tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
     outbox: crate::play::Outbox,
@@ -63,7 +87,18 @@ async fn daily_bounty_session(
     reply.bounty.offers.clear();
     reply.bounty.current = 0;
     reply.bounty.selected = 0;
-    reply.bounty.daily_reroll_at = u64::from(negotiated);
+    let local_now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    let day = 86_400;
+    let (committed_start, server_now) = match skew {
+        ClockSkew::None => (local_now - day / 2, local_now),
+        ClockSkew::DelayedReset => (local_now - 2 * day, local_now - day - 60),
+        ClockSkew::LocalBehind => (local_now + day, local_now + day + 60),
+    };
+    let scheduled_reset = committed_start + day;
+    assert!(committed_start <= server_now && server_now < scheduled_reset);
+    reply.bounty.daily_reroll_at = if negotiated { committed_start } else { 0 };
     let server = tokio::spawn(async move {
         use oteryn_session::{read_frame, write_frame};
         let bootstrap = read_frame(&mut peer).await?;
@@ -139,10 +174,7 @@ async fn daily_bounty_session(
                 reply.bounty.rerolls = model::REROLL_TOKEN_CAP;
             } else if kind == COMMAND_CLAIM_DAILY_BOUNTY_TOKEN {
                 reply.bounty.rerolls += 1;
-                reply.bounty.daily_reroll_at = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)?
-                    .as_secs()
-                    + 86_400;
+                reply.bounty.daily_reroll_at = scheduled_reset;
             }
             let payload = encode_reply(&reply).map_err(|e| format!("{e:?}"))?;
             write_frame(
@@ -207,6 +239,13 @@ async fn daily_bounty_session(
         return Err(format!("Task Board query failed: {:?}", opened.feedback).into());
     }
 
+    if matches!(skew, ClockSkew::DelayedReset) {
+        set_claim_server_clock(app, server_now)?;
+    }
+    if matches!(skew, ClockSkew::LocalBehind) {
+        assert!(link.mechanics_status_clock().is_none());
+        assert!(local_now < committed_start && committed_start < server_now);
+    }
     app.update();
     let claim_button = |app: &mut App| {
         app.world_mut()
@@ -244,6 +283,23 @@ async fn daily_bounty_session(
             );
         }
         assert!(claim_button(app).is_none());
+        if matches!(skew, ClockSkew::DelayedReset) {
+            // The scheduled boundary has passed on the server, yet it still
+            // serves the same committed reset day and the same claim reply.
+            set_claim_server_clock(app, scheduled_reset + 60)?;
+            app.update();
+            let button = claim_button(app);
+            if let Some(entity) = button {
+                app.world_mut().trigger(Activate { entity });
+            }
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("active Task Board session")?.link;
+            assert_eq!(
+                (button.is_some(), link.task_board_panel().pending),
+                (false, false),
+                "the elapsed boundary must not restore the button or queue a claim"
+            );
+        }
     } else {
         assert!(claim_button(app).is_none());
         assert!(
@@ -259,8 +315,37 @@ async fn daily_bounty_session(
     Ok(())
 }
 
+fn set_claim_server_clock(app: &App, unix_seconds: u64) -> Result<(), DailyClaimError> {
+    use oteryn_client_ui::mechanics_status::{MechanicsStatus, MechanicsStatusPanel};
+    let payload = MechanicsStatus {
+        observed_unix_ms: i64::try_from(unix_seconds * 1000)?,
+        dust: 0,
+        dust_limit: 100,
+        deaths: vec![],
+        timers: vec![],
+        members: vec![],
+    }
+    .encode()
+    .ok_or("Character Effects clock observation")?;
+    let mut panel = MechanicsStatusPanel::default();
+    assert!(panel.finish(true, &payload));
+    let owner = app.world().non_send::<HostOwner>();
+    owner
+        .play
+        .as_ref()
+        .ok_or("active session")?
+        .link
+        .bevy_status_fixture(
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            panel,
+        );
+    Ok(())
+}
+
 #[test]
-fn daily_claim_button_tracks_server_cooldown_and_token_cap()
+fn daily_claim_button_tracks_confirmed_cooldown_and_token_cap()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut value = panel();
     value.daily_bounty_selected = true;
@@ -275,15 +360,18 @@ fn daily_claim_button_tracks_server_cooldown_and_token_cap()
     reply.bounty.current = 0;
     reply.bounty.offers.clear();
     let (mut app, mut commands, outbox) = extra_fixture(value)?;
-    for (rerolls, claim_at, enabled) in [
-        (0, now + 86_400, false),
-        (0, 0, false),
-        (model::REROLL_TOKEN_CAP, now, false),
-        (model::REROLL_TOKEN_CAP + 1, now, false),
-        (model::REROLL_TOKEN_CAP - 1, now, true),
+    for (rerolls, claim_at, refusal, enabled) in [
+        (0, now + 86_400, 0, true),
+        (0, 0, 0, true),
+        (model::REROLL_TOKEN_CAP, now, 0, false),
+        (model::REROLL_TOKEN_CAP + 1, now, 0, false),
+        (model::REROLL_TOKEN_CAP - 1, now, 0, true),
+        (model::REROLL_TOKEN_CAP - 1, now, 5, false),
+        (model::REROLL_TOKEN_CAP - 1, now, 0, false),
     ] {
         reply.bounty.rerolls = rerolls;
         reply.bounty.daily_reroll_at = claim_at;
+        reply.refusal = refusal;
         outbox.bevy_task_board_full_result(
             &oteryn_client_runtime::raw_feature::GatedCommandResult {
                 command_id: 1,
@@ -303,7 +391,7 @@ fn daily_claim_button_tracks_server_cooldown_and_token_cap()
         assert_eq!(
             button.is_some(),
             enabled,
-            "{rerolls} tokens, claim at {claim_at}"
+            "{rerolls} tokens, claim at {claim_at}, refusal {refusal}"
         );
         if let Some(entity) = button {
             app.world_mut().trigger(Activate { entity });
